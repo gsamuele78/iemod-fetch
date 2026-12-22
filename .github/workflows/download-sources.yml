@@ -43,6 +43,7 @@ jobs:
         run: pip install --require-hashes -r requirements/runtime.txt
       - name: TEMPORARY probe, item 60 (reverted in the next commit)
         run: |
+          set +e
           for repo in Spellhold-Studios/Improved-Asylum Otherwisely/BG2-Romance-Expanded RoxanneSHS/Asylum; do
             echo "=== $repo"
             gh api "repos/$repo/releases?per_page=20" --jq '.[]|"REL \(.tag_name) pre=\(.prerelease) draft=\(.draft) " + ([.assets[]|"\(.name) \(.size) \(.digest)"]|join(" ; "))' || true
@@ -50,11 +51,10 @@ jobs:
             gh api "repos/$repo/releases/latest" --jq '.assets[]|.browser_download_url' 2>/dev/null | while read -r url; do
               mkdir -p "probe/$repo"; f="probe/$repo/${url##*/}"
               curl -fsSL -o "$f" "$url"; sha256sum "$f"
-              case "$f" in
-                *.zip|*.iemod|*.exe) unzip -Z1 "$f" | head -40; unzip -Z1 "$f" | grep -ci . ; unzip -Z1 "$f" | grep -i '\.tp2$' || true ;;
-                *) 7z l "$f" | head -60; 7z l "$f" | grep -i '\.tp2' || true ;;
-              esac
-              file "$f"
+              file "$f" || true
+              7z l "$f" | head -80 || true
+              echo "-- tp2:"; 7z l "$f" | grep -i '\.tp2' || true
+              echo "-- count:"; 7z l "$f" | tail -3 || true
             done
           done
       - name: Community data
