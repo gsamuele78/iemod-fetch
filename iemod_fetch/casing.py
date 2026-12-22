@@ -35,6 +35,15 @@ CHOSEN = ".iemod-fetch-lowercase"     # the player's yes, kept in the mods folde
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
+class RenameFailed(ConfigError):
+    """A rename that failed partway: `path` (relative to the folder) is the
+    name that could not be renamed."""
+
+    def __init__(self, message: str, path: str) -> None:
+        super().__init__(message)
+        self.path = path
+
+
 def lower(name: str) -> str:
     """`name` with A-Z lower-cased, and nothing else changed."""
     return name.translate(_ASCII_LOWER)
@@ -111,12 +120,11 @@ def lowercase_tree(root: str) -> list[tuple[str, str]]:
         try:
             atomic.rename(old, new)
         except OSError as exc:
-            error = ConfigError(
+            raise RenameFailed(
                 f"lower-cased {len(done)} of {len(todo)} name(s) in {root}, then "
                 f"{os.path.relpath(old, root)} could not be renamed ({exc}) - fix that "
-                f"and lower-case again: the names already done stay so")
-            error.path = os.path.relpath(old, root)    # type: ignore[attr-defined]
-            raise error from exc
+                f"and lower-case again: the names already done stay so",
+                os.path.relpath(old, root)) from exc
         done.append((os.path.relpath(old, root), os.path.relpath(new, root)))
     return done
 

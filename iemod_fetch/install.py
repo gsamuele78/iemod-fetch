@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from . import atomic, casing
 from .atomic import write_text
 from .archives import safe_extract
-from .errors import ConfigError, InstallConflict, NotThisMod, VerificationFailed
+from .errors import InstallConflict, NotThisMod, VerificationFailed
 from .naming import matches_tp2, safe_component
 from .tp2 import Tp2Info, read_mod_tp2
 
@@ -77,20 +77,17 @@ def verify_mod_dir(mod_dir: str, folder: str,
     return None
 
 
-def _on_disk(target_root: str, folder: str) -> str | None:
-    """The mod's folder in `target_root`, by the name it has there, whatever
-    its case: the exact name first, then the one that differs only in A-Z
-    case (sorted). Read from the folder's listing, so that a file system that
-    ignores case (Windows, macOS) gives the name on disk too."""
+def _on_disk(target_root: str, folder: str) -> list[str]:
+    """The names in `target_root` that are `folder` whatever their A-Z case,
+    sorted, as the folder's listing gives them: a file system that ignores
+    case (Windows, macOS) gives the name on disk too."""
     try:
         entries = sorted(os.listdir(target_root))
     except OSError:
-        return None
-    if folder in entries:
-        return os.path.join(target_root, folder)
+        return []
     wanted = casing.lower(folder)
-    return next((os.path.join(target_root, entry) for entry in entries
-                 if not entry.startswith(".") and casing.lower(entry) == wanted), None)
+    return [entry for entry in entries
+            if not entry.startswith(".") and casing.lower(entry) == wanted]
 
 
 def locate_mod_root(staging: str, folder: str,
@@ -178,15 +175,23 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         # a new copy comes lower-cased too, name and contents: never by itself
         # elsewhere (review of #144).
         lowered = sys.platform.startswith("linux") and casing.chosen(target_root)
-        if lowered:
-            folder = casing.lower(folder)
-            dest = os.path.join(target_root, folder)
         # The copy on disk is found whatever the case of its name, as WeiDU
         # finds a mod: it is the copy replaced - kept in .backup/, never left
         # beside the new one (reviews of #144) - and, unless the new copy is
-        # lower-cased, the name it had is kept.
-        old = _on_disk(target_root, folder) or dest
-        if not lowered:
+        # lower-cased, the name it had is kept. Two copies that differ only
+        # in case are not this program's to choose between: the exact name
+        # is, unless the new copy is lower-cased beside both (review of #149).
+        found = _on_disk(target_root, folder)
+        if len(found) > 1 and (lowered or folder not in found):
+            raise InstallConflict(
+                f"{folder}: {' and '.join(os.path.join(target_root, n) for n in found)} "
+                f"are copies of one mod, differing only in case - keep one and try again")
+        old = os.path.join(target_root, folder if folder in found else
+                           found[0] if found else folder)
+        if lowered:
+            folder = casing.lower(folder)
+            dest = os.path.join(target_root, folder)
+        else:
             folder, dest = os.path.basename(old), old
         note = None
         if lowered:
@@ -200,10 +205,10 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
             else:
                 try:
                     casing.lowercase_tree(root)
-                except ConfigError as exc:
+                except casing.RenameFailed as exc:
                     raise VerificationFailed(
                         f"{folder}: not installed, could not lower-case "
-                        f"{getattr(exc, 'path', 'a name')} ({exc.__cause__ or exc}); "
+                        f"{exc.path} ({exc.__cause__ or exc}); "
                         f"the copy on disk is unchanged") from exc
 
         if os.path.lexists(old):

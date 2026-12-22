@@ -371,3 +371,37 @@ def test_a_failed_rename_in_staging_says_the_copy_on_disk_is_unchanged(tmp_path,
     assert "the copy on disk is unchanged" in text and "lower-case again" not in text
     assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() == "old"
     assert sorted(os.listdir(target)) == [".iemod-fetch-lowercase", "dlcmerger"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs a case-sensitive file system")
+@pytest.mark.parametrize("asked, chosen", [("DlcMerger", True), ("dlcMerger", False)])
+def test_two_copies_differing_in_case_are_refused_both_named(tmp_path, asked, chosen):
+    """Review of #149: with `DlcMerger` and `DLCMERGER` on disk, one was
+    replaced and the other left beside the new copy, chosen by sort order."""
+    from iemod_fetch import casing
+    target = tmp_path / "Mods"
+    for name in ("DlcMerger", "DLCMERGER"):
+        (target / name).mkdir(parents=True)
+        (target / name / "DlcMerger.tp2").write_text(name)
+    if chosen:
+        casing.mark_chosen(str(target))
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    with pytest.raises(InstallConflict) as caught:
+        install_from_archive(arc, str(target), asked, force=True)
+    text = str(caught.value)
+    assert os.sep + "DLCMERGER and " in text and text.count(os.sep + "DlcMerger ") == 1
+    assert sorted(n for n in os.listdir(target) if not n.startswith(".")) == [
+        "DLCMERGER", "DlcMerger"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs a case-sensitive file system")
+def test_without_the_yes_the_exact_name_of_two_is_the_one_replaced(tmp_path):
+    target = tmp_path / "Mods"
+    for name in ("DlcMerger", "DLCMERGER"):
+        (target / name).mkdir(parents=True)
+        (target / name / "DlcMerger.tp2").write_text(name)
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    outcome = install_from_archive(arc, str(target), "DlcMerger", force=True)
+    assert os.path.basename(outcome.backup).startswith("DlcMerger.")
+    assert (target / "DLCMERGER" / "DlcMerger.tp2").read_text() == "DLCMERGER"
+    assert (target / "DlcMerger" / "DlcMerger.tp2").read_text() == "BACKUP ~x~"
