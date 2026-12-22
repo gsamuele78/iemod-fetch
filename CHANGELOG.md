@@ -15,7 +15,7 @@ Python API, which is internal.
   the tool read only `data/rules`. On that data a new install had 351 rules
   (3 about order), and an existing one refused the update and kept February's.
   Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
-  conflicts of several sides): 2,308 rules at commit 473044d, against 851.
+  conflicts of several sides), a conflict both mods state reported once: 2,308 rules at commit 473044d, against 851.
   Expect new findings: the records' rules come from each mod's current tp2
   and may not match an older copy of the mod.
 - The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use

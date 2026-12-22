@@ -598,12 +598,17 @@ def _bws_record_rules(record: dict, origin: str) -> RuleSet:
 def _drop_repeated(rules: list[Rule]) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
-    may state it too: the first (the curated file) is kept.
+    may state it too. Each pair of mods is turned the same way round, so that
+    `check`'s summaries match and it is reported once; an equal rule is kept
+    once, the first (the curated file's).
     """
     seen: set = set()
     kept = []
-    for rule in rules:
+    for stated in rules:
+        rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
+            if rule.right[0].mod < rule.left.mod:
+                rule = replace(stated, left=stated.right[0], right=(stated.left,))
             key = frozenset({(rule.left.mod, rule.left.components),
                              (rule.right[0].mod, rule.right[0].components)})
             if key in seen:

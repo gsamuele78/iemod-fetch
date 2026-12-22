@@ -147,3 +147,11 @@ def test_only_bws_ng_repeats_are_dropped(tmp_path):
 def test_the_categories_upstream_uses_since_december_are_kinds():
     assert kinds(["Sort"], LCC_DOCS) == kinds(["Objet"], LCC_DOCS) == ("spells and items",)
     assert kinds(["party"], BWS_NG) == ("party customisation",)
+
+
+def test_two_records_with_different_component_lists_report_one_finding(tmp_path):
+    """Each mod states the pair from its own end, so the rules are not equal."""
+    rules = data(tmp_path, {
+        "alpha.json": record(incompatibilities=[{"rule": "alpha(1):beta(2,3)"}]),
+        "beta.json": record(incompatibilities=[{"rule": "beta(2):alpha(1,4)"}])})
+    assert len(found(RuleSet.load([rules]), ("alpha", 1), ("beta", 2))) == 1
