@@ -360,6 +360,18 @@ def test_a_refused_commit_is_not_downloaded_again(tmp_path, hub, real_krion):
     assert hub.raw_calls() == [] and len(hub.calls) == 1
 
 
+def test_a_newer_tool_examines_a_refused_commit_again(tmp_path, hub, real_krion,
+                                                      monkeypatch):
+    """The reader may be what was wrong (BWS-NG moved its rules; ADR-0016)."""
+    refresh(hub, str(tmp_path), (KRION_CHECKED,))
+    hub.publish("o/krion", {**real_krion, "data/categories.json": b"{not json"})
+    refresh(hub, str(tmp_path), (KRION_CHECKED,), force=True)
+    hub.calls.clear()
+    monkeypatch.setattr(datasync, "__version__", "999.0.0")
+    refresh(hub, str(tmp_path), (KRION_CHECKED,), force=True)
+    assert hub.raw_calls() != []
+
+
 def test_what_changed_upstream_is_reported(tmp_path, hub, real_krion):
     refresh(hub, str(tmp_path), (KRION_CHECKED,))
     changed = dict(real_krion)

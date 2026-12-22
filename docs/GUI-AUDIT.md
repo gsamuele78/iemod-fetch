@@ -72,6 +72,9 @@ is at least 85%, and there are no TODO/FIXME markers.
 | **Chriz Easy BG** (CEBG) 0.1.0-alpha.15 | MIT (one GPL-3.0 EET excerpt) | Rust + Tauri, Windows only | one captured WeiDU.log, not computed | 61 choice groups + 11 by hand | pinned recipe, by hand | **sha256 + size + redirect hosts** |
 | **iemod-fetch** 2.2.0 | MIT | Python CLI, stdlib only | **sorted**, component level | tp2 + rules, auto-resolution | partial | **sha256 + attestation** |
 
+(BWS-NG's row is as read for 2.2.0. Since 1.0.0-beta, 2026-12-13, most of its
+rules are in the mod records: ADR-0016, amendment.)
+
 What follows from that:
 
 - **BIO's code and data cannot be taken.** BIO is GPL-3.0 and its prompt

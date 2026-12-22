@@ -28,7 +28,7 @@ or reorders anything: it reports.
 import json
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import (Any, Protocol)
 from collections.abc import Sequence
 
@@ -57,6 +57,7 @@ class ModSpec:
     mod: str                                   # normalised tp2 key
     display: str                               # as written in the rule
     components: frozenset | None = None     # None = any component
+    every: bool = False     # all the listed components are needed, not any one
 
     def __str__(self) -> str:
         if self.components is None:
@@ -82,6 +83,7 @@ class Rule:
     source: str = ""
     workaround: str = ""
     raw_severity: str = ""      # the upstream's own word: hard / partial / soft
+    also: tuple[ModSpec, ...] = ()      # applies only if these are installed too
 
 
 @dataclass
@@ -212,6 +214,8 @@ class RuleSet:
             raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
 
         origin = os.path.basename(path)
+        if _bws_sections(payload) is not None:
+            return _bws_record_rules(payload, origin)
         forge = mod_forge_record(payload) if origin.lower() == "mod-forge.json" else None
         if forge is not None:
             rules, skipped, notes = _krion_rules(forge, f"{forge['t']}/mod-forge.json")
@@ -229,6 +233,10 @@ class RuleSet:
         Two community formats are understood: rule-list files
         (BigWorldSetup-Next-Generation `data/rules/*.json`) and per-mod records
         with inline conflicts (krion64 `data/mods/*.json`).
+
+        BWS-NG also keeps rules in each mod's record, `data/mods/*.json` under
+        `rules`: a `rules` directory with a `mods` directory beside it is read
+        with those, as BWS-NG itself reads them.
         """
         combined = cls()
         for path in paths or ():
@@ -236,7 +244,7 @@ class RuleSet:
             if os.path.isdir(path):
                 targets = [os.path.join(path, n) for n in sorted(os.listdir(path))
                            if n.lower().endswith(".json") and not n.startswith("_")]
-            for target in targets:
+            for target in targets + _bws_records_beside(path):
                 part = cls.load_file(target)
                 combined.rules.extend(part.rules)
                 combined.notes.extend(part.notes)
@@ -248,6 +256,7 @@ class RuleSet:
                     continue
                 if combined._newest is None or stamp > combined._newest:
                     combined._newest = stamp
+        _drop_repeated(combined)
         if combined._newest:
             import time
             combined.updated = time.strftime("%Y-%m-%d", time.gmtime(combined._newest))
@@ -445,6 +454,160 @@ def looks_like_krion(payload) -> bool:
                  or "ord" in payload))
 
 
+# ---------------------------------------------------- BWS-NG's per-mod rules
+# Since BWS-NG 1.0.0-beta a mod record carries its own rules, made from the
+# mod's tp2 and ini. The notation is read as BWS-NG reads it: `:` between sides,
+# `|` any of, `&` all of, `mode: all` every listed component.
+_BWS_SECTIONS = {"order": ORDER, "incompatibilities": INCOMPATIBLE,
+                 "dependencies": DEPENDS}
+
+
+def _bws_sections(payload) -> dict | None:
+    """A BWS-NG mod record's `rules`, or None if `payload` is not such a record."""
+    sections = payload.get("rules") if isinstance(payload, dict) else None
+    if isinstance(sections, dict) and set(sections) <= set(_BWS_SECTIONS):
+        return sections
+    return None
+
+
+def _bws_records_beside(path: str) -> list[str]:
+    """The mod records that carry rules, next to a BWS-NG `rules` directory."""
+    folder = os.path.normpath(path)
+    mods = os.path.join(os.path.dirname(folder), "mods")
+    if os.path.basename(folder) != "rules" or not os.path.isdir(mods):
+        return []
+    out = []
+    for name in sorted(os.listdir(mods)):
+        if not name.lower().endswith(".json") or name.startswith("_"):
+            continue
+        target = os.path.join(mods, name)
+        try:
+            with open(target, encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise ConfigError(f"cannot read rules {target}: {exc}") from exc
+        if _bws_sections(payload) is not None:
+            out.append(target)
+    return out
+
+
+def _bws_spec(text: str) -> ModSpec | None:
+    match = _SPEC.match(text)
+    if not match:
+        return None
+    mod = match.group("mod").strip().strip('"')
+    raw = match.group("components").strip()
+    # `3183.4.1` is a choice inside component 3183; the log records 3183.
+    numbers = frozenset(int(n) for n in re.findall(r"(?<![\d.])\d+", raw))
+    if not mod or (raw not in ("-", "*", "") and not numbers):
+        return None
+    return ModSpec(normalize_key(mod), mod, numbers or None)
+
+
+def _bws_side(text: str) -> tuple[list[ModSpec], bool] | None:
+    """One side's mods, and whether all of them are meant (`&`)."""
+    every = "&" in text
+    if every and "|" in text:
+        return None
+    specs = [_bws_spec(part) for part in text.split("&" if every else "|")]
+    out = [spec for spec in specs if spec is not None]
+    return (out, every) if len(out) == len(specs) else None
+
+
+def _without_self(left: ModSpec, right: ModSpec) -> list[tuple[ModSpec, ModSpec]]:
+    """A component listed on both sides does not conflict with, or need, itself."""
+    if left.mod != right.mod or not left.components or not right.components:
+        return [(left, right)]
+    both = left.components & right.components
+    parts = [(left.components - both, right.components)]
+    parts += [(frozenset({n}), right.components - {n}) for n in sorted(both)]
+    return [(replace(left, components=a), replace(right, components=b))
+            for a, b in parts if a and b]
+
+
+def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
+    """The rules one entry states, or None if it cannot be read."""
+    text = entry.get("rule") if isinstance(entry, dict) else None
+    if not isinstance(text, str):
+        return None
+    read = [_bws_side(part) for part in text.split(":")]
+    sides = [side for side in read if side is not None]
+    if len(sides) != len(read) or len(sides) < 2:
+        return None
+    translations = entry.get("translations") or {}
+    declared = "INI" if entry.get("origin") == "ini" else "TP2"
+    common: dict = {
+        "kind": kind, "severity": entry.get("severity") or "error",
+        "origin": origin,
+        "message": (translations.get("en_US") or entry.get("description")
+                    or f"declared in the {declared} of {origin.removesuffix('.json')}")}
+
+    if kind == INCOMPATIBLE:
+        if any(every for _specs, every in sides):
+            return None
+        return [Rule(left=a, right=(b,), **common)
+                for i, (lefts, _) in enumerate(sides)
+                for rights, _ in sides[i + 1:]
+                for one in lefts for other in rights
+                for a, b in _without_self(one, other)]
+
+    if len(sides) != 2:
+        return None
+    (sources, all_sources), (targets, all_targets) = sides
+    lefts = ([(sources[0], tuple(sources[1:]))] if all_sources
+             else [(source, ()) for source in sources])
+
+    if kind == ORDER:
+        return [Rule(left=left, right=tuple(targets), also=also,
+                     direction=entry.get("direction") or "before", **common)
+                for left, also in lefts]
+
+    # `mode` speaks of the components of a mod; among `|` alternatives, any does.
+    if entry.get("mode") == "all" and (all_targets or len(targets) == 1):
+        targets = [replace(t, every=t.components is not None) for t in targets]
+    needed = [(t,) for t in targets] if all_targets else [tuple(targets)]
+    common["optional"] = bool(entry.get("optional"))
+    out = []
+    for left, also in lefts:
+        for right in needed:
+            if len(right) == 1:
+                out += [Rule(left=a, right=(b,), also=also, **common)
+                        for a, b in _without_self(left, right[0])]
+            else:
+                out.append(Rule(left=left, right=right, also=also, **common))
+    return out
+
+
+def _bws_record_rules(record: dict, origin: str) -> RuleSet:
+    out = RuleSet()
+    for section, entries in (_bws_sections(record) or {}).items():
+        for entry in entries if isinstance(entries, list) else [entries]:
+            rules = _bws_entry(_BWS_SECTIONS[section], entry, origin)
+            if rules is None:
+                out.warnings.append(f"{origin}: skipped unparseable rule {entry!r:.80}")
+            else:
+                out.rules.extend(rules)
+    return out
+
+
+def _drop_repeated(ruleset: RuleSet) -> None:
+    """
+    Both mods' records may state one conflict, from either end, and a rule file
+    may state it too: the first (the curated file) is kept.
+    """
+    seen: set = set()
+    kept = []
+    for rule in ruleset.rules:
+        if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
+            key = frozenset({(rule.left.mod, rule.left.components),
+                             (rule.right[0].mod, rule.right[0].components)})
+            if key in seen and rule.origin.endswith(".json"):
+                continue
+            seen.add(key)
+        kept.append(rule)
+    ruleset.rules[:] = kept
+
+
 def _kind_from_filename(path: str) -> str:
     name = os.path.basename(path).lower()
     if "incompat" in name:
@@ -521,6 +684,8 @@ class Install:
             return None
         if spec.components is None:
             return set(installed)
+        if spec.every and not spec.components <= installed:
+            return None
         overlap = installed & set(spec.components)
         return overlap or None
 
@@ -635,7 +800,7 @@ def check(install: Install, ruleset: RuleSet,
     violations: list[Violation] = []
     for rule in _applicable(ruleset, context):
         left_hit = install.matched(rule.left)
-        if left_hit is None:
+        if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
         for right in rule.right:
             right_hit = install.matched(right)

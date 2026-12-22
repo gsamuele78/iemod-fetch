@@ -8,6 +8,19 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Fixed
+- **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
+  BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
+  many conflicts and dependencies, into each mod's own `data/mods` record;
+  the tool read only `data/rules`. On that data a new install had 351 rules
+  (3 about order), and an existing one refused the update and kept February's.
+  Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
+  conflicts of several sides): 2,308 rules at commit 473044d, against 851.
+  Expect new findings: the records' rules come from each mod's current tp2
+  and may not match an older copy of the mod.
+- A community data update the guard refused is examined again by a newer
+  version of the tool, not only once upstream commits again.
+
 ### Added
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
