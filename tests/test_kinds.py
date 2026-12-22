@@ -47,7 +47,10 @@ def by_key():
 def test_every_label_both_sources_use_maps_onto_a_kind():
     assert set(LCC_DOCS.values()) <= set(KINDS)
     assert set(BWS_NG.values()) <= set(KINDS)
-    assert len(set(LCC_DOCS.values())) == len(LCC_DOCS)   # one label, one kind
+    # one label, one kind - but lcc-docs also uses "Sort et objet" split in two
+    lcc = [kind for label, kind in LCC_DOCS.items() if label not in ("Sort", "Objet")]
+    assert len(set(lcc)) == len(lcc)
+    assert LCC_DOCS["Sort"] == LCC_DOCS["Objet"] == LCC_DOCS["Sort et objet"]
     assert len(set(BWS_NG.values())) == len(BWS_NG)
 
 
