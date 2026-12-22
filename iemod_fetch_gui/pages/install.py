@@ -68,6 +68,9 @@ class Services:
     progress: Callable[[str, dict], dict] = api.install_progress
     known_issues: Callable[[dict, str], list] = api.install_known_issues
     unseen: Callable[[], str | None] = api.games_unseen   # a sandbox (ADR-0063)
+    # the mods lower-cased for mod_installer on Linux (ADR-0022)
+    not_lowercase: Callable[[str], list] = api.mods_not_lowercase
+    lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
     start: Callable[..., Any] = api.start_install
@@ -497,6 +500,9 @@ class InstallPage(QWidget):
             self._say("Nothing to install: every planned component is already in the games.")
             return
         resuming = state == "partial"
+        lowercase = self._lowercased(plan)
+        if lowercase is None:
+            return
         coverage = self._questionnaire(plan)
         if coverage is None:
             return
@@ -576,6 +582,13 @@ class InstallPage(QWidget):
         def run() -> Any:
             if cancel.is_set():
                 return "cancelled"
+            if lowercase:                       # on the player's word, off the window's thread
+                mods = services.mods_dir(folder)
+                try:
+                    done = services.lowercase(mods)
+                except Exception as exc:
+                    raise RuntimeError(f"Not installed: {exc}") from exc
+                bridge.line.emit(f"Lower-cased {len(done)} name(s) in {mods}.")
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
                                      tools["mod_installer"], tools["weidu"],
                                      ask=self._from_install, on_event=on_event,
@@ -591,6 +604,32 @@ class InstallPage(QWidget):
 
         self._say("Resuming..." if resuming else "Installing...")
         self._run(run, self._installed)
+
+    def _lowercased(self, plan: dict) -> bool | None:
+        """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
+        extracted with upper-case names is not found partway through. Asked,
+        not done by itself (ADR-0022), on what the plan's thread found:
+        True to lower-case them before the install (its thread does it),
+        False when there is nothing to do, None when the player said no."""
+        mixed = plan.get("not_lowercase") or []
+        if not mixed:
+            return False
+        mods = self.services.mods_dir(self.project_dir)
+        shown = [f"  {name}" for name in mixed[:MAX_SHOWN]]
+        if len(mixed) > MAX_SHOWN:
+            shown.append(f"  ... and {len(mixed) - MAX_SHOWN} more")
+        if not self.confirm("Lower-case the mod folders", (
+                f"mod_installer hands WeiDU lower-cased paths, so on Linux these "
+                f"{len(mixed)} name(s) in {mods} would not be found during the install:\n"
+                + "\n".join(shown)
+                + "\n\nLower-case every name in the mods folder now, then install? "
+                  "Only the names change (hidden ones, such as .git, stay); the next "
+                  "download finds the mods under them.")):
+            self._say("Not installed: the mods are not lower-case, which mod_installer "
+                      "needs on Linux. Lower-case them here, or by hand as "
+                      "docs/GUIDE.md 10.1 shows.")
+            return None
+        return True
 
     def _questionnaire(self, plan: dict) -> dict | None:
         """
@@ -821,6 +860,10 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
         plan["questions"] = services.questions(plan["plan_dir"], mods)
     except Exception:
         plan["questions"] = {}
+    try:                                  # three walks of an EET mods folder (review of #144)
+        plan["not_lowercase"] = services.not_lowercase(services.mods_dir(folder))
+    except Exception:                     # cannot tell: the install's own check says it
+        plan["not_lowercase"] = []
     try:
         # the backups are made already (the page asks for them first): the
         # install's room and WeiDU are what is left to say

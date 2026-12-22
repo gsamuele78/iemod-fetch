@@ -612,6 +612,38 @@ undifferentiated blob.
   updates the upstream or writes a suppression. Saying otherwise would be a lie
   about what automated drift detection can see.
 
+### Amendment (2026-12-22): the rules moved into the mod records
+
+**Context.** BWS-NG 1.0.0-beta (d9771e5, 2026-12-13) keeps `data/rules/*.json`
+for hand-written rules only (at 473044d: 3 order, 210 incompatibility, 138
+dependency) and states the rest in each mod's record, `data/mods/<id>.json`
+under `rules.{order,incompatibilities,dependencies}`, generated from the mod's
+tp2 and ini (1,625 entries). BWS-NG loads both. We loaded only the files, so
+the nightly community-data run failed on the rule count (351, floor 400).
+
+**Decision.** A directory named `rules` with a `mods` directory beside it is
+read with those records' `rules`, which is BWS-NG's own definition of its rule
+set; `--rules`, the data cache and the guard need no new path. The notation is
+read as BWS-NG's `core/RuleExpression.py` reads it: `|` any, `&` all, `mode:
+all` every listed component, `optional`, a conflict of N sides as each pair, a
+component never against itself. The rule files' rules are kept as written (a
+finding's id hashes its two sides, and a saved decision names it); a record's
+equal statement of a conflict is dropped and a different one is turned the same
+way round, so the two are one finding. An unknown section, an unreadable record
+and a `direction` that is neither `before` nor `after` are warnings. A
+digit run after a dot (`3183.4.1`) is a choice inside a component, not a
+component. The floor of the workflow is unchanged.
+
+**Consequences.**
+* 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,
+  654 of them optional), 0 unparsed. On the operator's WeiDU.log in
+  `tests/data` findings go from 19 to 28: 6 missing dependencies and 3 order
+  warnings more. The six come from ArtisansKitpack's records
+  (version 4.8); the log installed those components without the prerequisite,
+  so it is most likely an older copy - not verified.
+* `rules_checked` counts expanded rules, not upstream entries.
+* BWS-NG's `implicit_order` of a dependency is still not used by the planner.
+
 ---
 
 ## ADR-0017 — Rewriting the WeiDU logs as an install plan
@@ -975,6 +1007,68 @@ group with fewer components goes). Two options of one WeiDU SUBCOMPONENT group
 (`// Group -> Option` in the log) are detected without any rule set and resolved
 by keeping the last one — what WeiDU itself ends with, since installing the
 second uninstalls the first. On the real install: 3 resolved, 1 tie left.
+
+**Amendment (2026-12-22) — the mods lower-cased by the wizard, on the player's
+word.** mod_installer hands WeiDU lower-cased paths (`eet/eet.tp2`), and the
+install refused a mods folder with an upper-case name on Linux; the only way
+round was GUIDE 10.1's `find ... mv` command. A real test of the AppImage
+built for 4.2.0 found the wizard downloading EET as `EET`, `EET_end`, `EET_gui` and
+the install then refused (`DlcMerger`): EET from the wizard never installed
+on Linux without a terminal.
+- `casing.lowercase_tree(mods_dir)` lower-cases every name below the mods
+  folder, at any depth, the deepest first. Hidden entries are left, at any
+  depth, with all below them: the folder's own (`.staging`, `.backup`, the
+  state file) are this program's, a mod's own (`.git/HEAD`) its tools', and
+  `.git/HEAD` lower-cased broke a mod's checkout (review of #144); the check
+  before the install skips them too. Links are renamed, never followed; two
+  names that would become one (`EET.tp2` and `eet.tp2`) stop it before
+  anything is renamed, both named. A folder its owner cannot write (0555
+  from an unpacker) is made writable by its owner first; a rename that still
+  fails stops it and says how many were made: it can run again, and a
+  second run changes nothing. `api.mods_not_lowercase` (Linux only, []
+  elsewhere) and `api.lowercase_mods` expose it.
+- **Only A-Z is lower-cased.** mod_installer lower-cases the mod's name and
+  tp2 with Rust's Unicode `to_lowercase` (`src/weidu/component.rs`); every
+  other file a tp2 names is opened by WeiDU, by the name the tp2 gives. A
+  tp2 that names `Écran.bmp` would not find `écran.bmp`, so a non-ASCII
+  capital is left, in the check and the rename alike. Not measured with the
+  real WeiDU: WeiDU mod and tp2 names are ASCII in every log this project
+  has read, so the two rules give the same names there.
+- **The install page asks** before the install, on Linux, when a name is not
+  lower-case: the names, and "Lower-case every name in the mods folder
+  now?". No renames without the player's yes (as ADR-0045 asks before it
+  changes the games); a no stops the install and points to GUIDE 10.1. It
+  is not done at extraction by itself: the mods folder is the player's, and
+  a name they gave a folder by hand is theirs too. An option to do it at
+  extraction can follow.
+- **The check before the install looks at every name**, not only the mods
+  folder's own entries: mod_installer lower-cases the whole path, so
+  `ub/SETUP-UB.TP2` failed partway through as `UB` did.
+- **A lower-cased mod is still found by the download**: `DlcMerger` from the
+  log is looked for in `dlcmerger` too, verified there, and not fetched
+  again beside it; a mod that renamed itself (`expect_tp2`) is looked for
+  lower-cased the same way.
+- **A new copy replaces the lower-cased one** (review of #144): `--refresh`,
+  `--force`, `--take-newer` and a file the player supplied all install
+  through `install_from_archive`, which finds the copy on disk under its
+  lower-cased name, moves it to `.backup/` and puts the new one there; it was
+  left beside it, and the next lower-casing refused on the two names. On
+  Linux a copy replaced with every name lower-case is followed by a
+  lower-cased one: the player chose that for this mod, and mod_installer
+  needs it. A copy with an upper-case name is replaced as it comes.
+- **The wizard does the check and the renames off the window's thread**:
+  the check with the plan's reading of the mods, the renames at the start of
+  the install's own thread (three walks of an EET mods folder, review of
+  #107).
+- **The game folders are not checked here.** The check before the install
+  looks only for `chitin.key`; GUIDE 10.1's "the usual WeiDU-on-Linux
+  preparation" (lower-case game files) is not measured or enforced, and is
+  not changed by this amendment. The GOG and Steam Linux releases of the
+  Enhanced Editions ship lower-case file names; a game copied from Windows may
+  not.
+- **The command line** writes scripts that refuse mixed-case mods
+  (`--emit-installer`); it has no lower-casing step, and GUIDE 10.1's command
+  stays the way there.
 
 ---
 

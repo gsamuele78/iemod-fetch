@@ -22,6 +22,10 @@ it. Nothing is published on winget or Flathub: the manifests are written,
 not sent.
 
 ### Added
+- **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in
+  Italian): licence sources, Qt's GTK 3 theme, real game data, code signing,
+  winget and Flathub, the next M8 item and a pre-release test under an hour.
+  Each has options, measured costs and a recommendation; none is decided.
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
   org.freedesktop.Platform 26.08 from Flathub, with the network, a window
@@ -91,6 +95,29 @@ not sent.
   sandbox nothing changes.
 
 ### Fixed
+- **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
+  BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
+  many conflicts and dependencies, into each mod's own `data/mods` record;
+  the tool read only `data/rules`. On that data a new install had 351 rules
+  (3 about order), and an existing one refused the update and kept February's.
+  Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
+  conflicts of several sides), a conflict both mods state reported once: 2,308 rules at commit 473044d, against 851.
+  Expect new findings: the records' rules come from each mod's current tp2
+  and may not match an older copy of the mod.
+- The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
+  are read as kinds (spells and items, party customisation).
+- A community data update the guard refused is examined again by a newer
+  version of the tool, not only once upstream commits again.
+- **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
+  needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
+  `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as
+  the only way on. The install page now names the mods that are not
+  lower-case and, on the player's yes, lower-cases every name in the mods
+  folder (`casing.py`): two names that would become one stop it, both named,
+  before anything is renamed. The check before the install now looks at
+  every name, not only the top folders; a lower-cased mod is found by the
+  next download instead of being fetched again. Found by a real test of the
+  AppImage.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.
