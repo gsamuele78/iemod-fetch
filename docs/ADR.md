@@ -3631,6 +3631,16 @@ threshold is to be set from the longest ones real installs record, with a
 margin. Until then a component that works silently for more than 10 minutes
 (SCS's big components, EET's core on a slow disk) is said, not harmed.
 
+### Amendment (2026-12-22, item 64): what led to a question asked in a loop
+
+Bardic Wonders 1008 and Warlock 0 print the question (`Make Garrick a
+Troubadour? [1] Yes [2] No`) before a `WHILE`, and only `Please select 1 or 2
+and press Enter.` at the READLN. The reading kept the second alone, so the
+questionnaire asked the player to answer without saying what. `readln.Prompt`
+now carries `context`: what was printed before the loop, since the last
+question or block end. It is shown, never matched, and not part of the key,
+so stored answers and the recognition of a question are unchanged.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -5031,3 +5041,49 @@ Measured from the code, before writing it:
 - **Not done:** a Flathub manifest building from the release zip by URL
   (its zip source would be unpacked by flatpak-builder, whose handling of
   the zip's links is not measured), Flatpak for arm64.
+
+---
+
+## ADR-0065 — A release with nothing to install, whose tag lacks the mod, falls back to the default branch
+
+**Status:** accepted
+**Date:** 2026-12-22
+
+### Context
+
+A release with no archive asset is taken as a source snapshot of its tag
+(a repository with no release at all already gets its default branch, warned).
+Two mods of the supplied log then had no tp2 (GUI-AUDIT item 60). Measured
+on 2026-12-22 with a temporary step in the download-sources workflow and
+`git ls-tree`:
+
+- Spellhold-Studios/Improved-Asylum: release v1.0.1 has one asset, an NSIS
+  installer (`ImpAsylumV101.exe`, 5,388,373 bytes, 213 files with
+  `impasylum/setup-impasylum.tp2`). `.exe` is ignored unless `--allow-exe`.
+  Tags v1.0.0 and v1.0.1 point at the "Initial commit", which holds a README;
+  the mod is on the default branch.
+- Otherwisely/BG2-Romance-Expanded: releases v1.0.0 to v1.0.7 have no asset.
+  Only tag v1.0.1 holds the mod; the author deleted its folder from the
+  default branch on 2024-02-13. In v1.0.1 component #2 is "Unlock Other
+  Romances", in the supplied log #2 is "Phaere Expanded": that tag is not the
+  copy the log was made with.
+
+### Decision
+
+When a release has nothing to install, its tag's snapshot holds no tp2 of the
+mod and the entry pins nothing (`sha256`, `release_tag`, `asset`), try the
+same repository's default branch once, with the same tp2 check, and warn that
+it is what is committed today. No other repository, no older tag, no search
+(ADR-0006).
+
+### Consequences
+
+- Improved-Asylum installs without `--allow-exe`.
+- Romance_Expanded still fails; the message names the release, the tag and the
+  branch. The player supplies the file (ADR-0052). Not pinned to v1.0.1.
+- The branch is unreleased content, as for a repository with no releases.
+  A dry run plans the tag's snapshot: the fallback is only known after the
+  download.
+- Alternative not taken: unpacking the NSIS installer by default. It would
+  need 7-Zip for every such mod and weakens the `.exe` default.
+

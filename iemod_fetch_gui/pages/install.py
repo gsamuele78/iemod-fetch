@@ -854,7 +854,11 @@ class _Questionnaire(QDialog):
                 edit.setAccessibleName(question["text"])
                 hint = (" (asked until the answer is valid)" if question["repeats"] else
                         " (asked only in some cases)" if question["conditional"] else "")
-                form.addRow(_plain(question["text"] + hint), edit)
+                # what led to a question asked in a loop, which may be all
+                # that says what 1 and 2 mean (item 64)
+                said = question.get("context") or ""
+                label = f"{said}\n{question['text']}" if said else question["text"]
+                form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))
         inner = QWidget()
         inner.setLayout(form)

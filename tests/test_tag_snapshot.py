@@ -1,0 +1,90 @@
+"""
+A release with nothing to install and a tag that predates the mod (GUI-AUDIT M7
+item 60). Measured on 2026-12-22: Spellhold-Studios/Improved-Asylum's only
+release asset is an NSIS `.exe` (ignored without --allow-exe), and its tag
+v1.0.1 is the "Initial commit", a README; the mod is on the default branch.
+Otherwisely/BG2-Romance-Expanded's releases have no asset at all, and neither
+the latest tag nor the default branch holds the mod (the folder was deleted).
+"""
+import io
+import json
+import zipfile
+
+from iemod_fetch.errors import NetworkError
+from test_discovery_end_to_end import DiscoveryStub, make, run, zip_bytes
+
+REPO = "Spellhold-Studios/Improved-Asylum"
+TAG_ZIP = f"https://api.github.com/repos/{REPO}/zipball/v1.0.1"
+BRANCH_ZIP = f"https://api.github.com/repos/{REPO}/zipball/master"
+EXE = f"https://github.com/{REPO}/releases/download/v1.0.1/ImpAsylumV101.exe"
+WEIDU = "~impasylum\\SETUP-IMPASYLUM.TP2~ #0 #0 // Improved Asylum Mod\n"
+ARGS = ["-w", "WeiDU.log", "-t", "Mods", "--no-discovery", "--json-report", "r.json"]
+
+
+def readme_only():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("x-1234/README.md", "not yet")
+    return buf.getvalue()
+
+
+class Stub(DiscoveryStub):
+    """GitHub as measured: a release with only an .exe, and a default branch."""
+
+    def get_json(self, url):
+        self.calls.append(url)
+        if url.endswith(f"/repos/{REPO}/releases/latest"):
+            return {"tag_name": "v1.0.1", "zipball_url": TAG_ZIP, "assets": [
+                {"name": "ImpAsylumV101.exe", "browser_download_url": EXE}]}
+        if url.endswith(f"/repos/{REPO}"):
+            return {"default_branch": "master"}
+        raise NetworkError(f"404 {url}")
+
+
+def setup(tmp_path, monkeypatch, blobs, **pin):
+    stub = Stub(owners={}, releases={}, blobs=blobs)
+    make(tmp_path, monkeypatch, stub, WEIDU,
+         {"mods": [{"name": "Improved Asylum", "tp2": "impasylum", "github": REPO, **pin}]})
+    return stub
+
+
+def records(tmp_path):
+    return json.loads((tmp_path / "r.json").read_text())
+
+
+def test_a_tag_without_the_mod_falls_back_to_the_default_branch(tmp_path, monkeypatch):
+    stub = setup(tmp_path, monkeypatch,
+                 {TAG_ZIP: readme_only(), BRANCH_ZIP: zip_bytes("impasylum")})
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert (tmp_path / "Mods" / "impasylum" / "impasylum.tp2").exists()
+    assert stub.downloaded == [TAG_ZIP, BRANCH_ZIP]
+    assert any("default branch 'master'" in w for w in records(tmp_path)["warnings"])
+
+
+def test_a_mod_on_no_branch_says_what_was_tried(tmp_path, monkeypatch):
+    stub = setup(tmp_path, monkeypatch,
+                 {TAG_ZIP: readme_only(), BRANCH_ZIP: readme_only()})
+
+    code, out = run(ARGS)
+
+    assert code == 1
+    assert stub.downloaded == [TAG_ZIP, BRANCH_ZIP]
+    assert not (tmp_path / "Mods" / "impasylum").exists()
+    detail = records(tmp_path)["records"][0]["detail"]
+    assert "default branch 'master'" in detail and "release v1.0.1" in detail
+
+
+def test_a_pinned_entry_is_not_moved_to_a_branch(tmp_path, monkeypatch):
+    for pin in ({"release_tag": "v1.0.1"}, {"sha256": "0" * 64}):
+        stub = setup(tmp_path, monkeypatch, {TAG_ZIP: readme_only()}, **pin)
+        stub.get_json = lambda url, s=stub: (
+            {"tag_name": "v1.0.1", "zipball_url": TAG_ZIP, "assets": []}
+            if "releases" in url else {"default_branch": "master"})
+
+        code, out = run(ARGS)
+
+        assert code == 1, out
+        assert BRANCH_ZIP not in stub.downloaded

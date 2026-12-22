@@ -814,7 +814,9 @@ there, and `--resolve-conflicts` moves it there if your log has it after the cor
 | each mod | a release tag + sha256 via `--emit-pinned-manifest` | "latest" changes under you; a pin refuses anything that changed |
 
 A mod with no releases: fetch it once, then pin the archive's sha256 the same
-way. Never install from a branch head you did not pin.
+way. Never install from a branch head you did not pin. The tool takes a
+repository's default branch, and says so, when it has no release, or when a
+release has no package and its tag's source lacks the mod (ADR-0065).
 
 ### 10.6 What is and is not guaranteed
 

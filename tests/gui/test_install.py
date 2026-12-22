@@ -746,3 +746,19 @@ def test_outside_a_sandbox_the_confirmation_is_not_passed(qtbot, world):
     run_to_end(qtbot, page)
     assert "Make sure the game is closed" not in page.confirmed[0][1]
     assert passed == [False] and page.outcome.ok
+
+
+def test_the_questionnaire_says_what_a_loops_question_asks(qtbot):
+    """`Please select 1 or 2` alone cannot be answered (item 64)."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    from PySide6.QtWidgets import QLabel, QWidget
+    components = [{"tp2": "a.tp2", "number": 0, "questions": [
+        {"key": "Please select 1 or 2", "text": "Please select 1 or 2",
+         "context": "Make Somebody a Troubadour?\n[1] Yes\n[2] No", "beforehand": True,
+         "repeats": True, "conditional": True}]}]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _Questionnaire(parent, components, {})
+    shown = [label.text() for label in dialog.findChildren(QLabel)]
+    assert any("Make Somebody a Troubadour?" in t and "[2] No" in t
+               and "Please select 1 or 2" in t for t in shown)

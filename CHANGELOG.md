@@ -78,6 +78,15 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **A release with nothing to install, on a tag that predates the mod**
+  (GUI-AUDIT item 60, ADR-0065): Improved-Asylum's only asset is a Windows
+  installer and its tag holds a README; the same repository's default branch
+  is now tried, with the tp2 check and a warning, never for a pinned entry.
+  Romance_Expanded still fails, its files being gone from the repository; the
+  message says what was tried.
+- **A loop's question that did not say what it asks** (GUI-AUDIT item 64):
+  the questionnaire showed only "Please select 1 or 2"; it now shows what the
+  mod printed before the loop.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.

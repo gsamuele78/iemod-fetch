@@ -422,7 +422,8 @@ steps that are each yours.
    over it. Before that, the questions the mods will ask are put to you in one
    window (ADR-0049): those whose place in the order is sure - not under a
    condition, not printed from a variable, none after a question asked until
-   valid, and none after a component of the same mod that may still ask -
+   valid, and none after a component of the same mod that may still ask (a
+   question a mod repeats in a loop is shown with what it printed before) -
    and, during the install, every other question whose text is known: it is
    recognised when mod_installer shows it and answered by question.
    mod_installer itself only shows a question holding one of its choice

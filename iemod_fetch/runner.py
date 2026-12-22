@@ -260,6 +260,7 @@ class Runner:
             refused = [candidate.url]
             other = []                  # refusals for another reason than "not this mod"
             skip = {candidate.url}      # what was refused, and each source used
+            branch_tried = ""           # said when the branch had nothing either
             while True:
                 try:
                     result, outcome = self._attempt(source, folder, candidate, expect_tp2)
@@ -276,13 +277,35 @@ class Runner:
                         raise Cancelled("cancelled") from exc
                     if not isinstance(exc, NotThisMod):
                         other.append(f"{candidate.url}: {exc}")
-                    alternate = self._catalogue_alternate(source, folder, entry, skip)
+                    # A release with nothing to install, whose tag's source
+                    # does not hold the mod either: the tag may predate the
+                    # files (Improved-Asylum, GUI-AUDIT M7 item 60). The same
+                    # repository's default branch, once, never for a pin.
+                    alternate = None
+                    if (isinstance(exc, NotThisMod) and candidate.tag_of
+                            and not _pinned(source)):
+                        found = self.github.branch_snapshot(candidate.tag_of, source)
+                        if found:
+                            alternate, branch = found
+                            branch_tried = (
+                                f"; release {candidate.version or '?'} of "
+                                f"{candidate.tag_of} publishes no installable package, "
+                                f"and neither its tag's source nor the default branch "
+                                f"'{branch}' holds this mod")
+                            resolution.warnings.append(
+                                f"{folder}: release {candidate.version or '?'} of "
+                                f"{candidate.tag_of} has no package and its tag's source "
+                                f"does not hold the mod; trying the default branch "
+                                f"'{branch}', which is whatever is committed today")
+                    if alternate is None:
+                        alternate = self._catalogue_alternate(source, folder, entry, skip)
                     if alternate is None:
                         if len(refused) > 1:
                             raise VerificationFailed(
                                 f"none of the {len(refused)} sources tried contained this "
                                 f"mod: {', '.join(refused)}"
-                                + "".join(f"; {why}" for why in other)) from exc
+                                + "".join(f"; {why}" for why in other)
+                                + branch_tried) from exc
                         raise
                     candidate = alternate
                     refused.append(candidate.url)
@@ -313,7 +336,8 @@ class Runner:
             if len(refused) > 1:
                 resolution.warnings.append(
                     f"{folder}: {', '.join(refused[:-1])} did not contain this mod; "
-                    f"installed from {entry.origin} instead ({candidate.url})"
+                    f"installed from {entry.origin if entry else 'another source'} "
+                    f"instead ({candidate.url})"
                     + "".join(f"; {why}" for why in other))
         except Cancelled as exc:
             return Record(folder, Status.CANCELLED, "stopped during the download",

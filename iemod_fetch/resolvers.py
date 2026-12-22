@@ -90,6 +90,9 @@ class Candidate:
     version: str | None = None
     sha256: str | None = None
     offsite: bool = False
+    # the repository whose release tag this source snapshot is, when the
+    # release had nothing to install (GUI-AUDIT M7 item 60)
+    tag_of: str | None = None
 
 
 @dataclass
@@ -170,7 +173,7 @@ class GitHubResolver:
             if data.get(key):
                 res.candidate = Candidate(
                     url=data[key], filename=f"{repo.replace('/', '-')}-{version or 'src'}.zip",
-                    origin=origin, version=version, sha256=source.sha256)
+                    origin=origin, version=version, sha256=source.sha256, tag_of=repo)
                 res.warnings.append(
                     f"{source.key}: release {version or '?'} publishes no archive asset; "
                     f"falling back to a source snapshot, which for many mods is NOT a "
@@ -179,9 +182,9 @@ class GitHubResolver:
         res.reason = res.reason or f"release {version or '?'} of {repo} has no usable asset"
         return res
 
-    def _default_branch_snapshot(self, repo: str,
-                                source: ModSource) -> Resolution | None:
-        """Archive of the repository's default branch, for repos with no releases."""
+    def branch_snapshot(self, repo: str, source: ModSource) -> tuple[Candidate, str] | None:
+        """(a snapshot of `repo`'s default branch, the branch), None if GitHub
+        does not say which it is."""
         try:
             meta = self.client.get_json(f"https://api.github.com/repos/{repo}")
         except ModFetchError:
@@ -190,9 +193,18 @@ class GitHubResolver:
         if not branch:
             return None
         url = f"https://api.github.com/repos/{repo}/zipball/{urllib.parse.quote(branch)}"
-        res = Resolution(candidate=Candidate(
-            url=url, filename=f"{repo.replace('/', '-')}-{branch}.zip",
-            origin="source-snapshot", version=branch, sha256=source.sha256))
+        return Candidate(url=url, filename=f"{repo.replace('/', '-')}-{branch}.zip",
+                         origin="source-snapshot", version=branch,
+                         sha256=source.sha256), branch
+
+    def _default_branch_snapshot(self, repo: str,
+                                source: ModSource) -> Resolution | None:
+        """Archive of the repository's default branch, for repos with no releases."""
+        found = self.branch_snapshot(repo, source)
+        if not found:
+            return None
+        candidate, branch = found
+        res = Resolution(candidate=candidate)
         res.warnings.append(
             f"{source.key}: {repo} publishes no releases; using a snapshot of its "
             f"'{branch}' branch. That is whatever is committed today, so pin it with "

@@ -966,8 +966,8 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
     log installs it in), and the answers the log records (`// @wlb-inputs:`).
 
     Returns {"components": [{"log", "tp2", "number", "language", "questions":
-    [{"key", "text", "raw", "known", "conditional", "repeats", "via", "file",
-    "line"}], "recorded": [answers], "status", "unread": [...]}],
+    [{"key", "text", "raw", "context", "known", "conditional", "repeats", "via",
+    "file", "line"}], "recorded": [answers], "status", "unread": [...]}],
     "unattended": bool, "counts": {status: n}}. A status is:
       "unknown"     the mod is not in the mods folder, a question's text is set
                     elsewhere, or reading the component could not follow a path
@@ -1015,6 +1015,7 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             components.append({
                 "log": name, "tp2": tp2, "number": number, "language": lang,
                 "questions": [{"key": q.key, "text": q.text, "raw": q.raw, "known": q.keyed,
+                               "context": q.context,
                                "conditional": q.conditional, "repeats": q.repeats,
                                "via": q.via, "file": q.file, "line": q.line,
                                "beforehand": i < ahead} for i, q in enumerate(asked)],
