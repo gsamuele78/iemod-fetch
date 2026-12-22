@@ -20,3 +20,15 @@ def test_check_opens_the_window_and_says_ok(tmp_path):
                           env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip().splitlines()[-1] == "ok"
+
+
+def test_check_https_opens_no_window_and_touches_no_project(monkeypatch, capsys):
+    from iemod_fetch import api
+    from iemod_fetch_gui import app
+    monkeypatch.setattr(app, "default_project", lambda: pytest.fail("no project is needed"))
+    monkeypatch.setattr(api, "check_https", lambda: None)
+    assert app.main(["--check-https"]) == 0
+    assert capsys.readouterr().out == "https ok\n"
+    monkeypatch.setattr(api, "check_https", lambda: "no certificates")
+    assert app.main(["--check-https"]) == 1
+    assert capsys.readouterr().out == "no certificates\n"

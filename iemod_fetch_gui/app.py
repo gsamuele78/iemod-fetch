@@ -38,7 +38,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--check", action="store_true",
                         help="open the window and close it at once: proves a build "
                              "starts, Qt included (exit 0, prints 'ok')")
+    parser.add_argument("--check-https", action="store_true",
+                        help="make one verified https request, with no window: says whether "
+                             "this system's certificates are found (exit 0, prints 'https ok')")
     args = parser.parse_args(argv)
+    if args.check_https:
+        return args                              # no project is touched
     if args.project is None:
         args.project = default_project()
     return args
@@ -46,6 +51,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.check_https:                         # before Qt: it needs no library of its
+        problem = api.check_https()
+        sys.stdout.write(f"{problem or 'https ok'}\n")
+        return 1 if problem else 0
     from PySide6.QtWidgets import QApplication
 
     from .pages.mods import wait_for_loaders

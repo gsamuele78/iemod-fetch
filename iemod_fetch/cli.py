@@ -21,6 +21,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="exit codes: 0 success, 1 failures or unresolved mods, 2 bad configuration")
     parser.add_argument("--version", action="version", version=f"iemod-fetch {__version__}")
+    parser.add_argument("--check-https", action="store_true",
+                        help="make one verified https request and stop: says whether this "
+                             "system's certificates are found (exit 0, prints 'https ok')")
     parser.add_argument("--config", metavar="PATH",
                         help="INI file of defaults (default: iemod-fetch.ini in the "
                              "working directory, the target directory, %%APPDATA%% or "
@@ -302,6 +305,10 @@ def main(argv=None, stream=sys.stdout) -> int:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
+    if args.check_https:
+        problem = api.check_https()
+        print(problem or "https ok", file=stream)
+        return 1 if problem else 0
     try:
         return api.run(api.Settings.from_namespace(args), stream, config).exit_code
     except ConfigError as exc:

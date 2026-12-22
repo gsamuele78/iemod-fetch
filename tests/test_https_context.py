@@ -6,6 +6,8 @@ the wizard froze its window. Built once, shared by every HttpClient, and
 built by the wizard before its window is drawn.
 """
 import ssl
+import sys
+import urllib.error
 import urllib.request
 
 import pytest
@@ -82,3 +84,115 @@ def test_a_failed_early_build_does_not_stop_the_wizard(monkeypatch):
     assert net._HTTPS_CONTEXT is None
     with pytest.raises(FileNotFoundError):
         net.HttpClient()
+
+
+# ---------------------------------------- a bundle on another distribution
+# A self-signed CA made for this test (openssl req -x509 -newkey ec ...), key discarded.
+CA = """-----BEGIN CERTIFICATE-----
+MIIBkjCCATmgAwIBAgIULlGm6Q0DHJY59MXik7jS3+3clccwCgYIKoZIzj0EAwIw
+HjEcMBoGA1UEAwwTaWVtb2QtZmV0Y2ggdGVzdCBDQTAgFw0yNjEyMjIxODU5MTJa
+GA8yMTI2MTEyODE4NTkxMlowHjEcMBoGA1UEAwwTaWVtb2QtZmV0Y2ggdGVzdCBD
+QTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJZeoBgiU8yH9i8C2L3etukWBw6L
+pRYedIwfBmkVzF+LGPbM2nw6EzHBhwVxFnOsg36YdY4cc+QsD6GAGThiwMOjUzBR
+MB0GA1UdDgQWBBQOob3ZWqsb8m6fB24D6RW5T6xm3DAfBgNVHSMEGDAWgBQOob3Z
+Wqsb8m6fB24D6RW5T6xm3DAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0cA
+MEQCIB8tkxYIqcPpBKNYdX1Aw3HvhhlUdYshv+nUoDawknENAiB5uSI4WKl9Cjdh
+oC/XhQbLlh1OjL4GMq1u9PeAkEZxUA==
+-----END CERTIFICATE-----
+"""
+
+
+@pytest.fixture
+def elsewhere(monkeypatch, tmp_path):
+    """OpenSSL's own folder is not on this system: Ubuntu's, on Fedora."""
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    nowhere = ssl.DefaultVerifyPaths(None, None, "SSL_CERT_FILE", "/usr/lib/ssl/cert.pem",
+                                     "SSL_CERT_DIR", "/usr/lib/ssl/certs")
+    monkeypatch.setattr(net.ssl, "get_default_verify_paths", lambda: nowhere)
+    bundle = tmp_path / "ca-bundle.pem"
+    bundle.write_text(CA)
+    monkeypatch.setattr(net, "CA_BUNDLES", (str(tmp_path / "absent.crt"), str(bundle)))
+    monkeypatch.setattr(net, "CA_FOLDER", str(tmp_path / "no-folder"))
+    return bundle
+
+
+def _trusted(context):
+    return [dict(x[0] for x in cert["subject"])["commonName"] for cert in context.get_ca_certs()]
+
+
+def test_the_distributions_certificates_are_found_where_openssl_does_not_look(elsewhere):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    net._system_cas(context)
+    assert _trusted(context) == ["iemod-fetch test CA"]
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+
+
+@pytest.mark.parametrize("name", ["SSL_CERT_FILE", "SSL_CERT_DIR"])
+def test_the_users_own_certificates_are_not_added_to(elsewhere, monkeypatch, name):
+    monkeypatch.setenv(name, "/the/users/own")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    net._system_cas(context)
+    assert _trusted(context) == []
+
+
+def test_openssls_own_place_is_enough(elsewhere, monkeypatch):
+    found = ssl.DefaultVerifyPaths(None, "/usr/lib/ssl/certs", "", "", "", "")
+    monkeypatch.setattr(net.ssl, "get_default_verify_paths", lambda: found)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    net._system_cas(context)
+    assert _trusted(context) == []
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux's certificates")
+def test_the_shared_context_takes_them(fresh, elsewhere, monkeypatch):
+    monkeypatch.setattr(net.ssl, "_create_default_https_context",
+                        lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    assert _trusted(net.https_context()) == ["iemod-fetch test CA"]
+
+
+def test_a_bundle_with_no_certificate_in_it_is_passed_over(elsewhere, monkeypatch, tmp_path):
+    empty = tmp_path / "empty.crt"
+    empty.write_text("")
+    monkeypatch.setattr(net, "CA_BUNDLES", (str(empty), str(elsewhere)))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    assert net._system_cas(context) and _trusted(context) == ["iemod-fetch test CA"]
+
+
+def test_a_system_with_no_certificates_says_what_to_do(fresh, elsewhere, monkeypatch):
+    """Not a bare CERTIFICATE_VERIFY_FAILED; and verification stays on."""
+    monkeypatch.setattr(net, "CA_BUNDLES", ())
+    monkeypatch.setattr(net.sys, "platform", "linux")
+    client = net.HttpClient(retries=1)
+    assert net.https_context().verify_mode == ssl.CERT_REQUIRED
+
+    def refused():
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+    with pytest.raises(net.NetworkError, match="SSL_CERT_FILE"):
+        client._with_retries("https://example.org/", refused)
+
+    def unreachable():
+        raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+    with pytest.raises(net.NetworkError) as other:       # another fault: not said
+        client._with_retries("https://example.org/", unreachable)
+    assert "SSL_CERT_FILE" not in str(other.value)
+
+
+def test_check_https_answers_for_the_command_line_and_the_wizard(monkeypatch):
+    import io
+
+    from iemod_fetch import cli
+
+    def said():
+        out = io.StringIO()
+        return cli.main(["--check-https"], stream=out), out.getvalue().strip()
+    asked = []
+    monkeypatch.setattr(net.HttpClient, "read_bytes",
+                        lambda self, url, limit=None: asked.append(url) or b"")
+    assert said() == (0, "https ok") and asked[0].startswith("https://")
+
+    def refused(self, url, limit=None):
+        raise net.NetworkError(f"{url}: not verified")
+    monkeypatch.setattr(net.HttpClient, "read_bytes", refused)
+    code, text = said()
+    assert code == 1 and "not verified" in text

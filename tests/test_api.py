@@ -30,7 +30,7 @@ def test_settings_and_the_command_line_agree_on_names_and_defaults():
     parser = build_parser()
     defaults = api.Settings()
     for action in parser._actions:
-        if action.dest in ("help", "version", "config"):
+        if action.dest in ("help", "version", "config", "check_https"):
             continue
         assert hasattr(defaults, action.dest), f"--{action.dest} has no Settings field"
         expected = [] if action.default is None and isinstance(

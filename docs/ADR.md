@@ -2311,6 +2311,43 @@ or PySide6. Three constraints shaped it.
   (`tests/gui/test_check.py`); the bundle helpers are tested without
   PyInstaller (`tests/test_gui_bundle.py`).
 
+**Amendment (2026-12-22) - a bundle finds the distribution's CA certificates.**
+
+*Context.* Driving the packages in CI (#145, run 51137240383) showed that every
+https download failed with `CERTIFICATE_VERIFY_FAILED` on Fedora 45 and Arch
+(AppImage) and in the Flatpak. PyInstaller carries the build system's OpenSSL,
+and Ubuntu's looks for certificates in `/usr/lib/ssl`, which those systems do
+not have. The published 4.1.0 command-line zip does the same on Fedora, Arch
+and openSUSE. `--check`, `--version` and `--help` open no connection, so no
+release check saw it.
+
+*Decision.*
+1. `net.https_context`, the one context every connection of the tool uses
+   (`HttpClient._opener` is its only opener), loads the distribution's own
+   certificates when OpenSSL's folder is not there. In order:
+   `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu, Arch, Fedora 45),
+   `/etc/ssl/ca-bundle.pem` (openSUSE), `/etc/ssl/cert.pem`,
+   `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`,
+   `/etc/pki/tls/certs/ca-bundle.crt` (gone from Fedora 45: older ones and
+   RHEL), then the folder `/etc/ssl/certs`.
+2. SSL_CERT_FILE and SSL_CERT_DIR come first: the user's word is not added to.
+3. Verification is never turned off. With no certificate at all, the error says
+   so and names SSL_CERT_FILE.
+4. `--check-https`, on the command line and the wizard, makes one verified
+   request. The release makes it from both Linux bundles in Debian trixie,
+   Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
+   (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox.
+
+*Weighed.* certifi, a copy of Mozilla's certificates in the bundle: a new
+dependency, stale between releases, and blind to a certificate the user's
+organisation added. truststore: on Linux it makes this same search of known
+paths, for one more dependency.
+
+*Consequences.* Each distribution's certificates and its updates are used. A
+distribution with another path needs SSL_CERT_FILE, or a line here. On 4.1.0,
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+`/etc/ssl/ca-bundle.pem`) works round it: tried on all three.
+
 ## ADR-0041 — A mod's install place by its kind: measured, and only where the sources agree
 
 **Status**: accepted
@@ -4639,6 +4676,33 @@ Measured while building one, 2026-11-16:
 - **Next, in separate PRs:** a Windows per-user installer (Inno Setup),
   winget, then Flatpak. Signing (SignPath Foundation) is the owner's
   application to make.
+
+**Amendment (2026-12-22) - the window's libraries, checked; Wayland's two too.**
+
+*Context.* The first real windows (#145) did not open: on Debian trixie with
+only the excludelist's libraries, `Could not load the Qt platform plugin "xcb"`
+for want of libxcb-shape; on Wayland without XWayland, the same for `wayland`
+for want of libwayland-cursor. Qt then aborts (exit 134). A desktop usually has
+all three through its own programs, which is why nobody had met it.
+- libxcb-shape0 was not in the release's apt list.
+- libwayland-cursor and -egl were on the runner: PyInstaller leaves out every
+  libwayland by name (`depend/dylib.py`), to keep them with the system's
+  libwayland-client and GL driver.
+- AppImage's excludelist names libwayland-client only.
+
+*Decision.*
+1. The release installs libxcb-shape0; `gui_bundle.py` adds libwayland-cursor
+   and libwayland-egl by name, with their copyright files (libwayland is
+   MIT-style, "X11" in Debian's words). libwayland-client stays the system's.
+2. `packaging/appimage_libs.py` stops the build when a program in the AppImage
+   names a library that is neither in it nor in the excludelist, vendored at
+   commit c6b215f.
+
+*Consequences.* About 50 KB more. The two come from Ubuntu 24.04 (1.22) and
+call the system's libwayland-client; #145 opens the window on Wayland alone on
+each distribution of its matrix, and is what says so if a newer one breaks.
+When Wayland's plugin cannot load, Qt already falls back to xcb by itself; only
+where neither can does it abort.
 
 ## ADR-0061 — On Windows the wizard is also a per-user installer, built with Inno Setup
 

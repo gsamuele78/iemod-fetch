@@ -40,7 +40,7 @@ from . import datasync
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
-from .errors import ConfigError
+from .errors import ConfigError, ModFetchError
 from .freshness import parse_release_cache
 from . import gamedir
 from . import mi_parser
@@ -273,6 +273,20 @@ def prepare_https() -> None:
     """
     with contextlib.suppress(Exception):
         https_context()
+
+
+def check_https(url: str = "https://github.com/robots.txt") -> str | None:
+    """
+    One verified https request, as every download makes: None when it is
+    answered, else what went wrong. A release's bundles are held to it on each
+    distribution (ADR-0040, amendment): starting proves nothing of a program
+    that carries the OpenSSL of the system it was built on.
+    """
+    try:
+        HttpClient(retries=2).read_bytes(url, limit=1024 * 1024)
+    except (ModFetchError, OSError) as exc:
+        return str(exc)
+    return None
 
 
 def update_data(settings: Settings | None = None, force: bool = False,
