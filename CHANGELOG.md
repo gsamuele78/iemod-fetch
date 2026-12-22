@@ -9,6 +9,16 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
+  amendment). With the game's folder alone given to the Flatpak, as its first
+  page suggested, the backup was made in the sandbox's memory and vanished when
+  it closed, the game already changed; with the folder chosen in the file
+  dialog it was refused and nothing could be installed. Backups now go in the
+  app's own data (`~/.var/app/<id>/data/backups`), which the page names, with
+  a warning that `flatpak uninstall --delete-data` deletes them.
+- **A backup that would not last, or has no room, is refused before it starts**,
+  on every Linux: kept in memory while the game is on a disk, or larger than
+  the space free where it goes.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;

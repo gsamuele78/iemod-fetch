@@ -2652,6 +2652,50 @@ unread, for the player to prune with it.
 - The wizard's Backup phase (item 21's page) uses `api.backup_game`,
   `api.plan_restore` and `api.restore_backup`; that page is the next step.
 
+**Amendment (2026-12-22) - a backup must outlive the program; in a Flatpak it
+goes in the app's data.**
+
+*Context.* Measured with the real Flatpak on org.freedesktop.Platform 26.08
+(flatpak 1.14.6, xdg-desktop-portal 1.18.4), driven through a mock EET install
+(#145), with backups beside the game as everywhere else:
+
+| What the Flatpak was given | Backup | Install |
+|---|---|---|
+| `flatpak override` of the folder that holds the games | on the disk | done |
+| `flatpak override` of each game's folder alone - the command the first page gave | "Backed up", in the sandbox's memory (tmpfs): **gone when the Flatpak closed** | done: the game changed, no way back |
+| each game's folder, through the file dialog's portal | refused: `Operation not permitted` | blocked: a backup is required |
+| the folder that holds them, through the portal | on the disk | done |
+
+With a real game the second row would also put gigabytes in memory.
+
+*Decision.*
+1. In a Flatpak `api.backups_dir` is `$XDG_DATA_HOME/backups/<game folder>`,
+   `~/.var/app/<id>/data/backups/...`: on the disk and writable in every row. The
+   backup step names the folder and says that
+   `flatpak uninstall --delete-data` deletes the backups too.
+2. **Everywhere on Linux, `backup.create` refuses a backup kept in memory**
+   (tmpfs, ramfs, by `/proc/self/mountinfo`) of a game that is not, and one on a
+   place that file does not describe. It fails before a byte is written, and
+   nothing installs without a backup. A game itself in memory may keep its
+   backup there: both go together.
+3. It also refuses a backup there is no room for, before starting: in a Flatpak
+   the disk is now the home's, not the game's.
+4. `gamedir.portal_note` gives the override of the folder that **holds** the
+   game, and why.
+
+*Weighed:* only changing the note (a player who gives the game's folder alone
+still loses the backup); a backups folder chosen by the player (new interface,
+and the same mistake is possible). Reading a file back after fsync proves
+nothing: a tmpfs gives it back too.
+
+*Consequences.* With all of it, the four rows end with the install done and the
+backup on the disk after the Flatpak is closed. The home's disk needs the room.
+Deleting the app with its data deletes the backups. Giving the folder that
+holds the games shows the sandbox everything in it, a whole Steam library if
+that is where they are. A backup made beside a game by the Flatpak before this
+is not looked for. macOS and Windows have no such check: no sandbox is shipped
+there.
+
 ## ADR-0043 — One Python version, chosen like a distribution's kernel, and the libraries that earn their place
 
 **Status**: accepted (the owner's decision, 2026-10-23); carried out in 4.0.0
@@ -5131,3 +5175,12 @@ Measured from the code, before writing it:
 - **Not done:** a Flathub manifest building from the release zip by URL
   (its zip source would be unpacked by flatpak-builder, whose handling of
   the zip's links is not measured), Flatpak for arm64.
+
+**Amendment (2026-12-22) - the portal, measured.** In the sandbox (flatpak
+1.14.6, xdg-desktop-portal 1.18.4) the first page's *Browse* opens the desktop's
+own dialog through the portal, and an install through the portal's mount works:
+mock EET, 13 components, the real mod_installer and WeiDU. `getcwd()` answers
+there (`/run/flatpak/doc/...`): xdg-desktop-portal #1812 is met outside the
+sandbox, on `/run/user/<uid>/doc`, not in it. What did stop or endanger an
+install was the backup (ADR-0042, amendment). Real games, thousands of files
+and the time they take stay the real test's to measure.
