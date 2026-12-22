@@ -34,6 +34,10 @@ Python API, which is internal.
   AppImage.
 
 ### Added
+- **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in
+  Italian): licence sources, Qt's GTK 3 theme, real game data, code signing,
+  winget and Flathub, the next M8 item and a pre-release test under an hour.
+  Each has options, measured costs and a recommendation; none is decided.
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
   org.freedesktop.Platform 26.08 from Flathub, with the network, a window

@@ -1022,3 +1022,5 @@ tool guess is rejected, however convenient it is.
 
 [`docs/INDEX.md`](docs/INDEX.md) — guide, architecture, testing strategy,
 security model, decision records, audit, roadmap, release process.
+[`docs/DECISIONI-APERTE.md`](docs/DECISIONI-APERTE.md) (in Italian) - the decisions
+still open, with options and measured costs.
