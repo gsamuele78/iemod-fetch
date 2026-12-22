@@ -53,7 +53,7 @@ def test_the_real_mod_installer_asks_and_gets_the_recorded_answers(tmp_path):
         "// The top of the file is the 'oldest' mod\n"
         "// ~TP2_File~ #language_number #component_number // [Subcomponent Name -> ] "
         "Component Name [ : Version]\n"
-        "~ASKER/ASKER.TP2~ #0 #0 // Asks two things: 1 // @wlb-inputs: hello,world\n")
+        "~asker/asker.tp2~ #0 #0 // Asks two things: 1 // @wlb-inputs: hello,world\n")
     lines, asked = [], []
     install = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: asked.append(q) or None,
@@ -110,7 +110,7 @@ def test_a_folder_answered_through_mod_installer_reaches_weidu(tmp_path, name):
     plan.mkdir()
     (plan / "WeiDU.log").write_text(
         "// Log of Currently Installed WeiDU Mods\n"
-        f"~ASKPATH/ASKPATH.TP2~ #0 #0 // Asks a folder: 1 // @wlb-inputs: {folder}\n",
+        f"~askpath/askpath.tp2~ #0 #0 // Asks a folder: 1 // @wlb-inputs: {folder}\n",
         encoding="utf-8")
     lines = []
     install = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
@@ -121,6 +121,52 @@ def test_a_folder_answered_through_mod_installer_reaches_weidu(tmp_path, name):
     assert outcome.ok, transcript
     assert [a.source for a in outcome.answered] == ["recorded"], transcript
     assert (game / "askpath-result.txt").read_text().split() == ["found"], transcript
+
+
+LOWER = """BACKUP ~{mod}/backup~
+AUTHOR ~iemod-fetch test~
+VERSION ~1~
+
+BEGIN ~Only one~
+COPY ~{mod}/f.txt~ ~override/{mod}.txt~
+"""
+
+
+def test_mods_whose_tp2_is_not_in_capitals_install_to_the_last(tmp_path):
+    """
+    Found by driving the installed wizard on Windows (ADR-0045, amendment):
+    WeiDU.log names each tp2 in capitals, the plan as the mod's author did, and
+    mod_installer 16.0.0's own check after each component (get_last_installed,
+    component.rs) tells the two apart by case: it stopped after the first. It
+    opens `weidu.log`, so Linux skipped that check; a link by that name makes
+    this test the same there.
+    """
+    from test_real_weidu import make_game
+    game = tmp_path / "bg2ee"
+    make_game(str(game), "BG2EE")
+    if os.path.normcase("A") == "A":
+        os.symlink("WeiDU.log", game / "weidu.log")
+    mods, plan = tmp_path / "mods", tmp_path / "plan"
+    plan.mkdir()
+    names = ("asker", "setup-cdtweaks")
+    for name in names:
+        mod = name.replace("setup-", "")
+        (mods / mod).mkdir(parents=True)
+        (mods / mod / f"{name}.tp2").write_text(LOWER.replace("{mod}", mod))
+        (mods / mod / "f.txt").write_text("f\n")
+    (plan / "WeiDU.log").write_text(
+        "// Log of Currently Installed WeiDU Mods\n"
+        "~asker\\asker.tp2~ #0 #0 // Only one\n"
+        "~cdtweaks\\setup-cdtweaks.tp2~ #0 #0 // Only one\n")
+    lines = []
+    outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
+                                WEIDU, ask=lambda q, b: None,
+                                on_event=lambda e: lines.append(e.text)).run()
+    transcript = "\n".join(lines)
+    assert outcome.ok, transcript
+    assert [(r.key, r.status) for r in outcome.results] == [
+        (("asker.tp2", 0), "installed"), (("setup-cdtweaks.tp2", 0), "installed")], transcript
+    assert "ASKER.TP2" in (game / "WeiDU.log").read_text()        # as WeiDU writes it
 
 
 TWO = """BACKUP ~two/backup~
@@ -151,7 +197,7 @@ def test_a_resumed_install_installs_only_what_is_left(tmp_path):
     def install(components, **extra):
         (plan / "WeiDU.log").write_text(
             "// Log of Currently Installed WeiDU Mods\n"
-            + "".join(f"~TWO/TWO.TP2~ #0 #{n} // x\n" for n in components))
+            + "".join(f"~two/two.tp2~ #0 #{n} // x\n" for n in components))
         lines = []
         outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                     WEIDU, ask=lambda q, b: None,
@@ -162,7 +208,7 @@ def test_a_resumed_install_installs_only_what_is_left(tmp_path):
     assert outcome.ok, transcript
     (plan / "WeiDU.log").write_text(
         "// Log of Currently Installed WeiDU Mods\n"
-        "~TWO/TWO.TP2~ #0 #0 // x\n~TWO/TWO.TP2~ #0 #1 // x\n")
+        "~two/two.tp2~ #0 #0 // x\n~two/two.tp2~ #0 #1 // x\n")
     assert api.install_progress(str(plan), {"BG2EE": str(game)})["done"] == 1
     outcome, transcript = install([0, 1], resume=True)
     assert outcome.ok, transcript
@@ -206,8 +252,8 @@ def test_a_component_cancelled_inside_is_not_resumed(tmp_path):
     plan = tmp_path / "plan"
     plan.mkdir()
     (plan / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n"
-                                    "~SLOW/SLOW.TP2~ #0 #0 // Quick\n"
-                                    "~SLOW/SLOW.TP2~ #0 #1 // Slow\n")
+                                    "~slow/slow.tp2~ #0 #0 // Quick\n"
+                                    "~slow/slow.tp2~ #0 #1 // Slow\n")
     lines: list[str] = []
     install = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: None,
@@ -254,8 +300,8 @@ def test_a_component_that_fails_is_undone_by_weidu_and_resumes(tmp_path):
     plan = tmp_path / "plan"
     plan.mkdir()
     (plan / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n"
-                                    "~BAD/BAD.TP2~ #0 #0 // Fine\n"
-                                    "~BAD/BAD.TP2~ #0 #1 // Broken\n")
+                                    "~bad/bad.tp2~ #0 #0 // Fine\n"
+                                    "~bad/bad.tp2~ #0 #1 // Broken\n")
     outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: None).run()
     assert not outcome.ok
@@ -295,7 +341,7 @@ def test_recorded_answers_fit_the_real_window(tmp_path):
     plan.mkdir()
     (plan / "WeiDU.log").write_text(
         "// Log of Currently Installed WeiDU Mods\n"
-        "~TWOQ/TWOQ.TP2~ #0 #0 // Asks a yes or no, then a number // @wlb-inputs: y,2\n")
+        "~twoq/twoq.tp2~ #0 #0 // Asks a yes or no, then a number // @wlb-inputs: y,2\n")
     lines, asked = [], []
     outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: asked.append(q) or None,
@@ -340,7 +386,7 @@ def test_a_menu_after_the_question_does_not_limit_its_answer(tmp_path):
     plan.mkdir()
     (plan / "WeiDU.log").write_text(
         "// Log of Currently Installed WeiDU Mods\n"
-        "~MENU/MENU.TP2~ #0 #0 // Asks with its menu after the question // @wlb-inputs: 1\n")
+        "~menu/menu.tp2~ #0 #0 // Asks with its menu after the question // @wlb-inputs: 1\n")
     lines, asked = [], []
     outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: asked.append(q) or None,
@@ -390,11 +436,11 @@ def test_each_component_gets_weidus_own_verdict(tmp_path):
     plan = tmp_path / "plan"
     plan.mkdir()
     (plan / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n"
-                                    "~WARNS/WARNS.TP2~ #0 #0 // One\n"
-                                    "~WARNS/WARNS.TP2~ #0 #1 // Careful\n"
-                                    "~BAD/BAD.TP2~ #0 #0 // Fine\n"
-                                    "~BAD/BAD.TP2~ #0 #1 // Broken\n"
-                                    "~BAD/BAD.TP2~ #0 #2 // Later\n")
+                                    "~warns/warns.tp2~ #0 #0 // One\n"
+                                    "~warns/warns.tp2~ #0 #1 // Careful\n"
+                                    "~bad/bad.tp2~ #0 #0 // Fine\n"
+                                    "~bad/bad.tp2~ #0 #1 // Broken\n"
+                                    "~bad/bad.tp2~ #0 #2 // Later\n")
     outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
                                 WEIDU, ask=lambda q, b: None).run()
     assert not outcome.ok                                   # the exit code: something failed
@@ -493,7 +539,7 @@ def test_the_real_window_is_recognised_and_answered_by_question(tmp_path, asked_
     plan.mkdir()
     (plan / "WeiDU.log").write_text(
         "// Log of Currently Installed WeiDU Mods\n"
-        "~COND/COND.TP2~ #0 #0 // Asks under a condition, then always\n")
+        "~cond/cond.tp2~ #0 #0 // Asks under a condition, then always\n")
     answers = {"cond.tp2#0": {"Which portraits do you want, old or new?": "new",
                               "Please enter how many extra kits should be installed:": "3"}}
     lines, asked = [], []
@@ -536,7 +582,7 @@ def test_a_stored_answer_the_mod_refuses_is_given_once_then_the_player_answers(t
     plan = tmp_path / "plan"
     plan.mkdir()
     (plan / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n"
-                                    "~REP/REP.TP2~ #0 #0 // Asks until the answer is valid\n")
+                                    "~rep/rep.tp2~ #0 #0 // Asks until the answer is valid\n")
     asked, lines = [], []
     outcome = api.start_install(
         str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER, WEIDU,
@@ -585,7 +631,7 @@ def test_a_question_without_choice_words_is_asked_through_the_parser_config(tmp_
     plan = tmp_path / "plan"
     plan.mkdir()
     (plan / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n"
-                                    "~PLAIN/PLAIN.TP2~ #0 #0 // Asks with no choice word\n")
+                                    "~plain/plain.tp2~ #0 #0 // Asks with no choice word\n")
     lines: list[str] = []
     install = api.start_install(
         str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER, WEIDU,

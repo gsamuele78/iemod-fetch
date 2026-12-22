@@ -21,6 +21,15 @@ Python API, which is internal.
   libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
   bundles: without them the window did not open on a system that lacked them.
   An AppImage missing a library is no longer built.
+- **On Windows an install goes past its first component** (ADR-0053,
+  amendment). mod_installer 16.0.0 checks after each component that
+  WeiDU.log's last line is the planned one, telling capitals from small
+  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
+  "Last installed ... does not match" after the first mod whose tp2 was not in
+  capitals already. The check is turned off, in the wizard and in the
+  generated scripts; what each component came to is read from WeiDU.log as
+  before, and a component the plan does not name is now said. 4.1.0 gives
+  mod_installer the same command.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;

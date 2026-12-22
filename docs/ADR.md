@@ -4010,6 +4010,49 @@ Measured with the real mod_installer 16.0.0 and WeiDU v251:
   note that says nothing went wrong ("no word on it in the debug file",
   "already installed before this run") is not listed.
 
+**Amendment (2026-12-22) - mod_installer's own check of the last component is
+turned off; this one covers it.**
+
+*Context.* The wizard installed on Windows from its own installer, driven
+through a mock EET install (#145, run 51142716271), stopped after the first
+component: `Last installed WeiduComponent { tp_file: "BG1UB.TP2" ... } does not
+match component installed: ... { tp_file: "bg1ub.tp2" ... }`. After each
+component mod_installer 16.0.0 compares the last line of `weidu.log` with the
+plan (`installers.rs`, `get_last_installed`). Its equality (`component.rs`,
+`impl PartialEq`) ignores case in the folder, the language and the number, not
+in the tp2's file name. WeiDU writes that name in capitals; the plan has it as
+the mod's author wrote it. So on Windows an install went past its first
+component only when that mod's tp2 was in capitals already.
+- On Linux the file is `WeiDU.log` and mod_installer opens `weidu.log`: the
+  check never ran there.
+- CI's Windows install missed it: every log in `test_real_mod_installer.py`
+  was written in capitals. They are now as the wizard writes them.
+- 4.1.0 gives mod_installer the same command (read in its source; not run).
+
+*Decision.* `install_run.command` and the generated scripts pass
+`--check-last-installed=false` (in 16.0.0's `--help`).
+
+What the check gave, and what gives it now:
+
+| Case | mod_installer's check | Here |
+|---|---|---|
+| WeiDU fails | not its job: WeiDU's exit status stops the run | the same |
+| WeiDU ends well, the component is not in WeiDU.log | stops | listed as "not reached" at the end; what depends on it, WeiDU itself refuses (REQUIRE_COMPONENT) |
+| WeiDU.log gains a component nobody planned | stops | new: listed, "installed, though the plan does not name it" |
+| The same component in other capitals | stops, wrongly | the same component: names are compared in lower case |
+
+*Weighed:* writing the plan's tp2 names in capitals, as WeiDU does. It keeps
+the check, on Windows only: the two systems would go on behaving differently, a
+component that skips itself (a false REQUIRE_PREDICATE) would stop an install
+on Windows and not on Linux, and the plan the player reads would no longer name
+the files as they are.
+
+*Consequences.* An install behaves the same on Windows and Linux. What is lost
+is the stop at the very component that did not go in: it is said at the end.
+The generated scripts do not run ADR-0053's comparison: WeiDU's output and
+WeiDU.log are what the operator has, as on Linux until now. The fault is
+upstream's; a report is drafted in the pull request for the owner to send.
+
 ---
 
 ## ADR-0054 — A mod that changes how the game starts is told, with the program to start
