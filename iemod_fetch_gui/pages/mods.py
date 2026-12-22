@@ -735,7 +735,8 @@ class ModsPage(QWidget):
                                 f"{(finding.get('right') or {}).get('mod', '?')}: "
                                 "not in the list to choose")
             elif finding["kind"] == "incompatible" and finding.get("right"):
-                other = sides[1] if mine[0] is sides[0] else sides[0]
+                # the elif checked "right": it is there, not None (mypy 2.5)
+                other = finding["right"] if mine[0] is finding["left"] else finding["left"]
                 if finding["severity"] == "error":
                     remove += [list(p) for p in other.get("chosen") or ()
                                if list(p) not in remove]
