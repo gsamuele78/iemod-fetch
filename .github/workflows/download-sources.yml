@@ -41,6 +41,22 @@ jobs:
         with: { python-version-file: .python-version }
       - name: The runtime's libraries, by hash (ADR-0043)
         run: pip install --require-hashes -r requirements/runtime.txt
+      - name: TEMPORARY probe, item 60 (reverted in the next commit)
+        run: |
+          for repo in Spellhold-Studios/Improved-Asylum Otherwisely/BG2-Romance-Expanded RoxanneSHS/Asylum; do
+            echo "=== $repo"
+            gh api "repos/$repo/releases?per_page=20" --jq '.[]|"REL \(.tag_name) pre=\(.prerelease) draft=\(.draft) " + ([.assets[]|"\(.name) \(.size) \(.digest)"]|join(" ; "))' || true
+            gh api "repos/$repo/releases/latest" --jq '.tag_name' || true
+            gh api "repos/$repo/releases/latest" --jq '.assets[]|.browser_download_url' 2>/dev/null | while read -r url; do
+              mkdir -p "probe/$repo"; f="probe/$repo/${url##*/}"
+              curl -fsSL -o "$f" "$url"; sha256sum "$f"
+              case "$f" in
+                *.zip|*.iemod|*.exe) unzip -Z1 "$f" | head -40; unzip -Z1 "$f" | grep -ci . ; unzip -Z1 "$f" | grep -i '\.tp2$' || true ;;
+                *) 7z l "$f" | head -60; 7z l "$f" | grep -i '\.tp2' || true ;;
+              esac
+              file "$f"
+            done
+          done
       - name: Community data
         run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
       - name: Dry run, catalogue only and with the manifest
