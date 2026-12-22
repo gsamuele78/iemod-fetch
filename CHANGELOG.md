@@ -20,6 +20,11 @@ Python API, which is internal.
   and may not match an older copy of the mod.
 - The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
   are read as kinds (spells and items, party customisation).
+- A decision saved on a conflict from a BWS-NG mod record stays valid when
+  upstream adds or reorders records: the finding's id no longer depends on
+  which record states the pair first, or on its file name. A `severity` that
+  is not a text, and a record skipped for want of a known section and a
+  `tp2`, are now warnings.
 - A community data update the guard refused is examined again by a newer
   version of the tool, not only once upstream commits again.
 
