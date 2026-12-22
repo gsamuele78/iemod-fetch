@@ -78,15 +78,16 @@ def verify_mod_dir(mod_dir: str, folder: str,
 
 
 def _on_disk(target_root: str, folder: str) -> str | None:
-    """The mod's folder in `target_root`, whatever the case of its name: the
-    exact name first, then the one that differs only in A-Z case (sorted)."""
-    exact = os.path.join(target_root, folder)
-    if os.path.lexists(exact):
-        return exact
+    """The mod's folder in `target_root`, by the name it has there, whatever
+    its case: the exact name first, then the one that differs only in A-Z
+    case (sorted). Read from the folder's listing, so that a file system that
+    ignores case (Windows, macOS) gives the name on disk too."""
     try:
         entries = sorted(os.listdir(target_root))
     except OSError:
         return None
+    if folder in entries:
+        return os.path.join(target_root, folder)
     wanted = casing.lower(folder)
     return next((os.path.join(target_root, entry) for entry in entries
                  if not entry.startswith(".") and casing.lower(entry) == wanted), None)
