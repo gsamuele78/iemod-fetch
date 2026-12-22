@@ -107,3 +107,26 @@ def test_a_component_passed_over_without_a_word_keeps_only_exact_numbers():
                  "M/M.TP2  0  1 Installed ~B~\n\nSUCCESSFULLY INSTALLED      B\n"
                  "NOT INSTALLED DUE TO ERRORS C\n")
     assert r.debug_verdicts(text) == {("m.tp2", 1): (r.OK, "B")}
+
+
+def test_a_component_nobody_planned_is_said():
+    """What mod_installer's check after each component stopped at, before it was
+    turned off (ADR-0053, amendment): WeiDU.log gained something else."""
+    log = ("~UB/SETUP-UB.TP2~ #0 #0 // planned\n"
+           "~OTHER/SETUP-OTHER.TP2~ #0 #3 // not planned\n")
+    found = r.results([("setup-ub.tp2", 0), ("setup-ub.tp2", 1)], "", log, "")
+    assert [(x.key, x.status) for x in found] == [
+        (("setup-ub.tp2", 0), r.OK), (("setup-ub.tp2", 1), r.NOT_REACHED),
+        (("setup-other.tp2", 3), r.OK)]
+    assert found[-1].note == "installed, though the plan does not name it"
+
+
+def test_a_component_there_before_the_run_is_not_called_unplanned():
+    log = "~OTHER/SETUP-OTHER.TP2~ #0 #3 // from an earlier run\n"
+    assert r.results([], log, log, "") == []
+
+
+def test_capitals_in_the_log_are_the_planned_component():
+    found = r.results([("setup-cdtweaks.tp2", 100)], "",
+                            "~CDTWEAKS/SETUP-CDTWEAKS.TP2~ #0 #100 // x\n", "")
+    assert [(x.status, x.key) for x in found] == [(r.OK, ("setup-cdtweaks.tp2", 100))]

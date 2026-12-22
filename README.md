@@ -419,7 +419,8 @@ steps that are each yours.
    folder registered with a space, on Windows - EET's settings would go to a folder the
    game never reads; ADR-0045): the order of phase 3 is written to
    `PROJECT/install-plan/` (as `--plan-order` writes it) and mod_installer runs
-   over it. Before that, the questions the mods will ask are put to you in one
+   over it, its own check of the last component turned off: it told `EET.TP2` from
+   `EET.tp2`, and stopped a Windows install after one component (ADR-0053). Before that, the questions the mods will ask are put to you in one
    window (ADR-0049): those whose place in the order is sure - not under a
    condition, not printed from a variable, none after a question asked until
    valid, and none after a component of the same mod that may still ask -
