@@ -18,6 +18,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Known and accepted, each with why (ADR-0066): said at every run, not failed on
+KNOWN = dict.fromkeys(("libwayland-cursor.so.0", "libwayland-egl.so.1"), "PyInstaller leaves every libwayland* to the system; a GTK or Qt desktop on " "Wayland has it, and without it Qt opens the window through XWayland")
 NEEDED = re.compile(r"\(NEEDED\).*\[(.+)\]")
 
 
@@ -55,6 +57,9 @@ def missing(root):
 
 def main(argv):
     found = missing(argv[0])
+    for library in sorted(found.keys() & KNOWN):
+        print(f"KNOWN {library}: {KNOWN[library]}")
+        del found[library]
     for library, users in sorted(found.items()):
         print(f"MISSING {library}: not in the AppImage nor in the excludelist; needed by "
               + ", ".join(sorted(users)[:6]))

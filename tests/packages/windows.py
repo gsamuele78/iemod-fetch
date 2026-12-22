@@ -275,6 +275,13 @@ def by_winget(setup, out):
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     winget("settings", "--enable", "LocalManifestFiles")
+    # its default downloader (Delivery Optimization) asks for byte ranges, which
+    # this server does not give: it would wait for ever
+    settings = os.path.join(LOCAL, "Packages", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe",
+                            "LocalState", "settings.json")
+    os.makedirs(os.path.dirname(settings), exist_ok=True)
+    with open(settings, "w", encoding="utf-8") as fh:
+        json.dump({"network": {"downloader": "wininet"}}, fh)
     agree = ("--accept-source-agreements", "--disable-interactivity")
     winget("install", "--manifest", folder, "--silent", "--accept-package-agreements",
            "--log", os.path.join(out, "winget-install.log"), *agree)
@@ -310,6 +317,7 @@ def winget(*args):
 
 
 def main(argv):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")     # winget draws its bar
     what, setup, *rest = argv
     setup, out = os.path.abspath(setup), os.path.abspath(rest[-1])
     os.makedirs(out, exist_ok=True)

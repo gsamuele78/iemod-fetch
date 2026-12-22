@@ -64,8 +64,10 @@ else
   unset DISPLAY
   flags+=(-e WAYLAND_DISPLAY=wayland-iemod)
 fi
-# /dev/fuse for a container is docker's to give; the system's fusermount3 mounts
-[ "$mode" = mount ] && flags+=(--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined)
+# docker's AppArmor profile keeps a container off this machine's D-Bus, which is
+# how the window is read; and /dev/fuse is docker's to give
+flags+=(--security-opt apparmor=unconfined)
+[ "$mode" = mount ] && flags+=(--device /dev/fuse --cap-add SYS_ADMIN)
 [ "$mode" = extract ] && flags+=(-e APPIMAGE_EXTRACT_AND_RUN=1)
 sleep 2
 

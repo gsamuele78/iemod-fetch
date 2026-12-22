@@ -92,3 +92,14 @@ def test_the_packages_are_built_with_the_releases_own_libraries():
     with open(os.path.join(WORKFLOWS, "release.yml"), encoding="utf-8") as fh:
         step = fh.read().split("- name: Qt's system libraries (Linux)", 1)[1]
     assert "libxcb-cursor0" in step.split("- name:", 1)[0]
+
+
+def test_a_known_absent_library_is_said_and_another_still_fails(monkeypatch, capsys):
+    known = next(iter(appimage_libs.KNOWN))
+    monkeypatch.setattr(appimage_libs, "missing", lambda _root: {known: ["x"]})
+    assert appimage_libs.main(["."]) == 0
+    assert f"KNOWN {known}" in capsys.readouterr().out
+    monkeypatch.setattr(appimage_libs, "missing",
+                        lambda _root: {known: ["x"], "libxcb-shape.so.0": ["y"]})
+    assert appimage_libs.main(["."]) == 1
+    assert "MISSING libxcb-shape.so.0" in capsys.readouterr().out

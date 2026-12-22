@@ -116,7 +116,7 @@ jobs:
       - name: The display and the hand that drives it
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q xvfb weston imagemagick dbus at-spi2-core python3-gi \
+          sudo apt-get install -y -q --no-install-recommends xvfb weston imagemagick dbus at-spi2-core python3-gi \
             gir1.2-atspi-2.0 python3-xlib
           pip install --require-hashes -r requirements/runtime.txt
           pip install pytest
@@ -144,6 +144,10 @@ jobs:
 
   windows:
     name: Windows installer
+    env:
+      # mod_installer 16 compares the tp2's case with WeiDU.log's and stops after
+      # the first component, until the wizard turns that check off (ADR-0066)
+      CHECK_LAST_INSTALLED: "false"
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
@@ -201,9 +205,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: packages-linux, path: gui-dist }
       - name: flatpak, the portals, a display, a user namespace, a runtime folder
+        timeout-minutes: 12
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q flatpak flatpak-builder appstream desktop-file-utils \
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder appstream desktop-file-utils \
             xdg-desktop-portal xdg-desktop-portal-gtk fuse3 xvfb imagemagick dbus at-spi2-core \
             python3-gi gir1.2-atspi-2.0 python3-xlib
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
