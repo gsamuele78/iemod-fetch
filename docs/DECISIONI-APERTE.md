@@ -33,9 +33,12 @@ Tre cose da guardare per prime, perché contraddicono quello che il repo dice og
 
 **Blocco noto, da correggere prima dei test su Linux:** i bundle Linux cercano
 i certificati in `/usr/lib/ssl`, il percorso di Debian e Ubuntu (letto nella
-`libcrypto` del bundle 4.1.0). I test dei pacchetti in CI riportano che HTTPS
-non funziona su Fedora, Arch, openSUSE e nella Flatpak, quindi niente
-download. La correzione arriva da una PR separata. Tocca le sezioni 5 e 7.
+`libcrypto` del bundle 4.1.0). Nei test dei pacchetti della #145
+([run 51137240383](https://github.com/gsamuele78/iemod-fetch/actions/runs/51137240383))
+il download di WeiDU finisce con `CERTIFICATE_VERIFY_FAILED` su Fedora, su Arch
+e nella Flatpak. Altre distribuzioni con un percorso diverso, come openSUSE,
+sono a rischio, ma lì quel run si è fermato prima. La correzione arriva da una
+PR separata. Tocca le sezioni 5 e 7.
 
 **Assunzioni:** il proprietario agisce come persona fisica nell'UE, non come
 organizzazione; la priorità resta il giocatore su Linux e Windows. **Manca:**
@@ -393,7 +396,10 @@ i giochi, le copie e i pacchetti di sistema stanno lì.
 **Prima di iniziare:** usa una build con la correzione dei certificati. Senza,
 su Bazzite, CachyOS e nella Flatpak le prove A5 e B2-B3 falliscono al
 download e non dicono niente su WeiDU o sul portale. Debian e Ubuntu, con
-AppImage o zip, usano il percorso che il bundle si aspetta.
+AppImage o zip, usano il percorso che il bundle si aspetta. In quello stesso
+run, ancora in lavorazione, il programma si è chiuso all'avvio (uscita 134) in
+alcune prove con finestra vera, anche su Debian e Ubuntu: la causa non è nota,
+quindi A3 e A4 contano davvero.
 
 **Preparazione, fuori dall'ora** (guida, passi 2-4):
 
