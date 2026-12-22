@@ -628,15 +628,17 @@ read as BWS-NG's `core/RuleExpression.py` reads it: `|` any, `&` all, `mode:
 all` every listed component, `optional`, a conflict of N sides as each pair, a
 component never against itself. The rule files' rules are kept as written (a
 finding's id hashes its two sides, and a saved decision names it); a record's
-equal statement of a conflict is dropped, and every record rule is turned by its
-two sides alone (or as a rule file states the same mods), so that two statements
-are one finding, and its id takes neither the record's file name nor its order:
-a decision saved on it survives a new record stating the same conflict. An id
-can still move when upstream states the pair over other components, and an
-order finding's when a mirrored rule (`B after A`) starts being read first. An unknown section, an unreadable record
-and a `direction` that is neither `before` nor `after` are warnings. A
-digit run after a dot (`3183.4.1`) is a choice inside a component, not a
-component. The floor of the workflow is unchanged.
+equal statement of a conflict is dropped, and every record conflict is turned
+by its two sides alone (or as a rule file states the same mods), so that two
+statements are one finding. The id of a finding from a record (conflict, order
+or dependency) takes no file name: a decision saved on it survives a renamed
+record or a new one stating the same conflict. A record order finding's id is
+the same for `A before B` and `B after A`. An id can still move when upstream
+states a pair over other components. Warnings: an unknown section; an
+unreadable record; a record with no known section and no `tp2`; a `severity`
+that is not a text; an order rule's `direction` that is neither `before` nor
+`after`. A digit run after a dot (`3183.4.1`) is a choice inside a component,
+not a component. The floor of the workflow is unchanged.
 
 **Consequences.**
 * 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,

@@ -277,3 +277,38 @@ def test_a_record_finding_still_shows_which_record_said_it(tmp_path):
     rules = data(tmp_path, {"alpha.json": record(
         incompatibilities=[{"rule": "alpha(1):beta(2)"}])})
     assert RuleSet.load([rules]).rules[0].origin == "alpha.json"
+
+
+@pytest.mark.parametrize("sections,installed", [
+    ({"order": [{"rule": "gamma(-):beta(-)", "direction": "before"}]},
+     (("beta", 0), ("gamma", 0))),
+    ({"dependencies": [{"rule": "beta(5):delta(-)"}]}, (("beta", 5),)),
+])
+def test_renaming_a_record_moves_no_order_or_dependency_id(tmp_path, sections, installed):
+    before = report_ids(tmp_path / "1", {"beta.json": record(**sections)}, *installed)
+    assert len(before) == 1
+    assert before == report_ids(tmp_path / "2", {"zbeta.json": record(**sections)},
+                                *installed)
+
+
+def test_a_mirrored_order_rule_has_the_same_id(tmp_path):
+    """`alpha before beta` and `beta after alpha` are one finding, one id."""
+    def ids(where, rule, direction):
+        entry = {"rule": rule, "direction": direction}
+        return report_ids(tmp_path / where, {"alpha.json": record(order=[entry])},
+                          ("beta", 0), ("alpha", 0))
+    said = ids("1", "alpha(-):beta(-)", "before")
+    assert len(said) == 1 and said == ids("2", "beta(-):alpha(-)", "after")
+    # the opposite claim is another finding
+    assert ids("3", "alpha(-):beta(-)", "after") == [] != said
+
+
+def test_two_records_that_contradict_each_other_keep_two_ids(tmp_path):
+    rules = data(tmp_path, {
+        "alpha.json": record(order=[{"rule": "alpha(-):beta(-)", "direction": "before"}]),
+        "beta.json": record(order=[{"rule": "beta(-):alpha(-)", "direction": "before"}])})
+    text = "".join(f"~{m}\\{m}.tp2~ #0 #{c} // c\n"
+                   for m, c in (("alpha", 0), ("beta", 0), ("alpha", 1)))
+    report = build_conflict_report([Install.from_log(parse_weidu_log(text))],
+                                   RuleSet.load([rules]))
+    assert len({f.id for f in report.findings}) == len(report.findings) == 2

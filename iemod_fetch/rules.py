@@ -613,14 +613,16 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     common: dict = {
         "kind": kind, "severity": _severity(entry, "error"),
         "origin": origin,
+        # a record may be renamed, and either mod's may state a pair: a
+        # finding's id names no file (the report still does)
+        "id_origin": "BWS-NG mod records",
         "message": (translations.get("en_US") or str(entry.get("description") or "")
                     or f"declared in the {declared} of {origin.removesuffix('.json')}")}
 
     if kind == INCOMPATIBLE:
         if any(every for _specs, every in sides):
             return None
-        # either mod's record may state it, so its id names neither
-        return [Rule(left=a, right=(b,), id_origin="BWS-NG mod records", **common)
+        return [Rule(left=a, right=(b,), **common)
                 for i, (lefts, _) in enumerate(sides)
                 for rights, _ in sides[i + 1:]
                 for one in lefts for other in rights
