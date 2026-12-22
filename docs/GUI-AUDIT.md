@@ -75,6 +75,12 @@ is at least 85%, and there are no TODO/FIXME markers.
 (BWS-NG's row is as read for 2.2.0. Since 1.0.0-beta, 2026-12-13, most of its
 rules are in the mod records: ADR-0016, amendment.)
 
+**Left** (BWS-NG `origin: tp2` dependencies): checked against a log installed
+with an older copy of a mod, such a dependency is an error even when that copy
+apparently did not require it (measured: 6 on ArtisansKitpack, records at 4.8
+and `master@85928f9`). Proposal: let the staged tp2 (ADR-0025) supersede them
+where there is one.
+
 What follows from that:
 
 - **BIO's code and data cannot be taken.** BIO is GPL-3.0 and its prompt
