@@ -244,7 +244,9 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_WIN_URL"
           echo "$WEIDU_WIN_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
+          # windows-latest no longer ships unzip (exit 127, 2026-12-22):
+          # Python's zipfile is on every runner and refuses absolute members.
+          python -m zipfile -e "$RUNNER_TEMP/weidu.zip" "$RUNNER_TEMP/weidu"
       - name: The real mod_installer and WeiDU install on Windows
         run: |
           pip install --require-hashes -r requirements/runtime.txt

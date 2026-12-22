@@ -186,6 +186,8 @@ reaching WeiDU through mod_installer (`FILE_EXISTS` in the test mod). CI runs
 it on Linux (`real-weidu`) and on Windows (`mod-installer-windows`, the
 official WeiDU for Windows and the bundle's own mod_installer build): the
 measurement that lifted #83's refusal of an accented BG:EE folder (ADR-0046).
+On Windows the job unpacks WeiDU's zip with `python -m zipfile`, because the
+`windows-latest` image stopped shipping `unzip` (2026-12-22).
 `tests/test_toolchain.py` covers where the programs come from and WeiDU's
 pinned download: a tampered byte, a zip reaching out of its folder, a
 program swapped after the download - each refused, nothing left behind.
