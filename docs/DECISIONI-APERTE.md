@@ -18,7 +18,7 @@ MB = 1.000.000 di byte.
 | 2 | Tema GTK3 nel wizard Linux | **Toglierlo, ma dopo una prova su GNOME** con il dialogo del portale | 1-2 ore più la prova; -7,4 MB sullo zip | 34 librerie di sistema in meno da licenziare e aggiornare |
 | 3 | F5, dati di gioco reali | **Script locale sulla macchina del proprietario**; niente runner sul repo pubblico, niente credenziali GOG in CI | 1-2 giorni, circa 30 GB di disco | F5, F7, F9, F10 e il corpus per l'item 47 |
 | 4 | Firma del codice | **Rimandare**; preparare solo i metadati dell'exe | ora: 1-2 ore. Poi: 0 per SignPath se accetta, 99 USD/anno Apple | meno avvisi all'avvio, non subito |
-| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **ID: `io.github.gsamuele78.iemod-fetch`**, prima che qualcuno installi la Flatpak | winget 1-2 ore; ID 1 ora; Flathub giorni | `winget install`; un ID che Flathub può accettare |
+| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: chiedere a Flathub** prima di cambiarlo, le fonti non concordano | winget 1-2 ore; ID una domanda, poi forse 1 ora; Flathub giorni | `winget install`; un ID che resta valido |
 | 6 | Prossimo item M8 | **53a (pacchetto diagnostico), 47, resto del 53, 52** | S, M, M, M | segnalazioni utili, poi spiegate al giocatore |
 | 7 | Test reale pre-release | **Fare la checklist qui sotto** | circa 55 minuti, preparazione esclusa | 2, 5 e l'uscita della Flatpak da "sperimentale" |
 
@@ -27,8 +27,9 @@ Tre cose da guardare per prime, perché contraddicono quello che il repo dice og
 - **I bundle contengono una libreria Qt che non è LGPL** (sezione 1).
 - **Flathub vuole il build da sorgente**, non lo zip che ADR-0064 e
   RELEASING.md danno per buono (sezione 5).
-- **L'app ID attuale non corrisponde al nome del repository** secondo la
-  regola di Flathub (sezione 5).
+- **L'app ID attuale non corrisponde alla lettera al nome del repository**
+  secondo la regola di Flathub; la specifica D-Bus però preferisce proprio il
+  trattino basso (sezione 5).
 
 **Assunzioni:** il proprietario agisce come persona fisica nell'UE, non come
 organizzazione; la priorità resta il giocatore su Linux e Windows. **Manca:**
@@ -265,19 +266,31 @@ esterni che lo segnalano.
 ## 5. winget, Flathub e app ID
 
 **Raccomandazione:** winget sì, dopo la prova dell'installer (sezione 7, C);
-app ID con il trattino, subito; Flathub no per ora. Nessuna PR esterna è
-stata aperta.
+app ID invariato finché Flathub non risponde; Flathub no per ora. Nessuna PR
+esterna è stata aperta.
 
 ### 5a. App ID Flatpak
 
-Flathub ricava il repository dall'ID prendendo l'**ultima parte così com'è**
-e ammette il trattino solo lì:
+Le fonti tirano in due direzioni:
 
-| ID | Repository ricavato | |
+- **Flathub** ricava l'indirizzo del repository "by taking the last component
+  of the ID as-is" e ammette il trattino solo lì: "A dash `-` is only allowed
+  in the last component". L'obbligo di convertire il trattino in trattino
+  basso riguarda "the domain portion", non l'ultima parte.
+- **D-Bus** sconsiglia il trattino nei nomi: "it is recommended that new D-Bus
+  names consistently replace hyphens with underscores". La documentazione
+  Flatpak rimanda a quella specifica, e considera non valido il trattino
+  "except in the last component".
+
+| ID | A favore | Contro |
 |---|---|---|
-| `io.github.gsamuele78.iemod_fetch` (oggi) | `github.com/gsamuele78/iemod_fetch` | **non è questo repo**; serve un'eccezione dei revisori |
-| **`io.github.gsamuele78.iemod-fetch`** | `github.com/gsamuele78/iemod-fetch` | corrisponde; si verifica con il login GitHub del proprietario |
-| dominio proprio, es. `org.esempio.iemod_fetch` | il dominio | sopravvive a un cambio di account; costa un dominio, da tenere per sempre |
+| `io.github.gsamuele78.iemod_fetch` (oggi) | segue la raccomandazione D-Bus; nessun lavoro | l'indirizzo ricavato è `github.com/gsamuele78/iemod_fetch`, non questo repo: serve un'eccezione, che Flathub prevede "after manually checking" |
+| `io.github.gsamuele78.iemod-fetch` | l'indirizzo ricavato è questo repo | ammesso, ma sconsigliato da D-Bus. Oggi l'app non chiede un nome D-Bus proprio nei permessi |
+| dominio proprio, es. `org.esempio.iemod_fetch` | sopravvive a un cambio di account | un dominio da tenere per sempre |
+
+Nessuno dei primi due è sbagliato. La domanda da fare ai revisori, su una
+issue di flathub/flathub o in chat, è una: l'eccezione per `iemod_fetch` è
+ordinaria? La deve scrivere il proprietario.
 
 **Cambiare dopo la pubblicazione:** l'app va ripresentata da capo e la
 vecchia marcata a fine vita; Flatpak chiede all'utente se migrare, e i dati
@@ -287,10 +300,10 @@ salvo eccezioni.
 
 **Anche senza Flathub**, chi installa il bundle della release ha progetto e
 mod in `~/.var/app/<id>/`: con un nuovo ID li troverebbe vuoti e dovrebbe
-spostarli a mano. Il cambio è gratis solo finché nessuno ha la Flatpak, cioè
-prima della 4.2.0 o, se è già uscita, il prima possibile.
+spostarli a mano. Ogni release con l'ID attuale aumenta il costo di un cambio:
+oggi è basso, perché la Flatpak è sperimentale.
 
-**Costo:** circa un'ora. Una costante, tre file da rinominare, il loro
+**Costo del cambio:** circa un'ora. Una costante, tre file da rinominare, il loro
 contenuto, un test, e i riferimenti in README, guida e RELEASING.
 
 ### 5b. Flathub
@@ -327,12 +340,12 @@ verificato.
 | | Opzione | Conseguenze |
 |---|---|---|
 | A | Niente canali esterni | nessun impegno; aggiornamenti a mano |
-| **B** | winget e nuovo ID; Flatpak solo come allegato della release | poco lavoro; una PR a winget-pkgs per ogni versione |
+| **B** | winget, e domanda a Flathub sull'ID; Flatpak solo come allegato della release | poco lavoro; una PR a winget-pkgs per ogni versione |
 | C | B più Flathub | giorni di lavoro manuale e rischio concreto di rifiuto |
 
-**Da decidere:** confermi `gsamuele78.iemod-fetch` per winget e
-`io.github.gsamuele78.iemod-fetch` per Flatpak? Se sì, RELEASING.md e
-ADR-0064 vanno corretti sul manifest Flathub.
+**Da decidere:** confermi `gsamuele78.iemod-fetch` per winget? Chi chiede a
+Flathub dell'ID, e quando? In ogni caso RELEASING.md e ADR-0064 vanno corretti
+sul manifest Flathub.
 
 ---
 
@@ -459,7 +472,8 @@ dell'installer, macOS.
    (A6), lo stato della Flatpak (B) e l'invio a winget (C).
 2. **Realizzazione**, una PR per riga:
    - licenze: via Virtual Keyboard, link esatti, sorgenti del runtime;
-   - nuovo app ID, e correzione di RELEASING.md e ADR-0064 su Flathub;
+   - correzione di RELEASING.md e ADR-0064 su Flathub, e l'app ID solo se la
+     risposta di Flathub lo chiede;
    - via GTK, se A6 è andata bene;
    - risorsa di versione nell'exe;
    - 53a, poi lo script F5, poi il 47.
@@ -495,7 +509,9 @@ Lette il 2026-12-22.
 - Canali: Flathub
   [requisiti](https://docs.flathub.org/docs/for-app-authors/requirements),
   [verifica](https://docs.flathub.org/docs/for-app-authors/verification),
-  [manutenzione](https://docs.flathub.org/docs/for-app-authors/maintenance);
+  [manutenzione](https://docs.flathub.org/docs/for-app-authors/maintenance),
+  [convenzioni Flatpak](https://docs.flatpak.org/en/latest/conventions.html),
+  [specifica D-Bus](https://dbus.freedesktop.org/doc/dbus-specification.html);
   [winget](https://learn.microsoft.com/en-us/windows/package-manager/package/repository).
 
 **Non verificato:** lo stato attuale di xdg-desktop-portal #1812 (si riporta
