@@ -8,6 +8,7 @@ and checked here against the mods' own files: FredrikLindgren/randomiser at
 TheArtisanBG/Warlock at a821992. The fixtures below are our own reduction of
 the shapes found there; no file of those mods or of Chriz Easy BG is copied.
 """
+from iemod_fetch import api
 from iemod_fetch.prompts import match_question, mod_installer_asks, recognisable
 from iemod_fetch.readln import scan
 
@@ -118,3 +119,41 @@ def test_the_same_generic_line_of_two_components_is_told_apart_by_batch():
     one, two = ("a.tp2", 0), ("b.tp2", 1008)
     assert match_question(window, [(one, text, text)]) == (one, text)
     assert match_question(window, [(one, text, text), (two, text, text)]) is None
+
+
+TWICE = KIT + """
+OUTER_SPRINT ~old~ ~placeholder~
+PRINT ~Remove the old kit?~
+OUTER_WHILE !(IS_AN_INT ~old~) BEGIN
+  PRINT ~Please select 1 or 2 and press Enter.~
+  ACTION_READLN ~old~
+END
+"""
+
+
+def test_two_questions_that_read_alike_are_not_answered_by_one_answer(tmp_path):
+    """Same component, same re-ask line, different questions before the loops:
+    one stored answer must not serve both."""
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "Mods" / "kitmod").mkdir(parents=True)
+    (tmp_path / "Mods" / "kitmod" / "kitmod.tp2").write_text(TWICE)
+    (tmp_path / "plan" / "WeiDU.log").write_text(
+        "~KITMOD\\KITMOD.TP2~ #0 #1008 // A kit\n")
+    coverage = api.install_questions(str(tmp_path / "plan"), str(tmp_path / "Mods"))
+    [component] = coverage["components"]
+    assert len({q["context"] for q in component["questions"]}) == 2
+    assert not any(q["beforehand"] or q["by_question"] for q in component["questions"])
+    # an answer kept from before is not written or counted either
+    kept = {"kitmod.tp2#1008": {component["questions"][0]["key"]: "2"}}
+    after = api.write_install_answers(str(tmp_path / "plan"), str(tmp_path / "Mods"), kept,
+                                      coverage)
+    assert after["components"][0]["status"] != "answered"
+    assert "@wlb-inputs" not in (tmp_path / "plan" / "WeiDU.log").read_text()
+
+
+def test_a_second_question_in_one_loop_does_not_repeat_the_loops_lead_in():
+    tp2 = KIT.replace("    ACTION_READLN ~kit~\n",
+                      "    ACTION_READLN ~kit~\n    PRINT ~And the colour?~\n"
+                      "    ACTION_READLN ~colour~\n")
+    first, second = scan("kitmod/kitmod.tp2", {"kitmod/kitmod.tp2": tp2}).of(1008)
+    assert "[2] No" in first.context and second.context == ""

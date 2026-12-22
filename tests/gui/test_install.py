@@ -762,3 +762,16 @@ def test_the_questionnaire_says_what_a_loops_question_asks(qtbot):
     shown = [label.text() for label in dialog.findChildren(QLabel)]
     assert any("Make Somebody a Troubadour?" in t and "[2] No" in t
                and "Please select 1 or 2" in t for t in shown)
+
+
+def test_the_field_of_a_loops_question_is_named_with_what_led_to_it(qtbot):
+    """A screen reader must not hear only `Please select 1 or 2`."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    from PySide6.QtWidgets import QWidget
+    components = [{"tp2": "a.tp2", "number": 0, "questions": [
+        {"key": "k", "text": "Please select 1 or 2", "context": "Make a Troubadour?",
+         "beforehand": True, "repeats": True, "conditional": False}]}]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _Questionnaire(parent, components, {})
+    assert dialog.fields[0][2].accessibleName() == "Make a Troubadour?\nPlease select 1 or 2"

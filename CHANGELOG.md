@@ -83,10 +83,14 @@ Python API, which is internal.
   installer and its tag holds a README; the same repository's default branch
   is now tried, with the tp2 check and a warning, never for a pinned entry.
   Romance_Expanded still fails, its files being gone from the repository; the
-  message says what was tried.
+  message says what was tried. `--emit-pinned-manifest` pins a source
+  snapshot by its zipball URL and sha256, not by a `release_tag` that is no
+  release.
 - **A loop's question that did not say what it asks** (GUI-AUDIT item 64):
   the questionnaire showed only "Please select 1 or 2"; it now shows what the
-  mod printed before the loop.
+  mod printed before the loop. Where one component asks that same line after
+  different lead-ins, no single answer is taken for them: they are asked
+  during the install.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.

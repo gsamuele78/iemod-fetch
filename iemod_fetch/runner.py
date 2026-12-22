@@ -260,7 +260,8 @@ class Runner:
             refused = [candidate.url]
             other = []                  # refusals for another reason than "not this mod"
             skip = {candidate.url}      # what was refused, and each source used
-            branch_tried = ""           # said when the branch had nothing either
+            branch_tried = ""           # said when a branch had nothing either
+            from_branch: dict[str, str] = {}      # a fallback's URL -> its branch
             while True:
                 try:
                     result, outcome = self._attempt(source, folder, candidate, expect_tp2)
@@ -285,9 +286,11 @@ class Runner:
                     if (isinstance(exc, NotThisMod) and candidate.tag_of
                             and not _pinned(source)):
                         found = self.github.branch_snapshot(candidate.tag_of, source)
-                        if found:
+                        if found and found[0].url not in skip:
                             alternate, branch = found
-                            branch_tried = (
+                            skip.add(alternate.url)
+                            from_branch[alternate.url] = branch
+                            branch_tried += (
                                 f"; release {candidate.version or '?'} of "
                                 f"{candidate.tag_of} publishes no installable package, "
                                 f"and neither its tag's source nor the default branch "
@@ -334,10 +337,12 @@ class Runner:
                         f"is used instead")
                     candidate = probe.candidate
             if len(refused) > 1:
+                used = from_branch.get(candidate.url)
+                where = (f"the default branch '{used}'" if used
+                         else entry.origin if entry else "another source")
                 resolution.warnings.append(
                     f"{folder}: {', '.join(refused[:-1])} did not contain this mod; "
-                    f"installed from {entry.origin if entry else 'another source'} "
-                    f"instead ({candidate.url})"
+                    f"installed from {where} instead ({candidate.url})"
                     + "".join(f"; {why}" for why in other))
         except Cancelled as exc:
             return Record(folder, Status.CANCELLED, "stopped during the download",

@@ -3641,6 +3641,11 @@ now carries `context`: what was printed before the loop, since the last
 question or block end. It is shown, never matched, and not part of the key,
 so stored answers and the recognition of a question are unchanged.
 
+When one component asks the same line after different lead-ins (two loops, or
+Warlock 0's two game-specific ones), one stored answer would serve both: such
+a key is neither offered nor answered from stored answers, and the question is
+asked during the install.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -5084,6 +5089,11 @@ it is what is committed today. No other repository, no older tag, no search
 - The branch is unreleased content, as for a repository with no releases.
   A dry run plans the tag's snapshot: the fallback is only known after the
   download.
+- The branch is fetched by its commit's sha when GitHub gives it. A source
+  snapshot (of a branch or a tag) is pinned as `url` = that zipball plus its
+  sha256, never as `release_tag`: a branch name or a tp2's VERSION is no
+  release, and the pin could not be fetched again. GitHub does not promise
+  that a zipball's bytes never change; if they do, the sha256 refuses it.
 - Alternative not taken: unpacking the NSIS installer by default. It would
   need 7-Zip for every such mod and weakens the `.exe` default.
 

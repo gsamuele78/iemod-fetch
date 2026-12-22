@@ -15,7 +15,8 @@ from test_discovery_end_to_end import DiscoveryStub, make, run, zip_bytes
 
 REPO = "Spellhold-Studios/Improved-Asylum"
 TAG_ZIP = f"https://api.github.com/repos/{REPO}/zipball/v1.0.1"
-BRANCH_ZIP = f"https://api.github.com/repos/{REPO}/zipball/master"
+COMMIT = "eb4d43ef59b745dfb520c258340d7d654c4d5e10"
+BRANCH_ZIP = f"https://api.github.com/repos/{REPO}/zipball/{COMMIT}"
 EXE = f"https://github.com/{REPO}/releases/download/v1.0.1/ImpAsylumV101.exe"
 WEIDU = "~impasylum\\SETUP-IMPASYLUM.TP2~ #0 #0 // Improved Asylum Mod\n"
 ARGS = ["-w", "WeiDU.log", "-t", "Mods", "--no-discovery", "--json-report", "r.json"]
@@ -38,6 +39,8 @@ class Stub(DiscoveryStub):
                 {"name": "ImpAsylumV101.exe", "browser_download_url": EXE}]}
         if url.endswith(f"/repos/{REPO}"):
             return {"default_branch": "master"}
+        if url.endswith(f"/repos/{REPO}/commits/master"):
+            return {"sha": COMMIT}
         raise NetworkError(f"404 {url}")
 
 
@@ -88,3 +91,31 @@ def test_a_pinned_entry_is_not_moved_to_a_branch(tmp_path, monkeypatch):
 
         assert code == 1, out
         assert BRANCH_ZIP not in stub.downloaded
+
+
+def test_the_pin_of_a_branch_fallback_can_be_fetched_again(tmp_path, monkeypatch):
+    """The pin once said `release_tag: master`, which is no release: the next
+    run got a 404. It names the commit's snapshot and its sha256."""
+    class Versioned(Stub):
+        pass
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("impasylum/impasylum.tp2", "BACKUP ~x~\nVERSION ~v101~\n")
+    blobs = {TAG_ZIP: readme_only(), BRANCH_ZIP: buf.getvalue()}
+    setup(tmp_path, monkeypatch, blobs)
+    code, out = run(ARGS, ["--emit-pinned-manifest", "pinned.json"])
+    assert code == 0, out
+    [entry] = json.loads((tmp_path / "pinned.json").read_text())["mods"]
+    assert "release_tag" not in entry and "github" not in entry
+    assert entry["url"] == BRANCH_ZIP and entry["sha256"]
+
+    # run again from the pin alone, and again over the installed copy
+    stub = Versioned(owners={}, releases={}, blobs=blobs)
+    make(tmp_path, monkeypatch, stub, WEIDU, {"mods": [entry]})
+    code, out = run(["-w", "WeiDU.log", "-t", "Again", "--no-discovery"])
+    assert code == 0, out
+    assert stub.downloaded == [BRANCH_ZIP]
+    code, out = run(ARGS, ["--emit-pinned-manifest", "pinned2.json"])
+    assert code == 0, out
+    [again] = json.loads((tmp_path / "pinned2.json").read_text())["mods"]
+    assert again["url"] == BRANCH_ZIP and "release_tag" not in again

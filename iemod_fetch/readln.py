@@ -328,6 +328,8 @@ class _Reader:
                 if not dead:
                     ref, text = self.text_of(last_print)
                     said = before[-1][1] if before else ""
+                    if before:          # it led to the loop's first question only
+                        before[-1] = (before[-1][0], "")
                     out.append(Prompt(ref, " ".join(text.split()), src.path,
                                       _line(src.text, tok.at), via, c, lp, toks[k + 1].value,
                                       raw=text, context="" if said == text.strip() else said))

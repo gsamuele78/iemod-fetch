@@ -22,6 +22,9 @@ from .net import same_site
 # catalogue layer can use them without importing anything that opens a socket.
 from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F401
                    normalize_dropbox, repo_from_url, unwrap_redirect)
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+# GitHub's source archive of a ref, as a pinned manifest names it (pinning.py)
+_ZIPBALL = re.compile(r"https://api\.github\.com/repos/([\w.-]+)/([\w.-]+)/zipball/([^?#]+)")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
 # WeiDU's release convention: an asset prefixed with the platform its bundled
@@ -184,7 +187,8 @@ class GitHubResolver:
 
     def branch_snapshot(self, repo: str, source: ModSource) -> tuple[Candidate, str] | None:
         """(a snapshot of `repo`'s default branch, the branch), None if GitHub
-        does not say which it is."""
+        does not say which it is. Named by the branch's commit when GitHub
+        gives it, so that a pin of it can be fetched again."""
         try:
             meta = self.client.get_json(f"https://api.github.com/repos/{repo}")
         except ModFetchError:
@@ -192,7 +196,15 @@ class GitHubResolver:
         branch = meta.get("default_branch")
         if not branch:
             return None
-        url = f"https://api.github.com/repos/{repo}/zipball/{urllib.parse.quote(branch)}"
+        ref = urllib.parse.quote(branch)
+        try:
+            sha = str(self.client.get_json(
+                f"https://api.github.com/repos/{repo}/commits/{ref}").get("sha") or "")
+        except ModFetchError:
+            sha = ""
+        if _COMMIT.fullmatch(sha):
+            ref = sha
+        url = f"https://api.github.com/repos/{repo}/zipball/{ref}"
         return Candidate(url=url, filename=f"{repo.replace('/', '-')}-{branch}.zip",
                          origin="source-snapshot", version=branch,
                          sha256=source.sha256), branch
@@ -331,6 +343,12 @@ class LandingPageResolver:
             return Resolution(candidate=Candidate(direct, posixpath.basename(
                 urllib.parse.urlparse(direct).path) or f"{source.key}.zip",
                 origin="direct", sha256=source.sha256))
+
+        zipball = _ZIPBALL.fullmatch(url)
+        if zipball:
+            return Resolution(candidate=Candidate(
+                url, "-".join(zipball.groups()).replace("/", "-") + ".zip",
+                origin="source-snapshot", sha256=source.sha256))
 
         if _has_archive_ext(urllib.parse.urlparse(url).path):
             return Resolution(candidate=Candidate(

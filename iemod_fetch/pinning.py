@@ -72,6 +72,18 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             stored = state[key]
             sha, tag = stored.get("sha256", sha), stored.get("version", tag)
 
+        # A source snapshot is no release: neither a branch nor the tp2's
+        # VERSION is a tag to ask for. Its own address and sha256 are the pin.
+        fetched: dict = state.get(key, {})
+        if pinned_from and (pinned_from.sha256 or not fetched):
+            origin, url = pinned_from.origin, pinned_from.url
+        else:
+            origin, url = fetched.get("origin"), fetched.get("url")
+        if origin == "source-snapshot" and url:
+            entry["url"] = url
+            entry.pop("github", None)
+            tag = asset = None
+
         if tag:
             entry["release_tag"] = tag
         if asset:
