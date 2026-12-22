@@ -174,15 +174,6 @@ def _ours(window):
     return False
 
 
-def lower_case(folder):
-    """What docs/GUIDE.md 10.1 tells a player on Linux to do before installing:
-    the wizard refuses EET's own folders (EET, EET_end) as they are downloaded."""
-    for where, folders, files in os.walk(folder, topdown=False):
-        for name in folders + files:
-            if name != name.lower():
-                os.rename(os.path.join(where, name), os.path.join(where, name.lower()))
-
-
 class Player:
     def __init__(self, ui, process, world, shots, install_within=300, browse=False):
         self.browse = browse
@@ -282,10 +273,7 @@ class Player:
         self.press("Next >", within=120)                    # the order, planned
         self.label("4. Download and extraction", 30)
         self.press("Download")
-        self.until("every mod downloaded", 180, lambda: self.button("Next >"))
-        if sys.platform != "win32":
-            lower_case(os.path.join(self.world, "project", "Mods"))
-        self.press("Next >")
+        self.press("Next >", within=180)                    # every mod there
         self.label("5. Installation", 30)
         self.press("Download WeiDU...")
         self.press("Yes")
@@ -295,6 +283,11 @@ class Player:
             self.label(f"Backed up {self.folder(game)}", 25)
         self.shoot("ready")
         self.press("Install", within=60)
+        if sys.platform != "win32":
+            # EET's own folders are EET and EET_end; mod_installer wants them
+            # lower-case, and the wizard does it on the player's word (ADR-0022)
+            self.label("Lower-case every name", 30)
+            self.press("Yes")
         field = self.until("the field of the mod's question", 60, lambda: next(
             (n for n, t in self.ui.controls("text") if "inn's rooms" in t), None))
         self.ui.write(field, ANSWER)

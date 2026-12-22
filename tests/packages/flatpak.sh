@@ -31,13 +31,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-flatpak install --user --noninteractive -y --bundle "$bundle" > /dev/null || \
-  flatpak info --user "$app" > /dev/null
+# this bundle, never one left installed by an earlier run
+flatpak uninstall --user --noninteractive -y "$app" > /dev/null 2>&1 || true
+flatpak install --user --noninteractive -y --bundle "$bundle" > /dev/null
 "$python" "$here/world.py" make "$world"
 "$python" "$here/world.py" serve "$world" > /dev/null 2>&1 & pids+=($!)
 # the project where the Flatpak keeps it with no --project, and its cache
 mine="$HOME/.var/app/$app"
-rm -rf "$mine/data/project" "$mine/cache/iemod-fetch"
+rm -rf "$mine/data/project" "$mine/data/backups" "$mine/cache/iemod-fetch"
 mkdir -p "$mine/data" "$mine/cache"
 mv "$world/project" "$mine/data/project"; ln -s "$mine/data/project" "$world/project"
 mv "$world/cache/iemod-fetch" "$mine/cache/iemod-fetch"

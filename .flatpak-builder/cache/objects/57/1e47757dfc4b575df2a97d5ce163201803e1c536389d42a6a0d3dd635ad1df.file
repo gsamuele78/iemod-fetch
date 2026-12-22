@@ -12,7 +12,7 @@
       "buildsystem" : "simple",
       "sources" : [
         {
-          "path" : "/tmp/iemod-flatpak-tku_vr6u/source",
+          "path" : "/tmp/iemod-flatpak-en0jfks4/source",
           "type" : "dir"
         }
       ],
@@ -36,5 +36,5 @@
     "--share=ipc",
     "--device=dri"
   ],
-  "source-date-epoch" : 1797968867
+  "source-date-epoch" : 1797969493
 }
