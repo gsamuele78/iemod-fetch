@@ -4462,7 +4462,8 @@ packed again before and after with this project's own `pack`:
   after.
 - The list is by name and for Qt 6.12: a module Qt adds under the GPL later
   is not caught until the list is read again, when PySide6 moves.
-- Releases up to 4.1.0 stay as published.
+- 3.0.0, 4.0.0, 4.0.1 and 4.1.0, every release with the wizard's zips, carry
+  the keyboard on all three systems, and stay as published.
 
 ---
 

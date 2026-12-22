@@ -100,6 +100,8 @@ Python API, which is internal.
   there only for it, go too: about 6 MB less to download on Linux and Windows,
   5 on macOS. A build that carries a Qt module outside the LGPL now stops, and
   the notice links the source of the exact Qt and PySide6 versions.
+  **Every release with the wizard's zips, 3.0.0 to 4.1.0, included this
+  GPL-3.0 component**; they stay as published.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.
