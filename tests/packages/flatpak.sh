@@ -3,9 +3,10 @@
 # with a session bus, xdg-desktop-portal and the document portal, and driven
 # through a mock EET install with the game folders given in one of three ways.
 #
-#   tests/packages/flatpak.sh BUNDLE override|portal|portal-parent|browse OUT
+#   tests/packages/flatpak.sh BUNDLE override|override-game|portal|portal-parent|browse OUT
 #
-# override       the `flatpak override --filesystem=` its first page tells;
+# override       `flatpak override --filesystem=` of the folder holding both games;
+# override-game  of each game folder alone, the command its first page gives;
 # portal         each game folder through the document portal, as its Browse
 #                button gives it (/run/user/UID/doc/ID/BG2EE);
 # portal-parent  the folder that holds both games, through the portal: what is
@@ -55,6 +56,9 @@ give() { flatpak document-export --app="$APP" -r -w -g "$1" | tail -1; }
 case "$CASE" in
   override) flatpak override --user --filesystem="$games" "$APP"
             bgee="$games/BGEE"; bg2ee="$games/BG2EE" ;;
+  override-game) flatpak override --user --filesystem="$games/BGEE" \
+              --filesystem="$games/BG2EE" "$APP"
+            bgee="$games/BGEE"; bg2ee="$games/BG2EE" ;;
   portal)   bgee="$(give "$games/BGEE")"
             bg2ee="$(give "$games/BG2EE")" ;;
   portal-parent) seen="$(give "$games")"
@@ -76,11 +80,11 @@ beside = os.path.join(os.path.dirname(sys.argv[1]), "beside")
 try: os.mkdir(beside); os.rmdir(beside); print("BESIDE writable")
 except OSError as e: print("BESIDE", e)' "$bg2ee" 2>&1 || true
 exec "$SYSTEM" "$HERE/drive.py" "$WORLD" $more --shots "$OUT" -- \
-  flatpak run --env=QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 $MORE_FLATPAK "$APP"
+  flatpak run --env=QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 "$APP"
 RUN
 code=0
 WORLD="$world" CASE="$case" APP="$app" HERE="$here" SYSTEM="$system" OUT="$out" \
-  MORE_FLATPAK="${MORE_FLATPAK:-}" XDG_CURRENT_DESKTOP=GNOME timeout 700 dbus-run-session -- bash "$out/session.sh" 2>&1 \
+  XDG_CURRENT_DESKTOP=GNOME timeout 700 dbus-run-session -- bash "$out/session.sh" 2>&1 \
   | grep --line-buffered -v '^dbus-daemon\|qt.accessibility.atspi' | tee "$out/driven.txt" || code=1
 [ "$case" = browse ] && exit "$code"
 "$python" "$here/world.py" verify "$world" | tee "$out/verified.txt" || code=1

@@ -39,15 +39,6 @@ docker run --name "player-$$" -v "$here/player_system.sh:/player_system.sh:ro" "
   sh /player_system.sh "$(id -u)" $fuse
 docker commit "player-$$" "player-system-$$" > /dev/null
 docker rm "player-$$" > /dev/null
-# until the bundle finds each distribution's CA certificates by itself (ADR-0066):
-# WORKAROUND_TLS=1 tells it where they are, as a player can
-if [ -n "${WORKAROUND_TLS:-}" ]; then
-  ca="$(docker run --rm "player-system-$$" sh -c 'for f in /etc/ssl/certs/ca-certificates.crt \
-    /etc/ssl/ca-bundle.pem /etc/pki/tls/certs/ca-bundle.crt; do
-      if [ -s "$f" ]; then echo "$f"; break; fi; done')"
-  echo "WORKAROUND SSL_CERT_FILE=$ca"
-  flags+=(-e "SSL_CERT_FILE=$ca")
-fi
 
 "$python" "$here/world.py" make "$world"
 "$python" "$here/world.py" serve "$world" > /dev/null 2>&1 & pids+=($!)

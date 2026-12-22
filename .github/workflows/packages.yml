@@ -13,7 +13,8 @@ name: Packages on a player's system
 
 on:
   pull_request:
-    paths: [".github/workflows/packages.yml", "packaging/**", "tests/packages/**"]
+    paths: [".github/workflows/packages.yml", "packaging/**", "tests/packages/**",
+            "iemod_fetch/install_run.py", "iemod_fetch/net.py"]
   workflow_dispatch:
     inputs:
       tag:
@@ -92,12 +93,10 @@ jobs:
         run: |
           chmod +x gui-dist/*.AppImage
           "$PWD"/gui-dist/iemod-fetch-gui-linux-x86_64.AppImage --appimage-extract > /dev/null
-          python3 tests/packages/appimage_libs.py squashfs-root | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 packaging/appimage_libs.py squashfs-root | tee -a "$GITHUB_STEP_SUMMARY"
 
   appimage:
     name: AppImage on ${{ matrix.image }}
-    env:
-      WORKAROUND_TLS: "1"      # until net.py finds each distribution's CAs (ADR-0066)
     needs: [linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -144,10 +143,6 @@ jobs:
 
   windows:
     name: Windows installer
-    env:
-      # mod_installer 16 compares the tp2's case with WeiDU.log's and stops after
-      # the first component, until the wizard turns that check off (ADR-0066)
-      CHECK_LAST_INSTALLED: "false"
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
@@ -191,9 +186,7 @@ jobs:
           retention-days: 14
 
   flatpak:
-    name: Flatpak, its folders given four ways
-    env:                       # as WORKAROUND_TLS above
-      MORE_FLATPAK: --env=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+    name: Flatpak, its folders given each way
     needs: [linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -209,7 +202,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder appstream desktop-file-utils \
-            xdg-desktop-portal xdg-desktop-portal-gtk fuse3 xvfb imagemagick dbus at-spi2-core \
+            librsvg2-common xdg-desktop-portal xdg-desktop-portal-gtk fuse3 xvfb imagemagick dbus at-spi2-core \
             python3-gi gir1.2-atspi-2.0 python3-xlib
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           ls -ld "/run/user/$(id -u)" "/run/user/$(id -u)"/* || true
@@ -224,8 +217,12 @@ jobs:
           fi
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       # the documented way: `flatpak override --filesystem=`
-      - name: The game folders given by flatpak override
+      - name: The folder that holds both games given by flatpak override
         run: tests/packages/flatpak.sh gui-dist/*.flatpak override out/override
+      # the command its first page gives for one game folder (gamedir.portal_note)
+      - name: The two game folders alone given by flatpak override
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak override-game out/override-game
       # what the file dialog gives: measured, and said when it changes (ADR-0066)
       - name: The game folders chosen in the file dialog (document portal)
         if: ${{ !cancelled() }}
