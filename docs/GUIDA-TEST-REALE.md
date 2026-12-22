@@ -408,6 +408,7 @@ Limiti da sapere:
 | Cosa | Atteso |
 |---|---|
 | `--check` | la finestra si apre e si chiude senza errori |
+| `--check-https` | stampa `https ok`. Con la 4.1.0, che non ha questa opzione, fuori da Debian e Ubuntu ogni download fallisce con `CERTIFICATE_VERIFY_FAILED`: avviala con `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE: `/etc/ssl/ca-bundle.pem`) |
 | Finestra vera, X11 | su una sessione X11 (o `QT_QPA_PLATFORM=xcb`) la procedura guidata si apre e si usa: in CI gira solo "offscreen", le librerie xcb del bundle non vengono mai caricate lì |
 | Finestra vera, Wayland | su una sessione Wayland (Bazzite, Steam Deck in modalità desktop) si apre; se no, prova `QT_QPA_PLATFORM=xcb` e indica quale funziona |
 | AppImage | parte con `chmod +x` e doppio clic o da terminale; indica se è servito `--appimage-extract-and-run` |

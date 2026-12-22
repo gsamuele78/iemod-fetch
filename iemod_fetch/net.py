@@ -24,6 +24,7 @@ import os
 import random
 import shutil
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -180,6 +181,49 @@ def ascii_url(url: str) -> str:
 
 _HTTPS_CONTEXT: ssl.SSLContext | None = None
 _HTTPS_LOCK = threading.Lock()
+# said beside a failed verification when this system gave no CA certificates
+_NO_CAS = ("no CA certificates were found on this system, so no site can be verified: "
+           "install its ca-certificates package, or set SSL_CERT_FILE to a file of them")
+_cas_found = True
+
+# Where Linux distributions keep their CA certificates in one file, in the order
+# tried: Debian, Ubuntu, Arch, Fedora 45 and the Flatpak runtime; openSUSE;
+# Alpine; Fedora's own copy; then Fedora before 45 and RHEL
+CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/ca-bundle.pem",
+              "/etc/ssl/cert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+              "/etc/pki/tls/certs/ca-bundle.crt")
+# ... and one file per certificate, named by its hash, as OpenSSL reads a folder
+CA_FOLDER = "/etc/ssl/certs"
+
+
+def _system_cas(context: ssl.SSLContext) -> bool:
+    """
+    The system's CA certificates, where OpenSSL does not look for them.
+    False when there are none to trust.
+
+    A bundle carries the OpenSSL of the system it was built on, and that one
+    looks in its own distribution's folder: Ubuntu's /usr/lib/ssl, which
+    Fedora, Arch, openSUSE and a Flatpak do not have. No certificate was then
+    trusted and every https download failed (CERTIFICATE_VERIFY_FAILED).
+    Nothing is added when OpenSSL has a place of its own, or the user names
+    one (SSL_CERT_FILE, SSL_CERT_DIR). Verification is never turned off.
+    """
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
+        return True
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile or paths.capath:
+        return True
+    for bundle in CA_BUNDLES:
+        if os.path.isfile(bundle):
+            try:
+                context.load_verify_locations(cafile=bundle)
+            except OSError:              # unreadable, or no certificate in it
+                continue
+            return True
+    if os.path.isdir(CA_FOLDER) and os.listdir(CA_FOLDER):
+        context.load_verify_locations(capath=CA_FOLDER)
+        return True
+    return False
 
 
 def https_context() -> ssl.SSLContext:
@@ -197,15 +241,22 @@ def https_context() -> ssl.SSLContext:
     ssl._create_default_https_context (so the PEP 476 hook a site may set is
     still honoured), ALPN http/1.1, post-handshake auth on.
     """
-    global _HTTPS_CONTEXT  # noqa: PLW0603 (one per process, set once under the lock)
+    global _HTTPS_CONTEXT, _cas_found  # noqa: PLW0603 (one per process, set once under the lock)
     with _HTTPS_LOCK:
         if _HTTPS_CONTEXT is None:
             context = ssl._create_default_https_context()  # noqa: SLF001 (PEP 476 hook)
+            if sys.platform == "linux":
+                _cas_found = _system_cas(context)
             context.set_alpn_protocols(["http/1.1"])
             if context.post_handshake_auth is not None:
                 context.post_handshake_auth = True
             _HTTPS_CONTEXT = context
         return _HTTPS_CONTEXT
+
+
+def _unverified(error: BaseException | None) -> bool:
+    """Whether a request failed because the site's certificate was not trusted."""
+    return isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError)
 
 
 class HttpClient:
@@ -302,7 +353,9 @@ class HttpClient:
             if attempt == self.retries:
                 break
             self._wait(url, delay, stop)
-        raise NetworkError(f"{url}: giving up after {self.retries} attempts: {last}") from last
+        why = f" - {_NO_CAS}" if not _cas_found and _unverified(last) else ""
+        raise NetworkError(
+            f"{url}: giving up after {self.retries} attempts: {last}{why}") from last
 
     def _wait(self, url: str, delay: float, stop) -> None:
         """Sleep `delay`, or less if the run is cancelled meanwhile."""

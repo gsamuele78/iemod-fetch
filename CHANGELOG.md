@@ -9,6 +9,18 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **The Linux bundles download on every distribution** (ADR-0040, amendment).
+  On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
+  `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
+  certificates in a folder only Debian and Ubuntu have. The distribution's own
+  are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
+  certificate at all the error says what to do. 4.1.0 has the fault: start it
+  with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+  `/etc/ssl/ca-bundle.pem`).
+- **The wizard's window opens without extra libraries** (ADR-0060, amendment).
+  libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
+  bundles: without them the window did not open on a system that lacked them.
+  An AppImage missing a library is no longer built.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;
@@ -24,6 +36,9 @@ Python API, which is internal.
   version of the tool, not only once upstream commits again.
 
 ### Added
+- **`--check-https`**, on the command line and the wizard: one verified https
+  request, to tell whether this system's certificates are found. Every release
+  makes it from the Linux bundles on five distributions.
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
   org.freedesktop.Platform 26.08 from Flathub, with the network, a window
