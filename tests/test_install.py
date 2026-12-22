@@ -263,21 +263,63 @@ def test_a_mod_already_in_its_folder_is_never_folded_again(tmp_path):
     assert os.path.isfile(os.path.join(outcome.dest, "d0questpack", "data.bin"))
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
 def test_a_supplied_file_replaces_a_lower_cased_copy(tmp_path):
     """Review of #144: what a supplied file or --force installs (force=True)
-    replaces the copy lower-cased for mod_installer, kept in .backup/."""
+    replaces the copy lower-cased for mod_installer, kept in .backup/, and
+    comes as the archive made it: nobody asked for it lower-cased here."""
     target = tmp_path / "Mods"
     (target / "dlcmerger").mkdir(parents=True)
     (target / "dlcmerger" / "dlcmerger.tp2").write_text("old")
     arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
     outcome = install_from_archive(arc, str(target), "DlcMerger", force=True)
     assert outcome.folder == "dlcmerger" and outcome.backup
-    assert sorted(p.name for p in target.iterdir() if not p.name.startswith(".")) == [
-        "dlcmerger"]
-    assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() != "old"
+    assert sorted(os.listdir(target)) == [".backup", "dlcmerger"]
+    assert outcome.tp2_file == "DlcMerger.tp2"
     with open(os.path.join(outcome.backup, "dlcmerger.tp2")) as fh:
         assert fh.read() == "old"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_where_the_player_chose_lower_case_a_new_copy_comes_lower_cased(tmp_path):
+    """Review of #144: only on the player's yes (casing.mark_chosen, written
+    by the install page's lower-casing), a fresh mod as well as a replaced one."""
+    from iemod_fetch import casing
+    target = tmp_path / "Mods"
+    target.mkdir()
+    casing.mark_chosen(str(target))
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger", extra=[("DlcMerger/Lang/Setup.TRA", "x")])
+    outcome = install_from_archive(arc, str(target), "DlcMerger")
+    assert outcome.folder == "dlcmerger" and outcome.note is None
+    assert casing.mixed_case(str(target)) == []
+    assert (target / "dlcmerger" / "lang" / "setup.tra").is_file()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs a case-sensitive file system")
+def test_names_that_would_become_one_are_installed_as_they_come_and_said(tmp_path):
+    from iemod_fetch import casing
+    target = tmp_path / "Mods"
+    target.mkdir()
+    casing.mark_chosen(str(target))
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger",
+                  extra=[("DlcMerger/A.TXT", "1"), ("DlcMerger/a.txt", "2")])
+    outcome = install_from_archive(arc, str(target), "DlcMerger")
+    assert "not lower-cased" in outcome.note and "A.TXT and" in outcome.note
+    assert (target / "dlcmerger" / "A.TXT").read_text() == "1"
+
+
+def test_two_replacements_in_one_second_keep_two_backups(tmp_path, monkeypatch):
+    """Review of #144 (pre-existing): the same .backup/<folder>.<second> twice
+    failed the second run."""
+    import time as clock
+    monkeypatch.setattr(clock, "strftime", lambda fmt, *a: "20261222T190000")
+    target = tmp_path / "Mods"
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    install_from_archive(arc, str(target), "DlcMerger")
+    first = install_from_archive(arc, str(target), "DlcMerger", force=True)
+    second = install_from_archive(arc, str(target), "DlcMerger", force=True)
+    assert first.backup != second.backup
+    assert sorted(os.listdir(target / ".backup")) == [
+        "DlcMerger.20261222T190000", "DlcMerger.20261222T190000-2"]
 
 
 def test_a_lower_cased_copy_is_not_overwritten_without_force(tmp_path):

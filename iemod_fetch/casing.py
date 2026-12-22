@@ -31,6 +31,7 @@ import stat
 from . import atomic
 from .errors import ConfigError
 
+CHOSEN = ".iemod-fetch-lowercase"     # the player's yes, kept in the mods folder
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
@@ -116,3 +117,17 @@ def lowercase_tree(root: str) -> list[tuple[str, str]]:
                 f"and lower-case again: the names already done stay so") from exc
         done.append((os.path.relpath(old, root), os.path.relpath(new, root)))
     return done
+
+
+def chosen(root: str) -> bool:
+    """Whether the player had `root` lower-cased here: a new copy then comes
+    lower-cased too (install.py)."""
+    return os.path.isfile(os.path.join(root, CHOSEN))
+
+
+def mark_chosen(root: str) -> None:
+    """Keep the player's yes in `root` (hidden: never renamed, never listed)."""
+    atomic.write_text(os.path.join(root, CHOSEN),
+                      "The mods here were lower-cased for mod_installer on Linux, on the "
+                      "player's word; iemod-fetch lower-cases a new copy too. Delete this "
+                      "file to stop it.\n")

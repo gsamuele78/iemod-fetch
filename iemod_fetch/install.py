@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from . import atomic, casing
 from .atomic import write_text
 from .archives import safe_extract
-from .errors import ConfigError, InstallConflict, NotThisMod, VerificationFailed
+from .errors import InstallConflict, NotThisMod, VerificationFailed
 from .naming import matches_tp2, safe_component
 from .tp2 import Tp2Info, read_mod_tp2
 
@@ -40,6 +40,7 @@ class InstallOutcome:
     file_count: int = 0
     renamed_from: str | None = None   # WeiDU folder, when it differed
     tp2_info: Tp2Info | None = None   # what the mod says about itself
+    note: str | None = None           # what the install did not do, and why
 
     @property
     def version(self) -> str | None:
@@ -156,17 +157,31 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
                 renamed_from, folder = folder, safe_component(archive_folder)
                 dest = os.path.join(target_root, folder)
 
-        # The copy on disk may carry its name lower-cased for mod_installer on
-        # Linux (casing.py): it is the copy replaced - kept in .backup/, never
-        # left beside the new one (review of #144). On Linux a copy replaced
-        # with all its names lower-case is followed by a lower-cased one: the
-        # player chose that for it, and mod_installer needs it.
+        # On Linux, in a mods folder the player had lower-cased for
+        # mod_installer (casing.chosen: their yes on the install page, ADR-0022),
+        # a new copy comes lower-cased too, name and contents: never by itself
+        # elsewhere (review of #144).
+        lowered = sys.platform.startswith("linux") and casing.chosen(target_root)
+        if lowered and folder != casing.lower(folder):
+            folder = casing.lower(folder)
+            dest = os.path.join(target_root, folder)
+        # The copy on disk may carry its name lower-cased (casing.py): it is the
+        # copy replaced - kept in .backup/, never left beside the new one
+        # (review of #144).
         if not os.path.lexists(dest):
             here = os.path.join(target_root, casing.lower(folder))
             if here != dest and os.path.lexists(here):
                 folder, dest = casing.lower(folder), here
-        lowered = (sys.platform.startswith("linux") and os.path.isdir(dest)
-                   and folder == casing.lower(folder) and not casing.mixed_case(dest))
+        note = None
+        if lowered:
+            # in staging, before the copy on disk is touched: a rename that
+            # fails stops the install there, the copy on disk as it was
+            clashes = casing.collisions(root)
+            if clashes:
+                note = ("not lower-cased, two names would become one: "
+                        + "; ".join(" and ".join(group) for group in clashes))
+            else:
+                casing.lowercase_tree(root)
 
         if os.path.exists(dest):
             if not force:
@@ -175,7 +190,11 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
                     f"it (the old directory is moved to {BACKUP_DIR}/, never deleted)")
             backup_root = os.path.join(target_root, BACKUP_DIR)
             os.makedirs(backup_root, exist_ok=True)
-            backup = os.path.join(backup_root, f"{folder}.{time.strftime('%Y%m%dT%H%M%S')}")
+            stamp = os.path.join(backup_root, f"{folder}.{time.strftime('%Y%m%dT%H%M%S')}")
+            backup, n = stamp, 1
+            while os.path.lexists(backup):          # two in one second (review of #144)
+                n += 1
+                backup = f"{stamp}-{n}"
             atomic.move(dest, backup)
 
         # The mod's folder moves in one rename, from the staging folder under
@@ -193,11 +212,6 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
             mode = stat.S_IMODE(os.stat(root).st_mode)
             if mode & stat.S_IRWXU != stat.S_IRWXU:
                 os.chmod(root, mode | stat.S_IRWXU)
-        if lowered:
-            # names that would become one stay as they are: the check before
-            # the install names them
-            with contextlib.suppress(ConfigError):
-                casing.lowercase_tree(root)
         try:
             atomic.move(root, dest)
         except OSError as exc:
@@ -218,7 +232,7 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         # The mod's own .tp2 is the authority on its version and the games it
         # supports - neither the WeiDU log nor the manifest records them.
         info = read_mod_tp2(dest, verified)
-        return InstallOutcome(folder, dest, verified, backup, count, renamed_from, info)
+        return InstallOutcome(folder, dest, verified, backup, count, renamed_from, info, note)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         parent = os.path.join(target_root, STAGING_DIR)
