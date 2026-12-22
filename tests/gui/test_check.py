@@ -26,9 +26,9 @@ def test_check_https_opens_no_window_and_touches_no_project(monkeypatch, capsys)
     from iemod_fetch import api
     from iemod_fetch_gui import app
     monkeypatch.setattr(app, "default_project", lambda: pytest.fail("no project is needed"))
-    monkeypatch.setattr(api, "check_https", lambda: None)
+    monkeypatch.setattr(api, "check_https", lambda: (True, "https ok"))
     assert app.main(["--check-https"]) == 0
     assert capsys.readouterr().out == "https ok\n"
-    monkeypatch.setattr(api, "check_https", lambda: "no certificates")
+    monkeypatch.setattr(api, "check_https", lambda: (False, "no certificates"))
     assert app.main(["--check-https"]) == 1
     assert capsys.readouterr().out == "no certificates\n"

@@ -49,9 +49,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if args.check_https:                         # before Qt: it needs no library of its
-        problem = api.check_https()
-        sys.stdout.write(f"{problem or 'https ok'}\n")
-        return 1 if problem else 0
+        ok, said = api.check_https()
+        sys.stdout.write(said + "\n")
+        return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
     from .pages.mods import wait_for_loaders

@@ -16,11 +16,13 @@ Python API, which is internal.
   are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
   certificate at all the error says what to do. 4.1.0 has the fault: start it
   with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
-  `/etc/ssl/ca-bundle.pem`).
+  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+  `/etc/pki/tls/certs/ca-bundle.crt`).
 - **The wizard's window opens without extra libraries** (ADR-0060, amendment).
   libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
   bundles: without them the window did not open on a system that lacked them.
-  An AppImage missing a library is no longer built.
+  An AppImage missing a library is no longer built, nor one that carries a
+  piece of the graphics driver: libgbm, which did travel, no longer does.
 - **On Windows an install goes past its first component** (ADR-0053,
   amendment). mod_installer 16.0.0 checks after each component that
   WeiDU.log's last line is the planned one, telling capitals from small
@@ -28,8 +30,21 @@ Python API, which is internal.
   "Last installed ... does not match" after the first mod whose tp2 was not in
   capitals already. The check is turned off, in the wizard and in the
   generated scripts; what each component came to is read from WeiDU.log as
-  before, and a component the plan does not name is now said. 4.1.0 gives
+  before, and a component the plan does not name is now counted apart. Linux
+  met it too where file names do not tell capitals (NTFS, ext4 with
+  casefold). In the scripts, asking for batch mode keeps the check: the two
+  options exclude each other. 4.1.0 gives
   mod_installer the same command.
+- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
+  amendment). With the game's folder alone given to the Flatpak, as its first
+  page suggested, the backup was made in the sandbox's memory and vanished when
+  it closed, the game already changed; with the folder chosen in the file
+  dialog it was refused and nothing could be installed. Backups now go in the
+  app's own data (`~/.var/app/<id>/data/backups`), which the page names, with
+  a warning that `flatpak uninstall --delete-data` deletes them.
+- **A backup that would not last, or has no room, is refused before it starts**,
+  on every Linux: kept in memory while the game is on a disk, or larger than
+  the space free where it goes.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;

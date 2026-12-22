@@ -300,15 +300,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None, stream=sys.stdout) -> int:
     parser = build_parser()
+    if parser.parse_known_args(argv)[0].check_https:     # needs no iemod-fetch.ini, even broken
+        ok, said = api.check_https()
+        print(said, file=stream)
+        return 0 if ok else 1
     try:
         args, config = _parse_with_config(parser, argv)
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
-    if args.check_https:
-        problem = api.check_https()
-        print(problem or "https ok", file=stream)
-        return 1 if problem else 0
     try:
         return api.run(api.Settings.from_namespace(args), stream, config).exit_code
     except ConfigError as exc:

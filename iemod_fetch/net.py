@@ -22,6 +22,7 @@ import ipaddress
 import math
 import os
 import random
+import re
 import shutil
 import ssl
 import sys
@@ -194,6 +195,16 @@ CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/ca-bundle.pem",
               "/etc/pki/tls/certs/ca-bundle.crt")
 # ... and one file per certificate, named by its hash, as OpenSSL reads a folder
 CA_FOLDER = "/etc/ssl/certs"
+_HASHED = re.compile(r"[0-9a-f]{8}\.\d+")
+
+
+def _holds_certificates(folder: str | None) -> bool:
+    """Whether OpenSSL would find any certificate in `folder`: it opens only
+    files named by a hash, not a ca-certificates.crt that lies there."""
+    try:
+        return bool(folder) and any(_HASHED.fullmatch(name) for name in os.listdir(folder))
+    except OSError:
+        return False
 
 
 def _system_cas(context: ssl.SSLContext) -> bool:
@@ -205,13 +216,13 @@ def _system_cas(context: ssl.SSLContext) -> bool:
     looks in its own distribution's folder: Ubuntu's /usr/lib/ssl, which
     Fedora, Arch, openSUSE and a Flatpak do not have. No certificate was then
     trusted and every https download failed (CERTIFICATE_VERIFY_FAILED).
-    Nothing is added when OpenSSL has a place of its own, or the user names
-    one (SSL_CERT_FILE, SSL_CERT_DIR). Verification is never turned off.
+    Nothing is added when OpenSSL finds certificates by itself, or the user names
+    some (SSL_CERT_FILE, SSL_CERT_DIR). Verification is never turned off.
     """
     if os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR"):
         return True
     paths = ssl.get_default_verify_paths()
-    if paths.cafile or paths.capath:
+    if paths.cafile or _holds_certificates(paths.capath):
         return True
     for bundle in CA_BUNDLES:
         if os.path.isfile(bundle):
@@ -220,7 +231,7 @@ def _system_cas(context: ssl.SSLContext) -> bool:
             except OSError:              # unreadable, or no certificate in it
                 continue
             return True
-    if os.path.isdir(CA_FOLDER) and os.listdir(CA_FOLDER):
+    if _holds_certificates(CA_FOLDER):
         context.load_verify_locations(capath=CA_FOLDER)
         return True
     return False

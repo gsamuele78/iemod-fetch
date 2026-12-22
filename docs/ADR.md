@@ -2392,7 +2392,8 @@ release check saw it.
 *Decision.*
 1. `net.https_context`, the one context every connection of the tool uses
    (`HttpClient._opener` is its only opener), loads the distribution's own
-   certificates when OpenSSL's folder is not there. In order:
+   certificates when OpenSSL's folder is not there or holds none it opens. In
+   order:
    `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu, Arch, Fedora 45),
    `/etc/ssl/ca-bundle.pem` (openSUSE), `/etc/ssl/cert.pem`,
    `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`,
@@ -2402,7 +2403,7 @@ release check saw it.
 3. Verification is never turned off. With no certificate at all, the error says
    so and names SSL_CERT_FILE.
 4. `--check-https`, on the command line and the wizard, makes one verified
-   request. The release makes it from both Linux bundles in Debian trixie,
+   request; any HTTP answer proves it, a proxy's 403 too. The release makes it from both Linux bundles in Debian trixie,
    Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
    (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox.
 
@@ -2414,7 +2415,9 @@ paths, for one more dependency.
 *Consequences.* Each distribution's certificates and its updates are used. A
 distribution with another path needs SSL_CERT_FILE, or a line here. On 4.1.0,
 `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
-`/etc/ssl/ca-bundle.pem`) works round it: tried on all three.
+`/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+`/etc/pki/tls/certs/ca-bundle.crt`) works round it: tried on Fedora
+45, Arch and openSUSE.
 
 ## ADR-0041 — A mod's install place by its kind: measured, and only where the sources agree
 
@@ -4807,7 +4810,11 @@ all three through its own programs, which is why nobody had met it.
    MIT-style, "X11" in Debian's words). libwayland-client stays the system's.
 2. `packaging/appimage_libs.py` stops the build when a program in the AppImage
    names a library that is neither in it nor in the excludelist, vendored at
-   commit c6b215f.
+   commit c6b215f; and when it carries one the list leaves to the system,
+   unless named there with why.
+3. libgbm goes from the bundle: it is Mesa's, half of the graphics driver, and
+   must be the system's. X11's client libraries, fontconfig, freetype and the
+   small ones PyInstaller always took stay, as in the zip since 3.0.
 
 *Consequences.* About 50 KB more. The two come from Ubuntu 24.04 (1.22) and
 call the system's libwayland-client; #145 opens the window on Wayland alone on

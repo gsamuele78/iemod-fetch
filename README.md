@@ -203,7 +203,8 @@ Downloads are verified with your distribution's own CA certificates.
 `iemod-fetch-gui --check-https` says in one line whether they are found. The
 4.1.0 zips do not find them outside Debian and Ubuntu: start them with
 `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
-`/etc/ssl/ca-bundle.pem`).
+`/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+`/etc/pki/tls/certs/ca-bundle.crt`).
 
 **On Windows, an installer** (ADR-0061):
 `iemod-fetch-gui-windows-x86_64-setup.exe` installs the same folder, plus
