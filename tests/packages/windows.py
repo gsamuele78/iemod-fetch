@@ -13,6 +13,7 @@ looks at what the installer puts on the system and what is left after it.
 Nothing is sent to winget's repository: `winget` reads manifests written here,
 pointing at 127.0.0.1.
 """
+import contextlib
 import functools
 import hashlib
 import http.server
@@ -249,13 +250,21 @@ for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) {{ Start-Sleep 1 }}
         powershell(f"Remove-LocalUser {name}")
 
 
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def copyfile(self, source, outputfile):
+        with contextlib.suppress(ConnectionError):    # winget tries, hangs up, asks again
+            super().copyfile(source, outputfile)
+
+
 def by_winget(setup, out):
     """winget's own validator and an install from manifests on this disk."""
+    if registered():                                  # a failed step before this one
+        uninstall()
     folder = manifests.write(f"v{installer.version()}", sha256(setup).upper(), out)
     # the release's manifests as written, first: what winget-pkgs would check
     winget("validate", "--manifest", folder)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
-        http.server.SimpleHTTPRequestHandler, directory=os.path.dirname(setup)))
+        Quiet, directory=os.path.dirname(setup)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     path = os.path.join(folder, f"{manifests.IDENTIFIER}.installer.yaml")
     with open(path, encoding="utf-8") as fh:
@@ -267,7 +276,8 @@ def by_winget(setup, out):
         fh.write(text)
     winget("settings", "--enable", "LocalManifestFiles")
     agree = ("--accept-source-agreements", "--disable-interactivity")
-    winget("install", "--manifest", folder, "--silent", "--accept-package-agreements", *agree)
+    winget("install", "--manifest", folder, "--silent", "--accept-package-agreements",
+           "--log", os.path.join(out, "winget-install.log"), *agree)
     expect(registered().get("DisplayVersion") == installer.version()
            and os.path.isfile(os.path.join(APP, f"{installer.NAME}.exe")),
            "winget installed it for this user")
@@ -281,8 +291,17 @@ def by_winget(setup, out):
 
 
 def winget(*args):
-    done = subprocess.run(["winget", *args], capture_output=True, text=True, timeout=600,
-                          encoding="utf-8", errors="replace", check=False)
+    try:
+        done = subprocess.run(["winget", *args], capture_output=True, text=True, timeout=240,
+                              encoding="utf-8", errors="replace", check=False)
+    except subprocess.TimeoutExpired as late:
+        with contextlib.suppress(Exception):          # what it waits for
+            from PIL import ImageGrab
+            ImageGrab.grab().save(os.path.join(os.environ["RUNNER_TEMP"], "winget.png"))
+        running = powershell("Get-Process | Where-Object MainWindowTitle | "
+                             "Format-Table Name,MainWindowTitle -AutoSize | Out-String").stdout
+        raise Wrong(f"winget {args[0]} did not end in 240 s; said {late.stdout!r}; "
+                    f"windows: {running}") from late
     lines = [line.strip() for line in done.stdout.splitlines() if len(line.strip()) > 3]
     print(f"+ winget {' '.join(args)}\n  " + "\n  ".join(lines[-12:]), flush=True)
     if done.returncode != 0:

@@ -93,6 +93,9 @@ class AtSpi:
         with contextlib.suppress(Exception):       # the answer waits on a dialog
             node.get_action_iface().do_action(0)
 
+    def read(self, node):
+        return self.api.Text.get_text(node, 0, -1)
+
     def write(self, node, text):
         node.get_editable_text_iface().set_text_contents(text)
 
@@ -149,6 +152,9 @@ class Uia:
     def _invoke(node):
         with contextlib.suppress(Exception):
             node.iface_invoke.Invoke()
+
+    def read(self, node):
+        return node.iface_text.DocumentRange.GetText(-1)
 
     def write(self, node, text):
         node.iface_value.SetValue(text)
@@ -286,7 +292,7 @@ class Player:
         self.label("WeiDU downloaded", 180)
         for game in ("BGEE", "EET"):
             self.press(f"Back up {game}", within=60)
-            self.label("Backed up", 60)
+            self.label(f"Backed up {self.folder(game)}", 60)
         self.shoot("ready")
         self.press("Install", within=60)
         field = self.until("the field of the mod's question", 60, lambda: next(
@@ -307,10 +313,20 @@ class Player:
         if not said.startswith("Installed."):
             raise Failed(f"the install did not end well: {said}\n" + self.output())
 
+    def folder(self, game):
+        """The game's folder, as the project names it."""
+        path = os.path.join(self.world, "project", "iemod-fetch.ini")
+        key = {"BGEE": "bgee_dir", "EET": "bg2ee_dir"}[game]
+        with open(path, encoding="utf-8") as fh:
+            return next(line.split("=", 1)[1].strip() for line in fh if line.startswith(key))
+
     def output(self):
-        with contextlib.suppress(Exception):
-            return "\n".join(name for _n, name in self.ui.controls("text"))
-        return ""
+        """What mod_installer and WeiDU said, from the page's own text."""
+        for node, name in self.ui.controls("text"):
+            if name == "mod_installer's output":
+                with contextlib.suppress(Exception):
+                    return "its output:\n" + self.ui.read(node)
+        return "its output could not be read"
 
 
 def stop(ui, process):

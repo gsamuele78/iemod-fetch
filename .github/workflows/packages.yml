@@ -24,22 +24,19 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash            # -o pipefail: a check's exit is not lost to tee
+
 concurrency:
   group: packages-${{ inputs.tag || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: The packages (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
-    defaults:
-      run:
-        shell: bash
+  linux-build:
+    name: The Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -48,19 +45,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: |
-          mkdir gui-dist
-          if [ "$RUNNER_OS" = Linux ]; then
-            gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*'
-          else
-            gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*'
-          fi
+        run: gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         if: inputs.tag == ''
         with: { python-version-file: .python-version }
       # release.yml's own list: what this job lacks, the release's bundle lacks
-      - name: Qt's system libraries, and musl (Linux)
-        if: inputs.tag == '' && runner.os == 'Linux'
+      - name: Qt's system libraries, and musl
+        if: inputs.tag == ''
         run: |
           packages=$(python - <<'PY'
           import re
@@ -80,27 +71,23 @@ jobs:
           pip install ".[gui]" "pyinstaller==6.22.3"
           python packaging/mod_installer.py --out mod_installer-build
           python packaging/gui_bundle.py --dist gui-dist --mod-installer mod_installer-build
-          if [ "$RUNNER_OS" = Linux ]; then
-            python packaging/appimage.py gui-dist/iemod-fetch-gui-linux-*.zip --dist gui-dist
-          else
-            python packaging/windows_installer.py gui-dist/iemod-fetch-gui-windows-*.zip --dist gui-dist
-          fi
+          python packaging/appimage.py gui-dist/iemod-fetch-gui-linux-*.zip --dist gui-dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packages-${{ runner.os }}
+          name: packages-linux
           path: gui-dist/
           retention-days: 7
 
   libraries:
     name: AppImage libraries against the excludelist
-    needs: [build]
+    needs: [linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: packages-Linux, path: gui-dist }
+        with: { name: packages-linux, path: gui-dist }
       - name: Every library it lacks is one every desktop has
         run: |
           chmod +x gui-dist/*.AppImage
@@ -108,8 +95,10 @@ jobs:
           python3 tests/packages/appimage_libs.py squashfs-root | tee -a "$GITHUB_STEP_SUMMARY"
 
   appimage:
-    name: AppImage, ${{ matrix.image }}, ${{ matrix.display }}, ${{ matrix.mode }}
-    needs: [build]
+    name: AppImage on ${{ matrix.image }}
+    env:
+      WORKAROUND_TLS: "1"      # until net.py finds each distribution's CAs (ADR-0066)
+    needs: [linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -117,18 +106,13 @@ jobs:
       matrix:
         image: ["debian:trixie", "ubuntu:24.04", "ubuntu:latest", "fedora:latest",
                 "archlinux:latest", "opensuse/tumbleweed:latest"]
-        display: [x11, wayland]
-        mode: [mount]
-        include:
-          - { image: "debian:trixie", display: x11, mode: extract }
-          - { image: "fedora:latest", display: x11, mode: extract }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: packages-Linux, path: gui-dist }
+        with: { name: packages-linux, path: gui-dist }
       - name: The display and the hand that drives it
         run: |
           sudo apt-get update -q
@@ -136,15 +120,21 @@ jobs:
             gir1.2-atspi-2.0 python3-xlib
           pip install --require-hashes -r requirements/runtime.txt
           pip install pytest
-      - name: Driven to the end of a mock EET install
-        env:
-          IMAGE: ${{ matrix.image }}
-          DISPLAY_KIND: ${{ matrix.display }}
-          MODE: ${{ matrix.mode }}
+      # each driven to the end of a mock EET install, in a container that has
+      # only what an AppImage leaves to the system
+      - name: X11, mounted with FUSE
+        env: { IMAGE: "${{ matrix.image }}" }
         run: |
           chmod +x gui-dist/*.AppImage
-          tests/packages/appimage.sh gui-dist/iemod-fetch-gui-linux-x86_64.AppImage \
-            "$IMAGE" "$DISPLAY_KIND" "$MODE" out
+          tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" x11 mount out/x11-mount
+      - name: X11, no FUSE (--appimage-extract-and-run)
+        if: ${{ !cancelled() }}
+        env: { IMAGE: "${{ matrix.image }}" }
+        run: tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" x11 extract out/x11-extract
+      - name: Wayland without XWayland, mounted with FUSE
+        if: ${{ !cancelled() }}
+        env: { IMAGE: "${{ matrix.image }}" }
+        run: tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" wayland mount out/wayland-mount
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -154,21 +144,28 @@ jobs:
 
   windows:
     name: Windows installer
-    needs: [build]
     runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: packages-Windows, path: gui-dist }
+      - name: The release's files
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*'
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      - name: Build it as release.yml does
+        if: inputs.tag == ''
+        run: |
+          pip install ".[gui]" "pyinstaller==6.22.3"
+          python packaging/mod_installer.py --out mod_installer-build
+          python packaging/gui_bundle.py --dist gui-dist --mod-installer mod_installer-build
+          python packaging/windows_installer.py gui-dist/iemod-fetch-gui-windows-*.zip --dist gui-dist
       - run: |
-          pip install --require-hashes -r requirements/runtime.txt
           pip install pytest "pywinauto==0.6.9" psutil pillow
       - name: Installed, looked at, driven to the end of a mock EET install, uninstalled
         run: python tests/packages/windows.py installed gui-dist/*-setup.exe gui-dist/*windows*.zip out
@@ -186,31 +183,32 @@ jobs:
             out/*.log
             out/*.txt
             out/shots/
+            ${{ runner.temp }}/winget.png
           retention-days: 14
 
   flatpak:
-    name: Flatpak, ${{ matrix.folders }}
-    needs: [build]
+    name: Flatpak, its folders given four ways
+    env:                       # as WORKAROUND_TLS above
+      MORE_FLATPAK: --env=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+    needs: [linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        folders: [override, portal, portal-parent, browse]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: packages-Linux, path: gui-dist }
+        with: { name: packages-linux, path: gui-dist }
       - name: flatpak, the portals, a display, a user namespace, a runtime folder
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q flatpak flatpak-builder appstream desktop-file-utils \
-            xdg-desktop-portal xdg-desktop-portal-gtk xvfb imagemagick dbus at-spi2-core \
+            xdg-desktop-portal xdg-desktop-portal-gtk fuse3 xvfb imagemagick dbus at-spi2-core \
             python3-gi gir1.2-atspi-2.0 python3-xlib
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          ls -ld "/run/user/$(id -u)" "/run/user/$(id -u)"/* || true
+          mount | grep "/run/user" || true
           sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
           pip install --require-hashes -r requirements/runtime.txt
           pip install pytest
@@ -220,14 +218,23 @@ jobs:
             python packaging/flatpak.py gui-dist/iemod-fetch-gui-linux-*.zip --dist gui-dist
           fi
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-      - name: Driven to the end of a mock EET install
-        env:
-          FOLDERS: ${{ matrix.folders }}
-        run: tests/packages/flatpak.sh gui-dist/iemod-fetch-gui-linux-x86_64.flatpak "$FOLDERS" out
+      # the documented way: `flatpak override --filesystem=`
+      - name: The game folders given by flatpak override
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak override out/override
+      # what the file dialog gives: measured, and said when it changes (ADR-0066)
+      - name: The game folders chosen in the file dialog (document portal)
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak portal out/portal
+      - name: The folder that holds both games, through the document portal
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak portal-parent out/portal-parent
+      - name: What Browse opens
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak browse out/browse
       # Flathub's own linter, on what a submission would hold: said, not enforced
       # (nothing is submitted; ADR-0064)
       - name: flatpak-builder-lint
-        if: ${{ !cancelled() && matrix.folders == 'browse' }}
+        if: ${{ !cancelled() }}
         run: |
           flatpak install --user --noninteractive -y flathub org.flatpak.Builder > /dev/null
           mkdir -p lint
@@ -245,6 +252,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: flatpak-${{ matrix.folders }}
+          name: flatpak
           path: out/
           retention-days: 14

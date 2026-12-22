@@ -76,11 +76,11 @@ beside = os.path.join(os.path.dirname(sys.argv[1]), "beside")
 try: os.mkdir(beside); os.rmdir(beside); print("BESIDE writable")
 except OSError as e: print("BESIDE", e)' "$bg2ee" 2>&1 || true
 exec "$SYSTEM" "$HERE/drive.py" "$WORLD" $more --shots "$OUT" -- \
-  flatpak run --env=QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 "$APP"
+  flatpak run --env=QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 $MORE_FLATPAK "$APP"
 RUN
 code=0
 WORLD="$world" CASE="$case" APP="$app" HERE="$here" SYSTEM="$system" OUT="$out" \
-  XDG_CURRENT_DESKTOP=GNOME timeout 700 dbus-run-session -- bash "$out/session.sh" 2>&1 \
+  MORE_FLATPAK="${MORE_FLATPAK:-}" XDG_CURRENT_DESKTOP=GNOME timeout 700 dbus-run-session -- bash "$out/session.sh" 2>&1 \
   | grep --line-buffered -v '^dbus-daemon\|qt.accessibility.atspi' | tee "$out/driven.txt" || code=1
 [ "$case" = browse ] && exit "$code"
 "$python" "$here/world.py" verify "$world" | tee "$out/verified.txt" || code=1

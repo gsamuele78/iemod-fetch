@@ -270,14 +270,16 @@ jobs:
         with: { python-version-file: .python-version }
       # Qt's own system libraries, and the ones its X11 plugin links to: PyInstaller
       # puts in the bundle what it finds here, and skipped these when absent -
-      # the zip then needed libxcb-cursor0 & co on the player's system (ADR-0060)
+      # the zip then needed libxcb-cursor0 & co on the player's system (ADR-0060);
+      # tests/packages/appimage_libs.py says when one is missing here (ADR-0066)
       - name: Qt's system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-            libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0 desktop-file-utils
+            libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0 desktop-file-utils \
+            libxcb-shape0 libwayland-cursor0 libwayland-egl1
       - name: The runtime's libraries, by hash (ADR-0043)
         shell: bash
         run: test ! -f requirements/runtime.txt || pip install --require-hashes -r requirements/runtime.txt
