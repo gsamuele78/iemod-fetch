@@ -251,18 +251,22 @@ The sandbox has the network, a window and the GPU, and none of your folders:
 you choose the game folders in the file dialog, and the Flatpak sees only
 those. The project - its file, the plan and the downloaded mods - is kept
 in the app's own data, `~/.var/app/io.github.gsamuele78.iemod_fetch/data/project`;
-`flatpak uninstall --delete-data` removes it with the app. Three things
+`flatpak uninstall --delete-data` removes it with the app. Four things
 differ from the zip and the AppImage:
 - **The project is in the app's data**, as above, unless you give the
   Flatpak another folder (`flatpak override --user --filesystem=<folder>`)
   and start it with `--project <folder>`.
 - **It cannot see whether the game is running**, so before installing it
   asks you to confirm the game is closed (ADR-0063).
+- **Backups are kept in the app's own data**,
+  `~/.var/app/io.github.gsamuele78.iemod_fetch/data/backups`, not beside the
+  game: `flatpak uninstall --delete-data` deletes them too, so copy out what you
+  want to keep. They need room on your home's disk.
 - **A folder chosen in the dialog is seen through the document portal**
-  (`/run/user/<uid>/doc/...`), and WeiDU installing there is not tested
-  yet. The first phase says so, with the command that gives the Flatpak the
-  folder itself, for example:
-  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common/Baldur's Gate II Enhanced Edition" io.github.gsamuele78.iemod_fetch`.
+  (`/run/user/<uid>/doc/...`). An install there is tried on test games only. To
+  give the Flatpak your folders directly, give it the one that *holds* the game,
+  not the game's alone, for example:
+  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common" io.github.gsamuele78.iemod_fetch`.
 
 The app ID `io.github.gsamuele78.iemod_fetch` is provisional until it is on
 Flathub (not yet).

@@ -531,6 +531,14 @@ from. `tests/conftest.py` keeps the whole suite out of a sandbox
 (`gamelock.FLATPAK_INFO` pointed at a missing file, `FLATPAK_ID` unset),
 so it passes when run from inside a Flatpak too.
 
+### A backup that lasts (ADR-0042, amendment)
+
+`tests/test_backup.py` reads a Flatpak's mount table (measured, shortened) and
+says what each folder is kept on; a backup in memory of a game on a disk, one on
+a place Linux does not describe and one with no room are refused with nothing
+written. In a Flatpak `api.backups_dir` is in the app's data and the page says
+so (`tests/gui/test_install.py`).
+
 ### The game unseen in a sandbox (ADR-0063)
 
 `tests/test_gamelock.py` writes a `.flatpak-info` and points
