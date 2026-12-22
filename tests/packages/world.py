@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-A player's machine for the packages' tests (ADR-0065): two synthetic games, the
+A player's machine for the packages' tests (ADR-0066): two synthetic games, the
 mock EET mods on a local mirror, a project - and the verdict on what an install
 left in the games.
 

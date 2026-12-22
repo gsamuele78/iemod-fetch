@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The packaged wizard driven from outside, as a player drives it (ADR-0065):
+The packaged wizard driven from outside, as a player drives it (ADR-0066):
 its five pages, WeiDU downloaded, both games backed up, a mod's question
 answered, the plan installed, the window closed.
 

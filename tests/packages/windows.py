@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The Windows installer as a player and winget use it (ADR-0065), on Windows:
+The Windows installer as a player and winget use it (ADR-0066), on Windows:
 
     python tests/packages/windows.py installed SETUP.exe ZIP OUT  # install, look, use, uninstall
     python tests/packages/windows.py standard SETUP.exe OUT       # by a user who is no administrator

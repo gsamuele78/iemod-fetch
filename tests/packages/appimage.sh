@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The AppImage as a player on another distribution runs it (ADR-0065): started
+# The AppImage as a player on another distribution runs it (ADR-0066): started
 # in IMAGE's container, which has only what an AppImage leaves to the system,
 # on a real display of this machine's - X11 (Xvfb) or Wayland (weston) - and
 # driven from here, outside the container, to the end of a mock EET install.

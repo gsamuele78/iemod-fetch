@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 What an AppImage's folder needs from the player's system, held to AppImage's
-excludelist (ADR-0065): the community's list of the libraries every desktop
+excludelist (ADR-0066): the community's list of the libraries every desktop
 has and an AppImage leaves to it. A library outside it that the AppImage does
 not carry is one some player lacks.
 

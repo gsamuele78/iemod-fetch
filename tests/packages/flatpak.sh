@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Flatpak as a player runs it (ADR-0065): installed, started on a display
+# The Flatpak as a player runs it (ADR-0066): installed, started on a display
 # with a session bus, xdg-desktop-portal and the document portal, and driven
 # through a mock EET install with the game folders given in one of three ways.
 #

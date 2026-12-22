@@ -1,5 +1,5 @@
 # The AppImage, the Windows installer and the Flatpak used as a player uses
-# them (ADR-0065): started on a real display on the distributions players run,
+# them (ADR-0066): started on a real display on the distributions players run,
 # driven from outside by the names a screen reader is given, through a mock EET
 # install with the real WeiDU; the installer's files, shortcuts and registry
 # looked at, and what an uninstall leaves; the Flatpak's game folders given
@@ -7,7 +7,7 @@
 #
 # Its own workflow, not release.yml's: it measures systems whose images change
 # under it, and Flathub. Which of its jobs a release should wait for is said in
-# ADR-0065. By hand on a release's tag it takes that release's files; on a pull
+# ADR-0066. By hand on a release's tag it takes that release's files; on a pull
 # request it builds them, as release.yml does.
 name: Packages on a player's system
 
