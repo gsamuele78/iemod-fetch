@@ -33,7 +33,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from . import gamelock, mi_parser, resume
+from . import casing, gamelock, mi_parser, resume
 from . import results as verdicts
 from .atomic import write_text
 from . import childenv
@@ -252,11 +252,12 @@ def preflight(games: dict[str, str], mods_dir: str, mod_installer: str, weidu: s
     if not os.path.isdir(mods_dir):
         problems.append(f"the mods folder {mods_dir} does not exist - download first")
     elif sys.platform.startswith("linux"):
-        # mod_installer hands WeiDU lower-cased paths (ADR-0022)
-        mixed = next((entry for entry in sorted(os.listdir(mods_dir))
-                      if entry != entry.lower() and not entry.startswith(".")), None)
+        # mod_installer hands WeiDU lower-cased paths (ADR-0022): every name,
+        # at any depth (casing.py lower-cases them on the player's word)
+        mixed = casing.mixed_case(mods_dir)
         if mixed:
-            problems.append(f"mods must be lower-case on Linux: {mixed} in {mods_dir}")
+            problems.append(f"mods must be lower-case on Linux: {mixed[0]} in {mods_dir}"
+                            + (f" and {len(mixed) - 1} more" if len(mixed) > 1 else ""))
     # An accented BG:EE folder is not refused: EET is told it through WeiDU's
     # input, as UTF-8, and the real WeiDU v251 opens it so on Windows too
     # (measured in CI, item 22b; ADR-0046).

@@ -859,3 +859,14 @@ def test_a_game_unseen_during_the_install_is_not_said(setup, monkeypatch):
                                 running=lambda: gamelock.Unverifiable("hidden"))
     assert install.run().ok
     assert not [e for e in events if e.kind == "line" and e.text.startswith("warning:")]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux's case rule")
+def test_a_mixed_case_name_deep_in_a_mod_is_refused_too(setup):
+    """mod_installer lower-cases the whole path (eet/eet.tp2): a mixed-case
+    file inside a lower-case folder is not found either."""
+    with open(os.path.join(setup["mods"], "ub", "SETUP-UB.TP2"), "w") as fh:
+        fh.write("BACKUP ~ub/backup~\n")
+    problems = preflight(setup["games"], setup["mods"], setup["program"], setup["program"])
+    assert any(f"lower-case on Linux: {os.path.join('ub', 'SETUP-UB.TP2')}" in p
+               for p in problems)

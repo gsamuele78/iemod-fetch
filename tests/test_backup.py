@@ -617,3 +617,96 @@ def test_a_folder_to_become_a_file_keeps_no_case_twin(tmp_path):
     assert (root / "foo").read_bytes() == b"root file"
     assert (pathlib.Path(result["displaced_to"]) / "foo" / "bar.txt").read_bytes() == \
         b"the player's"
+
+
+# ------------------------------------------ a backup that lasts (ADR-0042, amendment)
+MOUNTS = """\
+1 0 0:50 / / rw,nosuid - tmpfs tmpfs rw
+2 1 254:0 /home/me/games/bg2ee {home}/games/bg2ee rw - ext4 /dev/vda rw
+3 1 254:0 /home/me/.var/app/x {home}/.var/app/x rw - ext4 /dev/vda rw
+4 1 0:60 / /run/user/1000/doc rw - fuse.portal portal rw
+5 1 254:1 / /mnt/with\\040space rw - btrfs /dev/vdb rw
+"""
+
+
+@pytest.fixture
+def flatpak_mounts(tmp_path):
+    """The mount table of a Flatpak given one game folder: measured, shortened."""
+    path = tmp_path / "mountinfo"
+    path.write_text(MOUNTS.format(home="/home/me"))
+    return str(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux's mount table")
+@pytest.mark.parametrize(("path", "kind"), [
+    ("/home/me/games/bg2ee", "ext4"), ("/home/me/games/bg2ee/override", "ext4"),
+    ("/home/me/games", "tmpfs"), ("/home/me/games/bg2ee-iemod-backups", "tmpfs"),
+    ("/home/me/.var/app/x/data/backups/bg2ee", "ext4"),
+    ("/run/user/1000/doc/ab12/games", "fuse.portal"), ("/mnt/with space/games", "btrfs")])
+def test_what_a_folder_is_kept_on_is_read_from_the_mounts(flatpak_mounts, path, kind):
+    found = backup._filesystem(path, flatpak_mounts)
+    assert found is not None and found[0] == kind
+
+
+@pytest.fixture
+def on(monkeypatch):
+    """Which file system each folder is on, by its name's end; Linux's rule."""
+    def set_to(**kinds):
+        monkeypatch.setattr(backup.sys, "platform", "linux")
+        monkeypatch.setattr(backup, "_filesystem", lambda path: next(
+            (kind for end, kind in kinds.items() if path.endswith(end)), None))
+    return set_to
+
+
+def test_a_backup_in_memory_of_a_game_on_disk_is_refused_and_nothing_is_written(tmp_path, on):
+    """Measured in a Flatpak given the game's folder alone (#145): "Backed up",
+    and gone when it closed, with the game already changed."""
+    root = game(tmp_path)
+    on(backups=("tmpfs", "/"), **{os.path.basename(root): ("ext4", str(root))})
+    with pytest.raises(ConfigError, match=r"in memory \(tmpfs at /\).*holds the game"):
+        backup.create(str(root), str(tmp_path / "backups"))
+    assert not (tmp_path / "backups").exists()
+
+
+def test_a_game_itself_in_memory_may_have_its_backup_there(tmp_path, on):
+    root = game(tmp_path)               # a test's /tmp on many systems: lost together
+    on(backups=("tmpfs", "/tmp"), **{os.path.basename(root): ("tmpfs", "/tmp")})
+    assert backup.verify(backup.create(str(root), str(tmp_path / "backups")))["ok"]
+
+
+def test_a_place_linux_does_not_describe_is_refused(tmp_path, on):
+    root = game(tmp_path)
+    on()
+    with pytest.raises(ConfigError, match="may not last"):
+        backup.create(str(root), str(tmp_path / "backups"))
+
+
+def test_no_room_for_the_backup_is_said_before_it_starts(tmp_path, monkeypatch):
+    root = game(tmp_path)
+    monkeypatch.setattr(backup, "_room", lambda _folder: 1)
+    with pytest.raises(ConfigError, match=r"it needs .* MiB in .*backups, and 0 MiB are free"):
+        backup.create(str(root), str(tmp_path / "backups"))
+    assert not (tmp_path / "backups").exists()
+
+
+def test_the_room_is_that_of_the_nearest_folder_there(tmp_path):
+    assert backup._room(str(tmp_path / "not" / "yet"))
+
+
+def test_in_a_flatpak_backups_go_in_the_apps_data(tmp_path, monkeypatch):
+    from iemod_fetch import api, gamelock
+    where = os.path.join(str(tmp_path), "games", "BG2EE")
+    beside = os.path.join(str(tmp_path), "games", "BG2EE-iemod-backups")
+    assert api.backups_dir(where) == beside and api.backups_note([where]) == ""
+    info = tmp_path / ".flatpak-info"
+    info.write_text("[Application]\n")
+    monkeypatch.setattr(gamelock, "FLATPAK_INFO", str(info))
+    monkeypatch.setenv("FLATPAK_ID", "io.github.example.app")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert api.backups_dir(where) == str(tmp_path / "data" / "backups" / "BG2EE")
+    note = api.backups_note([where])
+    assert str(tmp_path / "data" / "backups") in note
+    assert "flatpak uninstall --delete-data io.github.example.app" in note
+    monkeypatch.delenv("XDG_DATA_HOME")
+    assert api.backups_dir(where).endswith(
+        os.path.join(".var", "app", "io.github.example.app", "data", "backups", "BG2EE"))

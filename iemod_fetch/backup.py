@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -146,6 +147,62 @@ def _mount_points() -> dict[str, int]:
             continue
         points[os.fsdecode(point)] = os.makedev(major, minor)
     return points
+
+
+# File systems that live in memory: gone at the next start, or - a sandbox's own
+# folders, a Flatpak's - as soon as the program is closed
+_IN_MEMORY = {"tmpfs", "ramfs"}
+
+
+def _filesystem(path: str, mountinfo: str = "/proc/self/mountinfo") -> tuple[str, str] | None:
+    """(type, mount point) of the file system `path` is, or would be, on: the
+    last mount over the deepest folder. None when Linux does not say."""
+    here = os.path.realpath(path)
+    found: tuple[str, str] | None = None
+    try:
+        with open(mountinfo, "rb") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        fields, _, rest = line.partition(b" - ")
+        parts = fields.split(b" ")
+        if len(parts) <= 4 or not rest:
+            continue
+        point = os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8)]),
+                                   parts[4]))
+        if (here == point or here.startswith(point.rstrip("/") + "/")) and \
+                (found is None or len(point) >= len(found[1])):
+            found = (os.fsdecode(rest.split(b" ")[0]), point)
+    return found
+
+
+def _must_last(backups_dir: str, game_dir: str) -> None:
+    """Refuse a backup that would not outlive the program: one kept in memory
+    of a game that is not. In a Flatpak given a game folder alone, what is
+    beside the game is the sandbox's memory: the backup was made, the install
+    went on, and closing the program threw it away (measured, #145)."""
+    if not sys.platform.startswith("linux"):
+        return
+    there = _filesystem(backups_dir)
+    if there is None:
+        raise ConfigError(f"no backup made: this system does not say what {backups_dir} is "
+                          "kept on (/proc/self/mountinfo), so it may not last")
+    if there[0] in _IN_MEMORY and _filesystem(game_dir) != there:
+        raise ConfigError(f"no backup made: {backups_dir} is in memory ({there[0]} at "
+                          f"{there[1]}), not on a disk - it would be gone once this program or "
+                          "the computer is closed. In a sandbox, give it the folder that holds "
+                          "the game, not the game's alone")
+
+
+def _room(folder: str) -> int | None:
+    """Free bytes where `folder` is or will be; None when it cannot be read."""
+    while not os.path.exists(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return None
 
 
 def _leads_elsewhere(full: str, device: int, mount_points: dict[str, int]) -> bool:
@@ -285,7 +342,9 @@ def create(game_dir: str, backups_dir: str, name: str | None = None,
     """Back game_dir up into backups_dir/<name>; returns the backup's path.
 
     It is written as `<name>.partial` and renamed only once every copy is
-    made and its manifest written: a backup that exists is complete."""
+    made and its manifest written: a backup that exists is complete. Refused
+    before a byte is written when there is no room for it, or when it would
+    be kept in memory (_must_last)."""
     game_dir = os.path.abspath(game_dir)
     if not _is_game(game_dir):
         raise ConfigError(f"{game_dir}: no chitin.key - not a game folder")
@@ -309,14 +368,19 @@ def create(game_dir: str, backups_dir: str, name: str | None = None,
             raise ConfigError(f"{game_dir}/{rel} is a link or leads to another drive: a "
                               f"backup would not hold what it points at; make it a real file "
                               f"or folder first")
+    _must_last(backups_dir, game_dir)
     work = final + PARTIAL
     if os.path.exists(work):
         shutil.rmtree(work)                         # our own unfinished attempt
-    os.makedirs(os.path.join(work, FILES))
-
     entries = sorted(present.items())
     copied = [(rel, full) for rel, full in entries if _is_copied(rel)]
     total = sum(os.path.getsize(full) for _, full in copied)
+    room = _room(backups_dir)
+    if room is not None and room < total:
+        raise ConfigError(f"no backup made: it needs {total / 2**20:,.0f} MiB in {backups_dir}, "
+                          f"and {room / 2**20:,.0f} MiB are free there")
+    os.makedirs(os.path.join(work, FILES))
+
     _emit(on_progress, event="backup_started", files=len(copied), bytes=total)
     inventory: dict[str, int] = {}
     hashes: dict[str, dict] = {}

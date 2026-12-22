@@ -82,6 +82,7 @@ class Finding:
     workaround: str = ""
     origin: str = ""
     raw_severity: str = ""
+    id_origin: str = ""               # in the id instead of `origin`, if set
     remedy: str = ""
     order_fixable: bool = False
     fixed_by_plan: bool | None = None
@@ -103,11 +104,18 @@ class Finding:
     @property
     def id(self) -> str:
         """The same conflict, the same id, run after run (ADR-0030)."""
+        left = (self.left.key, self.left.numbers, self.left.whole_mod)
         right = (None if self.right is None
                  else (self.right.key, self.right.numbers, self.right.whole_mod))
-        return stable_id("conflict", self.kind, self.log, self.scope, self.origin,
-                         (self.left.key, self.left.numbers, self.left.whole_mod),
-                         right, self.source)
+        said: tuple = ()
+        if self.id_origin and self.kind == ORDER and right is not None:
+            # records say one order from either end (`A before B`, `B after
+            # A`): the id takes the sides in one order, and who goes first
+            left, right = sorted((left, right))
+            said = (self.first,)
+        return stable_id("conflict", self.kind, self.log, self.scope,
+                         self.id_origin or self.origin, left, right, self.source,
+                         *said)
 
     @property
     def actionable(self) -> bool:
@@ -449,6 +457,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             left=left, right=right, scope=scope,
             reason=rule.message, evidence=rule.evidence, source=rule.source,
             workaround=rule.workaround, origin=violation.origin,
+            id_origin=rule.id_origin,
             raw_severity=rule.raw_severity, remedy=remedy,
             order_fixable=order_fixable, fixed_by_plan=fixed,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,

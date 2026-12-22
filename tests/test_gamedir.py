@@ -130,18 +130,19 @@ def test_a_folder_through_the_document_portal_gets_the_override_command(monkeypa
     folder = "/run/user/1000/doc/ab12cd34/Baldur's Gate II Enhanced Edition"
     note = gamedir.portal_note("BG2EE_DIR", folder)
     assert note and "document portal" in note and "experimental" in note
-    assert ("flatpak override --user --filesystem=<the game folder> "
+    assert ("flatpak override --user --filesystem=<the folder that holds the game folder> "
             "io.github.example.app") in note
+    # and why not the game's folder alone (ADR-0042, amendment)
+    assert "not the game's alone" in note and "lost when it closes" in note
 
 
 def test_the_portals_host_path_fills_the_command_when_it_is_given(monkeypatch):
     monkeypatch.setenv("FLATPAK_ID", "io.github.example.app")
-    host = b"/home/me/.local/share/Steam/steamapps/common/Baldur's Gate II Enhanced Edition"
+    host = b"/home/me/Baldur's Games/Baldur's Gate II Enhanced Edition"
     monkeypatch.setattr(gamedir.os, "getxattr", lambda path, name: host + b"\0",
                         raising=False)
     note = gamedir.portal_note("BG2EE_DIR", "/run/user/1000/doc/ab12cd34/BG2EE")
-    assert ("--filesystem='/home/me/.local/share/Steam/steamapps/common/Baldur'\"'\"'s "
-            "Gate II Enhanced Edition' io.github.example.app") in note
+    assert ("--filesystem='/home/me/Baldur'\"'\"'s Games' io.github.example.app") in note
 
 
 def test_any_other_folder_gets_no_portal_note():

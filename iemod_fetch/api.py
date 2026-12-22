@@ -36,6 +36,7 @@ from .available import AvailableMod, available_mods, mark_fetched, mods_document
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
+from . import casing
 from . import datasync
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
@@ -86,13 +87,13 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
-           "backups_dir",
+           "backups_dir", "backups_note", "sandbox_data",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "install_progress", "install_known_issues",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
@@ -1326,10 +1327,34 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                              raw_texts=raw, confirmed_closed=confirmed_closed, **timing)
 
 
+def mods_not_lowercase(mods_dir: str) -> list[str]:
+    """The names below the mods folder that mod_installer cannot find on
+    Linux, relative to it (casing.py): any with an upper-case letter. []
+    elsewhere, where the file system ignores case."""
+    if not sys.platform.startswith("linux"):
+        return []
+    return casing.mixed_case(mods_dir)
+
+
+def lowercase_mods(mods_dir: str) -> list[tuple[str, str]]:
+    """Lower-case every name below the mods folder, on the player's word
+    (ADR-0022): the renames made. ConfigError, nothing renamed, when two
+    names would become one."""
+    return casing.lowercase_tree(mods_dir)
+
+
 def sandbox() -> str | None:
     """The sandbox this program runs in, in words (a Flatpak, ADR-0064), or
     None: what it may see and keep differs there."""
     return gamelock.sandbox()
+
+
+def sandbox_data() -> str:
+    """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
+    Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
+    app = os.environ.get("FLATPAK_ID")
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
+        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
 
 
 def games_unseen() -> str | None:
@@ -2243,10 +2268,29 @@ def _list_mods(settings, stream) -> int:
 
 
 def backups_dir(game_dir: str) -> str:
-    """Where a game folder's backups go unless told: beside it, never in it."""
+    """
+    Where a game folder's backups go unless told: beside it, never in it. In a
+    Flatpak, in the app's own data (ADR-0042, amendment): beside the game is
+    either refused (a folder chosen through the document portal) or the
+    sandbox's memory, lost when it closes (a game folder given alone).
+    """
     game_dir = os.path.abspath(game_dir)
-    return os.path.join(os.path.dirname(game_dir),
-                        f"{os.path.basename(game_dir) or 'game'}-iemod-backups")
+    name = os.path.basename(game_dir) or "game"
+    if sandbox():
+        return os.path.join(sandbox_data(), "backups", name)
+    return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
+
+
+def backups_note(games: Sequence[str]) -> str:
+    """What to know of where `games`' backups go, in words; "" when they are
+    beside the game."""
+    if not games or not sandbox():
+        return ""
+    app = os.environ.get("FLATPAK_ID") or "<the app's ID>"
+    return (f"In this Flatpak the backups are kept in the app's own data, "
+            f"{os.path.dirname(backups_dir(games[0]))}, on your disk. "
+            f"`flatpak uninstall --delete-data {app}` deletes them too: copy out the ones "
+            f"you want to keep first.")
 
 
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,

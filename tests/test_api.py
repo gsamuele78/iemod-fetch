@@ -118,3 +118,13 @@ def test_start_install_refuses_an_unseen_game_without_the_flag(tmp_path, monkeyp
         api.start_install(str(tmp_path), {"BG2EE": str(tmp_path)}, str(tmp_path), "mi",
                           "weidu", ask=lambda *_a: None, questions={"components": []})
     assert seen == [False]
+
+
+def test_mods_not_lowercase_is_linux_only(tmp_path, monkeypatch):
+    (tmp_path / "EET").mkdir()
+    monkeypatch.setattr(api.sys, "platform", "win32")
+    assert api.mods_not_lowercase(str(tmp_path)) == []          # case-insensitive there
+    monkeypatch.setattr(api.sys, "platform", "linux")
+    assert api.mods_not_lowercase(str(tmp_path)) == ["EET"]
+    assert api.lowercase_mods(str(tmp_path)) == [("EET", "eet")]
+    assert api.mods_not_lowercase(str(tmp_path)) == []
