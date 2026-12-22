@@ -1,0 +1,4 @@
+[Application]
+name=io.github.gsamuele78.iemod_fetch
+runtime=org.freedesktop.Platform/x86_64/26.08
+sdk=org.freedesktop.Sdk/x86_64/26.08

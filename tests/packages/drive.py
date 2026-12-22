@@ -292,7 +292,7 @@ class Player:
         self.label("WeiDU downloaded", 180)
         for game in ("BGEE", "EET"):
             self.press(f"Back up {game}", within=60)
-            self.label(f"Backed up {self.folder(game)}", 60)
+            self.label(f"Backed up {self.folder(game)}", 25)
         self.shoot("ready")
         self.press("Install", within=60)
         field = self.until("the field of the mod's question", 60, lambda: next(
@@ -370,6 +370,8 @@ def main(argv=None):
     player.say("close the window")
     code, closed = stop(ui, process)
     print(f"ended: exit {code}, " + ("its window closed" if closed else "told to end"))
+    if args.browse:                       # its dialog is open: only to be ended
+        return 0
     if code != 0 and (closed or not isinstance(ui, AtSpi) or os.environ.get("DISPLAY")):
         print("FAILED: closing the window did not end the program well")
         return 1

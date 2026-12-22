@@ -33,6 +33,8 @@ def installed(root):
     for (game, name), rows in zip(LOGS, (chosen[:5], chosen[5:]), strict=True):
         world._write_log(plan / name, rows)
         shutil.copy(plan / name, root / "games" / game / "WeiDU.log")
+        (root / "games" / f"{game}-iemod-backups" / f"{game}-20260101T000000").mkdir(
+            parents=True)
     override = root / "games" / "BG2EE" / "override"
     (override / "EET.flag").write_text("")
     (override / "asker-answer.txt").write_text(world.ANSWER + "\n")
@@ -51,6 +53,12 @@ def test_a_finished_install_is_verified_and_a_missing_component_is_not(made):
     log.write_text("".join(log.read_text().splitlines(keepends=True)[:-1]))
     wrong = "\n".join(world.verify(str(made)))
     assert "chosen and not installed: [('eet_end/eet_end.tp2', 0)]" in wrong
+
+
+def test_a_backup_that_did_not_outlive_the_program_is_missed(made):
+    installed(made)
+    shutil.rmtree(made / "games" / "BGEE-iemod-backups")
+    assert world.verify(str(made)) == ["BGEE: no backup of it is left on this machine"]
 
 
 def test_the_world_holds_the_mocks_mods_and_a_selection(made):

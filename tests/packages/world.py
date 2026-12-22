@@ -167,6 +167,14 @@ def serve(root):
     http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler).serve_forever()
 
 
+def backups(root, game):
+    """The backups of `game` on this machine: beside it, or in the app's data."""
+    data = os.path.dirname(os.path.realpath(os.path.join(root, "project")))
+    return [os.path.join(where, name) for top in (os.path.join(root, "games"), data)
+            for where, folders, _files in os.walk(top) for name in folders
+            if re.fullmatch(rf"{game}-\d{{8}}T\d{{6}}.*", name)]
+
+
 def verify(root):
     """What is wrong in the games, in words; [] when the plan is all there."""
     with open(os.path.join(root, CHOSEN), encoding="utf-8") as fh:
@@ -183,6 +191,11 @@ def verify(root):
     if installed != chosen:
         wrong.append(f"chosen and not installed: {sorted(chosen - installed)}; "
                      f"installed and not chosen: {sorted(installed - chosen)}")
+    for game in ("BGEE", "BG2EE"):
+        # looked for from here, the program closed: a backup kept in a sandbox's own
+        # memory is gone with it, whatever its page said
+        if not backups(root, game):
+            wrong.append(f"{game}: no backup of it is left on this machine")
     override = os.path.join(root, "games", "BG2EE", "override")
     flags = [n for n in os.listdir(override) if n.lower() == "eet.flag"]
     if not flags:
