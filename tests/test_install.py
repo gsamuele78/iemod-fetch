@@ -287,5 +287,6 @@ def test_a_lower_cased_copy_is_not_overwritten_without_force(tmp_path):
     arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
     with pytest.raises(InstallConflict):
         install_from_archive(arc, str(target), "DlcMerger")
-    assert not (target / "DlcMerger").exists()
+    # the exact names: a file system that ignores case finds one in the other
+    assert sorted(os.listdir(target)) == ["dlcmerger"]
     assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() == "old"
