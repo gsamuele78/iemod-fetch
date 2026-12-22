@@ -273,20 +273,25 @@ HOST_PATH_XATTR = "user.document-portal.host-path"
 
 def portal_note(label: str, folder: str | None) -> str | None:
     """A note for a game folder seen through the document portal, with the
-    command that gives the Flatpak the folder itself; None for any other
-    folder. WeiDU on the portal's FUSE mount is not measured (ADR-0064)."""
+    command that gives the Flatpak the folder holding it; None for any other
+    folder. Not the game's folder alone: what is beside it is then the
+    sandbox's memory (ADR-0042, amendment). An install through the portal is
+    measured on synthetic games only (ADR-0064, amendment)."""
     if not folder or not PORTAL_PATH.match(folder):
         return None
     host = None
     with contextlib.suppress(OSError, AttributeError):   # older portals: no attribute
         host = os.fsdecode(os.getxattr(folder, HOST_PATH_XATTR)).rstrip("\0") or None
     app = os.environ.get("FLATPAK_ID") or "<the app's ID>"
-    target = shlex.quote(host) if host else "<the game folder>"
-    return (f"{label} is seen through the Flatpak document portal ({folder}); WeiDU "
-            f"installing there is not tested yet (the Flatpak is experimental). To give "
-            f"the Flatpak the folder itself, close it, run "
+    target = shlex.quote(os.path.dirname(host.rstrip("/"))) if host else \
+        "<the folder that holds the game folder>"
+    return (f"{label} is seen through the Flatpak document portal ({folder}); an install "
+            f"there is tried on test games only (the Flatpak is experimental). To give the "
+            f"Flatpak your folders directly, close it, run "
             f"`flatpak override --user --filesystem={target} {app}`, start it again "
-            f"and choose the folder again")
+            f"and choose the folder again. Give the folder that holds the game, not the "
+            f"game's alone: what is written beside the game would stay in the sandbox's "
+            f"memory and be lost when it closes")
 
 
 def check_folders(game: str, bgee_dir: str | None,

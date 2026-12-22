@@ -61,6 +61,7 @@ class Services:
     download: Callable[..., Any] = api.download_tool
     backups: Callable[[str], list] = api.list_backups
     backup: Callable[..., str] = api.backup_game
+    backups_note: Callable[[list], str] = api.backups_note     # a Flatpak (ADR-0042)
     plan: Callable[..., dict] = _plan
     games: Callable[[str], dict] = api.install_games
     mods_dir: Callable[[str], str] = _mods_dir
@@ -170,8 +171,11 @@ class InstallPage(QWidget):
         self.backup_rows.setColumnStretch(1, 1)
         self.backup_state: dict[str, QLabel] = {}
         self.backup_button: dict[str, QPushButton] = {}
+        self.backups_note = _plain("")
         backups = QGroupBox("2. A backup of each game folder")
-        backups.setLayout(self.backup_rows)
+        kept = QVBoxLayout(backups)
+        kept.addLayout(self.backup_rows)
+        kept.addWidget(self.backups_note)
 
         # 3. the install
         self.install_button = QPushButton("Install")
@@ -265,6 +269,9 @@ class InstallPage(QWidget):
         self.backup_state.clear()
         self.backup_button.clear()
         self.backed_up.clear()
+        note = self.services.backups_note([f for f in self.games.values() if f])
+        self.backups_note.setText(note)
+        self.backups_note.setVisible(bool(note))
         to_check: dict[str, dict] = {}
         for row, (name, folder) in enumerate(self.games.items()):
             state = _plain("")
