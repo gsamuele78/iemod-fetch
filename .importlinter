@@ -10,7 +10,7 @@
 #            decisions, bio, pi, limits, choices, prompts, resume, results, launch, readln
 #            -> pure. Parse, compare, decide. No sockets, no subprocesses.
 #   shell    net, etagcache, childenv, auth, archives, install, orgindex, resolvers, datasync, runner,
-#            install_run, gamelock, toolchain, api, cli
+#            install_run, gamelock, casing, toolchain, api, cli
 #            -> everything that touches the network, the filesystem or a
 #               subprocess.
 #   api      what the tool does, as functions: the one thing the CLI and the
@@ -87,6 +87,7 @@ forbidden_modules =
     iemod_fetch.runner
     iemod_fetch.install_run
     iemod_fetch.gamelock
+    iemod_fetch.casing
     iemod_fetch.readiness
     iemod_fetch.toolchain
     iemod_fetch.api
@@ -217,6 +218,7 @@ forbidden_modules =
     iemod_fetch.install_run
     iemod_fetch.mi_parser
     iemod_fetch.gamelock
+    iemod_fetch.casing
     iemod_fetch.readiness
     iemod_fetch.toolchain
     iemod_fetch.installer
