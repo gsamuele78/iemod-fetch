@@ -612,6 +612,38 @@ undifferentiated blob.
   updates the upstream or writes a suppression. Saying otherwise would be a lie
   about what automated drift detection can see.
 
+### Amendment (2026-12-22): the rules moved into the mod records
+
+**Context.** BWS-NG 1.0.0-beta (d9771e5, 2026-12-13) keeps `data/rules/*.json`
+for hand-written rules only (at 473044d: 3 order, 210 incompatibility, 138
+dependency) and states the rest in each mod's record, `data/mods/<id>.json`
+under `rules.{order,incompatibilities,dependencies}`, generated from the mod's
+tp2 and ini (1,625 entries). BWS-NG loads both. We loaded only the files, so
+the nightly community-data run failed on the rule count (351, floor 400).
+
+**Decision.** A directory named `rules` with a `mods` directory beside it is
+read with those records' `rules`, which is BWS-NG's own definition of its rule
+set; `--rules`, the data cache and the guard need no new path. The notation is
+read as BWS-NG's `core/RuleExpression.py` reads it: `|` any, `&` all, `mode:
+all` every listed component, `optional`, a conflict of N sides as each pair, a
+component never against itself. The rule files' rules are kept as written (a
+finding's id hashes its two sides, and a saved decision names it); a record's
+equal statement of a conflict is dropped and a different one is turned the same
+way round, so the two are one finding. An unknown section, an unreadable record
+and a `direction` that is neither `before` nor `after` are warnings. A
+digit run after a dot (`3183.4.1`) is a choice inside a component, not a
+component. The floor of the workflow is unchanged.
+
+**Consequences.**
+* 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,
+  654 of them optional), 0 unparsed. On the operator's WeiDU.log in
+  `tests/data` findings go from 19 to 28: 6 missing dependencies and 3 order
+  warnings more. The six come from ArtisansKitpack's records
+  (version 4.8); the log installed those components without the prerequisite,
+  so it is most likely an older copy - not verified.
+* `rules_checked` counts expanded rules, not upstream entries.
+* BWS-NG's `implicit_order` of a dependency is still not used by the planner.
+
 ---
 
 ## ADR-0017 — Rewriting the WeiDU logs as an install plan

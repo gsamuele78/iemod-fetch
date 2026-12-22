@@ -766,14 +766,15 @@ BigWorldSetup-NG and krion64. Nothing is cloned: each run refreshes a per-user
 cache first, at most once a day, fetching only the files the tool reads and
 only those that changed, and uses it wherever `--catalogue`, `--rules`,
 `--mod-db`, `--order-catalogue`, `--eet-sequence` or `--releases` was not
-given (ADR-0032).
+given (ADR-0032). BWS-NG states its rules in `data/rules` and in each mod's
+record in `data/mods`; `--rules <copy>/data/rules` reads both (ADR-0016).
 
 Every update passes a guard before it replaces the last good copy: each file
 must be valid JSON, the copy must parse with the tool's own readers, and no
 count (mods, rules, order entries) may be zero or fall below half of the last
 good copy's - what a format change upstream looks like. A refused update is
-reported, the last good copy stays, and that commit is not fetched again. An
-accepted one is reported with what changed. For example (illustrative numbers):
+reported, the last good copy stays, and that commit is not fetched again until
+this tool is updated. An accepted one is reported with what changed. For example (illustrative numbers):
 
 ```
 $ python3 iemod-fetch.pyz --update-data
@@ -1021,3 +1022,5 @@ tool guess is rejected, however convenient it is.
 
 [`docs/INDEX.md`](docs/INDEX.md) — guide, architecture, testing strategy,
 security model, decision records, audit, roadmap, release process.
+[`docs/DECISIONI-APERTE.md`](docs/DECISIONI-APERTE.md) (in Italian) - the decisions
+still open, with options and measured costs.
