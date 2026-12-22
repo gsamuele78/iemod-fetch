@@ -8,6 +8,8 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-22
+
 ### Added
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
