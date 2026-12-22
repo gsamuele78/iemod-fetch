@@ -22,6 +22,16 @@ Python API, which is internal.
   are read as kinds (spells and items, party customisation).
 - A community data update the guard refused is examined again by a newer
   version of the tool, not only once upstream commits again.
+- **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
+  needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
+  `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as
+  the only way on. The install page now names the mods that are not
+  lower-case and, on the player's yes, lower-cases every name in the mods
+  folder (`casing.py`): two names that would become one stop it, both named,
+  before anything is renamed. The check before the install now looks at
+  every name, not only the top folders; a lower-cased mod is found by the
+  next download instead of being fetched again. Found by a real test of the
+  AppImage.
 
 ### Added
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):

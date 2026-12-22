@@ -546,6 +546,37 @@ def test_the_catalogue_supplies_the_renamed_tp2_automatically(tmp_path, monkeypa
     assert "now ships as" in out
 
 
+def test_a_renamed_mod_lower_cased_is_still_found(tmp_path, monkeypatch):
+    """Review of #144: the expect_tp2 name is also looked for lower-cased, as
+    the WeiDU folder is; `reflections_of_destiny` is not fetched again."""
+    from iemod_fetch import casing
+    url = "https://github.com/subtledoctor/Reflections-of-Destiny/releases/download/v1/m.zip"
+    stub = DiscoveryStub(
+        owners={},
+        releases={"subtledoctor/Reflections-of-Destiny": {"tag_name": "v1", "assets": [
+            {"name": "m.zip", "browser_download_url": url}]}},
+        blobs={url: zip_bytes("Reflections_of_Destiny")})
+    make(tmp_path, monkeypatch, stub,
+         "~Reflections\\Reflections.tp2~ #0 #0 // Reflections of Destiny\n",
+         {"mods": [{"name": "Reflections of Destiny", "tp2": "Reflections",
+                    "github": "subtledoctor/Reflections-of-Destiny"}]})
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "Reflections_of_Destiny", "name": "Reflections of Destiny",
+         "urls": ["https://github.com/subtledoctor/Reflections-of-Destiny/"]}]}))
+    args = ["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json", "--no-discovery"]
+    assert run(args)[0] == 0
+    casing.lowercase_tree(str(tmp_path / "Mods"))
+    stub.downloaded.clear()
+
+    code, out = run(args)
+
+    assert code == 0, out
+    assert stub.downloaded == []
+    assert "already installed and verified" in out
+    assert [p.name for p in (tmp_path / "Mods").iterdir()
+            if not p.name.startswith(".")] == ["reflections_of_destiny"]
+
+
 def test_a_refusal_for_another_reason_keeps_that_reason(tmp_path, monkeypatch):
     """Review of #52: the combined failure said every source "did not contain
     this mod", hiding a refusal such as a path escaping the target folder."""
