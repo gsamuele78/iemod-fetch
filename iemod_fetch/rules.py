@@ -85,6 +85,8 @@ class Rule:
     workaround: str = ""
     raw_severity: str = ""      # the upstream's own word: hard / partial / soft
     also: tuple[ModSpec, ...] = ()      # applies only if these are installed too
+    # what a finding's id takes for `origin`, where the file may change
+    id_origin: str = ""
 
 
 @dataclass
@@ -133,6 +135,18 @@ def parse_spec(text: str) -> ModSpec | None:
 _DIRECTIONS = (None, "", "before", "after")
 
 
+def _severity(entry: dict, default: str) -> str:
+    value = entry.get("severity")
+    return value if isinstance(value, str) and value else default
+
+
+def _severity_warning(entry: dict, default: str, origin: str) -> list[str]:
+    value = entry.get("severity")
+    if value is None or isinstance(value, str):
+        return []
+    return [f"{origin}: severity {value!r:.40} is not a text, read as {default}"]
+
+
 def _translations(entry: dict) -> dict[str, str]:
     """An entry's texts by language; anything else in their place is no text."""
     value = entry.get("translations")
@@ -154,7 +168,7 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     # BWS-NG is a French project: `description` is usually French and an English
     # `translations.en_US` sits beside it. Preferring `description` produced a
     # report that explained conflicts in a language the operator may not read.
-    if entry.get("direction") not in _DIRECTIONS:
+    if kind == ORDER and entry.get("direction") not in _DIRECTIONS:
         return None
     translations = _translations(entry)
     message = (translations.get("en_US") or translations.get("en")
@@ -162,7 +176,7 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     if not message and translations:
         message = next(iter(translations.values()), "")
     return Rule(kind=kind, left=left, right=right,
-                severity=entry.get("severity") or "warning",
+                severity=_severity(entry, "warning"),
                 direction=entry.get("direction"), message=message, origin=origin,
                 # BWS-NG rarely grades its claims, but an entry that does must
                 # keep the grade: automatic resolution refuses a speculative one.
@@ -214,6 +228,7 @@ class RuleSet:
             rule = parse_rule(entry, kind, origin)
             if rule:
                 out.rules.append(rule)
+                out.warnings.extend(_severity_warning(entry, "warning", origin))
             else:
                 out.warnings.append(f"{origin}: skipped unparseable rule {entry!r:.80}")
         return out
@@ -523,6 +538,9 @@ def _bws_records_beside(path: str) -> tuple[list[tuple[str, dict]], list[str]]:
             continue
         if _bws_sections(payload) is not None:
             records.append((target, payload))
+        elif (isinstance(payload, dict) and isinstance(payload.get("rules"), dict)
+              and payload["rules"]):
+            warnings.append(f"{name}: skipped, no known rules section and no tp2")
     return records, warnings
 
 
@@ -593,7 +611,7 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     translations = _translations(entry)
     declared = "INI" if entry.get("origin") == "ini" else "TP2"
     common: dict = {
-        "kind": kind, "severity": str(entry.get("severity") or "error"),
+        "kind": kind, "severity": _severity(entry, "error"),
         "origin": origin,
         "message": (translations.get("en_US") or str(entry.get("description") or "")
                     or f"declared in the {declared} of {origin.removesuffix('.json')}")}
@@ -601,7 +619,8 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     if kind == INCOMPATIBLE:
         if any(every for _specs, every in sides):
             return None
-        return [Rule(left=a, right=(b,), **common)
+        # either mod's record may state it, so its id names neither
+        return [Rule(left=a, right=(b,), id_origin="BWS-NG mod records", **common)
                 for i, (lefts, _) in enumerate(sides)
                 for rights, _ in sides[i + 1:]
                 for one in lefts for other in rights
@@ -646,30 +665,43 @@ def _bws_record_rules(record: dict, origin: str) -> RuleSet:
                 out.warnings.append(f"{origin}: skipped unparseable rule {entry!r:.80}")
             else:
                 out.rules.extend(rules)
+                out.warnings.extend(_severity_warning(entry, "error", origin))
     return out
+
+
+def _side_key(spec: ModSpec) -> tuple[str, list[int]]:
+    return spec.mod, sorted(spec.components or ())
 
 
 def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
-    may state it too. The first `curated` rules, the files', are kept as
-    written: `Finding.id` hashes the two sides, and a saved decision names it.
-    A record's equal statement is dropped, and a different one of the same two
-    mods is turned the way the first was, so that `check` reports them once.
+    may state it too. `Finding.id` hashes the two sides and a saved decision
+    names it, so their order must not move:
+
+    * the first `curated` rules, the files', are kept as written;
+    * a record's rule is turned by its sides alone (or as a file states the
+      same two mods), never by which record was read first, and an equal
+      statement is dropped.
     """
     seen: set = set()
-    first_left: dict = {}
+    curated_left: dict = {}
     kept = []
     for index, stated in enumerate(rules):
         rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
             left, right = rule.left, rule.right[0]
-            first = first_left.setdefault(frozenset({left.mod, right.mod}), left.mod)
+            mods = frozenset({left.mod, right.mod})
             key = frozenset({(left.mod, left.components), (right.mod, right.components)})
-            if index >= curated:
+            if index < curated:
+                curated_left.setdefault(mods, left.mod)
+            else:
                 if key in seen:
                     continue
-                if left.mod != first:
+                first = curated_left.get(mods)
+                turn = (left.mod != first if first and left.mod != right.mod
+                        else _side_key(right) < _side_key(left))
+                if turn:
                     rule = replace(stated, left=right, right=(left,))
             seen.add(key)
         kept.append(rule)

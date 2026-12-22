@@ -227,3 +227,53 @@ def test_an_unreadable_record_is_a_warning_and_each_is_read_once(tmp_path, monke
     ruleset = RuleSet.load([rules])
     assert len(ruleset) == 1 and any("broken.json" in w for w in ruleset.warnings)
     assert sum(f.endswith("alpha.json") for f in opened) == 1
+
+
+def report_ids(tmp_path, records, *installed):
+    ruleset = RuleSet.load([data(tmp_path, records)])
+    text = "".join(f"~{m}\\{m}.tp2~ #0 #{c} // c\n" for m, c in installed)
+    installs = [Install.from_log(parse_weidu_log(text))]
+    return [f.id for f in build_conflict_report(installs, ruleset).findings]
+
+
+@pytest.mark.parametrize("pair,installed", [
+    (("alpha(1):beta(2)", "beta(2):alpha(1)"), (("alpha", 1), ("beta", 2))),
+    (("alpha(1):alpha(2)", "alpha(2):alpha(1)"), (("alpha", 1), ("alpha", 2))),
+])
+def test_a_record_findings_id_does_not_depend_on_which_file_says_it(tmp_path, pair,
+                                                                    installed):
+    """A new record upstream must not make a saved decision stale."""
+    mine, theirs = ({"alpha.json": record(incompatibilities=[{"rule": text}])}
+                    for text in pair)
+    before = report_ids(tmp_path / "1", mine, *installed)
+    assert before == report_ids(tmp_path / "2", theirs, *installed)
+    both = {"aaa.json": theirs["alpha.json"], **mine}
+    assert before == report_ids(tmp_path / "3", both, *installed)
+
+
+@pytest.mark.parametrize("severity", [["error"], 1, {"level": "error"}])
+def test_a_severity_that_is_not_a_text_is_a_warning(tmp_path, severity):
+    entry = {"rule": "alpha(1):beta(2)", "severity": severity}
+    ruleset = RuleSet.load([data(tmp_path, {"alpha.json": record(incompatibilities=[entry])},
+                                 {"order.json": {"rules": [entry]}})])
+    assert sorted(r.severity for r in ruleset.rules) == ["error", "warning"]
+    assert sum("severity" in w for w in ruleset.warnings) == 2
+
+
+def test_both_readers_ignore_a_direction_outside_an_order_rule(tmp_path):
+    entry = {"rule": "alpha(1):beta(2)", "direction": "sideways"}
+    ruleset = RuleSet.load([data(
+        tmp_path, {"alpha.json": record(incompatibilities=[entry])},
+        {"incompatibilities.json": {"rules": [{**entry, "rule": "gamma(1):delta(2)"}]}})])
+    assert len(ruleset) == 2 and not ruleset.warnings
+
+
+def test_a_record_with_only_unknown_sections_and_no_tp2_is_a_warning(tmp_path):
+    rules = data(tmp_path, {"alpha.json": {"rules": {"recommendations": []}}})
+    assert any("alpha.json" in w for w in RuleSet.load([rules]).warnings)
+
+
+def test_a_record_finding_still_shows_which_record_said_it(tmp_path):
+    rules = data(tmp_path, {"alpha.json": record(
+        incompatibilities=[{"rule": "alpha(1):beta(2)"}])})
+    assert RuleSet.load([rules]).rules[0].origin == "alpha.json"
