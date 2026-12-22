@@ -8,12 +8,14 @@ at commit 473044d). The records below are invented: no upstream data is copied.
 """
 import json
 
+from iemod_fetch.kinds import BWS_NG, LCC_DOCS, kinds
 from iemod_fetch.rules import DEPENDS, INCOMPATIBLE, ORDER, Install, RuleSet, check
 from iemod_fetch.weidu import parse_weidu_log
 
 
 def data(tmp_path, records, files=None):
     """A BWS-NG `data/` folder; returns its `rules` directory."""
+    tmp_path.mkdir(exist_ok=True)
     for folder, content in (("rules", files or {"order.json": {"rules": []}}),
                             ("mods", records)):
         (tmp_path / folder).mkdir()
@@ -126,3 +128,22 @@ def test_a_rule_the_notation_cannot_say_is_a_warning(tmp_path):
                    dependencies=[{"rule": "alpha(1)"}],
                    incompatibilities=[{"rule": "alpha(1)&beta(1):gamma(1)"}])
     assert len(ruleset) == 0 and len(ruleset.warnings) == 3
+
+
+def test_only_bws_ng_repeats_are_dropped(tmp_path):
+    """krion64 states a conflict from both mods, each with its own reason."""
+    def krion(me, other):
+        return {"t": me, "conflicts": [{"with": other, "severity": "hard",
+                                        "reason": f"{me}'s reason"}]}
+    mods = tmp_path / "mods"
+    mods.mkdir()
+    for me, other in (("alpha", "beta"), ("beta", "alpha")):
+        (mods / f"{me}.json").write_text(json.dumps(krion(me, other)), encoding="utf-8")
+    bws = data(tmp_path / "bws", {})
+    assert len(RuleSet.load([str(mods)])) == 2
+    assert len(RuleSet.load([bws, str(mods)])) == 2
+
+
+def test_the_categories_upstream_uses_since_december_are_kinds():
+    assert kinds(["Sort"], LCC_DOCS) == kinds(["Objet"], LCC_DOCS) == ("spells and items",)
+    assert kinds(["party"], BWS_NG) == ("party customisation",)

@@ -244,7 +244,9 @@ class RuleSet:
             if os.path.isdir(path):
                 targets = [os.path.join(path, n) for n in sorted(os.listdir(path))
                            if n.lower().endswith(".json") and not n.startswith("_")]
-            for target in targets + _bws_records_beside(path):
+            records = _bws_records_beside(path)
+            start = len(combined.rules)
+            for target in targets + records:
                 part = cls.load_file(target)
                 combined.rules.extend(part.rules)
                 combined.notes.extend(part.notes)
@@ -256,7 +258,10 @@ class RuleSet:
                     continue
                 if combined._newest is None or stamp > combined._newest:
                     combined._newest = stamp
-        _drop_repeated(combined)
+            if records:
+                # BWS-NG's own set only: another source's two statements of a
+                # pair each carry their own severity and reason.
+                combined.rules[start:] = _drop_repeated(combined.rules[start:])
         if combined._newest:
             import time
             combined.updated = time.strftime("%Y-%m-%d", time.gmtime(combined._newest))
@@ -590,22 +595,22 @@ def _bws_record_rules(record: dict, origin: str) -> RuleSet:
     return out
 
 
-def _drop_repeated(ruleset: RuleSet) -> None:
+def _drop_repeated(rules: list[Rule]) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
     may state it too: the first (the curated file) is kept.
     """
     seen: set = set()
     kept = []
-    for rule in ruleset.rules:
+    for rule in rules:
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
             key = frozenset({(rule.left.mod, rule.left.components),
                              (rule.right[0].mod, rule.right[0].components)})
-            if key in seen and rule.origin.endswith(".json"):
+            if key in seen:
                 continue
             seen.add(key)
         kept.append(rule)
-    ruleset.rules[:] = kept
+    return kept
 
 
 def _kind_from_filename(path: str) -> str:

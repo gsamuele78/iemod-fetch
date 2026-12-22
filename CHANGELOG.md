@@ -18,6 +18,8 @@ Python API, which is internal.
   conflicts of several sides): 2,308 rules at commit 473044d, against 851.
   Expect new findings: the records' rules come from each mod's current tp2
   and may not match an older copy of the mod.
+- The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
+  are read as kinds (spells and items, party customisation).
 - A community data update the guard refused is examined again by a newer
   version of the tool, not only once upstream commits again.
 
