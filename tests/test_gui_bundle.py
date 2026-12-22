@@ -357,3 +357,31 @@ def test_a_build_with_a_qt_module_that_is_not_lgpl_stops(tmp_path, name):
     _files(tmp_path, ["PySide6/" + name])
     with pytest.raises(SystemExit, match=name):
         bundle.check_unwanted(str(tmp_path))
+
+
+# Files of the two modules whose own names do not start with Qt's
+OTHER_NAMES = [
+    "PySide6/Qt/qml/QtQuick/VirtualKeyboard/Styles/libqtvkbstylesplugin.so",
+    "PySide6/Qt/plugins/virtualkeyboard/libqtvkbhunspellplugin.so",
+    "PySide6/plugins/virtualkeyboard/qtvkbhunspellplugin.dll",
+    "PySide6/Qt/lib/libQt6VirtualKeyboardSettings.so.6",
+    "PySide6/Qt/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so",
+    "PySide6/Qt/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-shm.so"]
+
+
+@pytest.mark.parametrize("name", OTHER_NAMES)
+def test_the_keyboards_and_the_compositors_other_files_stop_a_build(tmp_path, name):
+    """Review of #147: these passed the check, having no Qt prefix."""
+    _files(tmp_path, [name])
+    with pytest.raises(SystemExit, match="not under the LGPL"):
+        bundle.check_unwanted(str(tmp_path))
+
+
+def test_the_keyboards_other_files_are_left_out_and_the_wayland_client_stays(tmp_path):
+    client = ["PySide6/Qt/lib/libQt6WaylandClient.so.6",
+              "PySide6/Qt/plugins/wayland-graphics-integration-client/libdmabuf-server.so"]
+    _files(tmp_path, OTHER_NAMES[:4] + client)
+    bundle.drop_unused_qt(str(tmp_path))
+    bundle.check_unwanted(str(tmp_path))
+    assert sorted(path.relative_to(tmp_path).as_posix()
+                  for path in tmp_path.rglob("*") if path.is_file()) == sorted(client)

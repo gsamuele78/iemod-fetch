@@ -4444,7 +4444,9 @@ Qt's source as the folder of every version.
   for Qt 6.12, plus Charts and Data Visualization (GPL-3.0 on their own
   pages) and the two commercial-only modules of
   <https://doc.qt.io/qt-6/qtmodules.html>. Qt's Wayland client plugin is
-  LGPL-3.0 and stays.
+  LGPL-3.0 and stays. The keyboard's and the compositor's plugins and QML
+  files, whose names do not all start with Qt's, are known by their path
+  (review of #147).
 - NOTICE-Qt.txt gives the source of the exact Qt and PySide6 versions, and
   says no GPL-only module is in the folder.
 

@@ -62,20 +62,27 @@ QT_NOT_LGPL = ("CanvasPainter", "Charts", "Coap", "DataVisualization", "Graphs",
 # What PyInstaller collects with Qt's plugins and the wizard never uses: the
 # on-screen keyboard (GPL-3.0), and Qml and Quick, which in the bundles of all
 # three systems only the keyboard links to (ADR-0058, amendment of 2026-12-22).
-QT_DROPPED = ("VirtualKeyboard", "VirtualKeyboardQml", "Qml", "QmlMeta", "QmlModels",
-              "QmlWorkerScript", "Quick")
+QT_DROPPED = ("VirtualKeyboard", "VirtualKeyboardQml", "VirtualKeyboardSettings", "Qml",
+              "QmlMeta", "QmlModels", "QmlWorkerScript", "Quick")
 # libQt6Qml.so.6, Qt6Qml.dll, QtQml.framework, macOS's link QtQml, QtQml.abi3.so
 _QT_FILE = re.compile(r"^(?:lib)?Qt6?([A-Z]\w*)(?:\.abi3)?"
                       r"(?:\.so(?:\.\d+)*|\.dll|\.dylib|\.pyd|\.framework)?$")
 
 
-def qt_module(name: str) -> str:
-    """The Qt module a library's file (or link, or framework) is named for;
-    VirtualKeyboard for its plugin too; "" when it is not Qt's."""
-    if "qtvirtualkeyboard" in name.lower():
-        return "VirtualKeyboard"
-    found = _QT_FILE.match(name)
-    return found.group(1) if found else ""
+# Plugins and QML files whose own names do not say their module: by path
+_QT_PATHS = (("VirtualKeyboard", re.compile(r"virtualkeyboard|qtvkb")),
+             ("WaylandCompositor", re.compile(r"qtwayland/compositor|waylandcompositor"
+                                              r"|wayland-graphics-integration-server")))
+
+
+def qt_module(path: str) -> str:
+    """The Qt module a file (or link, or framework, or folder) of the bundle
+    belongs to, by its path in it; "" when its name does not say one of Qt's."""
+    path = path.replace("\\", "/")
+    found = _QT_FILE.match(path.rsplit("/", 1)[-1])
+    if found:
+        return found.group(1)
+    return next((module for module, known in _QT_PATHS if known.search(path.lower())), "")
 
 
 def drop_unused_qt(folder: str) -> list[str]:
@@ -83,9 +90,9 @@ def drop_unused_qt(folder: str) -> list[str]:
     dropped = []
     for here, dirs, files in os.walk(folder):
         for name in list(dirs) + files:
-            if qt_module(name) not in QT_DROPPED:
-                continue
             path = os.path.join(here, name)
+            if qt_module(os.path.relpath(path, folder)) not in QT_DROPPED:
+                continue
             if os.path.isdir(path) and not os.path.islink(path):
                 shutil.rmtree(path)                # a macOS framework
             else:
@@ -425,8 +432,9 @@ def check_unwanted(folder: str) -> None:
     if found:
         raise SystemExit("build aborted: the bundle carries GPL-3.0 libraries it does not "
                          "use: " + ", ".join(found))
-    qt = sorted(name for _here, dirs, files in os.walk(folder) for name in dirs + files
-                if qt_module(name).startswith(QT_NOT_LGPL))
+    paths = (os.path.relpath(os.path.join(here, name), folder)
+             for here, dirs, files in os.walk(folder) for name in dirs + files)
+    qt = sorted(path for path in paths if qt_module(path).startswith(QT_NOT_LGPL))
     if qt:
         raise SystemExit("build aborted: the bundle carries Qt modules that are not under "
                          "the LGPL, and NOTICE-Qt.txt says Qt is: " + ", ".join(qt))
