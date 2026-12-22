@@ -337,7 +337,8 @@ def _guard(source: Source, staging: str, entry: dict) -> Measure:
         return {}, {}
     try:
         metrics, facts = source.check(staging)
-    except (ModFetchError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (ModFetchError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         raise Rejected(f"the tool cannot read it: {exc}") from None
     previous = entry.get("metrics") or {}
     for name, count in metrics.items():

@@ -6,8 +6,12 @@ record, `data/mods/<id>.json` under `rules`, not in `data/rules/*.json`
 The notation is BWS-NG's (GPL-3.0, Selphira/BigWorldSetup-Next-Generation, read
 at commit 473044d). The records below are invented: no upstream data is copied.
 """
+import builtins
 import json
 
+import pytest
+
+from iemod_fetch.conflicts import build_conflict_report
 from iemod_fetch.kinds import BWS_NG, LCC_DOCS, kinds
 from iemod_fetch.rules import DEPENDS, INCOMPATIBLE, ORDER, Install, RuleSet, check
 from iemod_fetch.weidu import parse_weidu_log
@@ -155,3 +159,71 @@ def test_two_records_with_different_component_lists_report_one_finding(tmp_path)
         "alpha.json": record(incompatibilities=[{"rule": "alpha(1):beta(2,3)"}]),
         "beta.json": record(incompatibilities=[{"rule": "beta(2):alpha(1,4)"}])})
     assert len(found(RuleSet.load([rules]), ("alpha", 1), ("beta", 2))) == 1
+
+
+def test_a_curated_rule_keeps_its_sides_and_so_its_finding_id(tmp_path):
+    """`Finding.id` hashes left and right: turned, a saved decision goes stale."""
+    curated = {"rule": "zeta(1):alpha(2)", "severity": "error"}
+    files = {"incompatibilities.json": {"rules": [curated]}}
+    rules = data(tmp_path, {"alpha.json": record(
+        incompatibilities=[{"rule": "alpha(2,3):zeta(1)"}])}, files)
+    text = "".join(f"~{m}\\{m}.tp2~ #0 #{c} // c\n" for m, c in (("zeta", 1), ("alpha", 2)))
+    installs = [Install.from_log(parse_weidu_log(text))]
+
+    def ids(ruleset):
+        return [f.id for f in build_conflict_report(installs, ruleset).findings]
+    alone = RuleSet.from_mapping(files["incompatibilities.json"], INCOMPATIBLE,
+                                 "incompatibilities.json")
+    assert ids(RuleSet.load([rules])) == ids(alone)
+
+
+@pytest.mark.parametrize("translations", [[], "text", 3, {"en_US": ["x"]}])
+def test_translations_that_are_not_a_mapping_of_texts_do_not_crash(tmp_path, translations):
+    entry = {"rule": "alpha(1):beta(2)", "translations": translations}
+    ruleset = RuleSet.load([data(tmp_path, {"alpha.json": record(incompatibilities=[entry])},
+                                 {"order.json": {"rules": [entry]}})])
+    assert len(ruleset) == 2 and all(isinstance(r.message, str) for r in ruleset.rules)
+
+
+def test_an_unknown_section_is_a_warning_and_the_rest_is_read(tmp_path):
+    ruleset = load(tmp_path, incompatibilities=[{"rule": "alpha(1):beta(2)"}],
+                   recommendations=[{"rule": "alpha(1):beta(2)"}])
+    assert len(ruleset) == 1
+    assert any("recommendations" in w for w in ruleset.warnings)
+
+
+def test_an_and_source_of_an_order_rule_is_each_of_them(tmp_path):
+    ruleset = load(tmp_path, order=[
+        {"rule": "alpha(0)&beta(0):gamma(1)", "direction": "before"}])
+    assert [(r.left.mod, r.also) for r in ruleset.rules] == [("alpha", ()), ("beta", ())]
+    assert len(found(ruleset, ("gamma", 1), ("alpha", 0))) == 1
+
+
+def test_a_quoted_mod_name_holds_the_delimiters(tmp_path):
+    ruleset = load(tmp_path, incompatibilities=[{"rule": '"a:b&c (x)"(1):beta(2)'}])
+    assert not ruleset.warnings
+    assert ruleset.rules[0].left.display == "a:b&c (x)"
+    assert ruleset.rules[0].left.components == frozenset({1})
+
+
+def test_a_direction_that_is_neither_before_nor_after_is_a_warning(tmp_path):
+    entry = {"rule": "alpha(1):beta(2)", "direction": "sideways"}
+    ruleset = RuleSet.load([data(tmp_path, {"alpha.json": record(order=[entry])},
+                                 {"order.json": {"rules": [entry]}})])
+    assert len(ruleset) == 0 and len(ruleset.warnings) == 2
+
+
+def test_an_unreadable_record_is_a_warning_and_each_is_read_once(tmp_path, monkeypatch):
+    rules = data(tmp_path, {"alpha.json": record(
+        incompatibilities=[{"rule": "alpha(1):beta(2)"}])})
+    (tmp_path / "mods" / "broken.json").write_text("{", encoding="utf-8")
+    opened = []
+    real = builtins.open
+
+    def counting(file, *args, **kwargs):
+        opened.append(str(file))
+        return real(file, *args, **kwargs)
+    monkeypatch.setattr(builtins, "open", counting)
+    ruleset = RuleSet.load([rules])
+    assert len(ruleset) == 1 and any("broken.json" in w for w in ruleset.warnings)
+    assert sum(f.endswith("alpha.json") for f in opened) == 1

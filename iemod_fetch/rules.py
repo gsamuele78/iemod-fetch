@@ -29,6 +29,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field, replace
+from itertools import chain
 from typing import (Any, Protocol)
 from collections.abc import Sequence
 
@@ -129,8 +130,20 @@ def parse_spec(text: str) -> ModSpec | None:
     return ModSpec(normalize_key(mod), mod, frozenset(numbers) if numbers else None)
 
 
+_DIRECTIONS = (None, "", "before", "after")
+
+
+def _translations(entry: dict) -> dict[str, str]:
+    """An entry's texts by language; anything else in their place is no text."""
+    value = entry.get("translations")
+    if not isinstance(value, dict):
+        return {}
+    return {key: text for key, text in value.items() if isinstance(text, str)}
+
+
 def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
-    raw = (entry or {}).get("rule")
+    entry = entry if isinstance(entry, dict) else {}
+    raw = entry.get("rule")
     if not isinstance(raw, str) or ":" not in raw:
         return None
     left_text, _, right_text = raw.partition(":")
@@ -141,7 +154,9 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     # BWS-NG is a French project: `description` is usually French and an English
     # `translations.en_US` sits beside it. Preferring `description` produced a
     # report that explained conflicts in a language the operator may not read.
-    translations = entry.get("translations") or {}
+    if entry.get("direction") not in _DIRECTIONS:
+        return None
+    translations = _translations(entry)
     message = (translations.get("en_US") or translations.get("en")
                or entry.get("description") or "")
     if not message and translations:
@@ -244,14 +259,20 @@ class RuleSet:
             if os.path.isdir(path):
                 targets = [os.path.join(path, n) for n in sorted(os.listdir(path))
                            if n.lower().endswith(".json") and not n.startswith("_")]
-            records = _bws_records_beside(path)
-            start = len(combined.rules)
-            for target in targets + records:
-                part = cls.load_file(target)
+            records, unreadable = _bws_records_beside(path)
+            combined.warnings.extend(unreadable)
+            start = curated = len(combined.rules)
+            parts = chain(
+                ((target, cls.load_file(target)) for target in targets),
+                ((target, _bws_record_rules(payload, os.path.basename(target)))
+                 for target, payload in records))
+            for index, (target, part) in enumerate(parts):
                 combined.rules.extend(part.rules)
                 combined.notes.extend(part.notes)
                 combined.warnings.extend(part.warnings)
                 combined.undirected += part.undirected
+                if index < len(targets):
+                    curated = len(combined.rules)
                 try:
                     stamp = os.path.getmtime(target)
                 except OSError:
@@ -261,7 +282,8 @@ class RuleSet:
             if records:
                 # BWS-NG's own set only: another source's two statements of a
                 # pair each carry their own severity and reason.
-                combined.rules[start:] = _drop_repeated(combined.rules[start:])
+                combined.rules[start:] = _drop_repeated(combined.rules[start:],
+                                                        curated - start)
         if combined._newest:
             import time
             combined.updated = time.strftime("%Y-%m-%d", time.gmtime(combined._newest))
@@ -469,19 +491,26 @@ _BWS_SECTIONS = {"order": ORDER, "incompatibilities": INCOMPATIBLE,
 
 def _bws_sections(payload) -> dict | None:
     """A BWS-NG mod record's `rules`, or None if `payload` is not such a record."""
-    sections = payload.get("rules") if isinstance(payload, dict) else None
-    if isinstance(sections, dict) and set(sections) <= set(_BWS_SECTIONS):
+    if not isinstance(payload, dict):
+        return None
+    sections = payload.get("rules")
+    if isinstance(sections, dict) and ("tp2" in payload
+                                       or set(sections) & set(_BWS_SECTIONS)):
         return sections
     return None
 
 
-def _bws_records_beside(path: str) -> list[str]:
-    """The mod records that carry rules, next to a BWS-NG `rules` directory."""
+def _bws_records_beside(path: str) -> tuple[list[tuple[str, dict]], list[str]]:
+    """
+    The mod records that carry rules, next to a BWS-NG `rules` directory, and
+    a warning for each file there that cannot be read.
+    """
     folder = os.path.normpath(path)
     mods = os.path.join(os.path.dirname(folder), "mods")
+    records: list[tuple[str, dict]] = []
+    warnings: list[str] = []
     if os.path.basename(folder) != "rules" or not os.path.isdir(mods):
-        return []
-    out = []
+        return records, warnings
     for name in sorted(os.listdir(mods)):
         if not name.lower().endswith(".json") or name.startswith("_"):
             continue
@@ -490,18 +519,39 @@ def _bws_records_beside(path: str) -> list[str]:
             with open(target, encoding="utf-8") as fh:
                 payload = json.load(fh)
         except (OSError, ValueError) as exc:
-            raise ConfigError(f"cannot read rules {target}: {exc}") from exc
+            warnings.append(f"cannot read rules {target}: {exc}")
+            continue
         if _bws_sections(payload) is not None:
-            out.append(target)
-    return out
+            records.append((target, payload))
+    return records, warnings
+
+
+def _split_unquoted(text: str, delimiter: str) -> list[str]:
+    """`text` cut at each `delimiter` outside a quoted mod name."""
+    parts, quoted = [""], False
+    for character in text:
+        if character == '"':
+            quoted = not quoted
+        if character == delimiter and not quoted:
+            parts.append("")
+        else:
+            parts[-1] += character
+    return parts
 
 
 def _bws_spec(text: str) -> ModSpec | None:
-    match = _SPEC.match(text)
-    if not match:
-        return None
-    mod = match.group("mod").strip().strip('"')
-    raw = match.group("components").strip()
+    text = text.strip()
+    if text.startswith('"'):
+        mod, _, rest = text[1:].partition('"')
+        rest = rest.strip()
+        if not (rest.startswith("(") and rest.endswith(")")):
+            return None
+        raw = rest[1:-1].strip()
+    else:
+        match = _SPEC.match(text)
+        if not match:
+            return None
+        mod, raw = match.group("mod").strip(), match.group("components").strip()
     # `3183.4.1` is a choice inside component 3183; the log records 3183.
     numbers = frozenset(int(n) for n in re.findall(r"(?<![\d.])\d+", raw))
     if not mod or (raw not in ("-", "*", "") and not numbers):
@@ -511,10 +561,11 @@ def _bws_spec(text: str) -> ModSpec | None:
 
 def _bws_side(text: str) -> tuple[list[ModSpec], bool] | None:
     """One side's mods, and whether all of them are meant (`&`)."""
-    every = "&" in text
-    if every and "|" in text:
+    alls, anys = _split_unquoted(text, "&"), _split_unquoted(text, "|")
+    if len(alls) > 1 and len(anys) > 1:
         return None
-    specs = [_bws_spec(part) for part in text.split("&" if every else "|")]
+    every = len(alls) > 1
+    specs = [_bws_spec(part) for part in (alls if every else anys)]
     out = [spec for spec in specs if spec is not None]
     return (out, every) if len(out) == len(specs) else None
 
@@ -535,16 +586,16 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     text = entry.get("rule") if isinstance(entry, dict) else None
     if not isinstance(text, str):
         return None
-    read = [_bws_side(part) for part in text.split(":")]
+    read = [_bws_side(part) for part in _split_unquoted(text, ":")]
     sides = [side for side in read if side is not None]
     if len(sides) != len(read) or len(sides) < 2:
         return None
-    translations = entry.get("translations") or {}
+    translations = _translations(entry)
     declared = "INI" if entry.get("origin") == "ini" else "TP2"
     common: dict = {
-        "kind": kind, "severity": entry.get("severity") or "error",
+        "kind": kind, "severity": str(entry.get("severity") or "error"),
         "origin": origin,
-        "message": (translations.get("en_US") or entry.get("description")
+        "message": (translations.get("en_US") or str(entry.get("description") or "")
                     or f"declared in the {declared} of {origin.removesuffix('.json')}")}
 
     if kind == INCOMPATIBLE:
@@ -556,16 +607,16 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
                 for one in lefts for other in rights
                 for a, b in _without_self(one, other)]
 
-    if len(sides) != 2:
+    if len(sides) != 2 or (kind == ORDER and entry.get("direction") not in _DIRECTIONS):
         return None
     (sources, all_sources), (targets, all_targets) = sides
+    if kind == ORDER:
+        # An order places each component: `&` sources are each a source.
+        return [Rule(left=source, right=tuple(targets),
+                     direction=entry.get("direction") or "before", **common)
+                for source in sources]
     lefts = ([(sources[0], tuple(sources[1:]))] if all_sources
              else [(source, ()) for source in sources])
-
-    if kind == ORDER:
-        return [Rule(left=left, right=tuple(targets), also=also,
-                     direction=entry.get("direction") or "before", **common)
-                for left, also in lefts]
 
     # `mode` speaks of the components of a mod; among `|` alternatives, any does.
     if entry.get("mode") == "all" and (all_targets or len(targets) == 1):
@@ -586,6 +637,9 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
 def _bws_record_rules(record: dict, origin: str) -> RuleSet:
     out = RuleSet()
     for section, entries in (_bws_sections(record) or {}).items():
+        if section not in _BWS_SECTIONS:
+            out.warnings.append(f"{origin}: skipped unknown rules section {section!r}")
+            continue
         for entry in entries if isinstance(entries, list) else [entries]:
             rules = _bws_entry(_BWS_SECTIONS[section], entry, origin)
             if rules is None:
@@ -595,24 +649,28 @@ def _bws_record_rules(record: dict, origin: str) -> RuleSet:
     return out
 
 
-def _drop_repeated(rules: list[Rule]) -> list[Rule]:
+def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
-    may state it too. Each pair of mods is turned the same way round, so that
-    `check`'s summaries match and it is reported once; an equal rule is kept
-    once, the first (the curated file's).
+    may state it too. The first `curated` rules, the files', are kept as
+    written: `Finding.id` hashes the two sides, and a saved decision names it.
+    A record's equal statement is dropped, and a different one of the same two
+    mods is turned the way the first was, so that `check` reports them once.
     """
     seen: set = set()
+    first_left: dict = {}
     kept = []
-    for stated in rules:
+    for index, stated in enumerate(rules):
         rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
-            if rule.right[0].mod < rule.left.mod:
-                rule = replace(stated, left=stated.right[0], right=(stated.left,))
-            key = frozenset({(rule.left.mod, rule.left.components),
-                             (rule.right[0].mod, rule.right[0].components)})
-            if key in seen:
-                continue
+            left, right = rule.left, rule.right[0]
+            first = first_left.setdefault(frozenset({left.mod, right.mod}), left.mod)
+            key = frozenset({(left.mod, left.components), (right.mod, right.components)})
+            if index >= curated:
+                if key in seen:
+                    continue
+                if left.mod != first:
+                    rule = replace(stated, left=right, right=(left,))
             seen.add(key)
         kept.append(rule)
     return kept

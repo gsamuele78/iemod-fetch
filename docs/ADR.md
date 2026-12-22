@@ -626,9 +626,11 @@ read with those records' `rules`, which is BWS-NG's own definition of its rule
 set; `--rules`, the data cache and the guard need no new path. The notation is
 read as BWS-NG's `core/RuleExpression.py` reads it: `|` any, `&` all, `mode:
 all` every listed component, `optional`, a conflict of N sides as each pair, a
-component never against itself. An equal conflict two records state is kept
-once, and each pair of mods is turned the same way round, so two different
-statements of it are one finding. A
+component never against itself. The rule files' rules are kept as written (a
+finding's id hashes its two sides, and a saved decision names it); a record's
+equal statement of a conflict is dropped and a different one is turned the same
+way round, so the two are one finding. An unknown section, an unreadable record
+and a `direction` that is neither `before` nor `after` are warnings. A
 digit run after a dot (`3183.4.1`) is a choice inside a component, not a
 component. The floor of the workflow is unchanged.
 
