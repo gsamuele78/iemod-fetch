@@ -108,7 +108,19 @@ def build(work: str) -> str:
     if platform.system() == "Darwin" and os.path.isdir(os.path.join(work, "out",
                                                                      NAME + ".app")):
         folder = os.path.join(work, "out", NAME + ".app")
+    drop_driver_libraries(folder)
     return folder
+
+
+# Half of the graphics driver (Mesa's), taken from the build system for Qt's eglfs
+# plugin: it must match the driver of the system the bundle runs on
+DRIVER = ("libgbm.so.1", "libdrm.so.2")
+
+
+def drop_driver_libraries(folder: str) -> None:
+    for here, _dirs, files in os.walk(folder):
+        for name in set(files) & set(DRIVER):
+            os.remove(os.path.join(here, name))
 
 
 def runtime_args() -> list[str]:

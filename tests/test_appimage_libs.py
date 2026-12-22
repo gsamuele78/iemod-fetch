@@ -26,28 +26,49 @@ def test_the_excludelist_is_read_without_its_comments():
 
 @pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("readelf"),
                     reason="readelf (binutils), on Linux")
-def test_a_library_no_desktop_has_is_missing_and_one_carried_is_not(tmp_path, monkeypatch):
+def test_a_programs_libraries_are_read_and_carried_is_by_name(tmp_path):
     shutil.copy(os.path.realpath("/bin/ls"), tmp_path / "program")
-    needed, _carried = appimage_libs.needs(str(tmp_path))
-    assert "libc.so.6" in needed
-    monkeypatch.setattr(appimage_libs, "excludelist", set)
-    assert appimage_libs.missing(str(tmp_path))["libc.so.6"] == ["program"]
-    (tmp_path / "libc.so.6").write_bytes(b"")
-    assert "libc.so.6" not in appimage_libs.missing(str(tmp_path))
+    needed, carried = appimage_libs.needs(str(tmp_path))
+    assert needed["libc.so.6"] == ["program"] and carried == {"program"}
+    assert appimage_libs.missing(needed, carried, set())["libc.so.6"] == ["program"]
+    assert "libc.so.6" not in appimage_libs.missing(needed, {"libc.so.6"}, set())
+    assert "libc.so.6" not in appimage_libs.missing(needed, set(), {"libc.so.6"})
 
 
 def test_an_empty_folder_is_no_verdict(tmp_path):
     with pytest.raises(SystemExit, match="nothing was checked"):
-        appimage_libs.missing(str(tmp_path))
+        appimage_libs.check(str(tmp_path))
 
 
 def test_a_missing_library_stops_the_build_and_is_named(monkeypatch):
-    monkeypatch.setattr(appimage_libs, "missing", lambda _root: {})
-    appimage_libs.check(".")
-    monkeypatch.setattr(appimage_libs, "missing",
-                        lambda _root: {"libxcb-shape.so.0": ["plugins/platforms/libqxcb.so"]})
+    needed = {"libxcb-shape.so.0": ["plugins/platforms/libqxcb.so"], "libGL.so.1": ["Gui"]}
+    monkeypatch.setattr(appimage_libs, "needs", lambda _root: (needed, {"libz.so.1"}))
     with pytest.raises(SystemExit, match=r"libxcb-shape\.so\.0 \(needed by .*libqxcb"):
         appimage_libs.check(".")
+    monkeypatch.setattr(appimage_libs, "needs",
+                        lambda _root: (needed, {"libz.so.1", "libxcb-shape.so.0"}))
+    appimage_libs.check(".")
+
+
+@pytest.mark.parametrize("name", ["libGL.so.1", "libgbm.so.1", "libxcb.so.1", "libc.so.6",
+                                  "libwayland-client.so.0"])
+def test_a_library_that_must_be_the_systems_stops_the_build(monkeypatch, name):
+    monkeypatch.setattr(appimage_libs, "needs", lambda _root: ({}, {"libz.so.1", name}))
+    with pytest.raises(SystemExit, match=re.escape(name)):
+        appimage_libs.check(".")
+
+
+def test_what_is_carried_all_the_same_is_on_the_list():
+    assert appimage_libs.excludelist() >= appimage_libs.CARRIED      # no stale exception
+
+
+def test_the_drivers_half_leaves_the_bundle(tmp_path):
+    inner = tmp_path / "_internal"
+    inner.mkdir()
+    for name in ("libgbm.so.1", "libxcb-shape.so.0"):
+        (inner / name).write_bytes(b"")
+    gui_bundle.drop_driver_libraries(str(tmp_path))
+    assert os.listdir(inner) == ["libxcb-shape.so.0"]
 
 
 def test_waylands_libraries_are_put_in_the_bundle_by_name(monkeypatch):

@@ -137,11 +137,28 @@ def test_the_users_own_certificates_are_not_added_to(elsewhere, monkeypatch, nam
 
 
 def test_openssls_own_place_is_enough(elsewhere, monkeypatch):
-    found = ssl.DefaultVerifyPaths(None, "/usr/lib/ssl/certs", "", "", "", "")
+    own = elsewhere.parent / "certs"
+    own.mkdir()
+    (own / "0a1b2c3d.0").write_text(CA)
+    found = ssl.DefaultVerifyPaths(None, str(own), "", "", "", "")
     monkeypatch.setattr(net.ssl, "get_default_verify_paths", lambda: found)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     net._system_cas(context)
     assert _trusted(context) == []
+
+
+@pytest.mark.parametrize("held", [[], ["ca-certificates.crt"]])
+def test_a_folder_of_its_own_with_nothing_openssl_opens_is_not_enough(elsewhere, monkeypatch,
+                                                                     tmp_path, held):
+    """Review of #148: the folder is there, but no file named by its hash."""
+    own = tmp_path / "certs"
+    own.mkdir()
+    for name in held:
+        (own / name).write_text(CA)
+    monkeypatch.setattr(net.ssl, "get_default_verify_paths",
+                        lambda: ssl.DefaultVerifyPaths(None, str(own), "", "", "", ""))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    assert net._system_cas(context) and _trusted(context) == ["iemod-fetch test CA"]
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux's certificates")
@@ -196,3 +213,18 @@ def test_check_https_answers_for_the_command_line_and_the_wizard(monkeypatch):
     monkeypatch.setattr(net.HttpClient, "read_bytes", refused)
     code, text = said()
     assert code == 1 and "not verified" in text
+
+    def forbidden(self, url, limit=None):             # a proxy's answer: verified all the same
+        raise net.HttpStatusError(url, 403, "Forbidden")
+    monkeypatch.setattr(net.HttpClient, "read_bytes", forbidden)
+    assert said() == (0, "https ok (HTTP 403)")
+
+
+def test_check_https_does_not_read_the_ini(tmp_path, monkeypatch):
+    import io
+
+    from iemod_fetch import api, cli
+    (tmp_path / "iemod-fetch.ini").write_text("not an ini")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(api, "check_https", lambda: (True, "https ok"))
+    assert cli.main(["--check-https"], stream=io.StringIO()) == 0

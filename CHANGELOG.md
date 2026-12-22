@@ -16,11 +16,13 @@ Python API, which is internal.
   are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
   certificate at all the error says what to do. 4.1.0 has the fault: start it
   with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
-  `/etc/ssl/ca-bundle.pem`).
+  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+  `/etc/pki/tls/certs/ca-bundle.crt`).
 - **The wizard's window opens without extra libraries** (ADR-0060, amendment).
   libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
   bundles: without them the window did not open on a system that lacked them.
-  An AppImage missing a library is no longer built.
+  An AppImage missing a library is no longer built, nor one that carries a
+  piece of the graphics driver: libgbm, which did travel, no longer does.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;
