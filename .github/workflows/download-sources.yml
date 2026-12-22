@@ -41,10 +41,6 @@ jobs:
         with: { python-version-file: .python-version }
       - name: The runtime's libraries, by hash (ADR-0043)
         run: pip install --require-hashes -r requirements/runtime.txt
-      - name: TEMPORARY probe, item 60 (reverted in the next commit)
-        run: |
-          gh api "repos/Otherwisely/BG2-Romance-Expanded/releases?per_page=20" \
-            --jq '.[]|"=== REL \(.tag_name) created=\(.created_at) published=\(.published_at) assets=\(.assets|length)\n\(.body)"'
       - name: Community data
         run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
       - name: Dry run, catalogue only and with the manifest
