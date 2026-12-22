@@ -36,6 +36,7 @@ from .available import AvailableMod, available_mods, mark_fetched, mods_document
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
+from . import casing
 from . import datasync
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
@@ -92,7 +93,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "install_progress", "install_known_issues",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
@@ -1310,6 +1311,22 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                              allow_existing=allow_existing, resume_install=resume,
                              expected=expected, by_key=by_key, row_keys=row_keys,
                              raw_texts=raw, confirmed_closed=confirmed_closed, **timing)
+
+
+def mods_not_lowercase(mods_dir: str) -> list[str]:
+    """The names below the mods folder that mod_installer cannot find on
+    Linux, relative to it (casing.py): any with an upper-case letter. []
+    elsewhere, where the file system ignores case."""
+    if not sys.platform.startswith("linux"):
+        return []
+    return casing.mixed_case(mods_dir)
+
+
+def lowercase_mods(mods_dir: str) -> list[tuple[str, str]]:
+    """Lower-case every name below the mods folder, on the player's word
+    (ADR-0022): the renames made. ConfigError, nothing renamed, when two
+    names would become one."""
+    return casing.lowercase_tree(mods_dir)
 
 
 def sandbox() -> str | None:

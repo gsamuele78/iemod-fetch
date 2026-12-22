@@ -327,3 +327,19 @@ def test_one_run_fetches_then_checks_what_it_just_staged(workspace):
     assert code == 0, out
     assert "own tp2s    : 2 mod(s)" in out
     assert "not staged" not in out
+
+
+def test_mods_lower_cased_for_linux_are_still_found_and_not_fetched_again(workspace):
+    """ADR-0022 amendment: once the mods are lower-cased for mod_installer
+    (casing.py), `DlcMerger` from the log is the mod in `dlcmerger`: verified
+    there, not downloaded again beside it."""
+    from iemod_fetch import casing
+    tmp_path, stub = workspace
+    run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    casing.lowercase_tree(str(tmp_path / "Mods"))
+    stub.downloaded.clear()
+    code, out = run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    assert code == 0, out
+    assert stub.downloaded == []
+    assert sorted(p.name for p in (tmp_path / "Mods").iterdir()
+                  if not p.name.startswith(".")) == ["dlcmerger", "eefixpack"]

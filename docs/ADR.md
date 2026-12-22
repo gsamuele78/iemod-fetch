@@ -976,6 +976,43 @@ group with fewer components goes). Two options of one WeiDU SUBCOMPONENT group
 by keeping the last one — what WeiDU itself ends with, since installing the
 second uninstalls the first. On the real install: 3 resolved, 1 tie left.
 
+**Amendment (2026-12-22) — the mods lower-cased by the wizard, on the player's
+word.** mod_installer hands WeiDU lower-cased paths (`eet/eet.tp2`), and the
+install refused a mods folder with an upper-case name on Linux; the only way
+round was GUIDE 10.1's `find ... mv` command. A real test of the AppImage
+built for 4.2.0 found the wizard downloading EET as `EET`, `EET_end`, `EET_gui` and
+the install then refused (`DlcMerger`): EET from the wizard never installed
+on Linux without a terminal.
+- `casing.lowercase_tree(mods_dir)` lower-cases every name below the mods
+  folder, at any depth, the deepest first; the folder's own hidden entries
+  (`.staging`, `.backup`, the state file) are left; links are renamed, never
+  followed; two names that would become one (`EET.tp2` and `eet.tp2`) stop
+  it before anything is renamed, both named. A second run changes nothing.
+  `api.mods_not_lowercase` (Linux only, [] elsewhere) and
+  `api.lowercase_mods` expose it.
+- **The install page asks** before the install, on Linux, when a name is not
+  lower-case: the names, and "Lower-case every name in the mods folder
+  now?". No renames without the player's yes (as ADR-0045 asks before it
+  changes the games); a no stops the install and points to GUIDE 10.1. It
+  is not done at extraction by itself: the mods folder is the player's, and
+  a name they gave a folder by hand is theirs too. An option to do it at
+  extraction can follow.
+- **The check before the install looks at every name**, not only the mods
+  folder's own entries: mod_installer lower-cases the whole path, so
+  `ub/SETUP-UB.TP2` failed partway through as `UB` did.
+- **A lower-cased mod is still found by the download**: `DlcMerger` from the
+  log is looked for in `dlcmerger` too, verified there, and not fetched
+  again beside it.
+- **The game folders are not checked here.** The check before the install
+  looks only for `chitin.key`; GUIDE 10.1's "the usual WeiDU-on-Linux
+  preparation" (lower-case game files) is not measured or enforced, and is
+  not changed by this amendment. The GOG and Steam Linux releases of the
+  Enhanced Editions ship lower-case file names; a game copied from Windows may
+  not.
+- **The command line** writes scripts that refuse mixed-case mods
+  (`--emit-installer`); it has no lower-casing step, and GUIDE 10.1's command
+  stays the way there.
+
 ---
 
 ## ADR-0023 — Component-level install order

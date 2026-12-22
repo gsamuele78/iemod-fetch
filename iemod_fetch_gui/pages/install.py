@@ -68,6 +68,9 @@ class Services:
     progress: Callable[[str, dict], dict] = api.install_progress
     known_issues: Callable[[dict, str], list] = api.install_known_issues
     unseen: Callable[[], str | None] = api.games_unseen   # a sandbox (ADR-0063)
+    # the mods lower-cased for mod_installer on Linux (ADR-0022)
+    not_lowercase: Callable[[str], list] = api.mods_not_lowercase
+    lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
     start: Callable[..., Any] = api.start_install
@@ -497,6 +500,8 @@ class InstallPage(QWidget):
             self._say("Nothing to install: every planned component is already in the games.")
             return
         resuming = state == "partial"
+        if not self._lowercased():
+            return
         coverage = self._questionnaire(plan)
         if coverage is None:
             return
@@ -591,6 +596,39 @@ class InstallPage(QWidget):
 
         self._say("Resuming..." if resuming else "Installing...")
         self._run(run, self._installed)
+
+    def _lowercased(self) -> bool:
+        """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
+        extracted with upper-case names is not found partway through. Asked,
+        not done by itself (ADR-0022): True when the names are lower-case,
+        now or already; False when the player said no or they cannot be."""
+        mods = self.services.mods_dir(self.project_dir)
+        try:
+            mixed = self.services.not_lowercase(mods)
+        except Exception:                 # cannot tell: the install's own check says it
+            return True
+        if not mixed:
+            return True
+        shown = [f"  {name}" for name in mixed[:MAX_SHOWN]]
+        if len(mixed) > MAX_SHOWN:
+            shown.append(f"  ... and {len(mixed) - MAX_SHOWN} more")
+        if not self.confirm("Lower-case the mod folders", (
+                f"mod_installer hands WeiDU lower-cased paths, so on Linux these "
+                f"{len(mixed)} name(s) in {mods} would not be found during the install:\n"
+                + "\n".join(shown)
+                + "\n\nLower-case every name in the mods folder now? Only the names "
+                  "change; the next download finds the mods under them.")):
+            self._say("Not installed: the mods are not lower-case, which mod_installer "
+                      "needs on Linux. Lower-case them here, or by hand as "
+                      "docs/GUIDE.md 10.1 shows.")
+            return False
+        try:
+            done = self.services.lowercase(mods)
+        except Exception as exc:          # two names that would become one: said
+            self._say(f"Not installed: {exc}")
+            return False
+        self._append(f"Lower-cased {len(done)} name(s) in {mods}.")
+        return True
 
     def _questionnaire(self, plan: dict) -> dict | None:
         """

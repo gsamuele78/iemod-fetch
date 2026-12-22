@@ -746,3 +746,47 @@ def test_outside_a_sandbox_the_confirmation_is_not_passed(qtbot, world):
     run_to_end(qtbot, page)
     assert "Make sure the game is closed" not in page.confirmed[0][1]
     assert passed == [False] and page.outcome.ok
+
+
+def test_mods_not_lower_case_are_lower_cased_on_the_players_word(qtbot, world):
+    """ADR-0022 amendment: on Linux mod_installer cannot find a mod with
+    upper-case names; the page asks before the install, and lower-cases them
+    only on a yes."""
+    backed_up(world)
+    calls = []
+    world["services"].not_lowercase = lambda mods: [] if calls else ["EET", "EET/EET.TP2"]
+    world["services"].lowercase = lambda mods: calls.append(mods) or [("EET", "eet")]
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)                               # no: nothing renamed
+    title, text = page.confirmed[0]
+    assert title == "Lower-case the mod folders" and "EET/EET.TP2" in text
+    assert calls == [] and page.outcome is None
+    assert "docs/GUIDE.md 10.1" in page.summary.text()
+    settled(qtbot, page)
+    page.confirm = lambda title, text: page.confirmed.append((title, text)) or True
+    run_to_end(qtbot, page)                               # yes: renamed, then installed
+    assert calls == [world["services"].mods_dir(str(world["tmp"]))]
+    assert "Lower-cased 1 name(s)" in page.output.toPlainText()
+    assert page.outcome.ok
+
+
+def test_names_that_would_become_one_stop_the_install_and_are_said(qtbot, world):
+    backed_up(world)
+    world["services"].not_lowercase = lambda mods: ["EET/EET.tp2", "EET/eet.tp2"]
+
+    def clash(mods):
+        raise ValueError("cannot lower-case the mods: EET/EET.tp2 and EET/eet.tp2")
+    world["services"].lowercase = clash
+    page = page_of(qtbot, world, answers=(True,))
+    run_to_end(qtbot, page)
+    assert page.outcome is None
+    assert "EET/EET.tp2 and EET/eet.tp2" in page.summary.text()
+
+
+def test_lower_case_mods_are_not_asked_about(qtbot, world):
+    backed_up(world)
+    world["services"].not_lowercase = lambda mods: []
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert all(title != "Lower-case the mod folders" for title, _ in page.confirmed)
+    assert page.outcome.ok

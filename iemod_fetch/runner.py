@@ -216,6 +216,13 @@ class Runner:
 
         if not self.options.refresh:
             existing = verify_mod_dir(dest, folder, expect_tp2)
+            if not existing and folder != folder.lower():
+                # lower-cased for mod_installer on Linux (casing.py): the same
+                # mod, not one to fetch again beside it
+                lowered = os.path.join(self.options.target_dir, folder.lower())
+                existing = verify_mod_dir(lowered, folder, expect_tp2)
+                if existing:
+                    dest = lowered
             if not existing and expect_tp2:
                 # it may already be installed under the name the archive uses
                 renamed = os.path.join(self.options.target_dir, expect_tp2)
