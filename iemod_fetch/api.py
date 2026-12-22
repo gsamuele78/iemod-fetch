@@ -68,6 +68,7 @@ from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisio
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
+from .results import UNPLANNED
 from .runner import Options, Runner
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
@@ -86,7 +87,7 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
-           "backups_dir",
+           "backups_dir", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",

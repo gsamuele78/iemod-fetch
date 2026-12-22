@@ -640,6 +640,17 @@ def test_eeex_in_bgee_s_log_of_an_eet_install_is_not_said(qtbot, world):
     assert page._launch_advice() == "start EET with it Through Proton."
 
 
+def test_a_component_nobody_planned_is_counted_apart(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    said = page._show_results([
+        SimpleNamespace(key=("a.tp2", 0), name="A", status="installed", note=""),
+        SimpleNamespace(key=("other.tp2", 3), name="", status="installed",
+                        note=api.UNPLANNED)])
+    assert said == "1 installed, 1 not planned"
+    assert "other.tp2 #3: installed - installed, though the plan" in page.output.toPlainText()
+
+
 def test_a_component_that_needs_a_look_is_listed(qtbot, world):
     from types import SimpleNamespace
     page = InstallPage(str(world["tmp"]), world["services"])

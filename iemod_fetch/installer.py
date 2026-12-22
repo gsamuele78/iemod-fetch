@@ -210,8 +210,17 @@ fi
 """
 
 
+# Both scripts pass --check-last-installed=false: mod_installer's check compares the
+# tp2's case with WeiDU.log's capitals and stops a Windows install after its first
+# component (install_run.command, ADR-0053). It refuses the option together with
+# batch mode - asked by option or by BATCH_MODE, whose very presence counts, a
+# "false" too - so there the option is left out.
 def _sh_run() -> str:
     return """
+case "${BATCH_MODE:-false} ${MOD_INSTALLER_ARGS:-}" in
+    *--batch-mode*) ;;
+    false\\ *) unset BATCH_MODE; set -- "$@" --check-last-installed=false ;;
+esac
 if [ "${DRY_RUN:-0}" = 1 ]; then
     printf '%s\\n' "would run: $MOD_INSTALLER $*"
     exit 0
@@ -231,8 +240,7 @@ BG2EE_DIR=$(CDPATH= cd -- "$BG2EE_DIR" && pwd)
 
 set -- eet --bg1-game-directory "$BGEE_DIR" --bg1-log-file "$HERE/WeiDU-BGEE.log" \\
     --bg2-game-directory "$BG2EE_DIR" --bg2-log-file "$HERE/WeiDU.log" \\
-    --mod-directories "$MODS_DIR" --weidu-binary "$WEIDU" --language "$LANGUAGE" \\
-    --check-last-installed=false
+    --mod-directories "$MODS_DIR" --weidu-binary "$WEIDU" --language "$LANGUAGE"
 """ + _sh_run())
 
 
@@ -243,8 +251,7 @@ def _sh_normal(log: str, mods_relpath: str, language: str, unresolved: bool) -> 
 GAME_DIR=$(CDPATH= cd -- "$GAME_DIR" && pwd)
 
 set -- normal --game-directory "$GAME_DIR" --log-file "$HERE/{log}" \\
-    --mod-directories "$MODS_DIR" --weidu-binary "$WEIDU" --language "$LANGUAGE" \\
-    --check-last-installed=false
+    --mod-directories "$MODS_DIR" --weidu-binary "$WEIDU" --language "$LANGUAGE"
 """ + _sh_run())
 
 
@@ -290,13 +297,14 @@ if exist "%{var}%\\WeiDU.log" if not "%ALLOW_EXISTING%"=="1" findstr /b /c:"~" "
 """
 
 
-# --check-last-installed=false, in both scripts: mod_installer's check compares the
-# tp2's case with WeiDU.log's capitals and stops a Windows install after its first
-# component (install_run.command, ADR-0053)
 def _cmd_run(args: str) -> str:
     return f"""set "ARGS={args}"
-if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %MOD_INSTALLER_ARGS%& exit /b 0)
-call "%MOD_INSTALLER%" %ARGS% %MOD_INSTALLER_ARGS%
+if /i "%BATCH_MODE%"=="false" set "BATCH_MODE="
+set "CHECK=--check-last-installed=false"
+if defined BATCH_MODE set "CHECK="
+set MOD_INSTALLER_ARGS 2>nul | findstr /c:"--batch-mode" >nul && set "CHECK="
+if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%& exit /b 0)
+call "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%
 exit /b %ERRORLEVEL%
 """
 
@@ -305,7 +313,7 @@ def _cmd_eet(mods_relpath: str, language: str, unresolved: bool) -> str:
     args = ('eet --bg1-game-directory "%BGEE_DIR%" --bg1-log-file "%HERE%WeiDU-BGEE.log" '
             '--bg2-game-directory "%BG2EE_DIR%" --bg2-log-file "%HERE%WeiDU.log" '
             '--mod-directories "%MODS_DIR%" --weidu-binary "%WEIDU%" '
-            '--language "%LANGUAGE%" --check-last-installed=false')
+            '--language "%LANGUAGE%"')
     return (_cmd_banner(unresolved)
             + "rem EET: BGEE_DIR (pre-EET game) and BG2EE_DIR (becomes the EET game).\n"
             + _cmd_common(mods_relpath, language)
@@ -315,7 +323,7 @@ def _cmd_eet(mods_relpath: str, language: str, unresolved: bool) -> str:
 def _cmd_normal(log: str, mods_relpath: str, language: str, unresolved: bool) -> str:
     args = (f'normal --game-directory "%GAME_DIR%" --log-file "%HERE%{log}" '
             f'--mod-directories "%MODS_DIR%" --weidu-binary "%WEIDU%" '
-            f'--language "%LANGUAGE%" --check-last-installed=false')
+            f'--language "%LANGUAGE%"')
     return (_cmd_banner(unresolved) + "rem One game: GAME_DIR.\n"
             + _cmd_common(mods_relpath, language) + _cmd_game("GAME_DIR")
             + _cmd_run(args))

@@ -3986,8 +3986,10 @@ plan (`installers.rs`, `get_last_installed`). Its equality (`component.rs`,
 in the tp2's file name. WeiDU writes that name in capitals; the plan has it as
 the mod's author wrote it. So on Windows an install went past its first
 component only when that mod's tp2 was in capitals already.
-- On Linux the file is `WeiDU.log` and mod_installer opens `weidu.log`: the
-  check never ran there.
+- On a case-sensitive file system the file is `WeiDU.log` and mod_installer
+  opens `weidu.log`: there, on most Linux systems, the check did not run. Where
+  case does not count (ext4 with casefold, NTFS or vfat mounted on Linux) it did,
+  and stopped the install the same way.
 - CI's Windows install missed it: every log in `test_real_mod_installer.py`
   was written in capitals. They are now as the wizard writes them.
 - 4.1.0 gives mod_installer the same command (read in its source; not run).
@@ -4010,8 +4012,19 @@ component that skips itself (a false REQUIRE_PREDICATE) would stop an install
 on Windows and not on Linux, and the plan the player reads would no longer name
 the files as they are.
 
-*Consequences.* An install behaves the same on Windows and Linux. What is lost
+*Batch mode.* mod_installer refuses this option together with `--batch-mode`, and
+with BATCH_MODE set to anything, "false" included. The scripts leave it out when
+MOD_INSTALLER_ARGS or BATCH_MODE asks for batch mode; the wizard clears
+BATCH_MODE and never asks for it. At the pinned commit batch mode then stops by
+itself after a batch of several components, whatever the case (measured):
+the check compares the log's last line with the batch's first. Upstream's
+5e309d9 fixes that; it is not in the build this project pins.
+
+*Consequences.* An install behaves the same on every file system. What is lost
 is the stop at the very component that did not go in: it is said at the end.
+ADR-0053's comparison is by tp2 file name and number: unlike mod_installer's, it
+does not notice a component installed in another language, nor a tp2 of the same
+name in another folder.
 The generated scripts do not run ADR-0053's comparison: WeiDU's output and
 WeiDU.log are what the operator has, as on Linux until now. The fault is
 upstream's; a report is drafted in the pull request for the owner to send.

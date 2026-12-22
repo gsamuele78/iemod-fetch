@@ -28,6 +28,7 @@ from .prompts import Key, tp2_name
 
 OK, WARNINGS, ERRORS = "installed", "installed with warnings", "not installed (errors)"
 NOT_REACHED = "not reached"
+UNPLANNED = "installed, though the plan does not name it"     # a Result's note
 _VERDICTS = {"SUCCESSFULLY INSTALLED": OK, "INSTALLED WITH WARNINGS": WARNINGS,
              "NOT INSTALLED DUE TO ERRORS": ERRORS}
 
@@ -159,5 +160,5 @@ def results(planned: list[Key], log_before: str, log_after: str,
         if key not in before and key not in planned_keys:
             status, name = verdicts.get(key, (OK, ""))
             out.append(Result(key, name, WARNINGS if status == WARNINGS else OK,
-                              "installed, though the plan does not name it"))
+                              UNPLANNED))
     return out
