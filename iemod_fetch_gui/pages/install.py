@@ -500,7 +500,8 @@ class InstallPage(QWidget):
             self._say("Nothing to install: every planned component is already in the games.")
             return
         resuming = state == "partial"
-        if not self._lowercased():
+        lowercase = self._lowercased(plan)
+        if lowercase is None:
             return
         coverage = self._questionnaire(plan)
         if coverage is None:
@@ -581,6 +582,13 @@ class InstallPage(QWidget):
         def run() -> Any:
             if cancel.is_set():
                 return "cancelled"
+            if lowercase:                       # on the player's word, off the window's thread
+                mods = services.mods_dir(folder)
+                try:
+                    done = services.lowercase(mods)
+                except Exception as exc:
+                    raise RuntimeError(f"Not installed: {exc}") from exc
+                bridge.line.emit(f"Lower-cased {len(done)} name(s) in {mods}.")
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
                                      tools["mod_installer"], tools["weidu"],
                                      ask=self._from_install, on_event=on_event,
@@ -597,18 +605,16 @@ class InstallPage(QWidget):
         self._say("Resuming..." if resuming else "Installing...")
         self._run(run, self._installed)
 
-    def _lowercased(self) -> bool:
+    def _lowercased(self, plan: dict) -> bool | None:
         """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
         extracted with upper-case names is not found partway through. Asked,
-        not done by itself (ADR-0022): True when the names are lower-case,
-        now or already; False when the player said no or they cannot be."""
-        mods = self.services.mods_dir(self.project_dir)
-        try:
-            mixed = self.services.not_lowercase(mods)
-        except Exception:                 # cannot tell: the install's own check says it
-            return True
+        not done by itself (ADR-0022), on what the plan's thread found:
+        True to lower-case them before the install (its thread does it),
+        False when there is nothing to do, None when the player said no."""
+        mixed = plan.get("not_lowercase") or []
         if not mixed:
-            return True
+            return False
+        mods = self.services.mods_dir(self.project_dir)
         shown = [f"  {name}" for name in mixed[:MAX_SHOWN]]
         if len(mixed) > MAX_SHOWN:
             shown.append(f"  ... and {len(mixed) - MAX_SHOWN} more")
@@ -616,18 +622,13 @@ class InstallPage(QWidget):
                 f"mod_installer hands WeiDU lower-cased paths, so on Linux these "
                 f"{len(mixed)} name(s) in {mods} would not be found during the install:\n"
                 + "\n".join(shown)
-                + "\n\nLower-case every name in the mods folder now? Only the names "
-                  "change; the next download finds the mods under them.")):
+                + "\n\nLower-case every name in the mods folder now, then install? "
+                  "Only the names change (hidden ones, such as .git, stay); the next "
+                  "download finds the mods under them.")):
             self._say("Not installed: the mods are not lower-case, which mod_installer "
                       "needs on Linux. Lower-case them here, or by hand as "
                       "docs/GUIDE.md 10.1 shows.")
-            return False
-        try:
-            done = self.services.lowercase(mods)
-        except Exception as exc:          # two names that would become one: said
-            self._say(f"Not installed: {exc}")
-            return False
-        self._append(f"Lower-cased {len(done)} name(s) in {mods}.")
+            return None
         return True
 
     def _questionnaire(self, plan: dict) -> dict | None:
@@ -859,6 +860,10 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
         plan["questions"] = services.questions(plan["plan_dir"], mods)
     except Exception:
         plan["questions"] = {}
+    try:                                  # three walks of an EET mods folder (review of #144)
+        plan["not_lowercase"] = services.not_lowercase(services.mods_dir(folder))
+    except Exception:                     # cannot tell: the install's own check says it
+        plan["not_lowercase"] = []
     try:
         # the backups are made already (the page asks for them first): the
         # install's room and WeiDU are what is left to say

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from dataclasses import replace as _replace
 
+from . import casing
 from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, InstallConflict, ModFetchError,
@@ -215,20 +216,18 @@ class Runner:
             return self._supply(item, supplied, expect_tp2, advisories)
 
         if not self.options.refresh:
-            existing = verify_mod_dir(dest, folder, expect_tp2)
-            if not existing and folder != folder.lower():
-                # lower-cased for mod_installer on Linux (casing.py): the same
-                # mod, not one to fetch again beside it
-                lowered = os.path.join(self.options.target_dir, folder.lower())
-                existing = verify_mod_dir(lowered, folder, expect_tp2)
+            existing: str | None = None
+            # the name the log gives, then the name the archive uses; each
+            # also lower-cased for mod_installer on Linux (casing.py): the
+            # same mod, not one to fetch again beside it
+            names = [folder] + ([expect_tp2] if expect_tp2 else [])
+            for name in [n for given in names for n in (given, casing.lower(given))]:
                 if existing:
-                    dest = lowered
-            if not existing and expect_tp2:
-                # it may already be installed under the name the archive uses
-                renamed = os.path.join(self.options.target_dir, expect_tp2)
-                existing = verify_mod_dir(renamed, folder, expect_tp2)
+                    break
+                here = os.path.join(self.options.target_dir, name)
+                existing = verify_mod_dir(here, folder, expect_tp2)
                 if existing:
-                    dest = renamed
+                    dest = here
             if existing:
                 kept = self.state.get(os.path.basename(dest)) or {}
                 newer = self._newer(folder, kept.get("url"), kept.get("mod_version"),

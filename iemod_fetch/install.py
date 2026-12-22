@@ -14,14 +14,15 @@ import json
 import os
 import shutil
 import stat
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import atomic
+from . import atomic, casing
 from .atomic import write_text
 from .archives import safe_extract
-from .errors import InstallConflict, NotThisMod, VerificationFailed
+from .errors import ConfigError, InstallConflict, NotThisMod, VerificationFailed
 from .naming import matches_tp2, safe_component
 from .tp2 import Tp2Info, read_mod_tp2
 
@@ -155,6 +156,18 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
                 renamed_from, folder = folder, safe_component(archive_folder)
                 dest = os.path.join(target_root, folder)
 
+        # The copy on disk may carry its name lower-cased for mod_installer on
+        # Linux (casing.py): it is the copy replaced - kept in .backup/, never
+        # left beside the new one (review of #144). On Linux a copy replaced
+        # with all its names lower-case is followed by a lower-cased one: the
+        # player chose that for it, and mod_installer needs it.
+        if not os.path.lexists(dest):
+            here = os.path.join(target_root, casing.lower(folder))
+            if here != dest and os.path.lexists(here):
+                folder, dest = casing.lower(folder), here
+        lowered = (sys.platform.startswith("linux") and os.path.isdir(dest)
+                   and folder == casing.lower(folder) and not casing.mixed_case(dest))
+
         if os.path.exists(dest):
             if not force:
                 raise InstallConflict(
@@ -180,6 +193,11 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
             mode = stat.S_IMODE(os.stat(root).st_mode)
             if mode & stat.S_IRWXU != stat.S_IRWXU:
                 os.chmod(root, mode | stat.S_IRWXU)
+        if lowered:
+            # names that would become one stay as they are: the check before
+            # the install names them
+            with contextlib.suppress(ConfigError):
+                casing.lowercase_tree(root)
         try:
             atomic.move(root, dest)
         except OSError as exc:

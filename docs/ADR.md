@@ -984,12 +984,24 @@ built for 4.2.0 found the wizard downloading EET as `EET`, `EET_end`, `EET_gui` 
 the install then refused (`DlcMerger`): EET from the wizard never installed
 on Linux without a terminal.
 - `casing.lowercase_tree(mods_dir)` lower-cases every name below the mods
-  folder, at any depth, the deepest first; the folder's own hidden entries
-  (`.staging`, `.backup`, the state file) are left; links are renamed, never
-  followed; two names that would become one (`EET.tp2` and `eet.tp2`) stop
-  it before anything is renamed, both named. A second run changes nothing.
-  `api.mods_not_lowercase` (Linux only, [] elsewhere) and
-  `api.lowercase_mods` expose it.
+  folder, at any depth, the deepest first. Hidden entries are left, at any
+  depth, with all below them: the folder's own (`.staging`, `.backup`, the
+  state file) are this program's, a mod's own (`.git/HEAD`) its tools', and
+  `.git/HEAD` lower-cased broke a mod's checkout (review of #144); the check
+  before the install skips them too. Links are renamed, never followed; two
+  names that would become one (`EET.tp2` and `eet.tp2`) stop it before
+  anything is renamed, both named. A folder its owner cannot write (0555
+  from an unpacker) is made writable by its owner first; a rename that still
+  fails stops it and says how many were made: it can run again, and a
+  second run changes nothing. `api.mods_not_lowercase` (Linux only, []
+  elsewhere) and `api.lowercase_mods` expose it.
+- **Only A-Z is lower-cased.** mod_installer lower-cases the mod's name and
+  tp2 with Rust's Unicode `to_lowercase` (`src/weidu/component.rs`); every
+  other file a tp2 names is opened by WeiDU, by the name the tp2 gives. A
+  tp2 that names `Écran.bmp` would not find `écran.bmp`, so a non-ASCII
+  capital is left, in the check and the rename alike. Not measured with the
+  real WeiDU: WeiDU mod and tp2 names are ASCII in every log this project
+  has read, so the two rules give the same names there.
 - **The install page asks** before the install, on Linux, when a name is not
   lower-case: the names, and "Lower-case every name in the mods folder
   now?". No renames without the player's yes (as ADR-0045 asks before it
@@ -1002,7 +1014,20 @@ on Linux without a terminal.
   `ub/SETUP-UB.TP2` failed partway through as `UB` did.
 - **A lower-cased mod is still found by the download**: `DlcMerger` from the
   log is looked for in `dlcmerger` too, verified there, and not fetched
-  again beside it.
+  again beside it; a mod that renamed itself (`expect_tp2`) is looked for
+  lower-cased the same way.
+- **A new copy replaces the lower-cased one** (review of #144): `--refresh`,
+  `--force`, `--take-newer` and a file the player supplied all install
+  through `install_from_archive`, which finds the copy on disk under its
+  lower-cased name, moves it to `.backup/` and puts the new one there; it was
+  left beside it, and the next lower-casing refused on the two names. On
+  Linux a copy replaced with every name lower-case is followed by a
+  lower-cased one: the player chose that for this mod, and mod_installer
+  needs it. A copy with an upper-case name is replaced as it comes.
+- **The wizard does the check and the renames off the window's thread**:
+  the check with the plan's reading of the mods, the renames at the start of
+  the install's own thread (three walks of an EET mods folder, review of
+  #107).
 - **The game folders are not checked here.** The check before the install
   looks only for `chitin.key`; GUIDE 10.1's "the usual WeiDU-on-Linux
   preparation" (lower-case game files) is not measured or enforced, and is

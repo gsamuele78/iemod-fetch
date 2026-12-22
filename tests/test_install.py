@@ -1,5 +1,6 @@
 """Staged, non-destructive installation - the fix for legacy defects L1, L2, L4."""
 import os
+import sys
 import zipfile
 
 import pytest
@@ -260,3 +261,31 @@ def test_a_mod_already_in_its_folder_is_never_folded_again(tmp_path):
     outcome = install_from_archive(str(arc), str(tmp_path / "Mods"), "d0questpack")
     assert os.path.isfile(os.path.join(outcome.dest, "setup-d0questpack.tp2"))
     assert os.path.isfile(os.path.join(outcome.dest, "d0questpack", "data.bin"))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_a_supplied_file_replaces_a_lower_cased_copy(tmp_path):
+    """Review of #144: what a supplied file or --force installs (force=True)
+    replaces the copy lower-cased for mod_installer, kept in .backup/."""
+    target = tmp_path / "Mods"
+    (target / "dlcmerger").mkdir(parents=True)
+    (target / "dlcmerger" / "dlcmerger.tp2").write_text("old")
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    outcome = install_from_archive(arc, str(target), "DlcMerger", force=True)
+    assert outcome.folder == "dlcmerger" and outcome.backup
+    assert sorted(p.name for p in target.iterdir() if not p.name.startswith(".")) == [
+        "dlcmerger"]
+    assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() != "old"
+    with open(os.path.join(outcome.backup, "dlcmerger.tp2")) as fh:
+        assert fh.read() == "old"
+
+
+def test_a_lower_cased_copy_is_not_overwritten_without_force(tmp_path):
+    target = tmp_path / "Mods"
+    (target / "dlcmerger").mkdir(parents=True)
+    (target / "dlcmerger" / "dlcmerger.tp2").write_text("old")
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    with pytest.raises(InstallConflict):
+        install_from_archive(arc, str(target), "DlcMerger")
+    assert not (target / "DlcMerger").exists()
+    assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() == "old"

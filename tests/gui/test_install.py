@@ -790,3 +790,31 @@ def test_lower_case_mods_are_not_asked_about(qtbot, world):
     run_to_end(qtbot, page)
     assert all(title != "Lower-case the mod folders" for title, _ in page.confirmed)
     assert page.outcome.ok
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_the_real_check_and_rename_run_off_the_window_thread(qtbot, world):
+    """Review of #144: through the real api (not stubs), the names found by
+    the plan's thread are renamed by the install's thread, on a yes; a
+    mod's .git is left as it is."""
+    import threading
+    backed_up(world)
+    mods = world["tmp"] / "mods"
+    (mods / "Extra" / ".git").mkdir(parents=True)
+    (mods / "Extra" / "README.TXT").write_text("x")
+    (mods / "Extra" / ".git" / "HEAD").write_text("ref")
+    threads = []
+    world["services"].not_lowercase = lambda path: (
+        threads.append(threading.current_thread()) or api.mods_not_lowercase(path))
+    world["services"].lowercase = lambda path: (
+        threads.append(threading.current_thread()) or api.lowercase_mods(path))
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[0]
+    assert title == "Lower-case the mod folders" and "Extra" in text and "HEAD" not in text
+    assert sorted(p.name for p in mods.iterdir()) == ["extra", "ub"]
+    assert (mods / "extra" / "readme.txt").is_file()
+    assert (mods / "extra" / ".git" / "HEAD").is_file()
+    assert "Lower-cased 2 name(s)" in page.output.toPlainText()
+    assert len(threads) == 2 and threading.main_thread() not in threads
+    assert page.outcome.ok

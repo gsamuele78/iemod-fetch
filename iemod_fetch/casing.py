@@ -8,45 +8,62 @@ command; this does the same, on the player's word (the install page asks):
 
 - every name below the mods folder, at any depth, is lower-cased, the
   deepest first, so a parent's rename never moves a path still to do;
-- the mods folder's own hidden entries (`.staging`, `.backup`, the state
-  file) are this program's and are left as they are;
+- hidden entries, at any depth, are left as they are, with all below them:
+  the mods folder's own (`.staging`, `.backup`, the state file) are this
+  program's, and a mod's own (`.git/HEAD`, `.git/refs/heads/Main`) are its
+  tools', whose names matter to them and never to WeiDU;
+- only A-Z is lower-cased: WeiDU's file names are ASCII, and a tp2 that
+  names `Écran.bmp` would no longer find `écran.bmp` (review of #144);
+  the check before the install asks the same question;
 - links are renamed as entries and never followed;
 - two names that would become one (`EET.tp2` beside `eet.tp2`) stop it
   before anything is renamed, and both are named: which one WeiDU should see
   is not this program's to choose;
-- it can run again: an all-lower-case folder is left untouched.
+- a folder its owner cannot write is made writable by its owner first (some
+  unpackers restore 0555), as install.py does with a mod's folder;
+- a rename that still fails stops it there and says how many were made: it
+  can run again, and an all-lower-case folder is left untouched.
 """
+import contextlib
 import os
+import stat
 
 from . import atomic
 from .errors import ConfigError
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
-def _top_level(root: str) -> list[str]:
-    try:
-        return sorted(entry for entry in os.listdir(root) if not entry.startswith("."))
-    except OSError:
+
+def lower(name: str) -> str:
+    """`name` with A-Z lower-cased, and nothing else changed."""
+    return name.translate(_ASCII_LOWER)
+
+
+def _visible(names) -> list[str]:
+    return sorted(name for name in names if not name.startswith("."))
+
+
+def _walk(root: str) -> list[tuple[str, list[str]]]:
+    """(folder, visible names) for `root` and every visible folder below it,
+    deepest first; hidden entries are not looked into, links are names,
+    never followed."""
+    if not os.path.isdir(root):
         return []
-
-
-def _walk(root: str):
-    """(folder, names) for every folder below `root`'s own visible entries,
-    deepest first; links are names, never followed."""
-    for top in _top_level(root):
-        path = os.path.join(root, top)
-        if os.path.isdir(path) and not os.path.islink(path):
-            for here, dirs, files in os.walk(path, topdown=False, followlinks=False):
-                yield here, sorted(dirs + files)
-    yield root, _top_level(root)
+    found = []
+    for here, dirs, files in os.walk(root, topdown=True, followlinks=False):
+        dirs[:] = _visible(dirs)              # not into .git, .staging, ...
+        found.append((here, _visible(dirs + files)))
+    # top-down lists a folder before what is in it: reversed, what is in it first
+    return found[::-1]
 
 
 def mixed_case(root: str) -> list[str]:
-    """The paths below `root`, relative to it, whose own name has an upper-case
-    letter; [] when there are none or `root` is not a folder."""
+    """The paths below `root`, relative to it, whose own name has a letter
+    A-Z; [] when there are none or `root` is not a folder."""
     found = []
     for here, names in _walk(root):
         for name in names:
-            if name != name.lower():
+            if name != lower(name):
                 found.append(os.path.relpath(os.path.join(here, name), root))
     return sorted(found)
 
@@ -57,7 +74,7 @@ def collisions(root: str) -> list[list[str]]:
     for here, names in _walk(root):
         by_lower: dict[str, list[str]] = {}
         for name in names:
-            by_lower.setdefault(name.lower(), []).append(name)
+            by_lower.setdefault(lower(name), []).append(name)
         for group in by_lower.values():
             if len(group) > 1:
                 clashes.append(sorted(os.path.relpath(os.path.join(here, n), root)
@@ -65,22 +82,37 @@ def collisions(root: str) -> list[list[str]]:
     return sorted(clashes)
 
 
+def _writable(folder: str) -> None:
+    with contextlib.suppress(OSError):
+        mode = stat.S_IMODE(os.stat(folder).st_mode)
+        if mode & stat.S_IRWXU != stat.S_IRWXU:
+            os.chmod(folder, mode | stat.S_IRWXU)
+
+
 def lowercase_tree(root: str) -> list[tuple[str, str]]:
-    """Lower-case every name below `root` (but its own hidden entries) and
-    return the renames made, (old, new) relative to `root`. ConfigError, and
-    nothing renamed, when two names would become one."""
+    """Lower-case every visible name below `root` and return the renames
+    made, (old, new) relative to `root`. ConfigError, and nothing renamed,
+    when two names would become one; ConfigError too when a rename fails,
+    saying how many were made before it."""
     clashes = collisions(root)
     if clashes:
         raise ConfigError("cannot lower-case the mods: these names differ only in case - "
                           + "; ".join(" and ".join(group) for group in clashes)
                           + " - keep one of each and try again")
-    done = []
-    for here, names in _walk(root):
-        for name in names:
-            lower = name.lower()
-            if lower == name:
-                continue
-            atomic.rename(os.path.join(here, name), os.path.join(here, lower))
-            done.append((os.path.relpath(os.path.join(here, name), root),
-                         os.path.relpath(os.path.join(here, lower), root)))
+    todo = [(here, name) for here, names in _walk(root) for name in names
+            if name != lower(name)]
+    done: list[tuple[str, str]] = []
+    for here, name in todo:
+        old, new = os.path.join(here, name), os.path.join(here, lower(name))
+        _writable(here)                       # the folder whose entry is renamed
+        if os.path.isdir(old) and not os.path.islink(old):
+            _writable(old)                    # a moved folder rewrites its ".."
+        try:
+            atomic.rename(old, new)
+        except OSError as exc:
+            raise ConfigError(
+                f"lower-cased {len(done)} of {len(todo)} name(s) in {root}, then "
+                f"{os.path.relpath(old, root)} could not be renamed ({exc}) - fix that "
+                f"and lower-case again: the names already done stay so") from exc
+        done.append((os.path.relpath(old, root), os.path.relpath(new, root)))
     return done

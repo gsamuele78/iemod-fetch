@@ -59,7 +59,61 @@ def test_the_folders_own_hidden_entries_are_kept(tmp_path):
     casing.lowercase_tree(str(tmp_path))
     assert (tmp_path / ".staging" / "EET-1234" / "EET.TP2").is_file()
     assert (tmp_path / ".backup" / "EET.2026").is_dir()
-    assert (tmp_path / "eet" / ".hidden").is_file()      # a mod's own: lower-cased
+    assert (tmp_path / "eet" / ".Hidden").is_file()
+
+
+def test_a_mods_hidden_entries_are_kept_at_any_depth(tmp_path):
+    """Review of #144: `.git/HEAD` lower-cased broke the mod's git checkout,
+    and the check before the install refused on it."""
+    tree(tmp_path, ["MyMod/MyMod.tp2", "MyMod/.git/HEAD", "MyMod/.git/refs/heads/Main",
+                    "MyMod/Lib/.Cache/X.TXT"])
+    assert casing.mixed_case(str(tmp_path)) == sorted([
+        "MyMod", os.path.join("MyMod", "Lib"), os.path.join("MyMod", "MyMod.tp2")])
+    casing.lowercase_tree(str(tmp_path))
+    assert (tmp_path / "mymod" / ".git" / "HEAD").is_file()
+    assert (tmp_path / "mymod" / ".git" / "refs" / "heads" / "Main").is_file()
+    assert (tmp_path / "mymod" / "lib" / ".Cache" / "X.TXT").is_file()
+    assert casing.mixed_case(str(tmp_path)) == []
+
+
+def test_only_a_to_z_is_lower_cased(tmp_path):
+    """Review of #144: WeiDU's names are ASCII, and a tp2 naming `Écran.bmp`
+    would not find `écran.bmp`."""
+    tree(tmp_path, ["mod/École.bmp", "mod/Écran.BMP"])
+    assert casing.mixed_case(str(tmp_path)) == [os.path.join("mod", "Écran.BMP")]
+    casing.lowercase_tree(str(tmp_path))
+    assert sorted(p.name for p in (tmp_path / "mod").iterdir()) == sorted(["Écran.bmp", "École.bmp"])
+
+
+def test_a_failed_rename_says_how_far_it_got_and_can_run_again(tmp_path, monkeypatch):
+    tree(tmp_path, ["AA/X.TXT", "BB/Y.TXT"])
+    real, calls = casing.atomic.rename, []
+
+    def flaky(old, new):
+        calls.append(old)
+        if len(calls) == 2:
+            raise PermissionError(13, "Permission denied")
+        real(old, new)
+    monkeypatch.setattr(casing.atomic, "rename", flaky)
+    with pytest.raises(ConfigError, match=r"lower-cased 1 of 4 name\(s\).*lower-case again"):
+        casing.lowercase_tree(str(tmp_path))
+    monkeypatch.setattr(casing.atomic, "rename", real)
+    casing.lowercase_tree(str(tmp_path))
+    assert casing.mixed_case(str(tmp_path)) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+def test_a_read_only_folder_is_made_writable_by_its_owner_first(tmp_path):
+    """Some unpackers restore 0555: its entries could not be renamed."""
+    tree(tmp_path, ["Mod/Sub/FILE.TXT"])
+    os.chmod(tmp_path / "Mod" / "Sub", 0o555)
+    try:
+        casing.lowercase_tree(str(tmp_path))
+    finally:
+        for here, dirs, _files in os.walk(tmp_path):
+            for d in dirs:
+                os.chmod(os.path.join(here, d), 0o755)
+    assert (tmp_path / "mod" / "sub" / "file.txt").is_file()
 
 
 def test_two_names_that_would_become_one_stop_it_before_anything_is_renamed(tmp_path):

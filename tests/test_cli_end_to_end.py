@@ -1,5 +1,6 @@
 """End-to-end runs against a stubbed transport - no network, no real GitHub."""
 import io
+import sys
 import json
 import zipfile
 
@@ -343,3 +344,23 @@ def test_mods_lower_cased_for_linux_are_still_found_and_not_fetched_again(worksp
     assert stub.downloaded == []
     assert sorted(p.name for p in (tmp_path / "Mods").iterdir()
                   if not p.name.startswith(".")) == ["dlcmerger", "eefixpack"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_a_new_download_of_a_lower_cased_mod_replaces_it(workspace):
+    """Review of #144: --refresh --force after lower-casing left `DlcMerger`
+    beside `dlcmerger`. The lower-cased copy is the one replaced, kept in
+    .backup/, and the new one comes lower-cased."""
+    from iemod_fetch import casing
+    tmp_path, stub = workspace
+    run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    casing.lowercase_tree(str(tmp_path / "Mods"))
+    code, out = run(["-w", "WeiDU.log", "-t", "Mods", "--refresh", "--force"], tmp_path)
+    assert code == 0, out
+    mods = tmp_path / "Mods"
+    assert sorted(p.name for p in mods.iterdir() if not p.name.startswith(".")) == [
+        "dlcmerger", "eefixpack"]
+    assert (mods / "dlcmerger" / "dlcmerger.tp2").is_file()
+    assert sorted(p.name.split(".")[0] for p in (mods / ".backup").iterdir()) == [
+        "dlcmerger", "eefixpack"]
+    assert casing.mixed_case(str(mods)) == []
