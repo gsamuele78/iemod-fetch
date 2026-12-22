@@ -31,6 +31,12 @@ Tre cose da guardare per prime, perché contraddicono quello che il repo dice og
   secondo la regola di Flathub; la specifica D-Bus però preferisce proprio il
   trattino basso (sezione 5).
 
+**Blocco noto, da correggere prima dei test su Linux:** i bundle Linux cercano
+i certificati in `/usr/lib/ssl`, il percorso di Debian e Ubuntu (letto nella
+`libcrypto` del bundle 4.1.0). I test dei pacchetti in CI riportano che HTTPS
+non funziona su Fedora, Arch, openSUSE e nella Flatpak, quindi niente
+download. La correzione arriva da una PR separata. Tocca le sezioni 5 e 7.
+
 **Assunzioni:** il proprietario agisce come persona fisica nell'UE, non come
 organizzazione; la priorità resta il giocatore su Linux e Windows. **Manca:**
 quanti utenti reali ci sono. I contatori della 4.1.0 (46 download per gli zip
@@ -316,7 +322,7 @@ contenuto, un test, e i riferimenti in README, guida e RELEASING.
 | PR, descrizione e risposte non scritte da agenti | le deve scrivere il proprietario |
 | Storia di sviluppo e uso reale | 3 mesi e mezzo, utenti non dimostrati |
 | Metainfo completo, con screenshot | manca |
-| App funzionante | WeiDU sul portale non è provato (sezione 7, B) |
+| App funzionante | **no, oggi**: nella Flatpak HTTPS non funziona, quindi le mod non si scaricano. WeiDU sul portale non è provato (sezione 7, B) |
 
 Costruire da sorgente significa Python 3.14 come modulo, PySide6 (forse dalla
 BaseApp di Qt), mod_installer con tutte le dipendenze Cargo elencate. Stima:
@@ -384,6 +390,11 @@ togliere "sperimentale" o inviare a winget. Completa
 [`GUIDA-TEST-REALE.md`](GUIDA-TEST-REALE.md), non la sostituisce: installare
 i giochi, le copie e i pacchetti di sistema stanno lì.
 
+**Prima di iniziare:** usa una build con la correzione dei certificati. Senza,
+su Bazzite, CachyOS e nella Flatpak le prove A5 e B2-B3 falliscono al
+download e non dicono niente su WeiDU o sul portale. Debian e Ubuntu, con
+AppImage o zip, usano il percorso che il bundle si aspetta.
+
 **Preparazione, fuori dall'ora** (guida, passi 2-4):
 
 - due copie pulite di BG2:EE, `bg2ee-a` e `bg2ee-b`, in `~/iemod-test/games`;
@@ -400,7 +411,7 @@ i giochi, le copie e i pacchetti di sistema stanno lì.
 | A2 | `chmod +x *.AppImage && ./iemod-fetch-gui-linux-x86_64.AppImage --check` | `ok`, montata con FUSE |
 | A3 | `QT_QPA_PLATFORM=wayland`, poi `=xcb`, davanti allo stesso comando | `ok` in entrambi |
 | A4 | Avvio normale con `--project ~/iemod-test/project`, scegli `bg2ee-a` | finestra usabile, gioco riconosciuto |
-| A5 | Installa la mod | riepilogo senza errori; annota i minuti |
+| A5 | Scarica e installa la mod | download riuscito, riepilogo senza errori; annota i minuti. Un errore di certificato (`CERTIFICATE_VERIFY_FAILED`) è il blocco noto |
 | A6 | **Solo GNOME**, per la sezione 2: riavvia con `QT_QPA_PLATFORMTHEME=xdgdesktopportal` e apri il dialogo della cartella | dialogo di GNOME, e la cartella scelta è accettata |
 
 ### B. Flatpak e portale documenti (20 minuti)
@@ -468,7 +479,7 @@ dell'installer, macOS.
 
 ## Se le raccomandazioni passano: ordine dei lavori
 
-1. **Verifica.** Eseguire la sezione 7 sulla release in uscita. Decide GTK
+1. **Verifica.** Eseguire la sezione 7 su una build con i certificati corretti. Decide GTK
    (A6), lo stato della Flatpak (B) e l'invio a winget (C).
 2. **Realizzazione**, una PR per riga:
    - licenze: via Virtual Keyboard, link esatti, sorgenti del runtime;
