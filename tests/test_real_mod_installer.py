@@ -138,13 +138,14 @@ def test_mods_whose_tp2_is_not_in_capitals_install_to_the_last(tmp_path):
     WeiDU.log names each tp2 in capitals, the plan as the mod's author did, and
     mod_installer 16.0.0's own check after each component (get_last_installed,
     component.rs) tells the two apart by case: it stopped after the first. It
-    opens `weidu.log`, so Linux skipped that check; a link by that name makes
-    this test the same there.
+    opens `weidu.log`, which a case-sensitive file system does not have, so there
+    it skipped that check; a link by that name makes this test the same there.
     """
     from test_real_weidu import make_game
     game = tmp_path / "bg2ee"
     make_game(str(game), "BG2EE")
-    if os.path.normcase("A") == "A":
+    (game / "CaseProbe").write_text("")
+    if not (game / "caseprobe").exists():       # a file system that tells them apart
         os.symlink("WeiDU.log", game / "weidu.log")
     mods, plan = tmp_path / "mods", tmp_path / "plan"
     plan.mkdir()
