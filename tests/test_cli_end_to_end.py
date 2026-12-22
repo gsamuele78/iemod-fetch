@@ -1,5 +1,6 @@
 """End-to-end runs against a stubbed transport - no network, no real GitHub."""
 import io
+import sys
 import json
 import zipfile
 
@@ -327,3 +328,39 @@ def test_one_run_fetches_then_checks_what_it_just_staged(workspace):
     assert code == 0, out
     assert "own tp2s    : 2 mod(s)" in out
     assert "not staged" not in out
+
+
+def test_mods_lower_cased_for_linux_are_still_found_and_not_fetched_again(workspace):
+    """ADR-0022 amendment: once the mods are lower-cased for mod_installer
+    (casing.py), `DlcMerger` from the log is the mod in `dlcmerger`: verified
+    there, not downloaded again beside it."""
+    from iemod_fetch import casing
+    tmp_path, stub = workspace
+    run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    casing.lowercase_tree(str(tmp_path / "Mods"))
+    stub.downloaded.clear()
+    code, out = run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    assert code == 0, out
+    assert stub.downloaded == []
+    assert sorted(p.name for p in (tmp_path / "Mods").iterdir()
+                  if not p.name.startswith(".")) == ["dlcmerger", "eefixpack"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_a_new_download_of_a_lower_cased_mod_replaces_it(workspace):
+    """Review of #144: --refresh --force after lower-casing left `DlcMerger`
+    beside `dlcmerger`. The lower-cased copy is the one replaced, kept in
+    .backup/, and the new one comes lower-cased."""
+    from iemod_fetch import casing
+    tmp_path, stub = workspace
+    run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
+    casing.lowercase_tree(str(tmp_path / "Mods"))
+    code, out = run(["-w", "WeiDU.log", "-t", "Mods", "--refresh", "--force"], tmp_path)
+    assert code == 0, out
+    mods = tmp_path / "Mods"
+    assert sorted(p.name for p in mods.iterdir() if not p.name.startswith(".")) == [
+        "dlcmerger", "eefixpack"]
+    assert (mods / "dlcmerger" / "dlcmerger.tp2").is_file()
+    assert sorted(p.name.split(".")[0] for p in (mods / ".backup").iterdir()) == [
+        "dlcmerger", "eefixpack"]
+    assert casing.mixed_case(str(mods)) == []
