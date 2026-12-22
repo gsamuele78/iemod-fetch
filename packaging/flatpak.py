@@ -150,10 +150,12 @@ def build(source: str, work: str, out: str) -> str:
 
 
 # Run inside the sandbox: the program starts offscreen, the sandbox is the
-# one the finish-args make, the runtime has bsdtar for RAR and 7z mods, and
+# one the finish-args make, the runtime has bsdtar for RAR and 7z mods, an
+# https request is verified with the runtime's certificates, and
 # with no --project the project is in the app's own data, which the sandbox
 # keeps (app.default_project; review of #135)
 CHECK = (f"test -f /.flatpak-info && command -v bsdtar >/dev/null "
+         f"&& {NAME} --check-https "
          f"&& QT_QPA_PLATFORM=offscreen {NAME} --check "
          f'&& test "$XDG_DATA_HOME" = "$HOME/.var/app/$FLATPAK_ID/data" '
          f'&& test -d "$XDG_DATA_HOME/project"')

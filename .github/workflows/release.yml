@@ -21,7 +21,7 @@ on:
     tags: ["v*"]
   pull_request:
     paths: [".github/workflows/release.yml", "tools/release_plan.py", "tools/release_notes.py",
-            "packaging/**"]
+            "tools/https_in_distros.sh", "packaging/**"]
   workflow_dispatch:
     inputs:
       version:
@@ -277,7 +277,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-            libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0 desktop-file-utils
+            libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0 desktop-file-utils \
+            libxcb-shape0 libwayland-cursor0 libwayland-egl1
       - name: The runtime's libraries, by hash (ADR-0043)
         shell: bash
         run: test ! -f requirements/runtime.txt || pip install --require-hashes -r requirements/runtime.txt
@@ -375,6 +376,14 @@ jobs:
             fi
           done
           exit $fail
+      # It starts everywhere; does it download? Its OpenSSL is Ubuntu's, and
+      # 4.1.0's trusted no site on Fedora, Arch and openSUSE (ADR-0040, amendment)
+      - name: An https request from the wizard's bundle, on five distributions
+        if: runner.os == 'Linux'
+        run: |
+          if [ ! -f tools/https_in_distros.sh ]; then exit 0; fi
+          tools/https_in_distros.sh trixie-check /b/iemod-fetch-gui/iemod-fetch-gui \
+            --check-https -- '^https ok$'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gui-${{ matrix.os }}
@@ -494,6 +503,12 @@ jobs:
           test -n "$image" || { echo "::error::no registry gave debian:trixie"; exit 1; }
           docker run --rm -v "$PWD/debian-check:/b:ro" "$image" /b/iemod-fetch/iemod-fetch --version
           docker run --rm -v "$PWD/debian-check:/b:ro" "$image" /b/iemod-fetch/iemod-fetch --help > /dev/null
+      - name: An https request from the command line's bundle, on five distributions
+        if: steps.has.outputs.it == 'yes' && runner.os == 'Linux'
+        run: |
+          if [ ! -f tools/https_in_distros.sh ]; then exit 0; fi
+          tools/https_in_distros.sh debian-check /b/iemod-fetch/iemod-fetch \
+            --check-https -- '^https ok$'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.has.outputs.it == 'yes'
         with:

@@ -102,7 +102,7 @@ def build(work: str) -> str:
             "--paths", ROOT]
     for module in EXCLUDE:
         args += ["--exclude-module", module]
-    args += runtime_args()
+    args += runtime_args() + wayland_args()
     subprocess.run(args + [entry], check=True, cwd=work)
     folder = os.path.join(work, "out", NAME)
     if platform.system() == "Darwin" and os.path.isdir(os.path.join(work, "out",
@@ -123,6 +123,35 @@ def runtime_args() -> list[str]:
                              f"pins {pinned}")
         args += ["--collect-data", name, "--copy-metadata", name]
     return args
+
+
+# What Qt's Wayland plugin links to and PyInstaller leaves out by name, with
+# all of libwayland (depend/dylib.py). libwayland-client stays the system's, as
+# AppImage's excludelist wants: it must match the compositor's.
+WAYLAND = ("libwayland-cursor.so.0", "libwayland-egl.so.1")
+
+
+def wayland_args() -> list[str]:
+    """Those two libraries, taken from the build system (ADR-0060, amendment)."""
+    if platform.system() != "Linux":
+        return []
+    args = []
+    for name in WAYLAND:
+        path = library_path(name)
+        if path is None:
+            raise SystemExit(f"build aborted: no {name} here for Qt's Wayland plugin "
+                             "(Debian/Ubuntu: libwayland-cursor0, libwayland-egl1)")
+        args += ["--add-binary", f"{path}:."]
+    return args
+
+
+def library_path(name: str) -> str | None:
+    """Where the loader finds the library `name` on this system."""
+    cache = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, check=False)
+    for line in cache.stdout.splitlines():
+        if line.strip().startswith(name + " ") and "x86-64" in line and "=>" in line:
+            return line.split("=>", 1)[1].strip()
+    return None
 
 
 def executable(folder: str) -> str:
