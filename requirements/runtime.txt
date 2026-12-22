@@ -8,8 +8,10 @@
 # Suffix List, so that two users' pages on github.io are two sites (net.py).
 #
 # filelock (MIT): a lock around the community-data folder, which the wizard and
-# the CLI both refresh (datasync.py). 4.2.1 or later: CVE-2026-112940 is in
-# 3.20.4-4.2.0 (ReadWriteLock, which iemod-fetch does not use; ADR-0043).
+# the CLI both refresh (datasync.py). 4.3.0 or later: 4.2.4 has 30 advisories
+# that 4.3.0 fixes, among them CVE-2026-144339 (FileLock on Windows, which
+# datasync.py uses); before them CVE-2026-112940 (3.20.4-4.2.0, ReadWriteLock,
+# unused here). ADR-0043.
 filelock==4.3.0 \
     --hash=sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1 \
     --hash=sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979

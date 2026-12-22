@@ -152,6 +152,14 @@ not sent.
   wizard carries Python's licence too. GNU Readline (GPL-3.0), which
   neither program uses, is left out of both.
 
+### Security
+- **filelock 4.3.0** (ADR-0043): pip-audit lists 30 advisories in 4.2.4,
+  the version 4.1.0 carried, all fixed in 4.3.0; one, CVE-2026-144339, is in
+  `FileLock` on Windows, which the community-data lock uses: another local
+  account could delay its acquisition. The .pyz, the wheel and the bundles
+  carry 4.3.0, and pyproject now asks for `filelock>=4.3.0,<5`, so an
+  install from the sdist cannot pick a vulnerable one.
+
 ### Documentation
 - `docs/GUIDA-TEST-REALE.md` (in Italian): a real install on Debian trixie,
   Ubuntu 24.04+, Bazzite (through Distrobox) and CachyOS with the games from
