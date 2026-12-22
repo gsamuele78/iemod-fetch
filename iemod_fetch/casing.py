@@ -111,10 +111,12 @@ def lowercase_tree(root: str) -> list[tuple[str, str]]:
         try:
             atomic.rename(old, new)
         except OSError as exc:
-            raise ConfigError(
+            error = ConfigError(
                 f"lower-cased {len(done)} of {len(todo)} name(s) in {root}, then "
                 f"{os.path.relpath(old, root)} could not be renamed ({exc}) - fix that "
-                f"and lower-case again: the names already done stay so") from exc
+                f"and lower-case again: the names already done stay so")
+            error.path = os.path.relpath(old, root)    # type: ignore[attr-defined]
+            raise error from exc
         done.append((os.path.relpath(old, root), os.path.relpath(new, root)))
     return done
 

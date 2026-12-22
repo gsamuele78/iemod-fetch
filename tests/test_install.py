@@ -303,7 +303,7 @@ def test_names_that_would_become_one_are_installed_as_they_come_and_said(tmp_pat
     arc = mod_zip(tmp_path / "m.zip", "DlcMerger",
                   extra=[("DlcMerger/A.TXT", "1"), ("DlcMerger/a.txt", "2")])
     outcome = install_from_archive(arc, str(target), "DlcMerger")
-    assert "not lower-cased" in outcome.note and "A.TXT and" in outcome.note
+    assert "lower-cased, not its contents" in outcome.note and "A.TXT and" in outcome.note
     assert (target / "dlcmerger" / "A.TXT").read_text() == "1"
 
 
@@ -332,3 +332,42 @@ def test_a_lower_cased_copy_is_not_overwritten_without_force(tmp_path):
     # the exact names: a file system that ignores case finds one in the other
     assert sorted(os.listdir(target)) == ["dlcmerger"]
     assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() == "old"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs a case-sensitive file system")
+def test_after_the_yes_a_copy_with_upper_case_is_still_the_one_replaced(tmp_path):
+    """Review of #149: a copy installed before the yes (or by hand, or from
+    Windows) as `DlcMerger` was not found once the new one was lower-cased,
+    and both stayed side by side."""
+    from iemod_fetch import casing
+    target = tmp_path / "Mods"
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    install_from_archive(arc, str(target), "DlcMerger")
+    casing.mark_chosen(str(target))
+    outcome = install_from_archive(arc, str(target), "DlcMerger", force=True)
+    assert outcome.backup and os.path.basename(outcome.backup).startswith("DlcMerger.")
+    assert sorted(os.listdir(target)) == [".backup", ".iemod-fetch-lowercase", "dlcmerger"]
+    assert (target / "dlcmerger" / "dlcmerger.tp2").is_file()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_a_failed_rename_in_staging_says_the_copy_on_disk_is_unchanged(tmp_path, monkeypatch):
+    """Review of #149: lower-casing's own message (fix it and lower-case
+    again) is wrong in staging, which is thrown away."""
+    from iemod_fetch import casing
+    target = tmp_path / "Mods"
+    (target / "dlcmerger").mkdir(parents=True)
+    (target / "dlcmerger" / "dlcmerger.tp2").write_text("old")
+    casing.mark_chosen(str(target))
+
+    def refuse(old, new):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(casing.atomic, "rename", refuse)
+    arc = mod_zip(tmp_path / "m.zip", "DlcMerger")
+    with pytest.raises(VerificationFailed) as caught:
+        install_from_archive(arc, str(target), "DlcMerger", force=True)
+    text = str(caught.value)
+    assert "not installed, could not lower-case" in text
+    assert "the copy on disk is unchanged" in text and "lower-case again" not in text
+    assert (target / "dlcmerger" / "dlcmerger.tp2").read_text() == "old"
+    assert sorted(os.listdir(target)) == [".iemod-fetch-lowercase", "dlcmerger"]

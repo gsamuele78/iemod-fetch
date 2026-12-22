@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from . import atomic, casing
 from .atomic import write_text
 from .archives import safe_extract
-from .errors import InstallConflict, NotThisMod, VerificationFailed
+from .errors import ConfigError, InstallConflict, NotThisMod, VerificationFailed
 from .naming import matches_tp2, safe_component
 from .tp2 import Tp2Info, read_mod_tp2
 
@@ -75,6 +75,21 @@ def verify_mod_dir(mod_dir: str, folder: str,
         if any(matches_tp2(name, candidate) for candidate in wanted):
             return name
     return None
+
+
+def _on_disk(target_root: str, folder: str) -> str | None:
+    """The mod's folder in `target_root`, whatever the case of its name: the
+    exact name first, then the one that differs only in A-Z case (sorted)."""
+    exact = os.path.join(target_root, folder)
+    if os.path.lexists(exact):
+        return exact
+    try:
+        entries = sorted(os.listdir(target_root))
+    except OSError:
+        return None
+    wanted = casing.lower(folder)
+    return next((os.path.join(target_root, entry) for entry in entries
+                 if not entry.startswith(".") and casing.lower(entry) == wanted), None)
 
 
 def locate_mod_root(staging: str, folder: str,
@@ -162,40 +177,48 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         # a new copy comes lower-cased too, name and contents: never by itself
         # elsewhere (review of #144).
         lowered = sys.platform.startswith("linux") and casing.chosen(target_root)
-        if lowered and folder != casing.lower(folder):
+        if lowered:
             folder = casing.lower(folder)
             dest = os.path.join(target_root, folder)
-        # The copy on disk may carry its name lower-cased (casing.py): it is the
-        # copy replaced - kept in .backup/, never left beside the new one
-        # (review of #144).
-        if not os.path.lexists(dest):
-            here = os.path.join(target_root, casing.lower(folder))
-            if here != dest and os.path.lexists(here):
-                folder, dest = casing.lower(folder), here
+        # The copy on disk is found whatever the case of its name, as WeiDU
+        # finds a mod: it is the copy replaced - kept in .backup/, never left
+        # beside the new one (reviews of #144) - and, unless the new copy is
+        # lower-cased, the name it had is kept.
+        old = _on_disk(target_root, folder) or dest
+        if not lowered:
+            folder, dest = os.path.basename(old), old
         note = None
         if lowered:
             # in staging, before the copy on disk is touched: a rename that
             # fails stops the install there, the copy on disk as it was
             clashes = casing.collisions(root)
             if clashes:
-                note = ("not lower-cased, two names would become one: "
+                note = ("the folder's name is lower-cased, not its contents: two names "
+                        "would become one - "
                         + "; ".join(" and ".join(group) for group in clashes))
             else:
-                casing.lowercase_tree(root)
+                try:
+                    casing.lowercase_tree(root)
+                except ConfigError as exc:
+                    raise VerificationFailed(
+                        f"{folder}: not installed, could not lower-case "
+                        f"{getattr(exc, 'path', 'a name')} ({exc.__cause__ or exc}); "
+                        f"the copy on disk is unchanged") from exc
 
-        if os.path.exists(dest):
+        if os.path.lexists(old):
             if not force:
                 raise InstallConflict(
-                    f"{folder}: {dest} already exists; re-run with --force to replace "
+                    f"{folder}: {old} already exists; re-run with --force to replace "
                     f"it (the old directory is moved to {BACKUP_DIR}/, never deleted)")
             backup_root = os.path.join(target_root, BACKUP_DIR)
             os.makedirs(backup_root, exist_ok=True)
-            stamp = os.path.join(backup_root, f"{folder}.{time.strftime('%Y%m%dT%H%M%S')}")
+            stamp = os.path.join(backup_root,
+                                 f"{os.path.basename(old)}.{time.strftime('%Y%m%dT%H%M%S')}")
             backup, n = stamp, 1
             while os.path.lexists(backup):          # two in one second (review of #144)
                 n += 1
                 backup = f"{stamp}-{n}"
-            atomic.move(dest, backup)
+            atomic.move(old, backup)
 
         # The mod's folder moves in one rename, from the staging folder under
         # target_root (one file system): never entry by entry, which a file
@@ -215,10 +238,10 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         try:
             atomic.move(root, dest)
         except OSError as exc:
-            if backup is None or os.path.exists(dest):
+            if backup is None or os.path.exists(old):
                 raise
             try:
-                atomic.move(backup, dest)
+                atomic.move(backup, old)
             except OSError as again:
                 # one message: what failed, and where the old copy is safe
                 raise OSError(exc.errno, f"{folder}: not installed ({exc}); the copy it was "

@@ -1061,9 +1061,12 @@ on Linux without a terminal.
   it stops this). On Linux, in such a folder, a new copy - a fresh mod or
   one replaced - is lower-cased in staging, name and contents, before the
   copy on disk is touched: a rename that fails there stops the install with
-  the copy on disk as it was; two names that would become one leave it as
-  the archive made it, said in the record, and the check before the install
-  names them. A first try lower-cased a new copy whenever the copy it
+  the copy on disk as it was, and says so; two names that would become one
+  leave its contents as the archive made it (its folder's name lower-cased),
+  said in the record, and the check before the install names them. The copy
+  on disk is found whatever the case of its name, as WeiDU finds a mod: one
+  installed before the yes, by hand or from Windows as `DlcMerger` is the one
+  moved to `.backup/`, not left beside `dlcmerger` (review of #149). A first try lower-cased a new copy whenever the copy it
   replaced was all lower-case, which a mod shipped that way also is: that
   was a choice nobody made (review of #144). Lower-cased by hand (GUIDE
   10.1) leaves no yes: a new copy comes as it is, and the install page asks.
