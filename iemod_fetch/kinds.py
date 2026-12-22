@@ -34,6 +34,7 @@ LCC_DOCS = {
     "Interface": "interface", "Cosmétique": "cosmetic", "Portrait et son": "portraits and sound",
     "Quête": "quest", "PNJ recrutable": "recruitable NPC", "PNJ One Day": "one-day NPC",
     "PNJ (autre)": "NPC (other)", "Kit": "kit", "Sort et objet": "spells and items",
+    "Sort": "spells and items", "Objet": "spells and items",
     "Forgeron et marchand": "smith and merchant", "Gameplay": "gameplay",
     "Script et tactique": "tactics and scripts", "Patch non officiel": "unofficial patch",
     "Utilitaire": "utility", "Conversion": "conversion",
@@ -45,7 +46,7 @@ BWS_NG = {
     "quest": "quest", "npc": "recruitable NPC", "npc1d": "one-day NPC",
     "npcx": "NPC (other)", "kit": "kit", "spell": "spells and items", "smith": "smith and merchant",
     "gameplay": "gameplay", "tactic": "tactics and scripts", "patch": "unofficial patch",
-    "util": "utility", "conv": "conversion",
+    "util": "utility", "conv": "conversion", "party": "party customisation",
 }
 
 
