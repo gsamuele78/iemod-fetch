@@ -78,6 +78,13 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **Qt Virtual Keyboard no longer ships in the wizard's bundles** (ADR-0058,
+  amendment): Qt offers it under the GPL-3.0 or commercially, while
+  NOTICE-Qt.txt says Qt is LGPL-3.0; it was in the Linux, Windows and macOS
+  zips up to 4.1.0, collected with Qt's plugins and never used. Qml and Quick,
+  there only for it, go too: about 6 MB less to download on Linux and Windows,
+  5 on macOS. A build that carries a Qt module outside the LGPL now stops, and
+  the notice links the source of the exact Qt and PySide6 versions.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.
