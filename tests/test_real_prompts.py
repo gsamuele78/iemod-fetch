@@ -157,3 +157,15 @@ def test_a_second_question_in_one_loop_does_not_repeat_the_loops_lead_in():
                       "    ACTION_READLN ~colour~\n")
     first, second = scan("kitmod/kitmod.tp2", {"kitmod/kitmod.tp2": tp2}).of(1008)
     assert "[2] No" in first.context and second.context == ""
+
+
+def test_a_line_asked_with_and_without_a_lead_in_is_two_questions(tmp_path):
+    tp2 = KIT + "PRINT ~Please select 1 or 2 and press Enter.~\nACTION_READLN ~other~\n"
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "Mods" / "kitmod").mkdir(parents=True)
+    (tmp_path / "Mods" / "kitmod" / "kitmod.tp2").write_text(tp2)
+    (tmp_path / "plan" / "WeiDU.log").write_text("~KITMOD\\KITMOD.TP2~ #0 #1008 // A kit\n")
+    [component] = api.install_questions(str(tmp_path / "plan"),
+                                        str(tmp_path / "Mods"))["components"]
+    assert len(component["questions"]) == 2
+    assert all(q["ambiguous"] for q in component["questions"])

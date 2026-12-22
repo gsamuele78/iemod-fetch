@@ -106,7 +106,7 @@ def test_the_pin_of_a_branch_fallback_can_be_fetched_again(tmp_path, monkeypatch
     code, out = run(ARGS, ["--emit-pinned-manifest", "pinned.json"])
     assert code == 0, out
     [entry] = json.loads((tmp_path / "pinned.json").read_text())["mods"]
-    assert "release_tag" not in entry and "github" not in entry
+    assert "release_tag" not in entry and entry["github"] == REPO
     assert entry["url"] == BRANCH_ZIP and entry["sha256"]
 
     # run again from the pin alone, and again over the installed copy
@@ -119,3 +119,78 @@ def test_the_pin_of_a_branch_fallback_can_be_fetched_again(tmp_path, monkeypatch
     assert code == 0, out
     [again] = json.loads((tmp_path / "pinned2.json").read_text())["mods"]
     assert again["url"] == BRANCH_ZIP and "release_tag" not in again
+
+
+def mod_zip(folder="impasylum"):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{folder}/{folder}.tp2", "BACKUP ~x~\nVERSION ~v101~\n")
+    return buf.getvalue()
+
+
+def pinned_entry(tmp_path, name="pinned.json"):
+    [entry] = json.loads((tmp_path / name).read_text())["mods"]
+    return entry
+
+
+def test_a_tagged_releases_snapshot_is_pinned_by_its_tag(tmp_path, monkeypatch):
+    """The tag's own source holds the mod: github + release_tag + sha256, and
+    the tag is the release's, not the tp2's VERSION."""
+    stub = setup(tmp_path, monkeypatch, {TAG_ZIP: mod_zip()})
+    code, out = run(ARGS, ["--emit-pinned-manifest", "pinned.json"])
+    assert code == 0, out
+    assert stub.downloaded == [TAG_ZIP]
+    entry = pinned_entry(tmp_path)
+    assert (entry["github"], entry["release_tag"]) == (REPO, "v1.0.1")
+    assert entry["sha256"] and "url" not in entry
+
+
+def test_a_branch_pin_keeps_the_repository_and_the_page(tmp_path, monkeypatch):
+    """Pinning adds: the repository stays (trusted owners, the mod's link), and
+    a page that is not the repository's is noted."""
+    page = "https://www.example.org/improved-asylum"
+    blobs = {TAG_ZIP: readme_only(), BRANCH_ZIP: mod_zip()}
+    setup(tmp_path, monkeypatch, blobs, url=page)
+    code, out = run(ARGS, ["--emit-pinned-manifest", "pinned.json"])
+    assert code == 0, out
+    entry = pinned_entry(tmp_path)
+    assert entry["github"] == REPO and entry["url"] == BRANCH_ZIP
+    assert page in entry["notes"] and "release_tag" not in entry
+
+    stub = Stub(owners={}, releases={}, blobs=blobs)
+    make(tmp_path, monkeypatch, stub, WEIDU, {"mods": [entry]})
+    code, out = run(["-w", "WeiDU.log", "-t", "Again", "--no-discovery"])
+    assert code == 0, out
+    assert stub.downloaded == [BRANCH_ZIP]
+    assert not stub.calls                 # the commit's snapshot, no API question
+
+
+def test_a_branch_whose_commit_is_unknown_is_not_pinned(tmp_path, monkeypatch):
+    """commits/{branch} refused (quota, 403): a pin of the moving branch would
+    fail on its sha256 at the next push, so none is written."""
+    moving = f"https://api.github.com/repos/{REPO}/zipball/master"
+
+    class NoCommits(Stub):
+        def get_json(self, url):
+            if url.endswith("/commits/master"):
+                raise NetworkError("403 rate limit")
+            return super().get_json(url)
+
+    stub = NoCommits(owners={}, releases={},
+                     blobs={TAG_ZIP: readme_only(), moving: mod_zip()})
+    make(tmp_path, monkeypatch, stub, WEIDU,
+         {"mods": [{"name": "Improved Asylum", "tp2": "impasylum", "github": REPO}]})
+    for name in ("pinned.json", "pinned2.json"):        # the second: already installed
+        code, out = run(ARGS, ["--emit-pinned-manifest", name])
+        assert code == 0, out
+        entry = pinned_entry(tmp_path, name)
+        assert not {"sha256", "release_tag", "url"} & set(entry)
+        assert "could not resolve the commit of branch master" in entry["notes"]
+    stub = NoCommits(owners={}, releases={},
+                     blobs={TAG_ZIP: readme_only(), moving: mod_zip()})
+    make(tmp_path, monkeypatch, stub, WEIDU,
+         {"mods": [{"name": "Improved Asylum", "tp2": "impasylum", "github": REPO}]})
+    code, out = run([*ARGS[:3], "Fresh", *ARGS[4:]])
+    assert code == 0, out
+    assert any("could not resolve the commit of branch master; not pinned" in w
+               for w in records(tmp_path)["warnings"])

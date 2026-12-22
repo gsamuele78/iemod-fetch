@@ -21,7 +21,8 @@ from .net import DownloadResult, sha256_file
 from .plan import Plan, WorkItem
 from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
-                        repo_from_url)
+                        repo_from_url,
+                        unpinnable_branch)
 from .urls import is_forum_post
 from .versions import newer_release
 
@@ -33,7 +34,8 @@ from .versions import newer_release
 # codeload.github.com). Measured on 2026-10-23: EET's snapshot was offered its
 # own release (v14.1, whose tp2 still says v14.0) because the API's URL did
 # not read as GitHub.
-_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot"})
+_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot", "branch-snapshot",
+                             "branch-head"})
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
                            "codeload.github.com", "objects.githubusercontent.com",
                            "release-assets.githubusercontent.com"})
@@ -306,6 +308,9 @@ class Runner:
                                 f"{candidate.tag_of} has no package and its tag's source "
                                 f"does not hold the mod; trying the default branch "
                                 f"'{branch}', which is whatever is committed today")
+                            if unpinnable_branch(alternate):
+                                resolution.warnings.append(
+                                    f"{folder}: {unpinnable_branch(alternate)}")
                     if alternate is None:
                         alternate = self._catalogue_alternate(source, folder, entry, skip)
                     if alternate is None:

@@ -21,10 +21,8 @@ from .net import same_site
 # Re-exported: these are URL facts, not networking, and live in `urls` so the
 # catalogue layer can use them without importing anything that opens a socket.
 from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F401
-                   normalize_dropbox, repo_from_url, unwrap_redirect)
+                   commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
-# GitHub's source archive of a ref, as a pinned manifest names it (pinning.py)
-_ZIPBALL = re.compile(r"https://api\.github\.com/repos/([\w.-]+)/([\w.-]+)/zipball/([^?#]+)")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
 # WeiDU's release convention: an asset prefixed with the platform its bundled
@@ -89,7 +87,9 @@ def _is_sibling_page(link: str, page_url: str) -> bool:
 class Candidate:
     url: str
     filename: str
-    origin: str                       # release-asset | source-snapshot | direct | page-link
+    # release-asset | source-snapshot (of a release's tag) | branch-snapshot (of a
+    # commit) | branch-head (a moving branch, never pinned) | direct | page-link
+    origin: str
     version: str | None = None
     sha256: str | None = None
     offsite: bool = False
@@ -115,6 +115,24 @@ class Resolution:
 
 
 
+def _pinned_commit(source: ModSource) -> Resolution | None:
+    """A branch pin: the commit's archive, taken as named, no question asked."""
+    found = None if source.release_tag else commit_zipball(source.url or "")
+    if not found:
+        return None
+    repo, commit = found
+    return Resolution(candidate=Candidate(
+        source.url or "", f"{repo.replace('/', '-')}-{commit}.zip",
+        origin="branch-snapshot", sha256=source.sha256))
+
+
+def unpinnable_branch(candidate: Candidate) -> str:
+    """What to say of a copy taken from a moving branch, "" for any other."""
+    if candidate.origin != "branch-head":
+        return ""
+    return f"could not resolve the commit of branch {candidate.version}; not pinned"
+
+
 class GitHubResolver:
     """Resolves a release asset via the REST API. No name guessing, no search."""
 
@@ -125,6 +143,9 @@ class GitHubResolver:
         self.platform = _platform_family(platform or sys.platform)
 
     def resolve(self, source: ModSource) -> Resolution:
+        pinned = _pinned_commit(source)
+        if pinned:
+            return pinned
         repo = source.github or repo_from_url(source.url or "")
         if not repo:
             return Resolution(reason=(
@@ -202,11 +223,12 @@ class GitHubResolver:
                 f"https://api.github.com/repos/{repo}/commits/{ref}").get("sha") or "")
         except ModFetchError:
             sha = ""
+        origin = "branch-head"
         if _COMMIT.fullmatch(sha):
-            ref = sha
+            ref, origin = sha, "branch-snapshot"
         url = f"https://api.github.com/repos/{repo}/zipball/{ref}"
         return Candidate(url=url, filename=f"{repo.replace('/', '-')}-{branch}.zip",
-                         origin="source-snapshot", version=branch,
+                         origin=origin, version=branch,
                          sha256=source.sha256), branch
 
     def _default_branch_snapshot(self, repo: str,
@@ -219,8 +241,11 @@ class GitHubResolver:
         res = Resolution(candidate=candidate)
         res.warnings.append(
             f"{source.key}: {repo} publishes no releases; using a snapshot of its "
-            f"'{branch}' branch. That is whatever is committed today, so pin it with "
-            f"\"release_tag\" once you have a working copy.")
+            f"'{branch}' branch. That is whatever is committed today: once you have a "
+            f"working copy, pin it with --emit-pinned-manifest (the commit's zipball "
+            f"and sha256).")
+        if unpinnable_branch(candidate):
+            res.warnings.append(f"{source.key}: {unpinnable_branch(candidate)}")
         return res
 
     def _pick_asset(self, source: ModSource, assets, version) -> Resolution:
@@ -344,11 +369,9 @@ class LandingPageResolver:
                 urllib.parse.urlparse(direct).path) or f"{source.key}.zip",
                 origin="direct", sha256=source.sha256))
 
-        zipball = _ZIPBALL.fullmatch(url)
-        if zipball:
-            return Resolution(candidate=Candidate(
-                url, "-".join(zipball.groups()).replace("/", "-") + ".zip",
-                origin="source-snapshot", sha256=source.sha256))
+        pinned = _pinned_commit(source)
+        if pinned:
+            return pinned
 
         if _has_archive_ext(urllib.parse.urlparse(url).path):
             return Resolution(candidate=Candidate(

@@ -5189,10 +5189,13 @@ it is what is committed today. No other repository, no older tag, no search
 - The branch is unreleased content, as for a repository with no releases.
   A dry run plans the tag's snapshot: the fallback is only known after the
   download.
-- The branch is fetched by its commit's sha when GitHub gives it. A source
-  snapshot (of a branch or a tag) is pinned as `url` = that zipball plus its
-  sha256, never as `release_tag`: a branch name or a tp2's VERSION is no
-  release, and the pin could not be fetched again. GitHub does not promise
+- The branch is fetched by its commit's sha, and pinned as `url` = that
+  commit's zipball plus its sha256, beside `github` (trusted owners and the
+  mod's link keep it; a page that is not the repository's is noted). If
+  GitHub does not give the commit (quota, 403), the moving branch is used and
+  **not pinned**: its sha256 would refuse it at the next push. A release
+  tag's snapshot is pinned as before (`github`, `release_tag`, sha256), the
+  tag read from its URL rather than the tp2's VERSION. GitHub does not promise
   that a zipball's bytes never change; if they do, the sha256 refuses it.
 - Alternative not taken: unpacking the NSIS installer by default. It would
   need 7-Zip for every such mod and weakens the `.exe` default.

@@ -1059,8 +1059,7 @@ def _ambiguous(asked: Sequence[readln.Prompt]) -> set[str]:
     so none is taken or offered for them."""
     said: dict[str, set[str]] = {}
     for q in asked:
-        if q.context:
-            said.setdefault(q.key, set()).add(q.context)
+        said.setdefault(q.key, set()).add(q.context)        # "" is a lead-in too
     return {key for key, contexts in said.items() if len(contexts) > 1}
 
 
