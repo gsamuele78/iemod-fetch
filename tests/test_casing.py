@@ -104,15 +104,16 @@ def test_a_failed_rename_says_how_far_it_got_and_can_run_again(tmp_path, monkeyp
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
 def test_a_read_only_folder_is_made_writable_by_its_owner_first(tmp_path):
-    """Some unpackers restore 0555: its entries could not be renamed."""
+    """A folder its owner cannot write (0555 from some unpackers; 0500 here):
+    its entries could not be renamed."""
     tree(tmp_path, ["Mod/Sub/FILE.TXT"])
-    os.chmod(tmp_path / "Mod" / "Sub", 0o555)
+    os.chmod(tmp_path / "Mod" / "Sub", 0o500)
     try:
         casing.lowercase_tree(str(tmp_path))
     finally:
         for here, dirs, _files in os.walk(tmp_path):
             for d in dirs:
-                os.chmod(os.path.join(here, d), 0o755)
+                os.chmod(os.path.join(here, d), 0o700)
     assert (tmp_path / "mod" / "sub" / "file.txt").is_file()
 
 
