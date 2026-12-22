@@ -53,7 +53,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from collections.abc import Callable, Sequence
 
-from . import atomic
+from . import __version__, atomic
 from .atomic import write_text
 from .catalogues import CatalogueSet
 from .errors import ModFetchError
@@ -90,6 +90,7 @@ def check_lcc_docs(root: str) -> Measure:
 
 
 def check_bws_ng(root: str) -> Measure:
+    # The rules of `data/rules` and of each mod's record in `data/mods`.
     rules = RuleSet.load([os.path.join(root, "data", "rules")])
     database = ModDatabase.load(os.path.join(root, "data", "mods"))
     facts = {key: record.version or "" for key, record in database.records.items()}
@@ -238,8 +239,9 @@ def _sync_one(client, data_dir: str, source: Source, entry: dict, force: bool,
         return (SyncResult(source.name, "current", commit, date),
                 {**entry, "checked_at": now})
     refused = entry.get("rejected") or {}
-    if refused.get("commit") == commit:
-        # Already examined and refused: not downloaded again until it moves.
+    if refused.get("commit") == commit and refused.get("tool") == __version__:
+        # Already examined and refused: not downloaded again until it, or the
+        # tool that reads it, changes.
         return (SyncResult(source.name, "rejected", entry.get("commit", ""),
                            entry.get("date", ""), detail=refused.get("reason", "")),
                 {**entry, "checked_at": now})
@@ -300,7 +302,8 @@ def _sync_one(client, data_dir: str, source: Source, entry: dict, force: bool,
         return (SyncResult(source.name, "rejected", entry.get("commit", ""),
                            entry.get("date", ""), detail=reason),
                 {**entry, "checked_at": now,
-                 "rejected": {"commit": commit, "reason": reason}})
+                 "rejected": {"commit": commit, "reason": reason,
+                              "tool": __version__}})
 
     retired = live + ".old"
     shutil.rmtree(retired, ignore_errors=True)
@@ -334,7 +337,8 @@ def _guard(source: Source, staging: str, entry: dict) -> Measure:
         return {}, {}
     try:
         metrics, facts = source.check(staging)
-    except (ModFetchError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (ModFetchError, OSError, ValueError, KeyError, TypeError,
+            AttributeError) as exc:
         raise Rejected(f"the tool cannot read it: {exc}") from None
     previous = entry.get("metrics") or {}
     for name, count in metrics.items():

@@ -9,6 +9,19 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
+  BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
+  many conflicts and dependencies, into each mod's own `data/mods` record;
+  the tool read only `data/rules`. On that data a new install had 351 rules
+  (3 about order), and an existing one refused the update and kept February's.
+  Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
+  conflicts of several sides), a conflict both mods state reported once: 2,308 rules at commit 473044d, against 851.
+  Expect new findings: the records' rules come from each mod's current tp2
+  and may not match an older copy of the mod.
+- The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
+  are read as kinds (spells and items, party customisation).
+- A community data update the guard refused is examined again by a newer
+  version of the tool, not only once upstream commits again.
 - **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
   needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
   `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as

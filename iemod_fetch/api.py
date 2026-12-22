@@ -1599,7 +1599,7 @@ def _needs(installs, ruleset, context, chosen) -> list[dict]:
             if rule.kind != DEPENDS or (rule.optional and not include_optional):
                 continue
             hit = install.matched(rule.left)
-            if not hit:
+            if not hit or any(install.matched(spec) is None for spec in rule.also):
                 continue
             alternatives = []
             for spec in rule.right:
