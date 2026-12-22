@@ -10,6 +10,17 @@ Python API, which is internal.
 
 ## [4.2.0] - 2026-12-22
 
+The new ways to install - the AppImage, the Windows installer and the
+Flatpak - are verified by CI only: built, started and (the installer)
+installed, upgraded and removed on its runners. None has yet been tried on a
+player's machine; the real test is pending (docs/GUIDA-TEST-REALE.md). The
+installer is not signed, so SmartScreen warns. The Flatpak is experimental:
+WeiDU writing into a game folder given through the document portal is not
+tested and may fail (xdg-desktop-portal #1812, ADR-0064), and its app ID
+`io.github.gsamuele78.iemod_fetch` is provisional until the owner confirms
+it. Nothing is published on winget or Flathub: the manifests are written,
+not sent.
+
 ### Added
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on

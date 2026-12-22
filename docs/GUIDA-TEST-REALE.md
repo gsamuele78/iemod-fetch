@@ -405,6 +405,15 @@ Limiti da sapere:
 
 ## 9. Checklist del test
 
+**Cosa è nuovo nella 4.2.0 e non è ancora stato provato su una macchina
+vera:** l'AppImage, l'installer Windows e il Flatpak. La CI li costruisce e
+li avvia (l'installer lo installa, aggiorna e disinstalla), ma nessuno li ha
+ancora usati su un desktop: le righe qui sotto per AppImage, installer e
+Flatpak sono la prima prova reale. Il Flatpak è sperimentale: WeiDU che
+scrive in una cartella del gioco scelta dal dialogo (il "document portal")
+non è provato e potrebbe fallire subito (xdg-desktop-portal #1812,
+ADR-0064); il suo app ID è provvisorio.
+
 | Cosa | Atteso |
 |---|---|
 | `--check` | la finestra si apre e si chiude senza errori |
