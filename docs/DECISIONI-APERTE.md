@@ -31,14 +31,22 @@ Tre cose da guardare per prime, perché contraddicono quello che il repo dice og
   secondo la regola di Flathub; la specifica D-Bus però preferisce proprio il
   trattino basso (sezione 5).
 
-**Blocco noto, da correggere prima dei test su Linux:** i bundle Linux cercano
-i certificati in `/usr/lib/ssl`, il percorso di Debian e Ubuntu (letto nella
-`libcrypto` del bundle 4.1.0). Nei test dei pacchetti della #145
+**Due blocchi noti, da correggere prima dei test su Linux.** Le correzioni
+arrivano da PR separate; toccano le sezioni 5 e 7.
+
+*Certificati.* I bundle Linux cercano i certificati in `/usr/lib/ssl`, il
+percorso di Debian e Ubuntu (letto nella `libcrypto` del bundle 4.1.0). Nei test dei pacchetti della #145
 ([run 51137240383](https://github.com/gsamuele78/iemod-fetch/actions/runs/51137240383))
 il download di WeiDU finisce con `CERTIFICATE_VERIFY_FAILED` su Fedora, su Arch
 e nella Flatpak. Altre distribuzioni con un percorso diverso, come openSUSE,
-sono a rischio, ma lì quel run si è fermato prima. La correzione arriva da una
-PR separata. Tocca le sezioni 5 e 7.
+sono a rischio, ma lì quel run si è fermato prima.
+
+*Librerie della finestra.* All'AppImage mancano `libwayland-cursor.so.0`,
+`libwayland-egl.so.1` e `libxcb-shape.so.0` (stesso run, job 157931207503). Su
+sistemi minimi il programma si chiude all'avvio con uscita 134 e "Could not
+load the Qt platform plugin": visto su Debian trixie con X11, su Ubuntu 24.04 e
+openSUSE con Wayland. Molto probabilmente la causa è quella; un desktop
+completo può averle già.
 
 **Assunzioni:** il proprietario agisce come persona fisica nell'UE, non come
 organizzazione; la priorità resta il giocatore su Linux e Windows. **Manca:**
@@ -94,8 +102,9 @@ stato provato.
 - Per Qt e le librerie di sistema si dipende da host di terzi: se un link
   muore, l'obbligo resta. Rimedio economico: un controllo periodico dei link,
   e passare a C per ciò che sparisce.
-- Le release già pubblicate restano com'erano: vale la pena una riga nelle
-  note.
+- Le release già pubblicate restano com'erano. Lo zip Linux 4.1.0 contiene
+  anche `libreadline` (GPL-3.0), già esclusa su `main` da ADR-0058: vale la
+  pena una riga nelle note per entrambe.
 
 **Da decidere:** B, C o D? E la correzione entra nella 4.2.0 o in una 4.2.1?
 
@@ -197,6 +206,10 @@ senza PR ostili.
 
 ### Conseguenze di D
 
+- **F5 va riscritto.** Il ROADMAP lo dà per fatto quando "a self-hosted runner"
+  esegue il piano ogni notte, in entrambi i punti in cui compare. Con D il
+  criterio diventa: lo script locale installa il piano minimo sui giochi veri a
+  ogni release, e il risultato è allegato.
 - Giochi in sola lettura; ogni giro lavora su una copia (reflink su Btrfs o
   XFS). Spazio: circa 30 GB, la cifra della guida. La durata non è misurata.
 - Prodotti: `results.json`, `WSETUP.DEBUG` e i due `WeiDU.log`, cioè il
@@ -321,7 +334,7 @@ contenuto, un test, e i riferimenti in README, guida e RELEASING.
 |---|---|
 | **Tutto costruito da sorgente**, senza rete durante il build | **no**: il bundle è la cartella PyInstaller. ADR-0064 e RELEASING.md prevedono un manifest sullo zip della release: per un progetto open source è contro la regola, con eccezioni per vendor noti |
 | **Manifest senza contenuto generato o assistito da IA**, nemmeno dichiarandolo | **no**: quello del repo non si può riusare. Va scritto a mano |
-| Dichiarare codice e documentazione generati da IA; il revisore può rifiutare per la quantità | 143 commit su 171 citano Claude: la quota da dichiarare è alta |
+| Dichiarare codice e documentazione generati da IA; il revisore può rifiutare per la quantità | 143 commit su 170 citano Claude: la quota da dichiarare è alta |
 | PR, descrizione e risposte non scritte da agenti | le deve scrivere il proprietario |
 | Storia di sviluppo e uso reale | 3 mesi e mezzo, utenti non dimostrati |
 | Metainfo completo, con screenshot | manca |
@@ -396,17 +409,37 @@ i giochi, le copie e i pacchetti di sistema stanno lì.
 **Prima di iniziare:** usa una build con la correzione dei certificati. Senza,
 su Bazzite, CachyOS e nella Flatpak le prove A5 e B2-B3 falliscono al
 download e non dicono niente su WeiDU o sul portale. Debian e Ubuntu, con
-AppImage o zip, usano il percorso che il bundle si aspetta. In quello stesso
-run, ancora in lavorazione, il programma si è chiuso all'avvio (uscita 134) in
-alcune prove con finestra vera, anche su Debian e Ubuntu: la causa non è nota,
-quindi A3 e A4 contano davvero.
+AppImage o zip, usano il percorso che il bundle si aspetta.
+
+Per provare subito c'è un aggiro, usato anche dai test in CI. **È un aggiro,
+non la correzione**: se lo usi, scrivilo nelle note.
+
+```bash
+# Arch, CachyOS
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+# Fedora, Bazzite
+export SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt
+# Flatpak, su qualunque sistema
+flatpak run --env=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt $APP
+```
+
+Se la finestra non si apre e l'errore dice "Could not load the Qt platform
+plugin", mancano molto probabilmente le librerie della finestra (blocchi noti,
+in testa al documento): annota il messaggio e il sistema.
+
+**Dove prendere la build:** nessuna release pubblicata contiene ancora
+AppImage, Flatpak o installer. Finché la 4.2.0 non esce, si scaricano da
+*Actions → Release*, da un run riuscito su una PR che tocca `packaging/`:
+artefatti `gui-ubuntu-24.04`, `gui-windows-latest` e `gui-flatpak` (serve il
+login GitHub). Lì `SHA256SUMS` non c'è, quindi A1 e C1 si fanno solo sulla
+release.
 
 **Preparazione, fuori dall'ora** (guida, passi 2-4):
 
 - due copie pulite di BG2:EE, `bg2ee-a` e `bg2ee-b`, in `~/iemod-test/games`;
 - flathub fra i remote Flatpak **utente** e il runtime già installato:
   `flatpak install --user flathub org.freedesktop.Platform//26.08`;
-- AppImage, `.flatpak`, installer e `SHA256SUMS` in `~/iemod-test`;
+- AppImage, `.flatpak`, installer e, se c'è, `SHA256SUMS` in `~/iemod-test`;
 - una mod piccola da GitHub, **la stessa** in tutte le prove.
 
 ### A. AppImage (15 minuti)
@@ -444,7 +477,7 @@ flatpak run --command=sh $APP -c 'cd "$1" && readlink /proc/self/cwd &&
 
 | Risultato | Significa |
 |---|---|
-| il percorso, poi `ok` | cartella di lavoro e rinomina funzionano: vai a B2 |
+| il percorso, poi `ok` | cartella di lavoro e rinomina funzionano: vai a B2a |
 | percorso con `(deleted)` | è il caso in cui `getcwd()` fallisce: annota e salta a B3 |
 | altro errore | copialo intero; salta a B3 |
 
@@ -452,15 +485,18 @@ Poi elimina a mano `.iemod-b` da `bg2ee-b`.
 
 | # | Cosa | Atteso |
 |---|---|---|
-| B2 | Installa la mod attraverso il portale | riesce; annota i minuti e confrontali con A5. Se fallisce, copia l'errore di WeiDU o mod_installer |
-| B3 | Ricopia `bg2ee-b` pulita, esegui il comando `flatpak override` della nota, scegli la cartella vera, installa | riesce anche se B2 è fallito |
+| B2a | **Backup** attraverso il portale | **può fallire**: il backup va accanto alla cartella del gioco (`bg2ee-b-iemod-backups`), e il portale ha concesso solo la cartella. Annota se riesce, il percorso mostrato e l'errore esatto (`EPERM`, "Permission denied"). Non è un errore di WeiDU |
+| B2b | Installa la mod attraverso il portale. Se B2a è fallito salta a B3: senza un backup il wizard non lascia installare | riesce; annota i minuti e confrontali con A5. Se fallisce, copia l'errore di WeiDU o mod_installer |
+| B3 | Ricopia `bg2ee-b` pulita. Dai al Flatpak la cartella **che contiene** il gioco, così anche il backup ha posto: `flatpak override --user --filesystem="$HOME/iemod-test/games" $APP`. Scegli la cartella vera, fai il backup, installa | riesce anche se B2a o B2b è fallito |
 | B4 | Chiudi e riapri | progetto e mod scaricate ci sono ancora |
 | B5 | `flatpak override --user --reset $APP` | permessi come all'inizio |
 
-**Come leggere B:** se B2 riesce in tempi simili ad A5, si può discutere di
+**Come leggere B:** se B2b riesce in tempi simili ad A5, si può discutere di
 togliere "sperimentale". Se fallisce e B3 riesce, la strada è l'override, e
-la nota deve dire "necessario", non "non provato". Se falliscono entrambe, la
-Flatpak non va promossa.
+la nota deve dire "necessario", non "non provato". Se fallisce B2a, WeiDU sul
+portale resta **non provato**, e una cartella scelta dal dialogo non basta per
+installare: il difetto è dove va il backup. Se fallisce anche B3, la Flatpak
+non va promossa.
 
 ### C. Installer Windows (20 minuti)
 
@@ -480,6 +516,9 @@ il pacchetto del passo 7 della guida. Per la Flatpak `install-plan` è in
 **Cosa questa checklist non prova:** EET completo (giro B della guida, ore),
 la ripresa dopo un annullamento, l'aggiornamento da una versione precedente
 dell'installer, macOS.
+
+**Da decidere:** provare subito con l'aggiro dei certificati, o aspettare la
+build corretta? E su quali macchine?
 
 ---
 
