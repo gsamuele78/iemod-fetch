@@ -10,6 +10,7 @@ leaves half an update. Offline, the last good copy is used and the run says so.
 """
 import calendar
 import hashlib
+import dataclasses
 import json
 import os
 import time
@@ -18,6 +19,7 @@ import urllib.parse
 import pytest
 
 from iemod_fetch import datasync
+from iemod_fetch.datasync import load_manifest
 from iemod_fetch.datasync import Source, data_paths, refresh
 from iemod_fetch.errors import NetworkError
 
@@ -358,6 +360,31 @@ def test_a_refused_commit_is_not_downloaded_again(tmp_path, hub, real_krion):
     (result,) = refresh(hub, str(tmp_path), (KRION_CHECKED,), force=True)
     assert result.status == "rejected"
     assert hub.raw_calls() == [] and len(hub.calls) == 1
+
+
+def test_a_newer_tool_examines_a_refused_commit_again(tmp_path, hub, real_krion,
+                                                      monkeypatch):
+    """The reader may be what was wrong (BWS-NG moved its rules; ADR-0016)."""
+    refresh(hub, str(tmp_path), (KRION_CHECKED,))
+    hub.publish("o/krion", {**real_krion, "data/categories.json": b"{not json"})
+    refresh(hub, str(tmp_path), (KRION_CHECKED,), force=True)
+    hub.calls.clear()
+    monkeypatch.setattr(datasync, "__version__", "999.0.0")
+    (result,) = refresh(hub, str(tmp_path), (KRION_CHECKED,), force=True)
+    assert hub.raw_calls() != [] and result.status == "rejected"
+    manifest = load_manifest(str(tmp_path))
+    assert manifest["krion64"]["rejected"]["tool"] == "999.0.0"
+
+
+def test_a_copy_the_reader_chokes_on_is_refused_not_raised(tmp_path, hub, real_krion):
+    """`refresh` says it does not raise: an AttributeError is a refusal too."""
+    def chokes(_root):
+        raise AttributeError("'list' object has no attribute 'get'")
+    refresh(hub, str(tmp_path), (KRION_CHECKED,))
+    hub.publish("o/krion", {**real_krion, "data/new.json": b"{}"})
+    source = dataclasses.replace(KRION_CHECKED, check=chokes)
+    (result,) = refresh(hub, str(tmp_path), (source,), force=True)
+    assert result.status == "rejected"
 
 
 def test_what_changed_upstream_is_reported(tmp_path, hub, real_krion):
