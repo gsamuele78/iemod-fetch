@@ -43,20 +43,8 @@ jobs:
         run: pip install --require-hashes -r requirements/runtime.txt
       - name: TEMPORARY probe, item 60 (reverted in the next commit)
         run: |
-          set +e
-          for repo in Spellhold-Studios/Improved-Asylum Otherwisely/BG2-Romance-Expanded RoxanneSHS/Asylum; do
-            echo "=== $repo"
-            gh api "repos/$repo/releases?per_page=20" --jq '.[]|"REL \(.tag_name) pre=\(.prerelease) draft=\(.draft) " + ([.assets[]|"\(.name) \(.size) \(.digest)"]|join(" ; "))' || true
-            gh api "repos/$repo/releases/latest" --jq '.tag_name' || true
-            gh api "repos/$repo/releases/latest" --jq '.assets[]|.browser_download_url' 2>/dev/null | while read -r url; do
-              mkdir -p "probe/$repo"; f="probe/$repo/${url##*/}"
-              curl -fsSL -o "$f" "$url"; sha256sum "$f"
-              file "$f" || true
-              7z l "$f" | head -80 || true
-              echo "-- tp2:"; 7z l "$f" | grep -i '\.tp2' || true
-              echo "-- count:"; 7z l "$f" | tail -3 || true
-            done
-          done
+          gh api "repos/Otherwisely/BG2-Romance-Expanded/releases?per_page=20" \
+            --jq '.[]|"=== REL \(.tag_name) created=\(.created_at) published=\(.published_at) assets=\(.assets|length)\n\(.body)"'
       - name: Community data
         run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
       - name: Dry run, catalogue only and with the manifest
