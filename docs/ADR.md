@@ -5522,6 +5522,13 @@ Seven faults no earlier check could see, each now fixed in a change of its own:
 | the backup is made in the sandbox's memory and lost | Flatpak, game folder given alone | ADR-0042 |
 | no backup can be made, so nothing installs | Flatpak, folder chosen in the dialog | ADR-0042 |
 
+One is not the program's: **SmartScreen stops the unsigned installer** when it
+comes from the Internet, and `winget install --silent` from a local manifest
+then waits for a click without saying so (ZoneId 3 on the file,
+`CHXSmartScreen.exe` running). The bench leaves SmartScreen on and makes its own
+address a trusted site. The installer is unsigned by ADR-0061; how winget
+behaves with a package of its own catalogue is not measured.
+
 ### Consequences
 
 - What a person must still do is shorter and named (docs/GUIDA-TEST-REALE.md,

@@ -505,7 +505,7 @@ backup of each game still there. `.github/workflows/packages.yml` runs it:
 | Package | Where | What else is checked |
 |---|---|---|
 | AppImage | Debian trixie, Ubuntu 24.04 and latest, Fedora, Arch, openSUSE, with only what an AppImage leaves to the system | X11 with FUSE, X11 without, Wayland without XWayland; the window closed, exit 0 |
-| Windows installer | windows-latest | the files against the zip's, byte for byte; registry and shortcuts; nothing left after uninstall; a user who is no administrator; `winget validate`, install and uninstall from local manifests |
+| Windows installer | windows-latest | the files against the zip's, byte for byte; registry and shortcuts; nothing left after uninstall; a user who is no administrator; `winget validate`; install and uninstall by winget from local manifests, with the test's own address made a trusted site (SmartScreen stops the unsigned installer otherwise) |
 | Flatpak | its sandbox, with a session bus and the portals | the game folders given four ways; what *Browse* opens; flatpak-builder-lint, said |
 
 It runs on pull requests that touch packaging or the bench, and by hand on a

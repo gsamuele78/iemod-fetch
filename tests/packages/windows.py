@@ -282,6 +282,17 @@ def by_winget(setup, out):
     os.makedirs(os.path.dirname(settings), exist_ok=True)
     with open(settings, "w", encoding="utf-8") as fh:
         json.dump({"network": {"downloader": "wininet"}}, fh)
+    # From an address of the Internet SmartScreen stops the unsigned installer
+    # and waits for a click, before it starts (measured: ZoneId 3 on the file,
+    # CHXSmartScreen.exe running). It stays on: this machine's own address is
+    # made a trusted site, as a player's "Run anyway" would let it through
+    for zones in ("Ranges", "EscRanges"):
+        key = (r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+               rf"\ZoneMap\{zones}\iemodtest")
+        powershell(f"New-Item -Force '{key}' | Out-Null; "
+                   f"New-ItemProperty -Force '{key}' ':Range' -Value '127.0.0.1' | Out-Null; "
+                   f"New-ItemProperty -Force '{key}' 'http' -Value 2 -PropertyType DWord | Out-Null",
+                   ).check_returncode()
     agree = ("--accept-source-agreements", "--disable-interactivity")
     winget("install", "--manifest", folder, "--silent", "--accept-package-agreements",
            "--log", os.path.join(out, "winget-install.log"), *agree)
@@ -328,7 +339,8 @@ def winget(*args):
             from PIL import ImageGrab
             ImageGrab.grab().save(os.path.join(os.environ["RUNNER_TEMP"], "winget.png"))
         print(waiting_for(), flush=True)
-        said = (late.stdout or b"").decode("utf-8", "replace").splitlines()
+        said = late.stdout or ""                      # text or bytes, by Python's version
+        said = (said if isinstance(said, str) else said.decode("utf-8", "replace")).splitlines()
         said = [line.strip() for line in said if len(line.strip()) > 3 and " MB / " not in line]
         raise Wrong(f"winget {args[0]} did not end in 240 s; it said: {' / '.join(said)}"
                     ) from late

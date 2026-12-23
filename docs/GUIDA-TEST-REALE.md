@@ -414,7 +414,7 @@ che la CI non può vedere:
 |---|---|
 | giochi veri e mod vere | nessun dato di gioco in CI: i giochi di prova hanno pochi file e 13 componenti finti; tempi, dimensioni e domande vere non sono misurati |
 | il gioco che parte dopo l'installazione | serve il gioco |
-| SmartScreen e l'antivirus | in CI il file non arriva da un browser e nessuno risponde all'avviso |
+| SmartScreen e l'antivirus | in CI nessuno risponde all'avviso. Misurato: con un file che viene da Internet SmartScreen ferma l'installer, non firmato, prima che parta, **anche con `winget install --silent`** da un manifest locale, che resta in attesa senza dire perché. Con il pacchetto nel catalogo di winget non è misurato |
 | scheda grafica, desktop, doppio clic, icona | la CI ha uno schermo virtuale, senza GPU e senza GNOME o KDE |
 | la scelta della cartella nel dialogo del Flatpak | la CI controlla che il dialogo si apra, e dà la cartella allo stesso portal senza cliccarci |
 | Steam Deck, Bazzite | i container condividono il kernel del runner e non sono un sistema immutabile |
