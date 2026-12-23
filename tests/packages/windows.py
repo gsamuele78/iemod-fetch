@@ -35,6 +35,10 @@ import windows_installer as installer  # noqa: E402
 import winget as manifests  # noqa: E402
 
 LOCAL = os.environ["LOCALAPPDATA"]
+WINGET_SETTINGS = os.path.join(LOCAL, "Packages", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe",
+                               "LocalState", "settings.json")
+ZONES = [r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\ZoneMap"
+         rf"\{zones}\iemodtest" for zones in ("Ranges", "EscRanges")]
 APP = os.path.join(LOCAL, installer.INSTALL_DIR)
 MENU = os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs")
 MENU_ALL = os.path.join(os.environ["PROGRAMDATA"], "Microsoft", "Windows", "Start Menu",
@@ -54,6 +58,12 @@ def expect(true, text):
     if not true:
         raise Wrong(text)
     say(f"ok - {text}")
+
+
+def version():
+    """The version the files must say: the release's tag, or this checkout's."""
+    tag = os.environ.get("IEMOD_RELEASE_TAG")
+    return tag.removeprefix("v") if tag else installer.version()
 
 
 def powershell(script, **kwargs):
@@ -127,7 +137,7 @@ def gone():
 
 
 def installed(setup, zip_path, out):
-    ver = installer.version()
+    ver = version()
     expect(not os.path.exists(APP) and not registered() and not links(), "a clean system")
     with open(setup, "rb") as fh:
         asks = re.findall(rb'requestedExecutionLevel\s+level="(\w+)"', fh.read())
@@ -160,7 +170,7 @@ def installed(setup, zip_path, out):
     env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
     done = subprocess.run([program, "--check", "--project", out], env=env, timeout=180,
                           capture_output=True, text=True, check=False)
-    expect(done.returncode == 0 and "ok" in done.stdout, "it opens its window: --check")
+    expect(done.returncode == 0 and done.stdout.split() == ["ok"], "it opens its window: --check")
 
     world = os.path.join(out, "world")
     subprocess.run([sys.executable, os.path.join(HERE, "world.py"), "make", world], check=True)
@@ -260,7 +270,7 @@ def by_winget(setup, out):
     """winget's own validator and an install from manifests on this disk."""
     if registered():                                  # a failed step before this one
         uninstall()
-    folder = manifests.write(f"v{installer.version()}", sha256(setup).upper(), out)
+    folder = manifests.write(f"v{version()}", sha256(setup).upper(), out)
     # the release's manifests as written, first: what winget-pkgs would check
     winget("validate", "--manifest", folder)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
@@ -275,32 +285,54 @@ def by_winget(setup, out):
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     winget("settings", "--enable", "LocalManifestFiles")
-    # its default downloader (Delivery Optimization) asks for byte ranges, which
-    # this server does not give: it would wait for ever
-    settings = os.path.join(LOCAL, "Packages", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe",
-                            "LocalState", "settings.json")
-    os.makedirs(os.path.dirname(settings), exist_ok=True)
-    with open(settings, "w", encoding="utf-8") as fh:
-        json.dump({"network": {"downloader": "wininet"}}, fh)
-    # From an address of the Internet SmartScreen stops the unsigned installer
-    # and waits for a click, before it starts (measured: ZoneId 3 on the file,
-    # CHXSmartScreen.exe running). It stays on: this machine's own address is
-    # made a trusted site, as a player's "Run anyway" would let it through
-    for zones in ("Ranges", "EscRanges"):
-        key = (r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
-               rf"\ZoneMap\{zones}\iemodtest")
-        powershell(f"New-Item -Force '{key}' | Out-Null; "
-                   f"New-ItemProperty -Force '{key}' ':Range' -Value '127.0.0.1' | Out-Null; "
-                   f"New-ItemProperty -Force '{key}' 'http' -Value 2 -PropertyType DWord | Out-Null",
-                   ).check_returncode()
+    with this_machine_trusted():
+        install_and_remove(folder, out)
+    say("left on: winget's LocalManifestFiles; `winget settings --disable LocalManifestFiles`")
+
+
+@contextlib.contextmanager
+def this_machine_trusted():
+    """winget's settings and this user's trusted sites as the test needs them,
+    then as they were: it may be somebody's own computer."""
+    before = None
+    if os.path.isfile(WINGET_SETTINGS):
+        with open(WINGET_SETTINGS, "rb") as fh:
+            before = fh.read()
+    os.makedirs(os.path.dirname(WINGET_SETTINGS), exist_ok=True)
+    try:
+        # its default downloader (Delivery Optimization) asks for byte ranges, which
+        # this server does not give: it would wait for ever
+        with open(WINGET_SETTINGS, "w", encoding="utf-8") as fh:
+            json.dump({"network": {"downloader": "wininet"}}, fh)
+        # From an address of the Internet SmartScreen stops the unsigned installer
+        # and waits for a click, before it starts (measured: ZoneId 3 on the file,
+        # CHXSmartScreen.exe running). It stays on: this machine's own address is
+        # made a trusted site, as a player's "Run anyway" would let it through
+        for key in ZONES:
+            powershell(f"New-Item -Force '{key}' | Out-Null; "
+                       f"New-ItemProperty -Force '{key}' ':Range' -Value '127.0.0.1' | Out-Null; "
+                       f"New-ItemProperty -Force '{key}' 'http' -Value 2 -PropertyType DWord "
+                       "| Out-Null").check_returncode()
+        yield
+    finally:
+        for key in ZONES:
+            powershell(f"Remove-Item -Force -ErrorAction SilentlyContinue '{key}'")
+        if before is None:
+            os.remove(WINGET_SETTINGS)
+        else:
+            with open(WINGET_SETTINGS, "wb") as fh:
+                fh.write(before)
+
+
+def install_and_remove(folder, out):
     agree = ("--accept-source-agreements", "--disable-interactivity")
     winget("install", "--manifest", folder, "--silent", "--accept-package-agreements",
            "--log", os.path.join(out, "winget-install.log"), *agree)
-    expect(registered().get("DisplayVersion") == installer.version()
+    expect(registered().get("DisplayVersion") == version()
            and os.path.isfile(os.path.join(APP, f"{installer.NAME}.exe")),
            "winget installed it for this user")
     listed = winget("list", "--name", manifests.DISPLAY_NAME, "--exact", *agree)
-    expect(installer.version() in listed, "winget lists it with its version")
+    expect(version() in listed, "winget lists it with its version")
     winget("uninstall", "--manifest", folder, "--silent", *agree)
     end = time.monotonic() + 120
     while (os.path.exists(APP) or registered()) and time.monotonic() < end:

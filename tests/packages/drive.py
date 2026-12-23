@@ -248,15 +248,17 @@ class Player:
                 self.say(f"it says: {text}")
 
     def look_at_browse(self):
-        """Which dialog "Browse..." opens: the desktop's portal, another program's
-        window, or Qt's own, which in a sandbox shows the sandbox's folders."""
-        before = self.ui.programs()
+        """ "Browse..." must open the desktop's own dialog, through the portal: Qt's
+        would show the sandbox's folders, not the player's."""
+        def portals():
+            return {(name, window) for name, windows in self.ui.programs().items()
+                    if name.startswith("xdg-desktop-portal") for window in windows}
+        before = portals()
         self.press("Browse...")
-        time.sleep(8)
+        opened = self.until("the desktop's own dialog, by its portal", 30,
+                            lambda: portals() - before)
         self.shoot("browse")
-        self.say(f"BROWSE programs before {before}, after {self.ui.programs()}")
-        self.say("BROWSE the wizard's own windows: "
-                 f"{[w.get_name() for w in self.ui.windows()]}")
+        self.say(f"BROWSE opened {sorted(opened)}")
 
     def play(self):
         self.label("1. Game and folders", 45)
@@ -346,7 +348,7 @@ def main(argv=None):
     parser.add_argument("--shots", default="")
     parser.add_argument("--install-within", type=int, default=300, metavar="SECONDS")
     parser.add_argument("--browse", action="store_true",
-                        help="only press Browse... and say what opens (Linux)")
+                        help="only that Browse... opens the desktop's own dialog (Linux)")
     args, program = parser.parse_args(argv[:split]), argv[split + 1:]
     if args.shots:
         os.makedirs(args.shots, exist_ok=True)

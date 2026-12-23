@@ -45,7 +45,7 @@ jobs:
         env: { EVENT: "${{ github.event_name }}" }
         run: |
           if [ "$EVENT" = pull_request ]; then    # HEAD is its merge into the base, HEAD^1
-            git diff --name-only HEAD^1 HEAD | python3 tools/packages_gate.py touched | tee -a "$GITHUB_OUTPUT"
+            python3 tools/packages_gate.py touched HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
           else
             echo "run=true" | tee -a "$GITHUB_OUTPUT"
           fi
@@ -64,7 +64,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*'
+        run: |
+          gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*' -p SHA256SUMS
+          cd gui-dist        # each file by its own line there: one not listed fails
+          for file in iemod-fetch-gui-*; do grep -E "^[0-9a-f]{64} [ *]$file\$" SHA256SUMS; done > ../sums
+          sha256sum -c ../sums
+          rm SHA256SUMS
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         if: inputs.tag == ''
         with: { python-version-file: .python-version }
@@ -165,6 +170,8 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 50
+    env:
+      IEMOD_RELEASE_TAG: ${{ inputs.tag }}       # the version the files must say
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -175,7 +182,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*'
+        run: |
+          gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*' -p SHA256SUMS
+          cd gui-dist        # each file by its own line there: one not listed fails
+          for file in iemod-fetch-gui-*; do grep -E "^[0-9a-f]{64} [ *]$file\$" SHA256SUMS; done > ../sums
+          sha256sum -c ../sums
+          rm SHA256SUMS
       - run: pip install --require-hashes -r requirements/runtime.txt
       - name: Build it as release.yml does
         if: inputs.tag == ''

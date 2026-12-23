@@ -11,8 +11,8 @@
 #                button gives it (/run/user/UID/doc/ID/BG2EE);
 # portal-parent  the folder that holds both games, through the portal: what is
 #                beside a game is then writable too;
-# browse         only which dialog Browse opens.
-# Exit 0 when the install is done (or browse looked), 1 when it is not.
+# browse         only that Browse opens the desktop's own dialog.
+# Exit 0 when the install is done (or Browse opened it), 1 when it is not.
 # Needs what appimage.sh needs, and flatpak with the flathub remote (--user),
 # xdg-desktop-portal, xdg-desktop-portal-gtk, a /run/user/UID of this user's.
 set -euo pipefail

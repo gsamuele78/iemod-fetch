@@ -5538,6 +5538,13 @@ Ways weighed:
    - The workflow starts on every pull request and its first job decides
      whether the packages are touched. With a `paths:` filter it would not
      start, and a required check that never starts is waited for, for ever.
+   - What counts as touched: what the packages are made with (`packaging/`, the
+     dependencies, `release.yml`'s apt list), what the bench reads (the
+     wizard's pages, the mock mods) and the two modules that failed in them.
+     **Not the rest of `iemod_fetch`**, for its cost: nearly every pull request,
+     some 25 minutes of runners each. A fault there that only a package shows
+     is met by the next pull request that touches one, or by the run on a tag.
+     A file moved counts where it was too.
    - Not the three jobs by name: a matrix that is skipped is listed under its
      name as written, `AppImage on ${{ matrix.image }}`, so "AppImage on
      debian:trixie" would be waited for too.
