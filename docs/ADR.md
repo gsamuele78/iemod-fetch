@@ -2900,6 +2900,23 @@ that hold does not stop.
 project requires. A later 4.x is a Dependabot pull request like any other
 runtime library.
 
+### Amendment (2026-12-22): filelock 4.3.0, the minimum raised with it
+
+**Context**: pip-audit failed the 4.2.0 release pull request (#140): it
+lists 30 advisories in filelock 4.2.4, all fixed in 4.3.0 (one already in
+4.2.12). One of them, CVE-2026-144339, is in `FileLock` on Windows, the lock
+datasync.py takes around the community-data folder: a local account that can
+read the lock file can delay a nonblocking or short-timeout acquisition.
+#138 moved the pins (requirements/runtime.txt, uv.lock) to 4.3.0.
+
+**Decision**: 4.3.0 in every pin, and `>=4.3.0,<5` in pyproject, as
+`>=4.2.1` was raised for CVE-2026-112940: an install from the sdist or the
+wheel's metadata must not resolve to a version with a known advisory. No
+`--ignore-vuln`.
+
+**Consequences**: none for the program's use of filelock (`FileLock` only);
+`tests/test_datalock.py` and the suite pass unchanged on 4.3.0.
+
 ### Amendment (2026-10-31): Debian trixie is the minimum platform
 
 The maintainer set Debian trixie (13) as the minimum platform: "not older

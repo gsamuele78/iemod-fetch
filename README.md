@@ -35,13 +35,19 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.1.0** - the install learns what it will meet before it
-starts: the questions the mods will ask, put to you in one window and answered
-by question when they come (ADR-0049); the game closed (ADR-0051); room on
-the drives and WeiDU's version (ADR-0055); EET's Documents-path fault; then
-what each component came to and how to start the game (ADR-0053, ADR-0054),
-and a watchdog that warns, never stops. A mod no source can download is
-supplied by hand (ADR-0052). 4.0.1 stopped the wizard's window freezing on
+**Current release: 4.2.0** - the wizard installs the way each system
+expects: on Linux as one AppImage (ADR-0060) or, experimental, a Flatpak
+(ADR-0064); on Windows as a per-user installer, with winget manifests ready
+for each release (ADR-0061, ADR-0062). Qt's X11 libraries now travel inside
+the Linux bundles, a mod's details show its release notes and krion64's
+notes (ADR-0059), and text that is not ours always shows as text. The
+AppImage, the installer and the Flatpak are verified by CI only; the test on
+a real machine is pending. 4.1.0
+taught the install what it will meet before it starts: the questions the
+mods will ask, answered in one window (ADR-0049); the game closed
+(ADR-0051); room on the drives and WeiDU's version (ADR-0055); what each
+component came to (ADR-0053, ADR-0054), and a watchdog that warns, never
+stops. 4.0.1 stopped the wizard's window freezing on
 Windows (ADR-0048). 4.0.0 brought one Python version,
 3.14, and the wizard that
 installs (milestones M5, M5b, M6, and M4 but for its item 24, a real
@@ -196,9 +202,9 @@ It needs only the system's graphics driver (EGL/GL), which any desktop has:
 measured on the zip, the same folder; X11, fontconfig and freetype are in
 it. RAR and 7z mods need `bsdtar`, `unar` or 7-Zip on the system it runs on,
 as with the zip. It is mounted with FUSE, which most desktops have;
-without it, `--appimage-extract-and-run` starts it all the same. From the
-first release that carries it, Qt's X11 libraries (`libxcb-cursor` and the
-like) travel inside the bundle, in the zip as well.
+without it, `--appimage-extract-and-run` starts it all the same. From 4.2.0,
+Qt's X11 libraries (`libxcb-cursor` and the like) travel inside the bundle,
+in the zip as well.
 
 Downloads are verified with your distribution's own CA certificates.
 `iemod-fetch-gui --check-https` says in one line whether they are found. The
@@ -296,9 +302,8 @@ sudo pacman -S libglvnd xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keys
 The first line (EGL/GL, the graphics driver) is what the wizard needs to
 start at all; the `xcb` ones open its window on an X11 or XWayland desktop
 (Qt 6.5 and later need `libxcb-cursor`), and `libwayland-cursor` a native
-Wayland one. From the first release with the AppImage, the `xcb` libraries
-travel inside the zip and the AppImage, and only the graphics driver is
-the system's. The command-line zip needs none of them. The
+Wayland one. From 4.2.0 the `xcb` libraries travel inside the zip and the
+AppImage, and only the graphics driver is the system's. The command-line zip needs none of them. The
 `bundles-distros` workflow measures each release again on these
 distributions.
 
