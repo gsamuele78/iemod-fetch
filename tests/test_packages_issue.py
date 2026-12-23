@@ -56,6 +56,20 @@ def test_an_informational_job_opens_one_too(github, tmp_path):
     assert "- Windows installer: **cancelled** (required)\n" in body and gate.GATE not in body
 
 
+def test_it_says_to_read_the_cause_first_and_closes_nothing(github, tmp_path):
+    """A mirror that is down is no fault of the packages: a person decides."""
+    failed = ended(tmp_path, **{"Windows installer": "failure"})
+    report.main([failed, "v9", RUN])
+    github["issues"] = [{"number": 5, "title": TITLE}]
+    report.main([failed, "v9", RUN])
+    report.main([ended(tmp_path), "v9", RUN])             # well again: still open
+    opened, commented = github["written"]
+    for written in (opened, commented):
+        assert "Read the cause in the job's log first." in written[-1]
+        assert not any("state" in part or part in ("PATCH", "PUT", "DELETE")
+                       for part in written[:-1])
+
+
 def test_the_next_failure_is_a_comment_on_it(github, tmp_path, capsys):
     github["issues"] = [{"number": 3, "title": "another"},
                         {"number": 4, "title": TITLE, "pull_request": {}},

@@ -5665,8 +5665,8 @@ every job green, 8 minutes, the five files checked against SHA256SUMS).
   a package that broke. 4.2.0 is from before the bench: `main`'s tests it.
 - The weekly run has a concurrency group of its own, so it and a release's do
   not stop each other.
-- **A failure opens an issue** (`tools/packages_issue.py`), one for each
-  release, then comments on it: nobody is looking at a run that starts by
+- **A failure opens an issue** (`tools/packages_issue.py`; the owner's choice), one
+  for each release, then comments on it, and closes none: nobody is looking at a run that starts by
   itself. Informational jobs count too. The job is apart, the only one with
   `issues: write`, and only for these two starts.
 
