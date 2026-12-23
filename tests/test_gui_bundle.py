@@ -6,6 +6,7 @@ the same for the same folder.
 import importlib.util
 import os
 import stat
+import sys
 import zipfile
 
 import pytest
@@ -385,3 +386,79 @@ def test_the_keyboards_other_files_are_left_out_and_the_wayland_client_stays(tmp
     bundle.check_unwanted(str(tmp_path))
     assert sorted(path.relative_to(tmp_path).as_posix()
                   for path in tmp_path.rglob("*") if path.is_file()) == sorted(client)
+
+
+# ------------------------------------------ the Windows version resource
+def test_the_version_resource_says_the_product_and_the_package_version():
+    from iemod_fetch import __version__
+    assert bundle.package_version() == __version__
+    text = bundle.version_resource("4.2.1rc1", "iemod-fetch-gui", "the wizard")
+    assert "StringStruct('ProductName', 'iemod-fetch')" in text
+    assert "StringStruct('ProductVersion', '4.2.1rc1')" in text
+    assert "StringStruct('FileVersion', '4.2.1rc1')" in text
+    assert "StringStruct('OriginalFilename', 'iemod-fetch-gui.exe')" in text
+    assert "filevers=(4, 2, 1, 0), prodvers=(4, 2, 1, 0)" in text
+
+
+def test_only_a_windows_build_is_given_the_resource(tmp_path, monkeypatch):
+    monkeypatch.setattr(bundle.sys, "platform", "linux")
+    assert bundle.version_args(str(tmp_path), "iemod-fetch", "x") == []
+    monkeypatch.setattr(bundle.sys, "platform", "win32")
+    flag, path = bundle.version_args(str(tmp_path), "iemod-fetch", "x")
+    assert flag == "--version-file"
+    with open(path, encoding="utf-8") as fh:
+        assert "iemod-fetch.exe" in fh.read()
+
+
+@pytest.mark.parametrize("found", [
+    {}, {"ProductName": "iemod-fetch", "ProductVersion": "0.0.1"},
+    {"ProductName": "other", "ProductVersion": "9.9.9"}])
+def test_a_program_without_the_right_resource_stops_the_build(monkeypatch, found):
+    monkeypatch.setattr(bundle, "package_version", lambda: "9.9.9")
+    monkeypatch.setattr(bundle, "read_version_resource", lambda _path: found)
+    with pytest.raises(SystemExit, match="version resource"):
+        bundle.check_version_resource("program.exe")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' version resources")
+def test_a_real_version_resource_is_read():
+    assert bundle.read_version_resource(sys.executable)["ProductName"] == "Python"
+
+
+def test_a_wrong_file_version_or_name_stops_the_build(monkeypatch):
+    monkeypatch.setattr(bundle, "package_version", lambda: "9.9.9")
+    good = {"ProductName": "iemod-fetch", "ProductVersion": "9.9.9",
+            "FileVersion": "9.9.9", "OriginalFilename": "program.exe"}
+    monkeypatch.setattr(bundle, "read_version_resource", lambda _path: good)
+    bundle.check_version_resource("program.exe")
+    for key, wrong in ("FileVersion", "0.0.1"), ("OriginalFilename", "other.exe"):
+        monkeypatch.setattr(bundle, "read_version_resource",
+                            lambda _path, k=key, w=wrong: {**good, k: w})
+        with pytest.raises(SystemExit, match="version resource"):
+            bundle.check_version_resource("program.exe")
+
+
+@pytest.mark.parametrize("module", ["gui", "cli"])
+def test_the_build_check_asks_for_the_resource_on_windows(tmp_path, monkeypatch, module):
+    """Taken out of `check()`, the resource would be verified by nobody."""
+    spec = importlib.util.spec_from_file_location(
+        "cli_bundle_for_the_resource", os.path.join(ROOT, "packaging", "cli_bundle.py"))
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    target, shared = (bundle, bundle) if module == "gui" else (cli, cli.shared)
+    asked = []
+
+    class Asked(Exception):
+        pass
+
+    def stop(path):
+        asked.append(path)
+        raise Asked
+    monkeypatch.setattr(shared, "check_version_resource", stop)
+    monkeypatch.setattr(shared, "check_unwanted", lambda _folder: None)
+    monkeypatch.setattr(target.os, "name", "nt")
+    folder = str(tmp_path / "program")
+    expected = target.executable(folder)
+    with pytest.raises(Asked):
+        target.check(folder, str(tmp_path))
+    assert asked == [expected]

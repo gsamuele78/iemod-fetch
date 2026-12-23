@@ -33,7 +33,7 @@ Checked against primary sources, not memory:
 
 | ID | What remains | Done when |
 |---|---|---|
-| F5 | **Real game data.** The synthetic folders prove WeiDU's flags, not the merge itself, the patch level, or mod bodies that fail on content. | a self-hosted runner with owned BG:EE+SoD and BG2:EE v2.6.6.0 runs the mock plan nightly (DlcMerger, EEFixPack, EET, EET_end are the minimum) |
+| F5 | **Real game data.** The synthetic folders prove WeiDU's flags, not the merge itself, the patch level, or mod bodies that fail on content. | a local script on the owner's machine, with owned BG:EE+SoD and BG2:EE v2.6.6.0, installs the minimum plan (DlcMerger, EEFixPack, EET, EET_end) at a cadence the owner sets, and its results are attached; no GOG credential in CI (ADR-0069) |
 | F7 | **Patch level** is not read from the folder (EET needs v2.6.6.0). | a version source the engine itself writes is identified and tested on real installs; until then it stays "not checked" |
 | F8 | **Compound tp2 predicates** (`A AND (B OR C)`) are counted, not evaluated. | an evaluator for the WeiDU predicate grammar, checked against real WeiDU on synthetic folders |
 | F9 | **Mod bodies** can still fail for reasons no flag states (a missing resource, a `FAIL` deep in a function). | only real game data finds these (F5) |
@@ -151,7 +151,7 @@ and two features that close the path from logs to a running game:
 | F2 | No download resume: a 1.5 GB mod cut at 95% restarts from zero (up to 3×). | `Range` resume with `If-Range` on the ETag, falling back to a full fetch on `200`; covered by a loopback test |
 | F3 | Two WeiDU folders served by one URL are downloaded twice, concurrently. | downloads are keyed by URL; one transfer, N installs |
 | F4 | `--force` moves the old folder to `.backup/` and the user's `stratagems.ini`/`cdtweaks.ini` stay behind. | an explicit per-mod `config_files` manifest list is carried over (never inferred) |
-| F5 | The installer path has never run real WeiDU against real game data in CI (no runner owns the games). | a self-hosted nightly job with legally owned BGEE/BG2EE installs a 5-mod EET plan and checks both `WeiDU.log` files against the plan |
+| F5 | The installer path has never run real WeiDU against real game data in CI (no runner owns the games). | a local script on the owner's machine installs a 5-mod EET plan on legally owned BGEE/BG2EE and checks both `WeiDU.log` files against the plan; no runner and no GOG credential in CI (ADR-0069) |
 | F6 | mod_installer is a manual download. | `--emit-installer` names the pinned release and its sha256, and the script verifies the binary it is given |
 
 ### 2.3 Next — enhancements, highest value first
@@ -379,3 +379,18 @@ Six months from now, the questions worth asking:
   was worth having.
 - Did the nightly rule-data job give useful notice of an upstream change, or
   only noise?
+
+---
+
+# M8 — the order of the next items (2026-12-23, ADR-0071)
+
+The items are GUI-AUDIT's M8; 53 is split, its parts having nothing in common.
+
+| Order | Item | What | Measured first |
+|---|---|---|---|
+| 1 | 53a | a post-install report and a diagnostic bundle with paths removed | no home folder or user name left in the bundle, on invented paths |
+| 2 | 47 | known-issue classifier over WeiDU's output | precision on a labelled corpus, not used to tune it |
+| 3 | 53b | `AT_EXIT` scripts kept beside a mod's folder | that mods' tp2s use them |
+| 4 | 53c | install-time estimate and slow-component notice | times per component of real installs |
+| 5 | 53d | a translated wizard | how many strings, and who keeps each language |
+| 6 | 52 | opt-in community patches for known mod bugs; its own ADR | how many patches apply to today's versions; the authors' consent |

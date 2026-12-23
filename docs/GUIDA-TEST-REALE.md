@@ -413,7 +413,7 @@ attraverso il "document portal" (la cartella del gioco scelta dal dialogo) è
 stata misurata funzionante con flatpak 1.14.6 e xdg-desktop-portal 1.18.4
 (ADR-0064); portali più vecchi possono ancora incappare in
 xdg-desktop-portal #1812, e nessun gioco vero è stato ancora installato così.
-Il suo app ID è provvisorio.
+Il suo app ID cambia dopo la 4.2.0.
 
 Una parte la fa già la CI (`packages.yml`, ADR-0066): AppImage su sei sistemi
 Linux, installer Windows e Flatpak vengono installati, aperti e **usati** fino in
