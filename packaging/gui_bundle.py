@@ -50,6 +50,58 @@ ENTRY = "import sys\nfrom iemod_fetch_gui.app import main\n\nsys.exit(main())\n"
 EXCLUDE = ("tkinter", "readline", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick",
            "PySide6.QtWebEngineCore", "PySide6.QtMultimedia", "PySide6.Qt3DCore")
 
+# Qt modules offered under the GPL-3.0 or a commercial licence, not the LGPL
+# (https://doc.qt.io/qt-6/licensing.html and the module pages, Qt 6.12, read
+# 2026-12-22), by the start of their libraries' names. A bundle that carries
+# one stops: NOTICE-Qt.txt says LGPL-3.0. Read the page again when PySide6
+# moves. Quick3D covers Quick3DPhysics; the last two are commercial only.
+QT_NOT_LGPL = ("CanvasPainter", "Charts", "Coap", "DataVisualization", "Graphs", "Grpc",
+               "HttpServer", "Lottie", "Mqtt", "NetworkAuth", "QmlCompiler", "Quick3D",
+               "QuickTimeline", "VirtualKeyboard", "WaylandCompositor", "WaylandEglCompositor",
+               "InsightTracker", "VncServer")
+# What PyInstaller collects with Qt's plugins and the wizard never uses: the
+# on-screen keyboard (GPL-3.0), and Qml and Quick, which in the bundles of all
+# three systems only the keyboard links to (ADR-0058, amendment of 2026-12-22).
+QT_DROPPED = ("VirtualKeyboard", "VirtualKeyboardQml", "VirtualKeyboardSettings", "Qml",
+              "QmlMeta", "QmlModels", "QmlWorkerScript", "Quick")
+# libQt6Qml.so.6, Qt6Qml.dll, QtQml.framework, macOS's link QtQml, QtQml.abi3.so
+_QT_FILE = re.compile(r"^(?:lib)?Qt6?([A-Z]\w*)(?:\.abi3)?"
+                      r"(?:\.so(?:\.\d+)*|\.dll|\.dylib|\.pyd|\.framework)?$")
+
+
+# Plugins and QML files whose own names do not say their module: by path
+_QT_PATHS = (("VirtualKeyboard", re.compile(r"virtualkeyboard|qtvkb")),
+             ("WaylandCompositor", re.compile(r"qtwayland/compositor|waylandcompositor"
+                                              r"|wayland-graphics-integration-server")))
+
+
+def qt_module(path: str) -> str:
+    """The Qt module a file (or link, or framework, or folder) of the bundle
+    belongs to, by its path in it; "" when its name does not say one of Qt's."""
+    path = path.replace("\\", "/")
+    found = _QT_FILE.match(path.rsplit("/", 1)[-1])
+    if found:
+        return found.group(1)
+    return next((module for module, known in _QT_PATHS if known.search(path.lower())), "")
+
+
+def drop_unused_qt(folder: str) -> list[str]:
+    """Remove QT_DROPPED from the built folder, with every link to it."""
+    dropped = []
+    for here, dirs, files in os.walk(folder):
+        for name in list(dirs) + files:
+            path = os.path.join(here, name)
+            if qt_module(os.path.relpath(path, folder)) not in QT_DROPPED:
+                continue
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)                # a macOS framework
+            else:
+                os.unlink(path)
+            if name in dirs:
+                dirs.remove(name)
+            dropped.append(os.path.relpath(path, folder))
+    return sorted(dropped)
+
 
 def tag() -> str:
     system = {"Windows": "windows", "Darwin": "macos"}.get(platform.system(), "linux")
@@ -58,6 +110,7 @@ def tag() -> str:
 
 
 def notice(versions: dict) -> str:
+    qt_minor = ".".join(versions["qt"].split(".")[:2])
     return f"""iemod-fetch-gui bundles third-party software.
 
 Qt {versions['qt']} and PySide6 {versions['pyside6']} (with shiboken6) are used
@@ -67,9 +120,12 @@ They are dynamically linked: Qt's and PySide6's libraries are separate files in
 this folder (under _internal, or Contents/Frameworks in the macOS app), and you
 may replace them with your own builds of the same versions.
 
-Source code:
-  Qt       https://download.qt.io/official_releases/qt/
-  PySide6  https://download.qt.io/official_releases/QtForPython/pyside6/
+Qt's modules offered under the GPL only (https://doc.qt.io/qt-6/licensing.html)
+are not in this folder: the build stops if one is.
+
+Source code, of these versions:
+  Qt       https://download.qt.io/official_releases/qt/{qt_minor}/{versions['qt']}/submodules/
+  PySide6  https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{versions['pyside6']}-src/
            https://code.qt.io/cgit/pyside/pyside-setup.git/
 
 The Python {versions['python']} runtime is under the PSF License Agreement
@@ -108,6 +164,9 @@ def build(work: str) -> str:
     if platform.system() == "Darwin" and os.path.isdir(os.path.join(work, "out",
                                                                      NAME + ".app")):
         folder = os.path.join(work, "out", NAME + ".app")
+    dropped = drop_unused_qt(folder)
+    sys.stdout.write(f"left out of the bundle, {len(dropped)} files and links of Qt's: "
+                     + ", ".join(dropped) + "\n")
     return folder
 
 
@@ -373,6 +432,12 @@ def check_unwanted(folder: str) -> None:
     if found:
         raise SystemExit("build aborted: the bundle carries GPL-3.0 libraries it does not "
                          "use: " + ", ".join(found))
+    paths = (os.path.relpath(os.path.join(here, name), folder)
+             for here, dirs, files in os.walk(folder) for name in dirs + files)
+    qt = sorted(path for path in paths if qt_module(path).startswith(QT_NOT_LGPL))
+    if qt:
+        raise SystemExit("build aborted: the bundle carries Qt modules that are not under "
+                         "the LGPL, and NOTICE-Qt.txt says Qt is: " + ", ".join(qt))
 
 
 def check(folder: str, work: str) -> None:

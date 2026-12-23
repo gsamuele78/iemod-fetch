@@ -6,6 +6,7 @@ Measured on 2026-10-23: with GitHub out of reach Ascension came from a Beamdog
 thread as v1.5 BETA while krion64's daily scan names its release 2.1.0.
 """
 import io
+import sys
 import json
 import zipfile
 
@@ -317,3 +318,25 @@ def test_a_copy_reads_as_from_github_by_its_host_or_its_origin(url, origin, gith
     over `v3.0` is still newer: test_versions)."""
     from iemod_fetch.runner import _from_github
     assert _from_github(url, origin) is github
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lower-casing is for Linux")
+def test_take_newer_replaces_a_lower_cased_copy(tmp_path, monkeypatch):
+    """Review of #144: the copy lower-cased for mod_installer is the one
+    replaced, not left beside the new one."""
+    from iemod_fetch import api
+    stub = DiscoveryStub(owners={}, releases={}, blobs={FORUM: mod_zip("v1.5 BETA")})
+    setup(tmp_path, monkeypatch, stub)
+    assert run(ARGS)[0] == 0
+    api.lowercase_mods(str(tmp_path / "Mods"))   # the player's yes, kept
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_zip("v2.0")
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    mods = tmp_path / "Mods"
+    assert [p.name for p in mods.iterdir() if not p.name.startswith(".")] == ["endlessbg1"]
+    assert "VERSION ~v2.0~" in (mods / "endlessbg1" / "endlessbg1.tp2").read_text()
+    assert "previous copy kept" in record(tmp_path)["detail"]

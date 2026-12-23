@@ -620,7 +620,15 @@ both games of an EET setup.
 **Linux: lower-case the mods.** mod_installer hands WeiDU lower-cased paths
 (`eet/eet.tp2`), so on a case-sensitive file system a mod shipped as `EET.TP2`
 is "not found" partway through the install. The script refuses mixed-case mods
-before anything runs. Either lower-case them as the last step before installing:
+before anything runs. The wizard asks, before installing, and lower-cases every
+name in the mods folder on your yes (ADR-0022). That yes is kept in the mods
+folder as the hidden file `.iemod-fetch-lowercase`: on Linux, a mod
+downloaded into that folder afterwards comes lower-cased too, a new one or
+one replaced (delete the file to stop it). Mods lower-cased by an earlier
+version have no such file, so the wizard asks again the next time a new copy
+brings upper-case names. From the command line, either lower-case them as the
+last step before installing (and, for downloads to come lower-cased as well,
+`touch Mods/.iemod-fetch-lowercase`):
 
 ```bash
 find Mods -depth -mindepth 1 -name '*[[:upper:]]*' -exec sh -c \

@@ -177,7 +177,8 @@ is added minutes later, once GitHub's macOS runner built it. Unzip it (with
 `iemod-fetch-gui` inside; it is
 attested and listed in `SHA256SUMS` like the other assets. It is one folder,
 not one file, so Qt's libraries stay separate and replaceable (Qt is
-LGPL-3.0; the licence texts and `NOTICE-Qt.txt` are in the folder, and on
+LGPL-3.0, and its GPL-only modules are left out; the licence texts and
+`NOTICE-Qt.txt` are in the folder, and on
 Linux `NOTICE-system-libraries.txt` names each library taken from the build
 system with its licence and source, ADR-0058). It is not
 signed by a publisher: Windows SmartScreen warns, and macOS refuses it until
@@ -1023,3 +1024,5 @@ tool guess is rejected, however convenient it is.
 
 [`docs/INDEX.md`](docs/INDEX.md) — guide, architecture, testing strategy,
 security model, decision records, audit, roadmap, release process.
+[`docs/DECISIONI-APERTE.md`](docs/DECISIONI-APERTE.md) (in Italian) - the decisions
+still open, with options and measured costs.

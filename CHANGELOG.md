@@ -32,10 +32,34 @@ Python API, which is internal.
   and may not match an older copy of the mod.
 - The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
   are read as kinds (spells and items, party customisation).
+- A decision saved on a conflict from a BWS-NG mod record stays valid when
+  upstream adds or reorders records: the finding's id no longer depends on
+  which record states the pair first, or on its file name. A `severity` that
+  is not a text, and a record skipped for want of a known section and a
+  `tp2`, are now warnings.
 - A community data update the guard refused is examined again by a newer
   version of the tool, not only once upstream commits again.
+- **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
+  needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
+  `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as
+  the only way on. The install page now names the mods that are not
+  lower-case and, on the player's yes, lower-cases every name in the mods
+  folder (`casing.py`): two names that would become one stop it, both named,
+  before anything is renamed. The check before the install now looks at
+  every name, not only the top folders; a lower-cased mod is found by the
+  next download instead of being fetched again. Found by a real test of the
+  AppImage.
+- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
+  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
+  copy in `.backup/` instead of leaving it beside; where the player chose
+  lower-case, the new copy comes lower-cased. Two replacements in one
+  second no longer fail on the same backup name.
 
 ### Added
+- **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in
+  Italian): licence sources, Qt's GTK 3 theme, real game data, code signing,
+  winget and Flathub, the next M8 item and a pre-release test under an hour.
+  Each has options, measured costs and a recommendation; none is decided.
 - **The wizard as a Flatpak bundle on Linux, experimental** (ADR-0064):
   `iemod-fetch-gui-linux-x86_64.flatpak`, the zip's folder on
   org.freedesktop.Platform 26.08 from Flathub, with the network, a window
@@ -105,6 +129,15 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **Qt Virtual Keyboard no longer ships in the wizard's bundles** (ADR-0058,
+  amendment): Qt offers it under the GPL-3.0 or commercially, while
+  NOTICE-Qt.txt says Qt is LGPL-3.0; it was in the Linux, Windows and macOS
+  zips up to 4.1.0, collected with Qt's plugins and never used. Qml and Quick,
+  there only for it, go too: about 6 MB less to download on Linux and Windows,
+  5 on macOS. A build that carries a Qt module outside the LGPL now stops, and
+  the notice links the source of the exact Qt and PySide6 versions.
+  **Every release with the wizard's zips, 3.0.0 to 4.1.0, included this
+  GPL-3.0 component**; they stay as published.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.

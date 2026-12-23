@@ -14,11 +14,12 @@ import json
 import os
 import shutil
 import stat
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import atomic
+from . import atomic, casing
 from .atomic import write_text
 from .archives import safe_extract
 from .errors import InstallConflict, NotThisMod, VerificationFailed
@@ -39,6 +40,7 @@ class InstallOutcome:
     file_count: int = 0
     renamed_from: str | None = None   # WeiDU folder, when it differed
     tp2_info: Tp2Info | None = None   # what the mod says about itself
+    note: str | None = None           # what the install did not do, and why
 
     @property
     def version(self) -> str | None:
@@ -73,6 +75,19 @@ def verify_mod_dir(mod_dir: str, folder: str,
         if any(matches_tp2(name, candidate) for candidate in wanted):
             return name
     return None
+
+
+def _on_disk(target_root: str, folder: str) -> list[str]:
+    """The names in `target_root` that are `folder` whatever their A-Z case,
+    sorted, as the folder's listing gives them: a file system that ignores
+    case (Windows, macOS) gives the name on disk too."""
+    try:
+        entries = sorted(os.listdir(target_root))
+    except OSError:
+        return []
+    wanted = casing.lower(folder)
+    return [entry for entry in entries
+            if not entry.startswith(".") and casing.lower(entry) == wanted]
 
 
 def locate_mod_root(staging: str, folder: str,
@@ -155,15 +170,61 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
                 renamed_from, folder = folder, safe_component(archive_folder)
                 dest = os.path.join(target_root, folder)
 
-        if os.path.exists(dest):
+        # On Linux, in a mods folder the player had lower-cased for
+        # mod_installer (casing.chosen: their yes on the install page, ADR-0022),
+        # a new copy comes lower-cased too, name and contents: never by itself
+        # elsewhere (review of #144).
+        lowered = sys.platform.startswith("linux") and casing.chosen(target_root)
+        # The copy on disk is found whatever the case of its name, as WeiDU
+        # finds a mod: it is the copy replaced - kept in .backup/, never left
+        # beside the new one (reviews of #144) - and, unless the new copy is
+        # lower-cased, the name it had is kept. Two copies that differ only
+        # in case are not this program's to choose between: the exact name
+        # is, unless the new copy is lower-cased beside both (review of #149).
+        found = _on_disk(target_root, folder)
+        if len(found) > 1 and (lowered or folder not in found):
+            raise InstallConflict(
+                f"{folder}: {' and '.join(os.path.join(target_root, n) for n in found)} "
+                f"are copies of one mod, differing only in case - keep one and try again")
+        old = os.path.join(target_root, folder if folder in found else
+                           found[0] if found else folder)
+        if lowered:
+            folder = casing.lower(folder)
+            dest = os.path.join(target_root, folder)
+        else:
+            folder, dest = os.path.basename(old), old
+        note = None
+        if lowered:
+            # in staging, before the copy on disk is touched: a rename that
+            # fails stops the install there, the copy on disk as it was
+            clashes = casing.collisions(root)
+            if clashes:
+                note = ("the folder's name is lower-cased, not its contents: two names "
+                        "would become one - "
+                        + "; ".join(" and ".join(group) for group in clashes))
+            else:
+                try:
+                    casing.lowercase_tree(root)
+                except casing.RenameFailed as exc:
+                    raise VerificationFailed(
+                        f"{folder}: not installed, could not lower-case "
+                        f"{exc.path} ({exc.__cause__ or exc}); "
+                        f"the copy on disk is unchanged") from exc
+
+        if os.path.lexists(old):
             if not force:
                 raise InstallConflict(
-                    f"{folder}: {dest} already exists; re-run with --force to replace "
+                    f"{folder}: {old} already exists; re-run with --force to replace "
                     f"it (the old directory is moved to {BACKUP_DIR}/, never deleted)")
             backup_root = os.path.join(target_root, BACKUP_DIR)
             os.makedirs(backup_root, exist_ok=True)
-            backup = os.path.join(backup_root, f"{folder}.{time.strftime('%Y%m%dT%H%M%S')}")
-            atomic.move(dest, backup)
+            stamp = os.path.join(backup_root,
+                                 f"{os.path.basename(old)}.{time.strftime('%Y%m%dT%H%M%S')}")
+            backup, n = stamp, 1
+            while os.path.lexists(backup):          # two in one second (review of #144)
+                n += 1
+                backup = f"{stamp}-{n}"
+            atomic.move(old, backup)
 
         # The mod's folder moves in one rename, from the staging folder under
         # target_root (one file system): never entry by entry, which a file
@@ -183,10 +244,10 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         try:
             atomic.move(root, dest)
         except OSError as exc:
-            if backup is None or os.path.exists(dest):
+            if backup is None or os.path.exists(old):
                 raise
             try:
-                atomic.move(backup, dest)
+                atomic.move(backup, old)
             except OSError as again:
                 # one message: what failed, and where the old copy is safe
                 raise OSError(exc.errno, f"{folder}: not installed ({exc}); the copy it was "
@@ -200,7 +261,7 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
         # The mod's own .tp2 is the authority on its version and the games it
         # supports - neither the WeiDU log nor the manifest records them.
         info = read_mod_tp2(dest, verified)
-        return InstallOutcome(folder, dest, verified, backup, count, renamed_from, info)
+        return InstallOutcome(folder, dest, verified, backup, count, renamed_from, info, note)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
         parent = os.path.join(target_root, STAGING_DIR)

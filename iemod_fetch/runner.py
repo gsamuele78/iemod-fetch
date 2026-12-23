@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from dataclasses import replace as _replace
 
+from . import casing
 from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, InstallConflict, ModFetchError,
@@ -215,13 +216,18 @@ class Runner:
             return self._supply(item, supplied, expect_tp2, advisories)
 
         if not self.options.refresh:
-            existing = verify_mod_dir(dest, folder, expect_tp2)
-            if not existing and expect_tp2:
-                # it may already be installed under the name the archive uses
-                renamed = os.path.join(self.options.target_dir, expect_tp2)
-                existing = verify_mod_dir(renamed, folder, expect_tp2)
+            existing: str | None = None
+            # the name the log gives, then the name the archive uses; each
+            # also lower-cased for mod_installer on Linux (casing.py): the
+            # same mod, not one to fetch again beside it
+            names = [folder] + ([expect_tp2] if expect_tp2 else [])
+            for name in [n for given in names for n in (given, casing.lower(given))]:
                 if existing:
-                    dest = renamed
+                    break
+                here = os.path.join(self.options.target_dir, name)
+                existing = verify_mod_dir(here, folder, expect_tp2)
+                if existing:
+                    dest = here
             if existing:
                 kept = self.state.get(os.path.basename(dest)) or {}
                 newer = self._newer(folder, kept.get("url"), kept.get("mod_version"),
@@ -356,6 +362,8 @@ class Runner:
                        f"'{outcome.renamed_from}') - installed under the new name")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
@@ -409,6 +417,8 @@ class Runner:
                   f"you chose, {os.path.basename(path)}; {checked}")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=key, url=page,
                       sha256=result.sha256, version=outcome.version,
                       tp2_file=outcome.tp2_file, origin="supplied", bytes=result.size,
@@ -512,6 +522,8 @@ class Runner:
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
