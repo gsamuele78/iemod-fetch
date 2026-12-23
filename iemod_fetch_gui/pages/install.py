@@ -901,10 +901,14 @@ class _Questionnaire(QDialog):
                     continue
                 shown.add(question["key"])        # one answer per question text
                 edit = QLineEdit(self.kept.get(name, {}).get(question["key"]) or "")
-                edit.setAccessibleName(question["text"])
                 hint = (" (asked until the answer is valid)" if question["repeats"] else
                         " (asked only in some cases)" if question["conditional"] else "")
-                form.addRow(_plain(question["text"] + hint), edit)
+                # what led to a question asked in a loop, which may be all
+                # that says what 1 and 2 mean (item 64)
+                said = question.get("context") or ""
+                label = f"{said}\n{question['text']}" if said else question["text"]
+                edit.setAccessibleName(label)
+                form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))
         inner = QWidget()
         inner.setLayout(form)

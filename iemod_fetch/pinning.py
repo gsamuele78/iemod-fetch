@@ -12,14 +12,19 @@ so it stays readable by anything that reads the original.
 """
 import json
 import posixpath
+import re
 import time
 import urllib.parse
+from urllib.parse import unquote
 
 from .atomic import write_text
 from .errors import ManifestError
 from .manifest import KNOWN_FIELDS, Manifest
 from .report import Record, Status
+from .urls import commit_zipball, repo_from_url
 
+# api.github.com/repos/O/R/zipball/v1 (or tarball, refs/tags/ or not)
+_SNAPSHOT_TAG = re.compile(r"/(?:zip|tar)ball/(?:refs/tags/)?([^?#]+)$")
 PINNABLE = (Status.OK, Status.PLANNED, Status.SKIPPED)
 
 
@@ -72,6 +77,35 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             stored = state[key]
             sha, tag = stored.get("sha256", sha), stored.get("version", tag)
 
+        # What was fetched: this run's record, else what the state kept of it.
+        fetched: dict = state.get(key, {})
+        if pinned_from and (pinned_from.sha256 or not fetched):
+            origin, url = pinned_from.origin, pinned_from.url
+        else:
+            origin, url = fetched.get("origin"), fetched.get("url")
+        moving = ""
+        if origin == "branch-head" and url:
+            # a moving branch: its sha256 would refuse it at the next push
+            tag, sha, asset = source.release_tag, source.sha256, source.asset
+            moving = unquote(url.partition("/zipball/")[2])
+        elif origin == "branch-snapshot" and url:
+            # no release to name: the commit's own address, beside what was there
+            found = commit_zipball(url)
+            if found:
+                entry.setdefault("github", found[0])
+                page = source.url
+                if page and page != url and repo_from_url(page) != found[0]:
+                    entry["notes"] = " | ".join(filter(None, [
+                        entry.get("notes"), f"source page: {page}"]))
+            entry["url"] = url
+            tag = asset = None
+        elif origin == "source-snapshot" and url:
+            # the release's tag as GitHub named it - the record's version is the
+            # tp2's VERSION when it declares one, which is no tag
+            named = _SNAPSHOT_TAG.search(url)
+            if named:
+                tag = unquote(named.group(1))
+
         if tag:
             entry["release_tag"] = tag
         if asset:
@@ -81,9 +115,10 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             pinned += 1
         else:
             partial += 1
+            why = (f"could not resolve the commit of branch {moving}" if moving
+                   else "no sha256 observed for this entry")
             entry["notes"] = " | ".join(filter(None, [
-                entry.get("notes"),
-                "NOT PINNED: no sha256 observed for this entry"]))
+                entry.get("notes"), f"NOT PINNED: {why}"]))
 
         # Not an assert: `python -O` strips those, and this is the one check
         # that stops the generator emitting a manifest the loader will reject.

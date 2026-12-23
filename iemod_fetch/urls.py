@@ -96,3 +96,15 @@ def normalize_dropbox(url: str) -> str:
     query.append(("dl", "1"))
     return urllib.parse.urlunsplit(
         parsed._replace(query=urllib.parse.urlencode(query), fragment=""))
+
+
+_COMMIT_ZIPBALL = re.compile(
+    r"https://api\.github\.com/repos/([\w.-]+/[\w.-]+)/zipball/([0-9a-f]{40})")
+
+
+def commit_zipball(url: str) -> tuple[str, str] | None:
+    """(owner/repo, commit) when `url` is GitHub's source archive of a commit -
+    how a branch snapshot is named and pinned (ADR-0065) - else None."""
+    match = _COMMIT_ZIPBALL.fullmatch(url or "")
+    return (match.group(1), match.group(2)) if match else None
+
