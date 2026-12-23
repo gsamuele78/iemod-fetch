@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import time
-import warnings
 
 import pytest
 
@@ -255,9 +254,6 @@ def test_a_program_named_with_bytes_that_are_not_utf_8_is_listed():
     process = subprocess.Popen([b"/nowhere/\xff\xfe", b"30"],  # noqa: S603
                                executable="/bin/sleep")
     try:
-        raw = subprocess.run(["/bin/ps", "-ww", "-o", "pid=,comm=", "-p",  # noqa: S603
-                              str(process.pid)], capture_output=True, check=True).stdout
-        warnings.warn(f"ps wrote {raw!r}", stacklevel=1)
         assert process.pid in [pid for pid, _ in gamelock._macos()]
     finally:
         process.kill()

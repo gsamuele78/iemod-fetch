@@ -131,9 +131,13 @@ def _linux() -> list[Running]:
 
 
 def _macos() -> list[Running]:
-    """ps's pids and command paths (comm, full path on macOS)."""
+    """ps's pids and command paths (comm, full path on macOS).
+
+    Read as UTF-8, as macOS writes paths, not in the locale's encoding; a
+    program may name itself with any bytes, which must not stop the check."""
     out = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,comm="],  # noqa: S603 (fixed)
-                         capture_output=True, text=True, timeout=10, check=True).stdout
+                         capture_output=True, encoding="utf-8", errors="replace",
+                         timeout=10, check=True).stdout
     found: list[Running] = []
     for line in out.splitlines():
         pid, _, path = line.strip().partition(" ")
