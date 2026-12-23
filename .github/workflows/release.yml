@@ -225,18 +225,19 @@ jobs:
           python build.py
           cp iemod-fetch.pyz dist/
 
+      # An SBOM for a tool with no runtime dependencies is a short document, and
+      # that is the point: it is the machine-readable form of the claim, and a
+      # consumer's policy engine can check it without taking my word for it.
+      # Made before SHA256SUMS, which lists it, and attested with the rest.
+      - name: SBOM (CycloneDX)
+        run: cyclonedx-py environment -o dist/iemod-fetch.sbom.json || \
+             cyclonedx-py -o dist/iemod-fetch.sbom.json
+
       - name: Digest of the artifact people actually download
         id: digest
         run: |
           echo "sha256=$(sha256sum dist/iemod-fetch.pyz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           (cd dist && sha256sum * > SHA256SUMS)
-
-      # An SBOM for a tool with no runtime dependencies is a short document, and
-      # that is the point: it is the machine-readable form of the claim, and a
-      # consumer's policy engine can check it without taking my word for it.
-      - name: SBOM (CycloneDX)
-        run: cyclonedx-py environment -o dist/iemod-fetch.sbom.json || \
-             cyclonedx-py -o dist/iemod-fetch.sbom.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -559,6 +560,7 @@ jobs:
         with:
           subject-path: |
             dist/iemod-fetch.pyz
+            dist/iemod-fetch.sbom.json
             dist/*.whl
             dist/*.tar.gz
             dist/iemod-fetch-*
@@ -674,8 +676,8 @@ jobs:
             if ls dist/iemod-fetch-gui-*.flatpak > /dev/null 2>&1; then
               echo 'Experimental: a Flatpak bundle, `iemod-fetch-gui-linux-x86_64.flatpak` (ADR-0064), the same'
               echo 'folder on the Flathub runtime: `flatpak install --user iemod-fetch-gui-linux-x86_64.flatpak`'
-              echo 'with the flathub remote added. Installing into a game folder chosen through the portal'
-              echo 'is not tested yet. In SHA256SUMS and attested too.'
+              echo 'with the flathub remote added. An install into a game folder chosen through the portal'
+              echo 'is measured on a mock EET only, not on a real game. In SHA256SUMS and attested too.'
             fi
             if ls dist/mod_installer-*-source.tar.gz > /dev/null 2>&1; then
               echo 'The wizard carries mod_installer (GPL-3.0, by dark0dave), built unchanged from'
