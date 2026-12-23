@@ -302,8 +302,11 @@ def _cmd_run(args: str) -> str:
 if /i "%BATCH_MODE%"=="false" set "BATCH_MODE="
 set "CHECK=--check-last-installed=false"
 if defined BATCH_MODE set "CHECK="
-set MOD_INSTALLER_ARGS 2>nul | findstr /c:"--batch-mode" >nul && set "CHECK="
-rem findstr's "not found" is not mod_installer's: a wrapper that sets no exit code would keep it
+setlocal EnableDelayedExpansion
+set "ASKED="
+if defined MOD_INSTALLER_ARGS if not "!MOD_INSTALLER_ARGS:--batch-mode=!"=="!MOD_INSTALLER_ARGS!" set "ASKED=1"
+endlocal & if "%ASKED%"=="1" set "CHECK="
+rem a check's exit code above is not mod_installer's: a wrapper that sets none would keep it
 cmd /c exit 0
 if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%& exit /b 0)
 call "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%
