@@ -36,6 +36,8 @@ Python API, which is internal.
   fewer. Still informational.
 
 ### Changed
+- **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
+  weekly upstream check is quiet about 3.15 until then, and still reports 3.16.
 - **The Flatpak's app ID is `io.github.gsamuele78.iemod-fetch`** (ADR-0064,
   amendment); in 4.2.0 it was `io.github.gsamuele78.iemod_fetch`. For Flatpak it is
   another application: the new one installs beside the old and starts empty.

@@ -2935,6 +2935,28 @@ wheel's metadata must not resolve to a version with a known advisory. No
 **Consequences**: none for the program's use of filelock (`FileLock` only);
 `tests/test_datalock.py` and the suite pass unchanged on 4.3.0.
 
+### Amendment (2026-12-23): Python 3.15 deferred
+
+**Context**: the move to 3.15 was built and measured in #164 (`f8145fb`, on
+3.15.3), then closed unmerged. setup-python has 3.15.0 to 3.15.3; PySide6
+6.12.1 and PyInstaller 6.22.3 support it; no wheel is missing. The suite
+passed unchanged (2471 passed, 60 skipped) and after the changes (2479, 60);
+mypy, ruff, lint-imports, bandit and pip-audit were clean. CI was green on
+Linux and Windows: suites, both bundles, AppImage on six systems, Flatpak,
+installer and the release rehearsal. On macOS (informational) the tests
+passed; the wizard's tests and bundle did not run.
+
+**Decision** (the owner's): stay on **3.14**, which the owner considers more
+stable. 3.15 is deferred until **2027-06-30**, then decided again. The weekly
+check is quiet about 3.15 up to that day
+(`PYTHON_DEFERRED` in `tools/upstream_versions.py`); it reports it from the
+next, and reports 3.16 or later as soon as setup-python has it.
+
+**Consequences**: the move is ready, on the branch `python-3.15`, but that
+branch ages with main and has to be measured again before it is used. This
+replaces "3.15 when a full build of both bundles and every test passes on it"
+for as long as the deferral lasts.
+
 ### Amendment (2026-10-31): Debian trixie is the minimum platform
 
 The maintainer set Debian trixie (13) as the minimum platform: "not older

@@ -7,6 +7,8 @@ upstream and opens one issue per tool behind - never a pull request, because
 a new digest must be checked by a person (the method of
 Proxmox_biome_log_collector's upstream-versions.yml).
 """
+import datetime as dt
+import io
 import json
 import subprocess
 
@@ -99,12 +101,53 @@ def test_the_newest_python_is_the_newest_stable_final_minor():
     assert newest_python([{"version": "3.15.0-rc.2", "stable": False}]) is None
 
 
+LAST_DAY = dt.date(2027, 6, 30)
+AFTER = dt.date(2027, 7, 1)
+
+
 def test_a_newer_python_gets_an_issue_and_the_same_one_none():
-    title, body = python_issue("3.14", "3.15")
-    assert title == "Python 3.15 is available (pinned 3.14)"
+    title, body = python_issue("3.15", "3.16", LAST_DAY)
+    assert title == "Python 3.16 is available (pinned 3.15)"
     assert ".python-version" in body and "--check" in body
-    assert python_issue("3.14", "3.14") is None
-    assert python_issue("3.14", "") is None
+    assert "deferred" not in body                       # the move was made
+    assert python_issue("3.14", "3.14", AFTER) is None
+    assert python_issue("3.14", "", AFTER) is None
+
+
+def test_a_deferred_python_is_quiet_up_to_its_date():
+    assert upstream_versions.PYTHON_DEFERRED == ("3.15", "2027-06-30")
+    assert python_issue("3.14", "3.15", dt.date(2026, 12, 23)) is None
+    assert python_issue("3.14", "3.15", LAST_DAY) is None
+
+
+def test_after_its_date_the_deferred_python_is_reported_again():
+    title, body = python_issue("3.14", "3.15", AFTER)
+    assert title == "Python 3.15 is available (pinned 3.14)"
+    assert "deferred until 2027-06-30" in body and "has passed" in body
+
+
+def test_a_later_python_is_reported_during_the_deferral():
+    title, body = python_issue("3.14", "3.16", LAST_DAY)
+    assert title == "Python 3.16 is available (pinned 3.14)"
+    assert "3.15 was deferred until 2027-06-30" in body
+
+
+@pytest.mark.parametrize("today, titles", [
+    (LAST_DAY, []), (AFTER, ["Python 3.15 is available (pinned 3.14)"])])
+def test_the_weekly_check_says_the_deferral(monkeypatch, capsys, today, titles):
+    class Today(dt.date):
+        @classmethod
+        def today(cls):
+            return today
+    manifest = json.dumps([{"version": "3.15.3", "stable": True}]).encode()
+    monkeypatch.setattr(upstream_versions.dt, "date", Today)
+    monkeypatch.setattr(upstream_versions.urllib.request, "urlopen",
+                        lambda *_a, **_k: io.BytesIO(manifest))
+    monkeypatch.setattr(upstream_versions, "python_places",
+                        lambda: {".python-version": "3.14"})
+    assert [title for title, _ in upstream_versions._python_check()] == titles
+    said = "Python: 3.15 is deferred until 2027-06-30 (ADR-0043)"
+    assert (said in capsys.readouterr().out) == (not titles)
 
 
 @pytest.fixture
