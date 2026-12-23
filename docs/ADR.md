@@ -5817,3 +5817,38 @@ their own ADR). ROADMAP carries the table.
 - 47 starts later, on data 53a, the real test and F5's script provide.
 - A translated wizard (53d) waits; if the players turn out to read little
   English, the owner may move it up.
+
+---
+
+## ADR-0072 — What the releases carry of LGPL and GPL source
+
+**Status:** accepted (the owner's decision: option B), carried out in part
+**Date:** 2026-12-23
+
+### Context
+
+The bundles ship Qt and PySide6 (LGPL-3.0), system libraries, and in the
+AppImage a runtime with libfuse (LGPL-2.1) linked in statically. Four ways
+were weighed (docs/DECISIONI-APERTE.md, section 1): leave as is; drop what is
+GPL and unused, link the exact sources and attach only the runtime's; also
+attach Qt's and PySide6's; attach every source. This is not legal advice.
+
+### Decision
+
+Option B. Qt Virtual Keyboard stays out, with the build stopping on a Qt
+module outside the LGPL, and NOTICE-Qt.txt links the exact Qt and PySide6
+sources (both done, #147, ADR-0058). Releases attach the exact sources of the
+AppImage runtime (type2-runtime and what it links statically) in the versions
+the runtime was built from, and a periodic check says when a third party's
+source link no longer answers.
+
+### Consequences
+
+- Still to do, in a pull request of its own: attach the runtime's sources
+  (about 10 MB, as measured for that work), name mimalloc in
+  NOTICE-AppImage-runtime.txt, and add the link check. Until then a release
+  attaches only mod_installer's source.
+- Qt's, PySide6's and the system libraries' sources stay on third parties'
+  hosts: a link that dies leaves the obligation, and that source is then
+  attached.
+- Releases already published stay as they were.

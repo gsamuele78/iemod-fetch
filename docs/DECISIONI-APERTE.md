@@ -15,7 +15,7 @@ a quella data. MB = 1.000.000 di byte.
 
 | # | Questione | Esito | Cosa resta |
 |---|---|---|---|
-| 1 | Sorgenti LGPL/GPL nelle release | **Fatto in parte** (#147, a4d3773, in 4.2.0) | **da decidere** (B, C o D; raccomandata B): sorgenti del runtime AppImage allegati e controllo periodico dei link; intanto, verificare i link |
+| 1 | Sorgenti LGPL/GPL nelle release | **Deciso: B** il 2026-12-23 (ADR-0072); fatto in parte (#147, a4d3773, in 4.2.0) | allegare i sorgenti del runtime AppImage e correggerne il NOTICE; il controllo periodico dei link (PR a parte) |
 | 2 | Tema GTK3 nel wizard Linux | **Deciso: togliere**, dopo la prova A6 (ADR-0068) | la prova A6 su GNOME (proprietario), poi la PR |
 | 3 | F5, dati di gioco reali | **Deciso: D**, script locale, niente credenziali GOG in CI (ADR-0069) | macchina e cadenza (proprietario); lo script |
 | 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | i segnali per riaprire (la risorsa di versione è in `main`, #158, a499dd0) |
@@ -31,19 +31,20 @@ utenti reali ci siano.
 
 ## 1. Sorgenti LGPL/GPL e runtime AppImage
 
-**Stato: fatto in parte**, #147 (a4d3773), pubblicato con la 4.2.0.
+**Stato: deciso, B**, il 2026-12-23 (ADR-0072); fatto in parte con la #147
+(a4d3773), pubblicato con la 4.2.0.
 
 - Fatto: Qt Virtual Keyboard, Qml e Quick non sono più nei bundle; il build si
   ferma se entra un modulo Qt non LGPL; `NOTICE-Qt.txt` punta ai sorgenti della
   versione esatta di Qt (`submodules/`) e di PySide6 (`PySide6-<versione>-src/`)
   (ADR-0058, emendamento; `packaging/gui_bundle.py`).
-- **Non allegati: i sorgenti del runtime AppImage.** La release 4.2.0 allega
-  solo `mod_installer-16.0.0-source.tar.gz`; `NOTICE-AppImage-runtime.txt`
-  rimanda al tag di `AppImage/type2-runtime` su GitHub, un host di terzi (il
-  punto più debole della tabella qui sotto).
-- **Da decidere, raccomandata B:** quanto allegare (B, C o D, tabella sotto), e
-  con esso se allegare i sorgenti del runtime e fare un controllo periodico dei
-  link. Il proprietario non l'ha ancora deciso.
+- **Da fare, in una PR a parte dopo questa (thread dei test):** allegare alla
+  release i sorgenti del runtime AppImage nelle versioni usate nel build, circa
+  10 MB (misura riferita, non rifatta qui; la tabella sotto stimava 5); la
+  release 4.2.0 allega solo `mod_installer-16.0.0-source.tar.gz`. Correggere
+  `NOTICE-AppImage-runtime.txt`, che non nomina mimalloc.
+- **Da fare, nella stessa PR:** un controllo periodico che i link ai sorgenti
+  di terzi rispondano.
 - Da verificare: che i due link di Qt e PySide6 rispondano, da una macchina che
   ci arriva (da questa sessione `download.qt.io` è bloccato).
 - Le release fino alla 4.1.0 restano com'erano.
@@ -97,7 +98,8 @@ stato provato.
   anche `libreadline` (GPL-3.0), già esclusa su `main` da ADR-0058: vale la
   pena una riga nelle note per entrambe.
 
-**Da decidere:** B, C o D? E la correzione entra nella 4.2.0 o in una 4.2.1?
+**Deciso il 2026-12-23: B.** La parte su Virtual Keyboard e link è nella
+4.2.0; il resto va in una release successiva.
 
 ---
 
@@ -575,11 +577,13 @@ build corretta? E su quali macchine?
 
 ## Ordine dei lavori proposto
 
-È una proposta: di deciso c'è solo l'ordine M8 (punto 4, ADR-0071).
+È una proposta: di deciso ci sono l'ordine M8 (punto 4, ADR-0071) e che i
+sorgenti del runtime vanno allegati (punto 2, ADR-0072), non l'ordine fra i
+punti.
 
 1. Il cambio di app ID (#159).
-2. I sorgenti del runtime AppImage allegati alla release, se la sezione 1 si
-   chiude con B o più.
+2. I sorgenti del runtime AppImage allegati alla release, il NOTICE corretto e
+   il controllo dei link.
 3. Lo script F5.
 4. 53a, 47, resto del 53, 52.
 5. Via GTK, dopo A6.
