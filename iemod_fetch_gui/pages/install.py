@@ -744,7 +744,7 @@ class InstallPage(QWidget):
         """Where to write it; "" cancels (a test answers instead)."""
         dest, _filter = QFileDialog.getSaveFileName(
             self, "Save diagnostic report", "iemod-fetch-report.zip", "Zip files (*.zip)")
-        return dest
+        return str(dest)
 
     def _reported(self, done: dict) -> None:
         self._append("In the report:\n" + "\n".join(
