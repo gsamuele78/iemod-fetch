@@ -297,6 +297,28 @@ def by_winget(setup, out):
     gone()
 
 
+def waiting_for():
+    """What a winget that does not end is at, for the job's log."""
+    return powershell(r"""
+$ErrorActionPreference = 'SilentlyContinue'
+'--- the installer, and what may stand before it'
+Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match
+  'setup|winget|smartscreen|consent|OpenWith|PickerHost' } |
+  ForEach-Object { "$($_.ProcessId) < $($_.ParentProcessId) $($_.Name): $($_.CommandLine)" }
+'--- windows on the desktop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+[Windows.Automation.AutomationElement]::RootElement.FindAll('Children',
+  [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+  "$($_.Current.ProcessId) [$($_.Current.ClassName)] $($_.Current.Name)" }
+'--- where the installer is said to come from (Zone.Identifier)'
+Get-ChildItem "$env:TEMP\WinGet" -Recurse -File | ForEach-Object { $_.FullName
+  Get-Content $_.FullName -Stream Zone.Identifier }
+"--- winget's log"
+Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_*\LocalState\DiagOutputDir\*.log" |
+  Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 40
+""").stdout
+
+
 def winget(*args):
     try:
         done = subprocess.run(["winget", *args], capture_output=True, text=True, timeout=240,
@@ -305,10 +327,11 @@ def winget(*args):
         with contextlib.suppress(Exception):          # what it waits for
             from PIL import ImageGrab
             ImageGrab.grab().save(os.path.join(os.environ["RUNNER_TEMP"], "winget.png"))
-        running = powershell("Get-Process | Where-Object MainWindowTitle | "
-                             "Format-Table Name,MainWindowTitle -AutoSize | Out-String").stdout
-        raise Wrong(f"winget {args[0]} did not end in 240 s; said {late.stdout!r}; "
-                    f"windows: {running}") from late
+        print(waiting_for(), flush=True)
+        said = (late.stdout or b"").decode("utf-8", "replace").splitlines()
+        said = [line.strip() for line in said if len(line.strip()) > 3 and " MB / " not in line]
+        raise Wrong(f"winget {args[0]} did not end in 240 s; it said: {' / '.join(said)}"
+                    ) from late
     lines = [line.strip() for line in done.stdout.splitlines() if len(line.strip()) > 3]
     print(f"+ winget {' '.join(args)}\n  " + "\n  ".join(lines[-12:]), flush=True)
     if done.returncode != 0:
