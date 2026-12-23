@@ -103,6 +103,8 @@ def test_a_failed_rename_says_how_far_it_got_and_can_run_again(tmp_path, monkeyp
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
+                    reason="root writes any folder: it would prove nothing")
 def test_a_read_only_folder_is_made_writable_by_its_owner_first(tmp_path):
     """A folder its owner cannot write (0555 from some unpackers; 0500 here):
     its entries could not be renamed."""

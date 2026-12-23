@@ -823,7 +823,7 @@ def test_the_real_check_and_rename_run_off_the_window_thread(qtbot, world):
     run_to_end(qtbot, page)
     title, text = page.confirmed[0]
     assert title == "Lower-case the mod folders" and "Extra" in text and "HEAD" not in text
-    assert sorted(p.name for p in mods.iterdir()) == ["extra", "ub"]
+    assert sorted(p.name for p in mods.iterdir()) == [".iemod-fetch-lowercase", "extra", "ub"]
     assert (mods / "extra" / "readme.txt").is_file()
     assert (mods / "extra" / ".git" / "HEAD").is_file()
     assert "Lower-cased 2 name(s)" in page.output.toPlainText()
