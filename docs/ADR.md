@@ -5632,7 +5632,10 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 2. **Four times a day** (01:23, 07:23, 13:23, 19:23 UTC) a short Linux job asks
    which of the two jobs no runner has taken to its end on main's newest commit
    (`tools/macos_ran.py`), and only those run. Decided job by job, from the
-   jobs: see the table's last point. A red result is an answer, not run again.
+   jobs: see the table's last point. A red result is an answer, not run again;
+   so is a job stopped by its own time limit, which GitHub calls "cancelled" too,
+   and a step before the tests that failed, pip without the network say: from
+   outside it looks the same, and the job's page tells.
    If GitHub does not say, the run fails: it is not taken for "nothing left".
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
@@ -5650,7 +5653,7 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
   requests as they are: anybody's code would run on it. On main and the
   schedule only, if ever.
 - **macOS in QEMU on Linux runners.** Rejected: its licence allows it on Apple's
-  own computers only, and arm64 macOS is not usefully emulated on them.
+  own computers only, and arm64 macOS is not usefully emulated on Linux runners.
 - **Waiting longer for a runner.** Not ours to set: GitHub gives up by itself.
 
 ### Consequences

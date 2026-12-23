@@ -33,7 +33,8 @@ def job(name, conclusion="success", runner=7):
     # run 51248174257, "failure" with no runner for either
     ([job(TESTS, "cancelled", 0), job(GUI, "cancelled", 0)], True, True),
     ([job(TESTS), job(GUI, "cancelled", 0)], False, True),              # one out of two
-    ([job(TESTS, "cancelled"), job(GUI, None)], True, True),            # cut short; still going
+    # over its timeout-minutes, which GitHub calls "cancelled"; and still going
+    ([job(TESTS, "cancelled"), job(GUI, None)], False, True),
     ([job(TESTS, "cancelled", 0), job(TESTS), job(GUI, "skipped", 0)], False, True)])
 def test_a_job_is_run_until_a_runner_took_it_to_its_end(jobs, tests, gui):
     assert macos_ran.missing(jobs) == {"tests": tests, "gui": gui}
@@ -55,6 +56,21 @@ def test_it_asks_for_every_run_of_the_commit_but_a_pull_requests(monkeypatch, ca
     assert macos_ran.main(["o/r", "abc"]) == 0
     assert capsys.readouterr().out == "tests=false\ngui=true\n"
     assert "head_sha=abc&branch=main" in asked[0] and len(asked) == 3
+
+
+def test_every_page_is_read_and_too_many_is_said(monkeypatch):
+    pages = {1: [{"id": 1, "event": "pull_request"}] * 100, 2: [{"id": 9, "event": "push"}]}
+
+    def api(path, **_kwargs):
+        page = int(path.rsplit("&page=", 1)[1])
+        if "/workflows/" in path:
+            return {"workflow_runs": pages.get(page, [])}
+        return {"jobs": [job("another")] * 100 if page == 1 else [job(TESTS)]}
+    monkeypatch.setattr(macos_ran, "api", api)
+    assert macos_ran.missing(macos_ran.jobs_of("o/r", "abc")) == {"tests": False, "gui": True}
+    monkeypatch.setattr(macos_ran, "api", lambda _path: {"jobs": [job(TESTS)] * 100})
+    with pytest.raises(SystemExit, match="more than 20 pages"):
+        macos_ran.listed("runs?x=y", "jobs")
 
 
 def test_no_answer_from_github_is_not_taken_for_nothing_left(monkeypatch):

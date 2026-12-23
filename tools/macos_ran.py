@@ -21,7 +21,10 @@ import time
 
 JOBS = {"tests": "tests on macos-latest (informational)",
         "gui": "GUI (PySide6, offscreen) on macos-latest (informational)"}
-ANSWERS = ("success", "failure", "timed_out")
+# "cancelled" on a runner is a job over its timeout-minutes, or stopped by hand:
+# on main nothing else cancels one. Run again it would only hang again
+ANSWERS = ("success", "failure", "timed_out", "cancelled")
+PAGES = 20                      # of 100: far more than one commit can have
 
 
 def missing(jobs: list[dict]) -> dict[str, bool]:
@@ -42,14 +45,24 @@ def api(path: str, pause: float = 10) -> dict:
     raise SystemExit(f"GitHub does not answer: {path}")
 
 
+def listed(path: str, what: str) -> list[dict]:
+    """Every page of a list."""
+    found: list[dict] = []
+    for page in range(1, PAGES + 1):
+        more = api(f"{path}&per_page=100&page={page}")[what]
+        found += more
+        if len(more) < 100:
+            return found
+    raise SystemExit(f"more than {PAGES} pages: {path}")
+
+
 def jobs_of(repo: str, sha: str) -> list[dict]:
     """The jobs of every macos.yml run on `sha` of main, earlier attempts too. A
     pull request's run is left out: it tests the merge, not the commit."""
-    runs = api(f"repos/{repo}/actions/workflows/macos.yml/runs"
-               f"?head_sha={sha}&branch=main&per_page=100")["workflow_runs"]
+    runs = listed(f"repos/{repo}/actions/workflows/macos.yml/runs"
+                  f"?head_sha={sha}&branch=main", "workflow_runs")
     return [job for run in runs if run["event"] != "pull_request"
-            for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs"
-                           "?filter=all&per_page=100")["jobs"]]
+            for job in listed(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=all", "jobs")]
 
 
 def main(argv: list[str]) -> int:
