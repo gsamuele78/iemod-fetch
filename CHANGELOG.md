@@ -40,7 +40,8 @@ Python API, which is internal.
   page suggested, the backup was made in the sandbox's memory and vanished when
   it closed, the game already changed; with the folder chosen in the file
   dialog it was refused and nothing could be installed. Backups now go in the
-  app's own data (`~/.var/app/<id>/data/backups`), which the page names, with
+  app's own data (`~/.var/app/<id>/data/backups`, a folder for each game's
+  path), which the page names, with
   a warning that `flatpak uninstall --delete-data` deletes them.
 - **A backup that would not last, or has no room, is refused before it starts**,
   on every Linux: kept in memory while the game is on a disk, or larger than

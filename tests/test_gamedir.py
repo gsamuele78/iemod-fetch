@@ -145,6 +145,24 @@ def test_the_portals_host_path_fills_the_command_when_it_is_given(monkeypatch):
     assert ("--filesystem='/home/me/Baldur'\"'\"'s Games' io.github.example.app") in note
 
 
+@pytest.mark.parametrize(("home", "host", "given"), [
+    ("/home/me", "/home/me/BG2EE", "/home/me/BG2EE"),       # not the whole home
+    ("/home/me", "/BG2EE", "/BG2EE"),                       # flatpak refuses "/"
+    ("/home/me", "/home/BG2EE", "/home/BG2EE"),
+    ("/home/me", "/var/home/me/BG2EE", "/var/home/me/BG2EE"),   # Fedora Atomic
+    ("/var/home/me", "/home/me/BG2EE", "/home/me/BG2EE"),
+    ("/home/me", "/home/me/Games/BG2EE", "/home/me/Games"),
+    ("/home/me", "/home/meg/BG2EE", "/home/meg"),           # a name alike, not it
+    ("/home/me", "/mnt/d/BG2EE", "/mnt/d")])
+def test_the_command_never_gives_the_whole_home(monkeypatch, home, host, given):
+    monkeypatch.setattr(gamedir.os.path, "expanduser", lambda _path: home)
+    monkeypatch.setattr(gamedir.os, "getxattr", lambda path, name: host.encode(),
+                        raising=False)
+    note = gamedir.portal_note("BG2EE_DIR", "/run/user/1000/doc/ab12cd34/BG2EE")
+    assert f"--filesystem={given} " in note
+    assert ("too much to give" in note) is (given == host)
+
+
 def test_any_other_folder_gets_no_portal_note():
     for folder in (None, "", "/home/me/BG2EE", "/run/user/1000/BG2EE", "C:\\Games\\BG2EE"):
         assert gamedir.portal_note("BG2EE_DIR", folder) is None

@@ -266,7 +266,7 @@ differ from the zip and the AppImage:
 - **A folder chosen in the dialog is seen through the document portal**
   (`/run/user/<uid>/doc/...`). An install there is tried on test games only. To
   give the Flatpak your folders directly, give it the one that *holds* the game,
-  not the game's alone, for example:
+  not the game's alone (unless it is right in your home), for example:
   `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common" io.github.gsamuele78.iemod_fetch`.
 
 The app ID `io.github.gsamuele78.iemod_fetch` is provisional until it is on

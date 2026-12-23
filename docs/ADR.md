@@ -2727,8 +2727,9 @@ goes in the app's data.**
 With a real game the second row would also put gigabytes in memory.
 
 *Decision.*
-1. In a Flatpak `api.backups_dir` is `$XDG_DATA_HOME/backups/<game folder>`,
-   `~/.var/app/<id>/data/backups/...`: on the disk and writable in every row. The
+1. In a Flatpak `api.backups_dir` is `$XDG_DATA_HOME/backups/<game folder>-<hash
+   of its path>`, `~/.var/app/<id>/data/backups/...`: on the disk and writable in
+   every row, and two games called alike (Steam's and GOG's) kept apart. The
    backup step names the folder and says that
    `flatpak uninstall --delete-data` deletes the backups too.
 2. **Everywhere on Linux, `backup.create` refuses a backup kept in memory**
@@ -2736,10 +2737,11 @@ With a real game the second row would also put gigabytes in memory.
    place that file does not describe. It fails before a byte is written, and
    nothing installs without a backup. A game itself in memory may keep its
    backup there: both go together.
-3. It also refuses a backup there is no room for, before starting: in a Flatpak
-   the disk is now the home's, not the game's.
+3. It also refuses a backup there is no room for (its size, 5% and 64 MiB
+   more), before starting: in a Flatpak the disk is now the home's, not the game's.
 4. `gamedir.portal_note` gives the override of the folder that **holds** the
-   game, and why.
+   game, and why; the game's own when what holds it is the home or wider
+   (flatpak refuses `--filesystem=/`), which the backups no longer depend on.
 
 *Weighed:* only changing the note (a player who gives the game's folder alone
 still loses the backup); a backups folder chosen by the player (new interface,

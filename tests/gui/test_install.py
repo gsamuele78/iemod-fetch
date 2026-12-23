@@ -834,7 +834,7 @@ def test_the_real_check_and_rename_run_off_the_window_thread(qtbot, world):
 def test_where_a_flatpak_keeps_the_backups_is_said_and_elsewhere_nothing_is(qtbot, world):
     page = page_of(qtbot, world)
     assert page.backups_note.isHidden()
-    world["services"].backups_note = lambda folders: f"kept in the app's data: {folders}"
+    world["services"].backups_note = lambda folders: "kept in the app's data: " + ", ".join(folders)
     page.refresh()
     assert not page.backups_note.isHidden() and str(world["game"]) in page.backups_note.text()
 
