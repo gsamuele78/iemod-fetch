@@ -46,11 +46,15 @@ mod.
 
 ### Changed
 - **What to do after updating from 4.2.0**, once:
-  - **The Flatpak**, if you installed 4.2.0's: its app ID changes (next
-    entries). Close it, then, before you start the new one,
-    `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`
-    and `flatpak override --user --reset io.github.gsamuele78.iemod_fetch`;
-    in the new one, choose the game folders again.
+  - **The Flatpak**, if you installed 4.2.0's: its app ID changes (the
+    app-ID entry below). Close it, then, **before you start the new one**:
+    `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`,
+    `flatpak uninstall --user io.github.gsamuele78.iemod_fetch` (without
+    `--delete-data`) and
+    `flatpak override --user --reset io.github.gsamuele78.iemod_fetch`;
+    in the new one, choose the game folders again. If the new one was
+    started already, `mv` stops and changes nothing: move the new one's
+    folder aside first.
   - **Install-order findings within one mod** (#154, under Fixed): an
     `accept` or a `choose` saved on one shows as stale once, and an ignored
     row in the install order shows as broken again. Accept, choose or ignore
@@ -59,8 +63,9 @@ mod.
   7.0.0 → 7.1.0, softprops/action-gh-release 3.0.3 → 3.1.0 and
   github/codeql-action 4.39.0 → 4.39.7. codeql-action 4.39.7 fixes
   GHSA-r4rr-x8p7-qv2x, a token exposed to later steps of the job;
-  action-gh-release 3.1.0 checks each file's SHA-256 before it publishes and,
-  on an upload that does not match, leaves a draft instead of a release.
+  action-gh-release 3.1.0 checks each file's SHA-256 before it publishes:
+  on an upload that does not match, the step fails and the release stays a
+  draft.
 - **Runtime libraries**: filelock 4.3.0 → 4.7.0 and publicsuffixlist
   1.1.2.20261023 → 1.1.2.20261223 (the current Public Suffix List).
 - **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
