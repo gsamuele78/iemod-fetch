@@ -185,6 +185,20 @@ merges. A fork's pull request is skipped, since it may not sign an
 attestation. The attestation is real: it records that the pull request's
 workflow built those bytes, and nothing is published with it.
 
+## The source a release carries (ADR-0072)
+
+- `mod_installer-<version>-source.tar.gz` (ADR-0046).
+- `appimage-runtime-<version>-source.tar.gz`: the AppImage's runtime and what is
+  linked into it, made by `packaging/appimage_sources.py`. To move to another
+  runtime (`RUNTIME` in `packaging/appimage.py`), bring that file to it first:
+  the runtime's digest, commit and versions, its build script's archives, and
+  Alpine's recipes at the time of its build. Until then the build stops.
+
+The rest is an address in the bundles' notices. `source-links.yml` asks for
+each of the newest release's every day; for an older one, start it with its tag.
+When it is red, read which address and what it said: "gone" is for good, so
+attach that source to the release; anything else, look again the next day.
+
 ## winget (ADR-0062)
 
 The release's publish job writes winget's three manifests for the version,

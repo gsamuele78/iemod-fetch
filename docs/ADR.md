@@ -5851,7 +5851,7 @@ their own ADR). ROADMAP carries the table.
 
 ## ADR-0072 — What the releases carry of LGPL and GPL source
 
-**Status:** accepted (the owner's decision: option B), carried out in part
+**Status:** accepted (the owner's decision: option B), carried out (#147 and #161)
 **Date:** 2026-12-23
 
 ### Context
@@ -5881,3 +5881,39 @@ source link no longer answers.
   hosts: a link that dies leaves the obligation, and that source is then
   attached.
 - Releases already published stay as they were.
+
+**Amendment (2026-12-23) - the runtime's source is attached, the links are
+asked every day.**
+
+*Context.* Measured on the pinned runtime (20251108): its program says its
+commit, libfuse 3.15.0, zlib 1.3.1, zstd 1.5.6 and that mimalloc is in it; its
+build script names libfuse and squashfuse 0.5.2 with their digests. The rest is
+Alpine 3.21's, from an image named without a digest: musl 1.2.5 and mimalloc
+2.1.7 are what Alpine had then - its recipes for these four packages did not
+change from 2025-10-02, or before, to 2026-04-09, and the runtime was committed and
+released on 2025-11-08 - not what the program says.
+
+*Decision.*
+- `packaging/appimage_sources.py` makes `appimage-runtime-20251108-source.tar.gz`:
+  the runtime at its commit with its build scripts and its patch to libfuse, the
+  six archives by pinned digest, Alpine's recipes and patches, and a README that
+  says what each is and how its version is known. The release attaches it, in
+  SHA256SUMS and attested. NOTICE-AppImage-runtime.txt names the file, and
+  mimalloc.
+- The runtime is read first. If it is not the one these sources are for, the
+  build stops: a new runtime needs its own list. It stops too if the build
+  script and the recipes attached do not name the archives attached.
+- `source-links.yml` asks every day for each address in the notices of the
+  newest release's bundles, and in those its AppImage and Windows installer
+  add, written by the code at its tag: what people have, not what the next build
+  would write. Its own workflow and not a job of nightly.yml: a red run there would
+  say "Nightly", and this one also runs on a pull request that changes it.
+
+*Consequences.*
+- About 10 MB more in each release.
+- The Linux job of a release now needs those archives' hosts and GitHub. It tries three
+  times, and Alpine's copy for four of them; if one cannot be had, the release
+  stops, since the AppImage must not go out without its source.
+- A dead link turns that workflow red and nothing else: no release waits for it.
+  A host that is only down does the same: the run says 404 and 410 apart.
+- Older releases' links are asked for by hand (`tag`).

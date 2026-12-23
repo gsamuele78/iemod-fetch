@@ -400,6 +400,21 @@ jobs:
           name: mod_installer-source
           path: mod_installer-build/mod_installer-*-source.tar.gz
           if-no-files-found: ignore
+      # The AppImage runtime's source, LGPL-2.1's libfuse among it (ADR-0072).
+      # No source, no release: the AppImage must not go out without it.
+      - name: The AppImage runtime's source
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          if [ -f packaging/appimage_sources.py ]; then
+            python packaging/appimage_sources.py --dist runtime-source
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: appimage-runtime-source
+          path: runtime-source/appimage-runtime-*-source.tar.gz
+          if-no-files-found: ignore
 
   # The wizard's Linux zip as a Flatpak bundle (ADR-0064), experimental: the
   # same folder on org.freedesktop.Platform 26.08 from Flathub, installed,
@@ -533,7 +548,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "cli-*", path: dist, merge-multiple: true }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "mod_installer-source", path: dist, merge-multiple: true }
+        with: { pattern: "*-source", path: dist, merge-multiple: true }
 
       # Says which workflow, at which commit, produced these bytes. Verifiable
       # with `gh attestation verify dist/iemod-fetch.pyz --repo <owner>/<repo>`.
@@ -576,11 +591,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: "cli-*", path: dist, merge-multiple: true }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: "mod_installer-source", path: dist, merge-multiple: true }
+        with: { pattern: "*-source", path: dist, merge-multiple: true }
       - name: The bundles in SHA256SUMS too
         # one glob for the wizard's and the command line's zips: a version
         # built before the command line's bundle existed has only the first
-        # mod_installer's source too (ADR-0046), when this commit built it
+        # mod_installer's source too (ADR-0046) and the AppImage runtime's
+        # (ADR-0072), when this commit built them
         env:
           FLATPAK_EXPECTED: ${{ needs.flatpak.outputs.expected }}
           FLATPAK_RESULT: ${{ needs.flatpak.result }}
@@ -598,9 +614,11 @@ jobs:
           elif [ "$FLATPAK_EXPECTED" = yes ] || [ "$FLATPAK_RESULT" != success ]; then
             echo "::warning::no Flatpak bundle in this release: the flatpak job did not build it (experimental, ADR-0064) - see its log"
           fi
-          if ls mod_installer-*-source.tar.gz > /dev/null 2>&1; then
-            sha256sum mod_installer-*-source.tar.gz >> SHA256SUMS
-          fi
+          for source in mod_installer appimage-runtime; do
+            if ls "$source"-*-source.tar.gz > /dev/null 2>&1; then
+              sha256sum "$source"-*-source.tar.gz >> SHA256SUMS
+            fi
+          done
           cat SHA256SUMS
 
       # winget's manifests for this release (ADR-0062), from the final
@@ -662,6 +680,10 @@ jobs:
             if ls dist/mod_installer-*-source.tar.gz > /dev/null 2>&1; then
               echo 'The wizard carries mod_installer (GPL-3.0, by dark0dave), built unchanged from'
               echo 'its source: `mod_installer-*-source.tar.gz`, attached here (ADR-0046).'
+            fi
+            if ls dist/appimage-runtime-*-source.tar.gz > /dev/null 2>&1; then
+              echo 'The first part of the AppImage is the AppImage type2-runtime, with libfuse (LGPL-2.1) in it:'
+              echo 'their source is `appimage-runtime-*-source.tar.gz`, attached here (ADR-0072).'
             fi
             if ls dist/iemod-fetch-cli-*.zip > /dev/null 2>&1; then
               echo 'The command line without Python: `iemod-fetch-cli-<os>-<arch>.zip` (Linux x86_64 with'

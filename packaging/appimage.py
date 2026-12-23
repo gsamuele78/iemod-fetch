@@ -48,14 +48,20 @@ RUNTIME = (
     (f"https://github.com/AppImage/type2-runtime/releases/download/{RUNTIME_TAG}/"
      "runtime-x86_64"),
     "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d")
+# its source, attached to the release beside the AppImage (appimage_sources.py)
+RUNTIME_SOURCE = f"appimage-runtime-{RUNTIME_TAG}-source.tar.gz"
 RUNTIME_NOTICE = f"""The first part of this AppImage, the program that mounts it, is the AppImage
 type2-runtime ({RUNTIME_TAG}), under the MIT License, built with musl libc (MIT)
 and with these libraries linked in statically: libfuse (GNU Lesser General Public
 License v2.1, LGPL-2.1: its text is licenses/appimage-runtime/LGPL-2.1),
-squashfuse (BSD-2-Clause), zstd (BSD-3-Clause) and zlib (zlib License).
+squashfuse (BSD-2-Clause), zstd (BSD-3-Clause), zlib (zlib License) and mimalloc
+(MIT).
 
-Its source, and the exact sources it was built from:
-  https://github.com/AppImage/type2-runtime/tree/{RUNTIME_TAG}
+Its source and theirs, in the versions it was built from, with the scripts that
+build it, are one file attached to the same release as this AppImage:
+  {RUNTIME_SOURCE}
+  https://github.com/gsamuele78/iemod-fetch/releases
+It comes unchanged from:
   https://github.com/AppImage/type2-runtime/releases/tag/{RUNTIME_TAG}
 The rest of the AppImage is iemod-fetch-gui's folder, with its own licences
 and notices (LICENSE, NOTICE-*.txt, licenses/).
