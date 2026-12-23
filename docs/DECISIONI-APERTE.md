@@ -15,7 +15,7 @@ a quella data. MB = 1.000.000 di byte.
 
 | # | Questione | Esito | Cosa resta |
 |---|---|---|---|
-| 1 | Sorgenti LGPL/GPL nelle release | **Deciso: B** il 2026-12-23 (ADR-0072); fatto in parte (#147, a4d3773, in 4.2.0) | allegare i sorgenti del runtime AppImage e correggerne il NOTICE; il controllo periodico dei link (PR a parte) |
+| 1 | Sorgenti LGPL/GPL nelle release | **Deciso: B** il 2026-12-23 (ADR-0072); fatto in parte (#147, a4d3773, in 4.2.0) | nulla: i sorgenti del runtime AppImage e il controllo dei link escono con la prossima release |
 | 2 | Tema GTK3 nel wizard Linux | **Deciso: togliere**, dopo la prova A6 (ADR-0068) | la prova A6 su GNOME (proprietario), poi la PR |
 | 3 | F5, dati di gioco reali | **Deciso: D**, script locale, niente credenziali GOG in CI (ADR-0069) | macchina e cadenza (proprietario); lo script |
 | 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | i segnali per riaprire (la risorsa di versione è in `main`, #158, a499dd0) |
@@ -38,13 +38,12 @@ utenti reali ci siano.
   ferma se entra un modulo Qt non LGPL; `NOTICE-Qt.txt` punta ai sorgenti della
   versione esatta di Qt (`submodules/`) e di PySide6 (`PySide6-<versione>-src/`)
   (ADR-0058, emendamento; `packaging/gui_bundle.py`).
-- **Da fare, in una PR a parte dopo questa (thread dei test):** allegare alla
-  release i sorgenti del runtime AppImage nelle versioni usate nel build, circa
-  10 MB (misura riferita, non rifatta qui; la tabella sotto stimava 5); la
-  release 4.2.0 allega solo `mod_installer-16.0.0-source.tar.gz`. Correggere
-  `NOTICE-AppImage-runtime.txt`, che non nomina mimalloc.
-- **Da fare, nella stessa PR:** un controllo periodico che i link ai sorgenti
-  di terzi rispondano.
+- Fatto dopo la 4.2.0: la release allega i sorgenti del runtime AppImage nelle
+  versioni usate nel build (circa 10 MB; la tabella sotto stimava 5) e
+  `NOTICE-AppImage-runtime.txt` nomina mimalloc. La 4.2.0 allega solo
+  `mod_installer-16.0.0-source.tar.gz`.
+- Fatto: `source-links.yml` chiede ogni giorno se i link negli avvisi
+  dell'ultima release rispondono.
 - Da verificare: che i due link di Qt e PySide6 rispondano, da una macchina che
   ci arriva (da questa sessione `download.qt.io` è bloccato).
 - Le release fino alla 4.1.0 restano com'erano.
@@ -583,7 +582,7 @@ punti.
 
 1. Il cambio di app ID (#159).
 2. I sorgenti del runtime AppImage allegati alla release, il NOTICE corretto e
-   il controllo dei link.
+   il controllo dei link: fatto.
 3. Lo script F5.
 4. 53a, 47, resto del 53, 52.
 5. Via GTK, dopo A6.

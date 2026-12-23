@@ -9,6 +9,11 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The AppImage runtime's source is attached to the release** (ADR-0072):
+  `appimage-runtime-<version>-source.tar.gz`, the program that mounts the
+  AppImage and the libraries linked into it (libfuse, LGPL-2.1, among them), in
+  the versions it was built from, in SHA256SUMS and attested. A daily check
+  asks whether the source addresses in the published notices still answer.
 - **The owner's decisions are written down** (ADR-0068 to 0072, and
   docs/DECISIONI-APERTE.md): Qt's GTK3 theme goes once the portal dialog is
   tried on GNOME, F5 is a local script, code signing waits, and the next M8
@@ -29,6 +34,8 @@ Python API, which is internal.
   fewer. Still informational.
 
 ### Fixed
+- **The AppImage's notice names mimalloc** (MIT), linked into its runtime and
+  left out until 4.2.0.
 - **Install-order findings within one mod.** `before` and `after` over the same
   two components had one finding id, the remedy read "install X before X", and
   only one broken order per mod was reported. The remedy now names the
