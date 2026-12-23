@@ -847,3 +847,22 @@ def test_the_real_check_and_rename_run_off_the_window_thread(qtbot, world):
     assert "Lower-cased 2 name(s)" in page.output.toPlainText()
     assert len(threads) == 2 and threading.main_thread() not in threads
     assert page.outcome.ok
+
+
+def test_where_a_flatpak_keeps_the_backups_is_said_and_elsewhere_nothing_is(qtbot, world):
+    page = page_of(qtbot, world)
+    assert page.backups_note.isHidden()
+    world["services"].backups_note = lambda folders: "kept in the app's data: " + ", ".join(folders)
+    page.refresh()
+    assert not page.backups_note.isHidden() and str(world["game"]) in page.backups_note.text()
+
+
+def test_a_backup_refused_is_said_and_nothing_can_be_installed(qtbot, world):
+    def refused(folder, on_event=None, cancel=None):
+        raise ConfigError(f"no backup made: {folder} is in memory")
+    world["services"].backup = refused
+    page = page_of(qtbot, world)
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.back_up(str(world["game"]))
+    assert "no backup made" in page.summary.text()
+    assert not page.install_button.isEnabled()

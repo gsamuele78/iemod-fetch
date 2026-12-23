@@ -87,7 +87,7 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
-           "backups_dir",
+           "backups_dir", "backups_note", "sandbox_data",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
@@ -1352,6 +1352,14 @@ def sandbox() -> str | None:
     return gamelock.sandbox()
 
 
+def sandbox_data() -> str:
+    """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
+    Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
+    app = os.environ.get("FLATPAK_ID")
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
+        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
+
+
 def games_unseen() -> str | None:
     """Why this program cannot see whether a game is running, in words (it
     runs in a sandbox that hides the system's programs, ADR-0063); None when
@@ -2263,17 +2271,40 @@ def _list_mods(settings, stream) -> int:
 
 
 def backups_dir(game_dir: str) -> str:
-    """Where a game folder's backups go unless told: beside it, never in it."""
+    """
+    Where a game folder's backups go unless told: beside it, never in it. In a
+    Flatpak, in the app's own data (ADR-0042, amendment): beside the game is
+    either refused (a folder chosen through the document portal) or the
+    sandbox's memory, lost when it closes (a game folder given alone).
+    """
     game_dir = os.path.abspath(game_dir)
-    return os.path.join(os.path.dirname(game_dir),
-                        f"{os.path.basename(game_dir) or 'game'}-iemod-backups")
+    name = os.path.basename(game_dir) or "game"
+    if sandbox():
+        # every game's are in one place there: two called alike are told by their path
+        return os.path.join(sandbox_data(), "backups",
+                            f"{name}-{backup.path_digest(game_dir)[:8]}")
+    return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
+
+
+def backups_note(games: Sequence[str]) -> str:
+    """What to know of where `games`' backups go, in words; "" when they are
+    beside the game."""
+    if not games or not sandbox():
+        return ""
+    app = os.environ.get("FLATPAK_ID") or "<the app's ID>"
+    return (f"In this Flatpak the backups are kept in the app's own data, "
+            f"{os.path.dirname(backups_dir(games[0]))}, on your disk. "
+            f"`flatpak uninstall --delete-data {app}` deletes them too: copy out the ones "
+            f"you want to keep first.")
 
 
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,
                 on_event=None, cancel=None) -> str:
     """Back a game folder up before installing (ADR-0042); the backup's path."""
+    advice = ("In a sandbox, only its own data and the folders it was given are on the "
+              "disk: keep the backup in one of those") if sandbox() else ""
     return backup.create(game_dir, backups or backups_dir(game_dir), name=name,
-                         on_progress=on_event, cancel=cancel)
+                         on_progress=on_event, cancel=cancel, advice=advice)
 
 
 def verify_backup(path: str) -> dict:
