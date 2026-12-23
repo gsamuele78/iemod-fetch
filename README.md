@@ -282,6 +282,7 @@ empty. Before you start the new one, with the old one closed:
 ```bash
 mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch
 flatpak uninstall --user io.github.gsamuele78.iemod_fetch      # without --delete-data
+flatpak override --user --reset io.github.gsamuele78.iemod_fetch
 ```
 
 (`mv` stops, changing nothing, if the new one was started already: move its folder

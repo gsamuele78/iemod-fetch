@@ -288,7 +288,7 @@ jobs:
           ostree --version > /dev/null 2>&1 || sudo apt-get install -y -q ostree
           ostree init --mode=archive-z2 --repo=lint/repo
           flatpak build-import-bundle lint/repo gui-dist/*.flatpak
-          for what in "manifest lint/io.github.gsamuele78.iemod-fetch.json" "repo lint/repo"; do
+          for what in "manifest $(ls lint/*.json)" "repo lint/repo"; do
             echo "LINT $what"
             # shellcheck disable=SC2086
             flatpak run --user --filesystem="$PWD" --command=flatpak-builder-lint \

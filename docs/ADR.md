@@ -5450,6 +5450,8 @@ centres that had it from a repository, and it was never in one.
 - What was granted to the old ID, by the file dialog or by `flatpak override`, is
   not the new one's: the game folders are chosen again.
 - The files a release attaches keep their names.
+- `packages.yml` on a tag may meet either ID: the bench runs the app by the ID its
+  bundle has.
 
 ---
 

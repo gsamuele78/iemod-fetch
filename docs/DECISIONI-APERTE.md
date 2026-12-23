@@ -18,7 +18,7 @@ MB = 1.000.000 di byte.
 | 2 | Tema GTK3 nel wizard Linux | **Toglierlo, ma dopo una prova su GNOME** con il dialogo del portale | 1-2 ore più la prova; -7,4 MB sullo zip | 34 librerie di sistema in meno da licenziare e aggiornare |
 | 3 | F5, dati di gioco reali | **Script locale sulla macchina del proprietario**; niente runner sul repo pubblico, niente credenziali GOG in CI | 1-2 giorni, circa 30 GB di disco | F5, F7, F9, F10 e il corpus per l'item 47 |
 | 4 | Firma del codice | **Rimandare**; preparare solo i metadati dell'exe | ora: 1-2 ore. Poi: 0 per SignPath se accetta, 99 USD/anno Apple | meno avvisi all'avvio, non subito |
-| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: deciso**, `…iemod-fetch` (5a) | winget 1-2 ore; ID una domanda, poi forse 1 ora; Flathub giorni | `winget install`; un ID che resta valido |
+| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: deciso**, `…iemod-fetch` (5a) | winget 1-2 ore; ID fatto; Flathub giorni | `winget install`; un ID che resta valido |
 | 6 | Prossimo item M8 | **53a (pacchetto diagnostico), 47, resto del 53, 52** | S, M, M, M | segnalazioni utili, poi spiegate al giocatore |
 | 7 | Test reale pre-release | **Fare la checklist qui sotto** | circa 55 minuti, preparazione esclusa | 2, 5 e l'uscita della Flatpak da "sperimentale" |
 
@@ -309,7 +309,7 @@ Le fonti tirano in due direzioni:
 
 | ID | A favore | Contro |
 |---|---|---|
-| `io.github.gsamuele78.iemod_fetch` (oggi) | segue la raccomandazione D-Bus; nessun lavoro | l'indirizzo ricavato è `github.com/gsamuele78/iemod_fetch`, non questo repo: serve un'eccezione, che Flathub prevede "after manually checking" |
+| `io.github.gsamuele78.iemod_fetch` (fino alla 4.2.0) | segue la raccomandazione D-Bus; nessun lavoro | l'indirizzo ricavato è `github.com/gsamuele78/iemod_fetch`, non questo repo: serve un'eccezione, che Flathub prevede "after manually checking" |
 | `io.github.gsamuele78.iemod-fetch` | l'indirizzo ricavato è questo repo | ammesso, ma sconsigliato da D-Bus. Oggi l'app non chiede un nome D-Bus proprio nei permessi |
 | dominio proprio, es. `org.esempio.iemod_fetch` | sopravvive a un cambio di account | un dominio da tenere per sempre |
 

@@ -6,6 +6,7 @@ green for nothing.
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -73,3 +74,35 @@ def test_the_packages_are_built_with_the_releases_own_libraries():
     with open(os.path.join(WORKFLOWS, "release.yml"), encoding="utf-8") as fh:
         step = fh.read().split("- name: Qt's system libraries (Linux)", 1)[1]
     assert "libxcb-cursor0" in step.split("- name:", 1)[0]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="a Linux job's script")
+@pytest.mark.parametrize("bundled", ["io.github.gsamuele78.iemod_fetch",       # 4.2.0's
+                                     "io.github.gsamuele78.iemod-fetch"])
+def test_the_flatpak_is_run_by_the_id_its_bundle_has(tmp_path, bundled):
+    """On a release's tag the bundle may be older than this checkout, and have
+    the ID of then. One left installed, of either ID, goes first."""
+    apps = tmp_path / "apps"
+    apps.write_text("org.example.Other\nio.github.gsamuele78.iemod_fetch\n"
+                    "io.github.gsamuele78.iemod-fetch\n")
+    fake = tmp_path / "bin" / "flatpak"
+    fake.parent.mkdir()
+    fake.write_text(f"""#!/bin/sh
+echo "$*" >> "{tmp_path}/asked"
+for last; do :; done
+case "$1" in
+  list) cat "{apps}" ;;
+  install) echo {bundled} >> "{apps}" ;;
+  uninstall) grep -vxF "$last" "{apps}" > "{apps}.new"; mv "{apps}.new" "{apps}" ;;
+esac
+""")
+    fake.chmod(0o755)
+    (tmp_path / "x.flatpak").write_text("")
+    env = dict(os.environ, HOME=str(tmp_path), PYTHON="false",      # stops at the world's making
+               PATH=f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    done = subprocess.run(["bash", os.path.join(HERE, "packages", "flatpak.sh"),
+                           str(tmp_path / "x.flatpak"), "portal", str(tmp_path / "out")],
+                          env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert f"APP {bundled}\n" in done.stdout, done.stdout + done.stderr
+    assert apps.read_text().split() == ["org.example.Other", bundled]
+    assert f"override --user --reset {bundled}\n" in (tmp_path / "asked").read_text()

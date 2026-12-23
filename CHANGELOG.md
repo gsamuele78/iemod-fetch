@@ -26,7 +26,8 @@ Python API, which is internal.
   the new one**:
   `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`,
   then `flatpak uninstall --user io.github.gsamuele78.iemod_fetch`, without
-  `--delete-data`. Then choose the game folders again. If the new one was
+  `--delete-data`, and `flatpak override --user --reset io.github.gsamuele78.iemod_fetch`.
+  Then choose the game folders again. If the new one was
   started already, `mv` stops and changes nothing: move the new one's folder
   aside first.
 

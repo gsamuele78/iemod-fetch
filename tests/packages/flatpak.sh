@@ -19,21 +19,29 @@ set -euo pipefail
 bundle="$(realpath "$1")"; case="$2"; out="$(realpath -m "$3")"
 here="$(cd "$(dirname "$0")" && pwd)"
 python="${PYTHON:-python}"; system="${SYSTEM_PYTHON:-/usr/bin/python3}"
-app=io.github.gsamuele78.iemod-fetch
+# The bundle's own app ID, never this checkout's: a release's may be older
+# (iemod_fetch up to 4.2.0; ADR-0064)
+installed() {
+  flatpak list --user --app --columns=application | grep -E '^io\.github\.gsamuele78\.iemod[-_]fetch$' || true
+}
+app=""
 mkdir -p "$out"
 world="$(mktemp -d -p "$HOME" iemod-world.XXXX)/world"        # not /tmp: the sandbox has its own
 XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR
 pids=()
 cleanup() {
-  flatpak override --user --reset "$app" || true
+  [ -z "$app" ] || flatpak override --user --reset "$app" || true
   fusermount3 -uz "$XDG_RUNTIME_DIR/doc" 2> /dev/null || true
   for pid in "${pids[@]}"; do kill "$pid" 2> /dev/null || true; done
 }
 trap cleanup EXIT
 
 # this bundle, never one left installed by an earlier run
-flatpak uninstall --user --noninteractive -y "$app" > /dev/null 2>&1 || true
+for earlier in $(installed); do flatpak uninstall --user --noninteractive -y "$earlier" > /dev/null; done
 flatpak install --user --noninteractive -y --bundle "$bundle" > /dev/null
+app="$(installed)"
+[ -n "$app" ] || { echo "::error::no iemod-fetch after installing $bundle"; exit 1; }
+echo "APP $app"
 "$python" "$here/world.py" make "$world"
 "$python" "$here/world.py" serve "$world" > /dev/null 2>&1 & pids+=($!)
 # the project where the Flatpak keeps it with no --project, and its cache
