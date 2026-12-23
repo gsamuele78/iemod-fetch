@@ -8,6 +8,15 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **A diagnostic report to attach to a bug report** (ADR-0073): *Save
+  diagnostic report...* on the wizard's install page, or `iemod-fetch
+  --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,
+  versions, each component's outcome and the duration, your home folder, user
+  name and computer name replaced by placeholders. It is looked through again
+  and not written if something is left; nothing is sent. The wizard now keeps
+  each install's output and record in `install-plan/` (bounded).
+
 ### Fixed
 - **The release's SBOM is in SHA256SUMS and attested** like the other files;
   up to and including 4.3.0, `iemod-fetch.sbom.json` was published with

@@ -39,6 +39,7 @@ from .catalogues import CatalogueSet
 from .childenv import spawning as starting_program  # noqa: F401
 from . import casing
 from . import datasync
+from . import diagnostics
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
@@ -1347,7 +1348,45 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                              on_event or (lambda _event: None), language=language,
                              allow_existing=allow_existing, resume_install=resume,
                              expected=expected, by_key=by_key, row_keys=row_keys,
-                             raw_texts=raw, confirmed_closed=confirmed_closed, **timing)
+                             raw_texts=raw, confirmed_closed=confirmed_closed,
+                             record={"versions": diagnostics.versions({
+                                 "weidu": toolchain.version_of(toolchain.WEIDU, weidu),
+                                 "mod_installer": toolchain.version_of(
+                                     toolchain.MOD_INSTALLER, mod_installer)})},
+                             **timing)
+
+
+def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
+                      bg2ee_dir: str | None = None, error: str | None = None) -> dict:
+    """
+    The diagnostic zip of the project's last install at `dest`, names and
+    paths removed (GUI-AUDIT M8 item 53a, ADR-0073): see diagnostics.write.
+    The games are the project's, or `bgee_dir` / `bg2ee_dir`; `error`: what
+    stopped an install, to be said in the report. Nothing is sent anywhere.
+    ConfigError says why nothing was written.
+    """
+    diagnostics.plan_folder(project)          # nothing to report: said first
+    try:
+        games = install_games(project)
+    except ConfigError:                       # no project file: the scripts' folder
+        games = {}
+    mods = project_settings(project).target
+    if bg2ee_dir:
+        games = {"BGEE": bgee_dir, "EET": bg2ee_dir} if bgee_dir else {"BG2EE": bg2ee_dir}
+    elif bgee_dir:
+        games = {"BGEE": bgee_dir}
+    return diagnostics.write(dest, project, games, mods, error=error)
+
+
+def has_diagnostics(project: str) -> bool:
+    """Whether there is an install, planned or run, to report on."""
+    if not project:                     # not the folder this program runs in
+        return False
+    try:
+        diagnostics.plan_folder(project)
+    except ConfigError:
+        return False
+    return True
 
 
 def mods_not_lowercase(mods_dir: str) -> list[str]:

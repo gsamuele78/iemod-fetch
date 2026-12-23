@@ -5993,3 +5993,100 @@ released on 2025-11-08 - not what the program says.
 - A dead link turns that workflow red and nothing else: no release waits for it.
   A host that is only down does the same: the run says 404 and 410 apart.
 - Older releases' links are asked for by hand (`tag`).
+
+---
+
+## ADR-0073 — The diagnostic bundle: what goes in, what is removed, nothing sent
+
+**Status:** accepted (the owner's decision; design approved before the code)
+**Date:** 2026-12-23
+**Carries out:** ADR-0071's first item (ROADMAP 53a)
+
+### Context
+
+Reporting a failure took a shell script from the real-test guide, which copies
+files as they are: the player's home folder and user name are in them. The
+output of mod_installer was shown in the wizard and kept nowhere, and no
+duration was recorded. The command line runs no install (ADR-0022).
+
+### Decision
+
+- **Core, not GUI**: `redact.py` (pure: text in, text out, the identity given)
+  and `diagnostics.py` (collects, writes the zip), through
+  `api.write_diagnostics`. The wizard (*Save diagnostic report...*) and
+  `iemod-fetch --diagnostics OUT.zip --project DIR` only call it.
+- **A record of each run**, in `install-plan/`: `run.json` (start, end, each
+  batch's time, exit code, versions, where this run's part of WSETUP.DEBUG
+  begins) and `output.log`, written line by line so that a crash leaves it.
+  Bounded: 16 MiB each, this run's output and the one before.
+- **A list of what goes in**, never a list of what stays out: the selection,
+  decisions, order, answers, planned logs, results, run record and output;
+  each game's WeiDU.log and this run's part of WSETUP.DEBUG; `report.md` and
+  `manifest.json`. No game or mod file, environment, settings file, download
+  state, JSON report or cache.
+- **Versions are cleaned too** (a kernel may carry the user's name); only a
+  computer or user called like the system ("fedora") keeps it there.
+- **Limits**: a WSETUP.DEBUG keeps its first 64 KiB and last 8 MiB, an output
+  its last 8 MiB, other files 2 MiB; 40 MiB in all. Cuts are at line ends and
+  said in the file and the manifest.
+- **What is removed**: the project, mods, game, program and home folders become
+  placeholders; anyone's `/home`, `Users` or `/run/media` folder `<USER>`; the
+  user, full and computer names, as whole words and whatever their case; URL
+  credentials and queries; GitHub tokens. In the forms logs write them: either
+  slash, doubled, %-encoded, Wine's `Z:`, 8.3 names, UTF-16 and code pages.
+  File names too.
+- **Fail closed**: the result is looked through again by plain comparison, not
+  by the patterns that removed. If anything is left, no zip is written, and the
+  message names the file and the rule, never the value.
+- **Only when asked, and sent nowhere.**
+- A computer or user called like a common word ("fedora", "deck") is removed
+  from the logs all the same.
+
+### Consequences
+
+- A log may lose words that are also the player's name: the price of the above.
+- Not removed, and said in the report: a person's name in a folder that is none
+  of the known ones or in a mod's own text, and very short names (one or two
+  Latin letters) outside paths.
+- Names are recognised in Unicode and as written in these code pages: cp874,
+  cp932, cp936, cp949, cp950, cp1250-1258, and the DOS ones (cp437, 737, 775,
+  850, 852, 855, 857, 862, 866). A name written in another one, split in the
+  middle of a byte pair, or mangled by a second conversion, can remain.
+- A log is read as utf-8 where it is utf-8; only the stretches that are not are
+  read in the computer's code page, else cp1252. A name is looked for as that
+  reading would show it.
+- In scripts written with spaces, a name is kept only where an ASCII letter or
+  digit continues it; one in Chinese, Japanese, Korean or Thai letters is
+  removed wherever it is. A longer word in another script that contains a name
+  loses it too: a short Cyrillic or Greek one ("Лев", "Ян") breaks many words.
+- A name under 3 bytes in utf-8 (one or two Latin letters) is removed from
+  paths only.
+- **Known to remain** (`tests/test_redact_matrix.py`): where a byte pair of the
+  computer's page starts one byte early and swallows the name's end, seen for a
+  Cyrillic name written in cp1251 and read as cp932, and an Arabic one written
+  in cp1256 and read as cp936, both after a typographic quote. Also a first and
+  last name joined by a literal `%00`.
+- Escapes (`%XX`, `\uXXXX`) are read up to three deep; a fourth is not.
+- The typographic quote before a name read as cp932 is of the same kind as the
+  two cases above.
+- Chinese, Japanese or Korean text in UTF-16-LE without its mark is not
+  recognised as UTF-16.
+- Long logs can take more than a minute (about 40 MiB in 30-35 s on a desktop).
+- A file with more than one hard link is left out too.
+- A Windows 8.3 name is recognised as six characters and `~n`; the hashed form
+  Windows uses after several collisions is not.
+- A file that is a link leading out of the project, the plan or the game folder
+  is left out, and the manifest says so.
+- A classic 40-hex GitHub token is removed only where it is called a token,
+  authorization or password: by itself it looks like a commit id.
+- An install run by the emitted scripts has no `run.json` or output: its
+  components come from WeiDU.log alone. Recording there is a follow-up.
+- The project folder now holds up to 32 MiB of output; it holds the player's
+  paths and stays on their computer.
+
+### Validation
+
+`tests/test_diagnostics.py`: with an invented user, computer and home, what the
+guide's script collects holds all three and the zip holds none.
+`tests/test_redact.py`: each form and encoding. `tests/test_real_weidu.py`: the
+same on a WSETUP.DEBUG written by the real WeiDU.

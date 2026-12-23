@@ -500,6 +500,26 @@ steps that are each yours.
    Cancel stopped a component half-way: its files are in the game but not in the
    log, and WeiDU installing it again would keep them as the originals.
 
+### Reporting a problem
+
+*Save diagnostic report...* on the install page (after an install, a failure or
+a Cancel) writes a zip to attach to a bug report: the plan, your choices and
+answers, mod_installer's output, each game's WeiDU.log and this run's part of
+WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
+mod files. From the command line, also for an install run by the scripts
+(without output and duration):
+
+```bash
+iemod-fetch --diagnostics report.zip --project MyProject
+iemod-fetch --diagnostics report.zip --project ./order --bg2ee-dir /path/to/bg2ee
+```
+
+Your home folder, user name, computer name and the install's folders are
+replaced by placeholders, and the zip is not written if any is left. A person's
+name elsewhere (another folder's name, a mod's text) cannot be known: **open the
+zip and check it before you attach it**. Nothing is sent anywhere (ADR-0073).
+`--diagnostics` goes alone, and does not overwrite a file without `--force`.
+
 ### Verifying a release download
 
 ```bash

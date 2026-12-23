@@ -31,7 +31,7 @@ from PySide6.QtCore import QObject, QThread, Qt, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
@@ -80,6 +80,9 @@ class Services:
     load_answers: Callable[[str], dict] = api.load_install_answers
     save_answers: Callable[[str, dict], Any] = api.save_install_answers
     write_answers: Callable[..., dict] = api.write_install_answers
+    # the diagnostic zip (ADR-0073)
+    diagnostics: Callable[..., dict] = api.write_diagnostics
+    has_diagnostics: Callable[[str], bool] = api.has_diagnostics
     timing: dict = field(default_factory=dict)    # start_install's quiet_s, grace_s...
 
 
@@ -127,6 +130,8 @@ class InstallPage(QWidget):
         self.backed_up: dict[str, str] = {}     # game folder -> its newest backup
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
+        self.last_error: str | None = None      # what stopped an install, for the report
+        self._reporting = False
         # the components a Cancel stopped inside: said again when resuming, a
         # net under the uninstall-record check (review of #89)
         self.cancelled_in: str | None = None
@@ -180,11 +185,19 @@ class InstallPage(QWidget):
         # 3. the install
         self.install_button = QPushButton("Install")
         self.cancel_button = QPushButton("Cancel")
+        self.report_button = QPushButton("Save diagnostic report...")
+        self.report_button.setToolTip("A zip to attach to a bug report, your names and "
+                                      "folders replaced; nothing is sent")
+        self.report_button.clicked.connect(self.save_report)
         self.install_button.clicked.connect(self.install)
         self.cancel_button.clicked.connect(self.stop)
         self.summary = _plain("")
         self.needs = _plain("")
         self.resume_state = _plain("")
+        self.report_busy = QProgressBar()      # the report: how long is not known
+        self.report_busy.setRange(0, 0)
+        self.report_busy.setAccessibleName("Writing the diagnostic report")
+        self.report_busy.hide()
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
         self.output.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
@@ -194,8 +207,10 @@ class InstallPage(QWidget):
         buttons.addWidget(self.install_button)
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
+        buttons.addWidget(self.report_button)
         run = QVBoxLayout()
         run.addLayout(buttons)
+        run.addWidget(self.report_busy)
         run.addWidget(self.resume_state)
         run.addWidget(self.needs)
         run.addWidget(self.summary)
@@ -480,6 +495,7 @@ class InstallPage(QWidget):
         self._cancel = threading.Event()
         self.output.clear()
         self.outcome = None
+        self.last_error = None
         self._say("Writing the install order and reading the mods (their questions, "
                   "the room they need)...")
         games = dict(self.games)
@@ -716,6 +732,37 @@ class InstallPage(QWidget):
         if self.running():
             self._say("Stopping...")
 
+    # ------------------------------------------------------------ the report
+    def save_report(self) -> None:
+        """The diagnostic zip (ADR-0073), where the player says."""
+        if self.running():
+            return
+        dest = self.choose_report_path()
+        if not dest:
+            return
+        write, folder, error = self.services.diagnostics, self.project_dir, self.last_error
+        self._reporting = True
+        self.report_busy.show()
+        self._say("Writing the diagnostic report... (long logs can take more than a minute)")
+        self._run(lambda: write(dest, folder, error=error), self._reported)
+
+    def choose_report_path(self) -> str:
+        """Where to write it; "" cancels (a test answers instead)."""
+        dest, _filter = QFileDialog.getSaveFileName(
+            self, "Save diagnostic report",
+            os.path.join(os.path.expanduser("~"), "iemod-fetch-report.zip"),
+            "Zip files (*.zip)")
+        dest = str(dest)
+        return dest if not dest or dest.lower().endswith(".zip") else dest + ".zip"
+
+    def _reported(self, done: dict) -> None:
+        self._append("In the report:\n" + "\n".join(
+            f"  {name} ({_size(size)})" for name, size in done["files"]))
+        for name, why in done["excluded"]:
+            self._append(f"  left out: {name}: {why}")
+        self._say(f"Diagnostic report written: {done['path']}. Check it before you attach "
+                  "it; nothing was sent." + (f" {done['note']}." if done["note"] else ""))
+
     def _installed(self, outcome: Any) -> None:
         if outcome == "cancelled":
             self._say("Cancelled before mod_installer started: nothing was changed.")
@@ -809,9 +856,13 @@ class InstallPage(QWidget):
         self.completeChanged.emit(False)
 
     def _failed(self, message: str) -> None:
+        if not self._reporting:
+            self.last_error = message
         self._say(message)
 
     def _finished(self) -> None:
+        self._reporting = False
+        self.report_busy.hide()
         self._thread = None
         self._install = None
         self._asking = None
@@ -841,6 +892,8 @@ class InstallPage(QWidget):
             "\n".join(missing) if missing else "Install the planned order into the game folders"))
         self.cancel_button.setEnabled(busy)
         self.download_weidu.setEnabled(not busy)
+        self.report_button.setEnabled(not busy and
+                                      self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values()):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else

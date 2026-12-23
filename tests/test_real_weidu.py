@@ -24,6 +24,7 @@ import re
 import shutil
 import struct
 import subprocess
+import zipfile
 
 import pytest
 
@@ -265,3 +266,35 @@ def test_the_generated_installer_runs_with_real_mod_installer_and_weidu(tmp_path
         got = [(_key(t), c) for t, c in log_steps(str(tmp_path / game / "WeiDU.log"))]
         assert got == [(_key(t), c) for t, c in log_steps(str(plan / role))]
     assert os.path.exists(tmp_path / "BG2EE" / "override" / "EET.flag")
+
+
+def test_the_diagnostic_zip_of_real_weidu_logs_names_no_one(tmp_path, monkeypatch):
+    """ADR-0073: WeiDU's own WSETUP.DEBUG, written with paths under an
+    invented user's home; none of them is left in the zip."""
+    from iemod_fetch import diagnostics
+
+    home = tmp_path / "home" / "zaphodx"
+    game, project = home / "games" / "bg2ee", home / "project"
+    make_game(str(game), "BG2EE")
+    stage_mods(str(game))
+    (project / "install-plan").mkdir(parents=True)
+    tp2, component = log_steps(os.path.join(MOCK, "WeiDU.log"))[0]
+    shutil.copy(os.path.join(MOCK, "WeiDU.log"), project / "install-plan")
+    subprocess.run(
+        [WEIDU, "--game", str(game), "--no-exit-pause", "--noautoupdate", "--language", "0",
+         "--skip-at-view", "--log", str(game / "WSETUP.DEBUG"), "--force-install",
+         str(component), tp2],
+        cwd=str(game), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, timeout=60, check=False)
+    assert b"zaphodx" in (game / "WSETUP.DEBUG").read_bytes(), "WeiDU logged no path"
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+    for name in ("USER", "LOGNAME", "USERNAME"):
+        monkeypatch.setenv(name, "zaphodx")
+    out = tmp_path / "report.zip"
+    diagnostics.write(str(out), str(project), {"BG2EE": str(game)})
+    with zipfile.ZipFile(out) as archive:
+        found = {name: archive.read(name) for name in archive.namelist()}
+    assert "games/BG2EE/WSETUP.DEBUG" in found
+    assert not [name for name, data in found.items()
+                if b"zaphodx" in data.lower() or str(home).encode() in data]

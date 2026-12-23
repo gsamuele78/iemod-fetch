@@ -1,0 +1,336 @@
+"""
+The diagnostic zip (GUI-AUDIT M8 item 53a, ADR-0073), after an install played
+by tests/data/fake_mod_installer.py on a computer with an invented user,
+computer name and home folder: none of them is left in it, in any file or
+name; what the player would have attached by hand holds them all.
+"""
+import io
+import json
+import os
+import sys
+import zipfile
+
+import pytest
+
+from iemod_fetch import api, cli, diagnostics, redact
+from iemod_fetch.install_run import Journal
+
+HERE = os.path.dirname(__file__)
+FAKE = os.path.join(HERE, "data", "fake_mod_installer.py")
+USER, HOST = "zaphodx", "trillian-pc"
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A project in the player's home: a game with an older debug log, mods, a
+    plan, and a mod_installer that prints the player's paths."""
+    home = tmp_path / "home" / USER
+    project, game, mods = home / "project", home / "games" / "bg2ee", home / "project" / "Mods"
+    plan = project / "install-plan"
+    for folder in (game, mods / "ub", plan):
+        folder.mkdir(parents=True)
+    for name, value in (("HOME", str(home)), ("USERPROFILE", str(home)), ("USER", USER),
+                        ("LOGNAME", USER), ("USERNAME", USER), ("COMPUTERNAME", HOST),
+                        ("HOSTNAME", HOST)):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(diagnostics.socket, "gethostname", lambda: HOST)
+    monkeypatch.setattr(diagnostics.platform, "node", lambda: HOST)
+    (game / "chitin.key").write_text("")
+    (game / "WSETUP.DEBUG").write_text(f"AN EARLIER RUN in {home}\n" * 50)
+    (project / "iemod-fetch.ini").write_text(
+        f"[iemod-fetch]\nbg2ee_dir = {game}\ntarget = Mods\n"
+        "[iemod-fetch-gui]\ngame = BG2EE\n", encoding="utf-8")
+    (project / "selection.json").write_text(
+        json.dumps({"note": f"by {USER}", "path": str(mods)}), encoding="utf-8")
+    (plan / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // Restorations: v30\n")
+    if os.name == "nt":
+        program = tmp_path / "mod_installer.cmd"
+        program.write_text(f'@"{sys.executable}" "{FAKE}" %*\r\n')
+    else:
+        program = tmp_path / "mod_installer"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+        program.chmod(0o755)
+    monkeypatch.setenv("FAKE_ECHO_ENV", "LEAKY")
+    monkeypatch.setenv("LEAKY", f"reading {home}{os.sep}x of {USER}@{HOST}")
+    return {"home": home, "project": project, "game": game, "mods": mods, "plan": plan,
+            "program": str(program), "out": tmp_path / "report.zip"}
+
+
+def install(world):
+    run = api.start_install(str(world["plan"]), {"BG2EE": str(world["game"])},
+                            str(world["mods"]), world["program"], weidu=world["program"],
+                            ask=lambda _q, _b: None, quiet_s=0.3)
+    outcome = run.run()
+    # what WeiDU adds, as Windows programs may write it too
+    with open(world["game"] / "WSETUP.DEBUG", "ab") as fh:
+        fh.write(f"THIS RUN Z:{world['home']}\\y C:\\Users\\{USER.upper()}\\z\n".encode())
+        fh.write(f"wide {world['home']} on {HOST.upper()}\n".encode("utf-16-le"))
+    return outcome
+
+
+def leaks(data: bytes, home) -> list[str]:
+    text = data.decode("utf-8", "replace").replace("\0", "").casefold()
+    return [word for word in (USER, HOST, str(home).casefold()) if word in text]
+
+
+def entries(path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def test_nothing_that_names_the_player_is_in_the_zip(world):
+    assert install(world).ok
+    # the measurement: what the real-test guide's script collects names the player
+    raw = b"".join(path.read_bytes() for path in
+                   (world["plan"] / "output.log", world["game"] / "WSETUP.DEBUG",
+                    world["project"] / "selection.json", world["plan"] / "run.json"))
+    assert leaks(raw, world["home"]) == [USER, HOST, str(world["home"]).casefold()]
+
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    assert {name: leaks(name.encode() + data, world["home"])
+            for name, data in found.items() if leaks(name.encode() + data, world["home"])} == {}
+    assert {"report.md", "manifest.json", "output.log", "plan/run.json", "plan/results.json",
+            "plan/WeiDU.log", "selection.json", "games/BG2EE/WeiDU.log",
+            "games/BG2EE/WSETUP.DEBUG"} <= set(found)
+    assert done["redactions"] > 0 and done["bytes"] == os.path.getsize(world["out"])
+    debug = found["games/BG2EE/WSETUP.DEBUG"].decode()
+    assert "THIS RUN" in debug and "AN EARLIER RUN" not in debug      # this run's part
+    assert "<HOME>" in found["output.log"].decode() or "<PROJECT>" in debug + str(found)
+
+
+def test_the_report_says_to_check_it_and_what_happened(world):
+    install(world)
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    report = found["report.md"].decode()
+    assert report.index("Check the zip before you attach it") < report.index("## Versions")
+    assert "- state: ended" in report and "- exit code: 0" in report
+    assert "UB" in report.upper() and "1 installed" in report
+    versions = json.loads(found["manifest.json"])["versions"]
+    assert versions["iemod-fetch"] and versions["os"] and versions["packaging"]
+    run = json.loads(found["plan/run.json"])
+    assert run["seconds"] >= 0 and run["batches"][0]["batch"] == ["setup-ub.tp2 #0"]
+
+
+def test_a_leftover_writes_nothing_and_names_the_file_and_rule_not_the_value(
+        world, monkeypatch):
+    install(world)
+    monkeypatch.setattr(redact.Redactor, "text", lambda _self, text: text)
+    with pytest.raises(diagnostics.LeftOver) as stopped:
+        api.write_diagnostics(str(world["out"]), str(world["project"]))
+    said = str(stopped.value)
+    assert "output.log: name:USER" in said and "output.log: path:HOME" in said
+    assert not leaks(said.encode(), world["home"])
+    assert not world["out"].exists() and not list(world["out"].parent.glob("*.zip"))
+
+
+def test_a_computer_named_like_the_system_keeps_the_systems_name(world, monkeypatch):
+    monkeypatch.setattr(diagnostics, "system_name", lambda: "Fedora Linux 44, Linux 6.18")
+    install(world)
+    monkeypatch.setattr(diagnostics.socket, "gethostname", lambda: "fedora")
+    with open(world["plan"] / "output.log", "a") as fh:
+        fh.write("on fedora\n")
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    assert b"on <HOST>" in found["output.log"]
+    assert "Fedora Linux 44" in found["report.md"].decode()
+
+
+def test_an_install_run_by_the_scripts_is_reported_from_weidu_log(world):
+    """No run.json, no output: a --plan-order folder and the games."""
+    folder = world["home"] / "order"
+    folder.mkdir()
+    (folder / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // Restorations: v30\n")
+    (world["game"] / "WeiDU.log").write_text(
+        "~UB/SETUP-UB.TP2~ #0 #0 // Restorations: v30\n")
+    out = io.StringIO()
+    code = cli.main(["--diagnostics", str(world["out"]), "--project", str(folder),
+                     "--bg2ee-dir", str(world["game"])], stream=out)
+    assert code == 0 and "nothing was sent" in out.getvalue()
+    report = entries(world["out"])["report.md"].decode()
+    assert "No record of a run" in report and "WeiDU.log only" in report
+    assert "1 installed" in report
+
+
+def test_with_no_plan_there_is_nothing_to_report(tmp_path, capsys):
+    assert cli.main(["--diagnostics", str(tmp_path / "r.zip"),
+                     "--project", str(tmp_path)]) == 2
+    assert "nothing to report" in capsys.readouterr().err
+    assert not (tmp_path / "r.zip").exists()
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_long_log_keeps_its_start_and_end_at_whole_lines(tmp_path, end):
+    path = tmp_path / "long.log"
+    path.write_bytes("".join(f"line {n:05d} /home/{USER}/x{end}"
+                             for n in range(2000)).encode())
+    text, cut = diagnostics._read(diagnostics.Source("long.log", str(path), head=300,
+                                                     tail=300), lambda text: text)
+    assert cut > 0 and text.startswith("line 00000")
+    assert text.endswith(f"01999 /home/{USER}/x{end}")
+    assert all(line.startswith(("line ", "[... ")) and line.endswith(("/x", "...]"))
+               for line in text.splitlines())
+
+
+def test_the_run_record_stays_bounded(tmp_path):
+    """output.log never grows past its limit, and one earlier run is kept."""
+    for run in range(4):
+        journal = Journal(str(tmp_path), limit=2000)
+        journal.start()
+        for n in range(500):
+            journal.line(f"run {run} line {n}")
+        journal.end("ended", returncode=0)
+    assert sorted(os.listdir(tmp_path)) == ["output.log", "output.previous.log", "run.json"]
+    for name, run in (("output.log", 3), ("output.previous.log", 2)):
+        text = (tmp_path / name).read_text()
+        assert len(text) <= 2100 and f"run {run} line 499" in text
+        assert f"run {run - 1}" not in text
+
+
+def test_a_record_that_cannot_be_written_stops_nothing(tmp_path):
+    journal = Journal(str(tmp_path / "no" / "such"))
+    journal.start()
+    journal.line("x")
+    journal.batch((("a.tp2", 0),))
+    journal.end("ended")
+
+
+# ------------------------------------------- the independent review of #171
+def test_a_turkish_name_in_weidus_code_page_is_not_in_the_zip(world, monkeypatch):
+    monkeypatch.setenv("USER", "Şükrü")
+    monkeypatch.setenv("LOGNAME", "Şükrü")
+    install(world)
+    with open(world["game"] / "WSETUP.DEBUG", "ab") as fh:
+        fh.write(f"Copying {world['home'].parent}/Oyunlar Şükrü/x for Şükrü Yılmaz\n"
+                 .encode("cp1254"))
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    debug = entries(world["out"])["games/BG2EE/WSETUP.DEBUG"].decode()
+    assert not [form for form in ("Şükrü", "Þükrü") if form in debug], debug
+
+
+def test_a_kernel_named_after_the_user_is_cleaned_in_the_versions(world, monkeypatch):
+    monkeypatch.setattr(diagnostics, "system_name",
+                        lambda: f"Fedora Linux 44, Linux 6.12.1-{USER}-custom")
+    install(world)
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    assert not [name for name, data in found.items() if USER.encode() in data.lower()]
+    assert "6.12.1-<USER>-custom" in json.loads(found["manifest.json"])["versions"]["os"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_a_link_leading_elsewhere_is_not_followed(world, tmp_path):
+    install(world)
+    key = tmp_path / "id_rsa"
+    key.write_text("-----BEGIN PRIVATE KEY-----\nsecret\n")
+    for victim in (world["project"] / "decisions.json", world["game"] / "WeiDU.log"):
+        victim.unlink(missing_ok=True)
+        victim.symlink_to(key)
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert not [n for n, data in entries(world["out"]).items() if b"PRIVATE KEY" in data]
+    assert {n for n, why in done["excluded"] if "link" in why} == {
+        "decisions.json", "games/BG2EE/WeiDU.log"}
+
+
+def test_one_very_long_line_keeps_its_end(tmp_path):
+    path = tmp_path / "one.log"
+    path.write_text("x " * 4000 + f"/home/{USER}/end")
+    text, cut = diagnostics._read(diagnostics.Source("one.log", str(path), tail=300),
+                                  redact.Redactor(redact.Identity(users=(USER,))).text)
+    assert text.endswith("/home/<USER>/end") and cut > 7000
+
+
+def test_a_folder_that_takes_no_second_file_gets_the_zip_in_place(world, monkeypatch):
+    install(world)
+
+    def refuse(*_a, **_k):
+        raise PermissionError(1, "not here")
+    monkeypatch.setattr(diagnostics, "replace", refuse)
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert "report.md" in entries(world["out"])
+    assert list(world["out"].parent.glob("*.zip")) == [world["out"]]
+
+
+def test_a_user_called_like_a_file_keeps_the_zips_names(world, monkeypatch):
+    for name in ("USER", "LOGNAME", "USERNAME"):
+        monkeypatch.setenv(name, "plan")
+    install(world)
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert "plan/run.json" in entries(world["out"])
+
+
+def test_the_report_opens_with_the_warning_and_eet_is_bg2ee(world):
+    install(world)
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert entries(world["out"])["report.md"].startswith(b"**Check the zip")
+    assert diagnostics.LABELS["EET"] == diagnostics.LABELS["BG2EE"] == "GAME_BG2EE"
+
+
+@pytest.mark.parametrize("extra, said", [
+    (["--check-only"], "--check-only"), (["-w", "WeiDU.log"], "--weidu-log")])
+def test_diagnostics_goes_alone(world, capsys, extra, said):
+    assert cli.main(["--diagnostics", str(world["out"]), "--project",
+                     str(world["project"]), *extra]) == 2
+    assert said in capsys.readouterr().err and not world["out"].exists()
+
+
+def test_the_zip_is_not_overwritten_without_force(world, capsys):
+    install(world)
+    world["out"].write_text("mine")
+    argv = ["--diagnostics", str(world["out"]), "--project", str(world["project"])]
+    assert cli.main(argv, stream=io.StringIO()) == 2
+    assert "--force" in capsys.readouterr().err and world["out"].read_text() == "mine"
+    assert cli.main([*argv, "--force"], stream=io.StringIO()) == 0
+
+
+def test_project_without_diagnostics_is_refused(capsys):
+    assert cli.main(["--project", "x"]) == 2
+    assert "--diagnostics" in capsys.readouterr().err
+
+
+def test_a_run_that_never_starts_keeps_the_previous_output(tmp_path):
+    (tmp_path / "output.log").write_text("last run")
+    (tmp_path / "output.previous.log").write_text("the one before")
+    Journal(str(tmp_path)).not_started()
+    assert (tmp_path / "output.log").read_text() == "last run"
+    assert (tmp_path / "output.previous.log").read_text() == "the one before"
+    assert json.loads((tmp_path / "run.json").read_text())["state"] == "not started"
+
+
+# ------------------------------------------- the second review of #171
+def test_the_computers_code_page_reaches_the_redaction(world, monkeypatch):
+    for name in ("USER", "LOGNAME", "USERNAME"):
+        monkeypatch.setenv(name, "Борис")
+    monkeypatch.setattr(diagnostics.locale, "getencoding", lambda: "cp1251")
+    install(world)
+    with open(world["game"] / "WSETUP.DEBUG", "ab") as fh:
+        fh.write("made by Борис\n".encode("cp866"))          # the console's page
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    debug = entries(world["out"])["games/BG2EE/WSETUP.DEBUG"].decode()
+    assert "made by <USER>" in debug, debug
+
+
+def test_a_version_left_uncleaned_is_caught(world, monkeypatch):
+    monkeypatch.setattr(diagnostics, "system_name", lambda: f"Linux 6.12-{USER}")
+    install(world)
+    monkeypatch.setattr(redact.Redactor, "text", lambda _self, text: text)
+    with pytest.raises(diagnostics.LeftOver, match="the versions: name:USER"):
+        api.write_diagnostics(str(world["out"]), str(world["project"]))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="os.link needs NTFS rights there")
+def test_a_hard_link_to_a_file_elsewhere_is_left_out(world, tmp_path):
+    install(world)
+    key = tmp_path / "id_rsa"
+    key.write_text("-----BEGIN PRIVATE KEY-----\n")
+    victim = world["project"] / "decisions.json"
+    os.link(key, victim)
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert not [n for n, data in entries(world["out"]).items() if b"PRIVATE KEY" in data]
+    assert [n for n, why in done["excluded"] if "link" in why] == ["decisions.json"]
+
+
+def test_no_project_has_nothing_to_report(world, monkeypatch):
+    monkeypatch.chdir(world["project"])          # a plan in the current folder
+    assert api.has_diagnostics(str(world["project"])) and not api.has_diagnostics("")
