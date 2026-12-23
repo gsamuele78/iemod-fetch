@@ -986,8 +986,8 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
     log installs it in), and the answers the log records (`// @wlb-inputs:`).
 
     Returns {"components": [{"log", "tp2", "number", "language", "questions":
-    [{"key", "text", "raw", "known", "conditional", "repeats", "via", "file",
-    "line"}], "recorded": [answers], "status", "unread": [...]}],
+    [{"key", "text", "raw", "context", "known", "conditional", "repeats", "via",
+    "file", "line", "beforehand", "by_question", "ambiguous"}], "recorded": [answers], "status", "unread": [...]}],
     "unattended": bool, "counts": {status: n}}. A status is:
       "unknown"     the mod is not in the mods folder, a question's text is set
                     elsewhere, or reading the component could not follow a path
@@ -1035,8 +1035,10 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             components.append({
                 "log": name, "tp2": tp2, "number": number, "language": lang,
                 "questions": [{"key": q.key, "text": q.text, "raw": q.raw, "known": q.keyed,
+                               "context": q.context,
                                "conditional": q.conditional, "repeats": q.repeats,
                                "via": q.via, "file": q.file, "line": q.line,
+                               "ambiguous": q.key in _ambiguous(asked),
                                "beforehand": i < ahead} for i, q in enumerate(asked)],
                 "recorded": recorded, "status": _status(read, asked, recorded),
                 "unread": unread})
@@ -1070,6 +1072,16 @@ def _coverage(components: list[dict]) -> dict:
                                                    for c in components)}
 
 
+def _ambiguous(asked: Sequence[readln.Prompt]) -> set[str]:
+    """The keys under which one component asks different things: the same line
+    after different lead-ins (item 64). One stored answer cannot serve both,
+    so none is taken or offered for them."""
+    said: dict[str, set[str]] = {}
+    for q in asked:
+        said.setdefault(q.key, set()).add(q.context)        # "" is a lead-in too
+    return {key for key, contexts in said.items() if len(contexts) > 1}
+
+
 def _beforehand(asked: Sequence[readln.Prompt]) -> int:
     """
     How many of a component's questions, from the first, can be answered
@@ -1083,8 +1095,9 @@ def _beforehand(asked: Sequence[readln.Prompt]) -> int:
     one). A component with an unknown question has none (install_questions).
     """
     count, seen = 0, set()
+    ambiguous = _ambiguous(asked)
     for q in asked:
-        if q.conditional or not q.keyed or q.key in seen:
+        if q.conditional or not q.keyed or q.key in seen or q.key in ambiguous:
             break
         seen.add(q.key)
         count += 1
@@ -1159,7 +1172,7 @@ def _by_question(components: list[dict]) -> None:
             for q in c["questions"]:
                 text = " ".join(q["text"].split()) if q["known"] else ""
                 q["by_question"] = bool(
-                    text and prompts.recognisable(text)
+                    text and not q.get("ambiguous") and prompts.recognisable(text)
                     and mi_parser.asked(q.get("raw") or q["text"])
                     and seen.get(text, set()) == {c["number"]})
 
@@ -1314,7 +1327,8 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
         raw.update({(key, q["key"]): q.get("raw") or q["text"]
                     for q in component["questions"] if q["known"] and q["text"]})
         given = (answers or {}).get(answer_key(component), {})
-        by_key[key] = {k: v for k, v in given.items() if v is not None}
+        unclear = {q["key"] for q in component["questions"] if q.get("ambiguous")}
+        by_key[key] = {k: v for k, v in given.items() if v is not None and k not in unclear}
         # the recorded answers are this program's row (write_install_answers):
         # each one's question is known; any other row is handed out in order
         row = []

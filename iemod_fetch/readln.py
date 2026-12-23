@@ -76,6 +76,10 @@ class Prompt:
     variable: str = ""         # the variable the answer goes to
     component: int | None = None   # the component that reaches it
     raw: str = ""              # the text as WeiDU prints it: its lines and spaces (ADR-0057)
+    # in a loop: what was printed before it, which the loop's own line may not
+    # say again (`Please select 1 or 2`; GUI-AUDIT M8 item 64). Shown, never
+    # matched or part of the key; "" when none
+    context: str = ""
 
     @property
     def keyed(self) -> bool:
@@ -278,6 +282,8 @@ class _Reader:
         stack: list[tuple[bool, bool, bool, str]] = [(cond, loop, False, "")]
         pending: str | None = None
         previous = ""
+        recent: list[_Token] = []     # PRINTs since the last READLN or block end
+        before: list[tuple[int, str]] = []   # by open loop: (depth, what led to it)
         k = start
         while k < stop:
             tok = toks[k]
@@ -297,6 +303,9 @@ class _Reader:
                 pending = "loop"
             elif word == "BEGIN":
                 stack.append((c or pending == "cond", lp or pending == "loop", dead, ""))
+                if pending == "loop" and recent:
+                    said = "\n".join(filter(None, (self.text_of(t)[1].strip() for t in recent)))
+                    before.append((len(stack), said))
                 pending = None
             elif word in ("ACTION_TRY", "PATCH_TRY"):
                 stack.append((c, lp, dead, "try"))      # the body, until WITH
@@ -308,17 +317,24 @@ class _Reader:
             elif word == "END":
                 if len(stack) > 1:
                     stack.pop()
+                recent = []
+                before = [b for b in before if b[0] <= len(stack)]
             elif word in _FAIL:
                 stack[-1] = (c, lp, True, kind)         # what follows is never run
             elif word in _PRINT and k + 1 < stop:
                 last_print = toks[k + 1]
+                recent.append(last_print)
             elif word in _READLN and k + 1 < stop:
                 if not dead:
                     ref, text = self.text_of(last_print)
+                    said = before[-1][1] if before else ""
+                    if before:          # it led to the loop's first question only
+                        before[-1] = (before[-1][0], "")
                     out.append(Prompt(ref, " ".join(text.split()), src.path,
                                       _line(src.text, tok.at), via, c, lp, toks[k + 1].value,
-                                      raw=text))
+                                      raw=text, context="" if said == text.strip() else said))
                 last_print = None
+                recent = []
             elif word in _LAUNCH and k + 1 < stop:
                 name = toks[k + 1].value.upper()
                 if word in _END_OPENERS:
