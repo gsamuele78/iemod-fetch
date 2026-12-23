@@ -28,7 +28,7 @@ PATHS = ("packaging/*", ".github/workflows/packages.yml",
          "pyproject.toml", "requirements/*", ".python-version",
          "iemod_fetch_gui/*",                                   # drive.py reads its words
          "iemod_fetch/install_run.py", "iemod_fetch/net.py",
-         "tests/packages/*", "tools/packages_gate.py",
+         "tests/packages/*", "tools/packages_gate.py", "tools/packages_release.py",
          "tests/test_real_weidu.py", "tests/data/eetmock/*")    # world.py's mods
 REQUIRED = ("AppImage libraries against the excludelist", "AppImage on debian:trixie",
             "Windows installer")

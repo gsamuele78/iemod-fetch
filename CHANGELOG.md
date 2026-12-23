@@ -23,6 +23,9 @@ Python API, which is internal.
   command line's `iemod-fetch.exe` carry a version resource: product name
   `iemod-fetch` and the version, shown in the file's properties. Every build
   reads it back from the unzipped bundle and stops if it is missing or wrong.
+- **The published packages are tested by themselves** (ADR-0066): after each
+  release, and every week for the newest one, CI uses the published AppImage,
+  Windows installer and Flatpak as a player does. A failure opens an issue.
 - **The packages are tested by using them** (ADR-0066): CI drives the AppImage
   on six Linux systems, the Windows installer and the Flatpak through a mock
   EET install with the real WeiDU, from the first page to the closed window. It

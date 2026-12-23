@@ -7,11 +7,16 @@
 #
 # Its own workflow, not release.yml's: it measures systems whose images change
 # under it, and Flathub. Which of its jobs a release should wait for is said in
-# ADR-0066. By hand on a release's tag it takes that release's files; on a pull
-# request it builds them, as release.yml does.
+# ADR-0066. On a release's tag it takes that release's files: release.yml starts
+# it once it has published, and every week it takes the newest release's, for a
+# distribution that changed under it. On a pull request it builds them, as
+# release.yml does.
 name: Packages on a player's system
 
 on:
+  # weekly: GitHub starts these hours late here, but starts them (ADR-0066)
+  schedule:
+    - cron: "47 4 * * 4"
   pull_request:            # no `paths:` - the job "changes" decides (tools/packages_gate.py)
   workflow_dispatch:
     inputs:
@@ -19,6 +24,10 @@ on:
         description: "Release tag whose files to test (empty: build them from this branch)"
         required: false
         default: ""
+      report:
+        description: "Open an issue if it fails (release.yml asks for it)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +37,9 @@ defaults:
     shell: bash            # -o pipefail: a check's exit is not lost to tee
 
 concurrency:
-  group: packages-${{ inputs.tag || github.ref }}
+  # the weekly run has a group of its own: a release's neither stops it nor is
+  # stopped by it
+  group: packages-${{ github.event_name == 'schedule' && 'weekly' || inputs.tag || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,6 +49,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.which.outputs.run }}
+      tag: ${{ steps.files.outputs.tag }}       # empty: built from this commit
+      ref: ${{ steps.files.outputs.ref }}       # whose bench
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 2 }
@@ -49,6 +62,12 @@ jobs:
           else
             echo "run=true" | tee -a "$GITHUB_OUTPUT"
           fi
+      - id: files
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/packages_release.py "$EVENT" "$TAG" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   linux-build:
     name: The Linux packages
@@ -58,12 +77,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ needs.changes.outputs.ref }}" }
       - name: The release's files
-        if: inputs.tag != ''
+        if: needs.changes.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.changes.outputs.tag }}
         run: |
           gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*' -p SHA256SUMS
           cd gui-dist        # each file by its own line there: one not listed fails
@@ -71,11 +90,11 @@ jobs:
           sha256sum -c ../sums
           rm SHA256SUMS
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        if: inputs.tag == ''
+        if: needs.changes.outputs.tag == ''
         with: { python-version-file: .python-version }
       # release.yml's own list: what this job lacks, the release's bundle lacks
       - name: Qt's system libraries, and musl
-        if: inputs.tag == ''
+        if: needs.changes.outputs.tag == ''
         run: |
           packages=$(python - <<'PY'
           import re
@@ -89,7 +108,7 @@ jobs:
           # shellcheck disable=SC2086
           sudo apt-get install -y -q $packages musl-tools
       - name: Build them as release.yml does
-        if: inputs.tag == ''
+        if: needs.changes.outputs.tag == ''
         run: |
           pip install --require-hashes -r requirements/runtime.txt
           pip install ".[gui]" "pyinstaller==6.22.3"
@@ -104,12 +123,12 @@ jobs:
 
   libraries:
     name: AppImage libraries against the excludelist
-    needs: [linux-build]
+    needs: [changes, linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ needs.changes.outputs.ref }}" }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: packages-linux, path: gui-dist }
       - name: Every library it lacks is one every desktop has
@@ -120,7 +139,7 @@ jobs:
 
   appimage:
     name: AppImage on ${{ matrix.image }}
-    needs: [linux-build]
+    needs: [changes, linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -130,7 +149,7 @@ jobs:
                 "archlinux:latest", "opensuse/tumbleweed:latest"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ needs.changes.outputs.ref }}" }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -171,17 +190,17 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 50
     env:
-      IEMOD_RELEASE_TAG: ${{ inputs.tag }}       # the version the files must say
+      IEMOD_RELEASE_TAG: ${{ needs.changes.outputs.tag }}       # the version the files must say
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ needs.changes.outputs.ref }}" }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
       - name: The release's files
-        if: inputs.tag != ''
+        if: needs.changes.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.changes.outputs.tag }}
         run: |
           gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*' -p SHA256SUMS
           cd gui-dist        # each file by its own line there: one not listed fails
@@ -190,7 +209,7 @@ jobs:
           rm SHA256SUMS
       - run: pip install --require-hashes -r requirements/runtime.txt
       - name: Build it as release.yml does
-        if: inputs.tag == ''
+        if: needs.changes.outputs.tag == ''
         run: |
           pip install ".[gui]" "pyinstaller==6.22.3"
           python packaging/mod_installer.py --out mod_installer-build
@@ -231,12 +250,12 @@ jobs:
 
   flatpak:
     name: Flatpak, its folders given each way
-    needs: [linux-build]
+    needs: [changes, linux-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: "${{ needs.changes.outputs.ref }}" }
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with: { python-version-file: .python-version }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -333,3 +352,27 @@ jobs:
             sleep 10
           done
           python3 tools/packages_gate.py verdict jobs.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Nobody is looking at a run a schedule or release.yml started. Apart from the
+  # rest, and the only one that may write issues (tools/packages_issue.py).
+  report:
+    name: An issue when a release's packages fail
+    needs: [changes, linux-build, libraries, appimage, windows, flatpak, gate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.report) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read            # this run's jobs, by name
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.changes.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          gh api "$JOBS" > jobs.json
+          python3 tools/packages_issue.py jobs.json "$TAG" "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

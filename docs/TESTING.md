@@ -509,9 +509,12 @@ backup of each game still there. `.github/workflows/packages.yml` runs it:
 | Flatpak | its sandbox, with a session bus and the portals | the game folders given four ways; what *Browse* opens; flatpak-builder-lint, said |
 
 It runs on pull requests that touch packaging or the bench (`Packages gate` says
-which of its jobs must end well, and ends at once on the others), and by hand on a
-release's tag (`gh api repos/OWNER/REPO/actions/workflows/packages.yml/dispatches
--f ref=main -f 'inputs[tag]=v4.2.0'`), which tests the published files, once they match its SHA256SUMS. Locally:
+which of its jobs must end well, and ends at once on the others); on each release
+once it is out, started by release.yml; every week on the newest release; and by hand
+on a release's tag (`gh api repos/OWNER/REPO/actions/workflows/packages.yml/dispatches
+-f ref=main -f 'inputs[tag]=v4.2.0'`), which tests the published files, once they match its SHA256SUMS, with the bench of
+that tag (`main`'s for 4.2.0, which has none). After a release and in the weekly run a
+failure opens an issue. Locally:
 
 ```bash
 python tests/packages/world.py make DIR && python tests/packages/world.py verify DIR

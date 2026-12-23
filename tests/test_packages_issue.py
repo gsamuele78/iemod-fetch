@@ -1,0 +1,77 @@
+"""The issue a failed test of the published packages opens (ADR-0066, amendment)."""
+import json
+import pathlib
+import re
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import packages_gate as gate  # noqa: E402
+import packages_issue as report  # noqa: E402
+
+RUN = "https://github.com/o/r/actions/runs/1"
+TITLE = "The published packages of v9 fail on a player's system"
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """The repository's open issues, and what was written."""
+    state = {"issues": [], "written": []}
+
+    def api(*args):
+        if args[:2] == ("--method", "GET"):
+            assert f"creator={report.BOT}" in args and "state=open" in args
+            return state["issues"]
+        state["written"].append(args)
+        return {"number": 7}
+    monkeypatch.setattr(report, "api", api)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    return state
+
+
+def ended(tmp_path, **changed):
+    names = dict.fromkeys((*gate.REQUIRED, "AppImage on fedora:latest"), "success")
+    names.update({"An issue when a release's packages fail": None, **changed})
+    path = tmp_path / "jobs.json"
+    path.write_text(json.dumps({"jobs": [{"name": name, "conclusion": how}
+                                         for name, how in names.items()]}))
+    return str(path)
+
+
+def test_nothing_is_said_when_all_is_well(github, tmp_path, capsys):
+    path = ended(tmp_path, **{"AppImage on ubuntu:latest": "skipped"})
+    assert report.main([path, "v9", RUN]) == 0
+    assert not github["written"] and "no issue" in capsys.readouterr().out
+
+
+def test_an_informational_job_opens_one_too(github, tmp_path):
+    path = ended(tmp_path, **{"AppImage on fedora:latest": "failure", gate.GATE: "failure",
+                              "Windows installer": "cancelled"})
+    assert report.main([path, "v9", RUN]) == 0
+    (where, _, title, _, body), = github["written"]
+    assert where == "repos/o/r/issues" and title == f"title={TITLE}"
+    assert RUN in body and "- AppImage on fedora:latest: **failure**\n" in body
+    assert "- Windows installer: **cancelled** (required)\n" in body and gate.GATE not in body
+
+
+def test_the_next_failure_is_a_comment_on_it(github, tmp_path, capsys):
+    github["issues"] = [{"number": 3, "title": "another"},
+                        {"number": 4, "title": TITLE, "pull_request": {}},
+                        {"number": 5, "title": TITLE}]
+    report.main([ended(tmp_path, **{"Windows installer": "failure"}), "v9", RUN])
+    (where, *_), = github["written"]
+    assert where == "repos/o/r/issues/5/comments"
+    assert "commented on #5" in capsys.readouterr().out
+
+
+def test_only_that_job_may_write_issues():
+    text = (ROOT / ".github" / "workflows" / "packages.yml").read_text(encoding="utf-8")
+    assert len(re.findall(r"(?m)^\s+issues: write$", text)) == 1
+    job = text.split("\n  report:\n", 1)[1]
+    assert "issues: write" in job
+    assert "if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.report) }}" in job
+    # it waits for every other job: one left out would be read before it ends
+    names = set(re.findall(r"(?m)^  ([a-z-]+):$", text.split("\njobs:\n", 1)[1])) - {"report"}
+    assert set(re.search(r"needs: \[(.+)\]", job).group(1).split(", ")) == names

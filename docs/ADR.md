@@ -5643,6 +5643,42 @@ required: there is a single maintainer, and GitHub does not let the author
 approve their own pull request. On 2026-12-23 `main` has no branch protection
 and no ruleset; setting it is the owner's.
 
+**Amendment (2026-12-23) - the published files are tested without being asked.**
+The owner's request, after the run started by hand on 4.2.0's tag
+([51354766906](https://github.com/gsamuele78/iemod-fetch/actions/runs/51354766906):
+every job green, 8 minutes, the five files checked against SHA256SUMS).
+
+*Decision.*
+- **After each release** `release.yml` starts `packages.yml` on the tag, with
+  `gh workflow run`, as it does for the macOS bundle and the distributions
+  (ADR-0040, ADR-0056): GitHub starts no workflow for an event its own token
+  made, `workflow_dispatch` excepted. Calling it as a reusable workflow was
+  weighed: its jobs would be the release's own, and a job that calls one cannot
+  `continue-on-error`, so an informational distribution that is down would turn
+  red a release that is already out, and the next release would wait for it.
+- **Every week** it tests the newest release, for a distribution that changed
+  under it. A schedule is late here, and a frequent one starts far less than asked
+  (ADR-0067), but the two weekly ones of this repository started every week,
+  9 of 9 and 11 of 11, some hours late: once a week is enough.
+- **A release is tested with its own bench**, the one at its tag: the driver
+  reads the window's words, and a button renamed on `main` since would look like
+  a package that broke. 4.2.0 is from before the bench: `main`'s tests it.
+- The weekly run has a concurrency group of its own, so it and a release's do
+  not stop each other.
+- **A failure opens an issue** (`tools/packages_issue.py`), one for each
+  release, then comments on it: nobody is looking at a run that starts by
+  itself. Informational jobs count too. The job is apart, the only one with
+  `issues: write`, and only for these two starts.
+
+*Consequences.*
+- A red run takes nothing back: the release stays, and what to do is decided
+  from the issue.
+- A mirror, Docker Hub or Flathub down opens an issue as well; its text says to
+  read the cause first.
+- A mistake in the bench is mended for the releases after it, not for one
+  already out.
+- Started by hand with no tag it still builds from the branch.
+
 ---
 
 ## ADR-0067 — The macOS tests on main: no commit cancels another, and the newest has what got no runner run again
