@@ -5526,13 +5526,24 @@ Ways weighed:
 6. **A fault of the product is not hidden by the bench.** Where one stops
    everything behind it, the workaround is an environment variable named in
    the workflow with the reason, removed when the fault is fixed.
-7. **A workflow of its own** (`packages.yml`), on pull requests that touch
-   packaging or the bench and by hand on a release's tag. It needs Docker Hub,
-   five distributions' mirrors and Flathub: one of them down must not hold a
-   release back.
-   - **Proposed as gates of a release, the owner's to accept:** the libraries
-     check, the AppImage on Debian trixie, the Windows installer.
-   - **Informational:** the other distributions, the Flatpak, winget.
+7. **A workflow of its own** (`packages.yml`), and by hand on a release's tag.
+   It needs Docker Hub, five distributions' mirrors and Flathub: one of them
+   down must not hold a release back, so it is not in `release.yml`.
+8. **One check to require: `Packages gate`** (`tools/packages_gate.py`). It
+   wants three jobs to have ended well: the libraries check, the AppImage on
+   Debian trixie, the Windows installer. They found the worst faults, and need
+   the least of what is not ours. The other distributions and the Flatpak are
+   informational, and so is winget's step in the Windows job: it depends on
+   SmartScreen, the Store's source and the runner's winget.
+   - The workflow starts on every pull request and its first job decides
+     whether the packages are touched. With a `paths:` filter it would not
+     start, and a required check that never starts is waited for, for ever.
+   - Not the three jobs by name: a matrix that is skipped is listed under its
+     name as written, `AppImage on ${{ matrix.image }}`, so "AppImage on
+     debian:trixie" would be waited for too.
+   - Requiring it is a setting of the repository, the owner's to make. Whether a
+     release should wait for it is to be weighed again after some weeks: two
+     complete runs, both green, say little of how often it fails for others.
 
 ### What it found
 

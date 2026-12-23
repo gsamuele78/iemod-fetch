@@ -12,9 +12,7 @@
 name: Packages on a player's system
 
 on:
-  pull_request:
-    paths: [".github/workflows/packages.yml", "packaging/**", "tests/packages/**",
-            "iemod_fetch/install_run.py", "iemod_fetch/net.py"]
+  pull_request:            # no `paths:` - the job "changes" decides (tools/packages_gate.py)
   workflow_dispatch:
     inputs:
       tag:
@@ -34,8 +32,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Whether the packages are touched
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.which.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: which
+        env: { EVENT: "${{ github.event_name }}" }
+        run: |
+          if [ "$EVENT" = pull_request ]; then    # HEAD is its merge into the base, HEAD^1
+            git diff --name-only HEAD^1 HEAD | python3 tools/packages_gate.py touched | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "run=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
   linux-build:
     name: The Linux packages
+    needs: [changes]
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -143,6 +161,8 @@ jobs:
 
   windows:
     name: Windows installer
+    needs: [changes]
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 50
     steps:
@@ -171,9 +191,21 @@ jobs:
       - name: By a user who is no administrator
         if: ${{ !cancelled() }}
         run: python tests/packages/windows.py standard gui-dist/*-setup.exe out
+      # Informational: it hangs on SmartScreen, the Store's source and the
+      # runner's own winget, none of them ours
       - name: By winget, from local manifests
+        id: winget
         if: ${{ !cancelled() }}
+        continue-on-error: true
         run: python tests/packages/windows.py winget gui-dist/*-setup.exe out
+      - name: What winget's part came to
+        if: ${{ !cancelled() }}
+        env: { OUTCOME: "${{ steps.winget.outcome }}" }
+        run: |
+          echo "winget, from local manifests (informational): **$OUTCOME**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" != success ]; then
+            echo "::warning title=winget::validate, install or uninstall ended in: $OUTCOME. It does not fail this job"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -257,3 +289,35 @@ jobs:
           name: flatpak
           path: out/
           retention-days: 14
+
+  # The one check to mark as required: it ends on every pull request, at once
+  # when the packages are not touched
+  gate:
+    name: Packages gate
+    needs: [changes, libraries, appimage, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read            # this run's jobs, by name
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The required jobs ended well, or nothing asked for them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGES: ${{ needs.changes.result }}
+          RUN: ${{ needs.changes.outputs.run }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          if [ "$CHANGES" != success ]; then echo "::error::what this change touches is not known"; exit 1; fi
+          if [ "$RUN" != true ]; then
+            echo "The packages are not touched: not tried" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          for round in 1 2 3; do
+            if gh api "$JOBS" > jobs.json; then break; fi
+            if [ "$round" = 3 ]; then echo "::error::GitHub does not list this run's jobs"; exit 1; fi
+            sleep 10
+          done
+          python3 tools/packages_gate.py verdict jobs.json | tee -a "$GITHUB_STEP_SUMMARY"
