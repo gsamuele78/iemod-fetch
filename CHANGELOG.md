@@ -36,6 +36,9 @@ Python API, which is internal.
   fewer. Still informational.
 
 ### Changed
+- **CI's actions**, each pinned to its release's commit: actions/setup-python
+  7.0.0 → 7.1.0, softprops/action-gh-release 3.0.3 → 3.0.4 and
+  github/codeql-action 4.39.0 → 4.39.4. No change in what they do here.
 - **Runtime libraries**: filelock 4.3.0 → 4.7.0 and publicsuffixlist
   1.1.2.20261023 → 1.1.2.20261223 (the current Public Suffix List).
 - **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
