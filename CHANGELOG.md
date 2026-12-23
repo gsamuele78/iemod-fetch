@@ -55,6 +55,12 @@ mod.
     `accept` or a `choose` saved on one shows as stale once, and an ignored
     row in the install order shows as broken again. Accept, choose or ignore
     it again; nothing else you saved changes.
+- **CI's actions**, each pinned to its release's commit: actions/setup-python
+  7.0.0 → 7.1.0, softprops/action-gh-release 3.0.3 → 3.1.0 and
+  github/codeql-action 4.39.0 → 4.39.7. codeql-action 4.39.7 fixes
+  GHSA-r4rr-x8p7-qv2x, a token exposed to later steps of the job;
+  action-gh-release 3.1.0 checks each file's SHA-256 before it publishes and,
+  on an upload that does not match, leaves a draft instead of a release.
 - **Runtime libraries**: filelock 4.3.0 → 4.7.0 and publicsuffixlist
   1.1.2.20261023 → 1.1.2.20261223 (the current Public Suffix List).
 - **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
