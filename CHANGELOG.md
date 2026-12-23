@@ -13,8 +13,17 @@ Python API, which is internal.
   two components had one finding id, the remedy read "install X before X", and
   only one broken order per mod was reported. The remedy now names the
   components, each broken order is its own finding, and the two directions
-  have two ids. Ids of these findings from 4.2.0 change: an `accept` saved on
-  one is listed as stale once. Ids of all other findings are unchanged.
+  have two ids.
+  **After the update, redo what you saved on these findings.** Their ids from
+  4.2.0 change, and so do the option ids, which contain them: an `accept` or a
+  `choose` saved on one is listed as stale once. An ignored row in the install
+  order (`ignored_order` in decisions.json) holds the violation's text, which
+  changes too: the row shows as broken again - ignore it again. Other
+  findings, ids and ignores are unchanged.
+- **Windows: a mod_installer that ends at once is read, not lost.** When it
+  stopped before the wizard had put it in its job, the page said
+  "mod_installer could not be put in a job" instead of what mod_installer said.
+  Since 4.0.0.
 
 ## [4.2.0] - 2026-12-23
 

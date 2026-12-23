@@ -462,6 +462,8 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
 
         remedy, order_fixable = _remedy(rule.kind, scope, left, right, direction)
         fixed = None
+        # by pair of mods, on purpose: not "fixed" while any order rule
+        # between them (or within one) stays broken
         if rule.kind == ORDER and plan is not None:
             fixed = (ORDER, tuple(sorted(violation.mods))) not in unresolved_by_plan
 

@@ -644,6 +644,11 @@ no known section and no `tp2`; a `severity` that is not a text; an order rule's
 workflow is unchanged.
 
 **Consequences.**
+* The ids of 4.2.0's findings within one mod change, and with them their option
+  ids; the violation's text changes too, and `ignored_order` holds it. A saved
+  `accept`, `choose` or ignored row on one is made again, once. No match on the
+  old text: "X should be installed before X" would ignore every broken order of
+  the mod.
 * 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,
   654 of them optional), 0 unparsed. On the operator's WeiDU.log in
   `tests/data` findings go from 19 to 28: 6 missing dependencies and 3 order
