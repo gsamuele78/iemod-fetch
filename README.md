@@ -35,14 +35,18 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.2.0** - the wizard installs the way each system
+**Current release: 4.3.0** - the AppImage, the Windows installer and the
+Flatpak are tested by using them, before and after each release, on a mock
+EET install with the real WeiDU (ADR-0066); the Flatpak's app ID is now
+`io.github.gsamuele78.iemod-fetch` (if you installed 4.2.0's, "On Linux, a
+Flatpak" below says how to move its data), and
+install-order findings within one mod are reported one by one. 4.2.0 made
+the wizard install the way each system
 expects: on Linux as one AppImage (ADR-0060) or, experimental, a Flatpak
 (ADR-0064); on Windows as a per-user installer, with winget manifests ready
 for each release (ADR-0061, ADR-0062). Qt's X11 libraries now travel inside
 the Linux bundles, a mod's details show its release notes and krion64's
-notes (ADR-0059), and text that is not ours always shows as text. The
-AppImage, the installer and the Flatpak are verified by CI only; the test on
-a real machine is pending. 4.1.0
+notes (ADR-0059), and text that is not ours always shows as text. 4.1.0
 taught the install what it will meet before it starts: the questions the
 mods will ask, answered in one window (ADR-0049); the game closed
 (ADR-0051); room on the drives and WeiDU's version (ADR-0055); what each

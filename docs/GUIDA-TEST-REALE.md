@@ -1,6 +1,6 @@
 # Guida al test reale (Linux, giochi GOG o Steam)
 
-Questa guida serve a provare iemod-fetch 4.2.0 su una macchina vera, con i
+Questa guida serve a provare iemod-fetch 4.3.0 su una macchina vera, con i
 giochi veri, su **Debian trixie**, **Ubuntu 24.04 LTS e successive**,
 **Bazzite** e **CachyOS**. È scritta per chi ha i giochi da **GOG** o da
 **Steam**. Alla fine dice cosa raccogliere e come spedirlo.
@@ -135,7 +135,7 @@ librerie che il bundle porta già contano come presenti). Un desktop
 installato ne ha già la maggior parte, e `apt`/`dnf`/`pacman` salteranno
 quelli presenti.
 
-- **Con la 4.2.0, AppImage o zip** (ADR-0060): le librerie
+- **Dalla 4.2.0, AppImage o zip** (ADR-0060): le librerie
   xcb sono già dentro; servono solo il driver grafico e gli strumenti per gli
   archivi (la prima e l'ultima riga dei comandi qui sotto).
 - **Con lo zip 4.1.0**: servono anche le librerie xcb (la riga in mezzo) per
@@ -226,7 +226,7 @@ completezza di `ldd` è la misura di riferimento.
 
 ---
 
-## 5. Scaricare e verificare iemod-fetch 4.2.0
+## 5. Scaricare e verificare iemod-fetch 4.3.0
 
 **Dalla 4.2.0 la via principale su Linux è l'AppImage**
 (ADR-0060): un solo file, niente da estrarre, e le librerie di Qt sono già
@@ -256,14 +256,14 @@ chmod +x iemod-fetch-gui-linux-x86_64.AppImage
   `--appimage-extract-and-run`.
 
 **Con lo zip** (resta disponibile, ed è l'unica via per la 4.1.0): dalla pagina della release
-<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.2.0> scarica
+<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.3.0> scarica
 `iemod-fetch-gui-linux-x86_64.zip` e `SHA256SUMS`.
 
 ```bash
 cd ~/iemod-test
 sha256sum --check --ignore-missing SHA256SUMS      # deve dire OK
 unzip iemod-fetch-gui-linux-x86_64.zip -d gui
-./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.2.0
+./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.3.0
 ./gui/iemod-fetch-gui/iemod-fetch-gui --check      # apre la finestra e la chiude
 ```
 
@@ -405,15 +405,16 @@ Limiti da sapere:
 
 ## 9. Checklist del test
 
-**Cosa è nuovo nella 4.2.0 e non è ancora stato provato su una macchina
-vera:** l'AppImage, l'installer Windows e il Flatpak. Nessuno li ha ancora
+**Cosa non è ancora stato provato su una macchina vera:** l'AppImage,
+l'installer Windows e il Flatpak, arrivati con la 4.2.0. Nessuno li ha ancora
 usati su un desktop: le righe qui sotto per AppImage, installer e
 Flatpak sono la prima prova reale. Il Flatpak è sperimentale: un'installazione di prova di EET
 attraverso il "document portal" (la cartella del gioco scelta dal dialogo) è
 stata misurata funzionante con flatpak 1.14.6 e xdg-desktop-portal 1.18.4
 (ADR-0064); portali più vecchi possono ancora incappare in
 xdg-desktop-portal #1812, e nessun gioco vero è stato ancora installato così.
-Il suo app ID cambia dopo la 4.2.0.
+Dalla 4.3.0 il suo app ID è `io.github.gsamuele78.iemod-fetch` (nella 4.2.0
+era `io.github.gsamuele78.iemod_fetch`: il README dice come spostare i dati).
 
 Una parte la fa già la CI (`packages.yml`, ADR-0066): AppImage su sei sistemi
 Linux, installer Windows e Flatpak vengono installati, aperti e **usati** fino in

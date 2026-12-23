@@ -172,6 +172,16 @@ hours, and by release.yml's notes job at the next push to `main` that changes
 CHANGELOG.md or the version. It reads every release in one call and fails,
 changing nothing, when GitHub does not answer. By hand: the newer release's page, *Edit → Set as the latest release*.
 
+**A release left as a draft.** softprops/action-gh-release (3.1.0 and
+later) checks the uploads before it publishes: a missing asset id, a size or
+SHA-256 that does not match, or a list of assets that is not complete fails
+the step, and the release stays a draft. The *Tag and GitHub Release* job
+(`publish-github`) is red, and the tag does not exist until it publishes.
+Re-run that job of that run: it takes the draft up again and publishes it.
+Do it before any newer release is out - a re-run reuses the run's plan,
+"Latest" included (step 6 above: "Do not use Re-run failed jobs on an old
+failed run"). Simulated, not yet seen on a real release.
+
 **Dry run**: *Run workflow* with `dry_run` checked builds and attests but
 publishes nothing.
 
