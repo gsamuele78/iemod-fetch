@@ -14,8 +14,9 @@ Python API, which is internal.
   EET install with the real WeiDU, from the first page to the closed window. It
   found the faults 4.2.0 fixes in them.
 - **The macOS tests are made up for** (ADR-0067). A merge no longer cancels the
-  run of the one before, and four times a day what got no macOS runner on main's
-  newest commit is run again. Still informational.
+  run of the one before, and on a schedule what got no macOS runner on main's
+  newest commit is run again: every two hours is asked for, GitHub starts far
+  fewer. Still informational.
 
 ### Fixed
 - **Install-order findings within one mod.** `before` and `after` over the same

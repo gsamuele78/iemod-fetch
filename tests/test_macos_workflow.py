@@ -91,11 +91,11 @@ def test_only_a_pull_requests_run_is_cancelled_by_the_next(workflow):
     assert rule["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
 
 
-def test_the_schedule_is_spread_over_the_day_and_off_the_hour(workflow):
+def test_the_schedule_asks_every_two_hours_and_off_the_hour(workflow):
+    """More than is wanted: GitHub starts about 2 of 4 a day here (ADR-0067)."""
     (when,) = workflow[True]["schedule"]                # yaml 1.1 reads `on` as true
     minute, hours, *rest = when["cron"].split()
-    hours = [int(h) for h in hours.split(",")]
-    assert len(hours) == 4 and {b - a for a, b in zip(hours, hours[1:], strict=False)} == {6}
+    assert hours == "*/2"
     assert int(minute) not in (0, 30) and rest == ["*", "*", "*"]
 
 

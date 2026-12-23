@@ -5629,7 +5629,7 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 1. **On main a commit is its own concurrency group**, and is not cancelled by
    the next. On a pull request a new push still takes the old one's place: 128 of
    the 152 are that, and are right.
-2. **Four times a day** (01:23, 07:23, 13:23, 19:23 UTC) a short Linux job asks
+2. **On a schedule** (below) a short Linux job asks
    which of the two jobs no runner has taken to its end on main's newest commit
    (`tools/macos_ran.py`), and only those run. Decided job by job, from the
    jobs: see the table's last point. A red result is an answer, not run again;
@@ -5637,6 +5637,19 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
    and a step before the tests that failed, pip without the network say: from
    outside it looks the same, and the job's page tells.
    If GitHub does not say, the run fails: it is not taken for "nothing left".
+   **Every two hours is asked for, not had.** GitHub starts scheduled runs late and
+   drops some. In this repository, read on 2026-12-23:
+   - `release-macos.yml` asks for 4 a day: over 50 days it had 1.96 on average, 2 on
+     30 of them, never 4; 11.8 hours between one and the next (median), 28.7 at
+     most.
+   - `nightly.yml` starts 7.5 hours after its time (median).
+
+   This one first asked for 4 a day, and its first, at 07:23 UTC on 2026-12-23, had
+   not started by 08:11. Whether asking for 12 gets more than 2 is not known. **To
+   be measured after a week (from 2026-12-30): how many scheduled runs of `macos.yml`
+   really start in a day.** If still about 2, asking for more is no use: back to
+   4, and the other sources below are weighed again. A run with nothing left to do
+   costs one Linux job of some seconds.
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
 4. **Still informational.** Nothing waits for it. `release-macos.yml`, which has
@@ -5660,7 +5673,7 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 
 - Only main's newest commit is made up for. One in between that got no runner
   stays untested: a fault is then found a few commits late.
-- Four chances a day are no promise: on 23 December most jobs that asked for a
+- Some chances a day are no promise: on 23 December most jobs that asked for a
   runner got none. When all fail the workflow is red with no job run; the job's own
   page says which it was.
 - Merges close together each hold up to two macOS jobs, where the last alone did.
