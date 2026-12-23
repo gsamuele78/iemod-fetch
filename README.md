@@ -251,13 +251,13 @@ a remote, then the bundle installs for you only:
 ```bash
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user iemod-fetch-gui-linux-x86_64.flatpak
-flatpak run io.github.gsamuele78.iemod_fetch
+flatpak run io.github.gsamuele78.iemod-fetch      # 4.2.0: io.github.gsamuele78.iemod_fetch
 ```
 
 The sandbox has the network, a window and the GPU, and none of your folders:
 you choose the game folders in the file dialog, and the Flatpak sees only
 those. The project - its file, the plan and the downloaded mods - is kept
-in the app's own data, `~/.var/app/io.github.gsamuele78.iemod_fetch/data/project`;
+in the app's own data, `~/.var/app/io.github.gsamuele78.iemod-fetch/data/project`;
 `flatpak uninstall --delete-data` removes it with the app. Four things
 differ from the zip and the AppImage:
 - **The project is in the app's data**, as above, unless you give the
@@ -266,17 +266,28 @@ differ from the zip and the AppImage:
 - **It cannot see whether the game is running**, so before installing it
   asks you to confirm the game is closed (ADR-0063).
 - **Backups are kept in the app's own data**,
-  `~/.var/app/io.github.gsamuele78.iemod_fetch/data/backups`, not beside the
+  `~/.var/app/io.github.gsamuele78.iemod-fetch/data/backups`, not beside the
   game: `flatpak uninstall --delete-data` deletes them too, so copy out what you
   want to keep. They need room on your home's disk.
 - **A folder chosen in the dialog is seen through the document portal**
   (`/run/user/<uid>/doc/...`). An install there is tried on test games only. To
   give the Flatpak your folders directly, give it the one that *holds* the game,
   not the game's alone (unless it is right in your home), for example:
-  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common" io.github.gsamuele78.iemod_fetch`.
+  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common" io.github.gsamuele78.iemod-fetch`.
 
-The app ID `io.github.gsamuele78.iemod_fetch` is provisional until it is on
-Flathub (not yet).
+It is not on Flathub. **If you installed 4.2.0's Flatpak**, whose app ID was
+`io.github.gsamuele78.iemod_fetch`, the new one installs beside it and starts
+empty. Before you start the new one, with the old one closed:
+
+```bash
+mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch
+flatpak uninstall --user io.github.gsamuele78.iemod_fetch      # without --delete-data
+```
+
+(`mv` stops, changing nothing, if the new one was started already: move its folder
+aside first.) Project, downloaded mods and backups are then where the new one looks. Choose the
+game folders again: what the file dialog or `flatpak override` had given was given
+to the old ID.
 
 On Linux the zip uses the system's graphics driver and, for the window,
 Qt's X11 libraries (ADR-0056). A desktop install usually has them; a

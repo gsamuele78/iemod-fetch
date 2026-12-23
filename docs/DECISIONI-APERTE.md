@@ -18,7 +18,7 @@ MB = 1.000.000 di byte.
 | 2 | Tema GTK3 nel wizard Linux | **Toglierlo, ma dopo una prova su GNOME** con il dialogo del portale | 1-2 ore più la prova; -7,4 MB sullo zip | 34 librerie di sistema in meno da licenziare e aggiornare |
 | 3 | F5, dati di gioco reali | **Script locale sulla macchina del proprietario**; niente runner sul repo pubblico, niente credenziali GOG in CI | 1-2 giorni, circa 30 GB di disco | F5, F7, F9, F10 e il corpus per l'item 47 |
 | 4 | Firma del codice | **Rimandare**; preparare solo i metadati dell'exe | ora: 1-2 ore. Poi: 0 per SignPath se accetta, 99 USD/anno Apple | meno avvisi all'avvio, non subito |
-| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: chiedere a Flathub** prima di cambiarlo, le fonti non concordano | winget 1-2 ore; ID una domanda, poi forse 1 ora; Flathub giorni | `winget install`; un ID che resta valido |
+| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: deciso**, `…iemod-fetch` (5a) | winget 1-2 ore; ID una domanda, poi forse 1 ora; Flathub giorni | `winget install`; un ID che resta valido |
 | 6 | Prossimo item M8 | **53a (pacchetto diagnostico), 47, resto del 53, 52** | S, M, M, M | segnalazioni utili, poi spiegate al giocatore |
 | 7 | Test reale pre-release | **Fare la checklist qui sotto** | circa 55 minuti, preparazione esclusa | 2, 5 e l'uscita della Flatpak da "sperimentale" |
 
@@ -293,6 +293,9 @@ esterna è stata aperta.
 
 ### 5a. App ID Flatpak
 
+> **Deciso il 2026-12-23:** `io.github.gsamuele78.iemod-fetch`, senza aspettare
+> Flathub (ADR-0064, emendamento). Il testo sotto è quello su cui si è deciso.
+
 Le fonti tirano in due direzioni:
 
 - **Flathub** ricava l'indirizzo del repository "by taking the last component
@@ -458,7 +461,7 @@ release.
 Usa l'app ID della release che provi.
 
 ```bash
-APP=io.github.gsamuele78.iemod_fetch
+APP=io.github.gsamuele78.iemod-fetch      # fino alla 4.2.0: io.github.gsamuele78.iemod_fetch
 flatpak install --user ~/iemod-test/iemod-fetch-gui-linux-x86_64.flatpak
 flatpak info --user --show-permissions $APP     # nessuna riga filesystems=
 flatpak run $APP

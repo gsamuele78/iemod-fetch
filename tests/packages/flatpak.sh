@@ -19,7 +19,7 @@ set -euo pipefail
 bundle="$(realpath "$1")"; case="$2"; out="$(realpath -m "$3")"
 here="$(cd "$(dirname "$0")" && pwd)"
 python="${PYTHON:-python}"; system="${SYSTEM_PYTHON:-/usr/bin/python3}"
-app=io.github.gsamuele78.iemod_fetch
+app=io.github.gsamuele78.iemod-fetch
 mkdir -p "$out"
 world="$(mktemp -d -p "$HOME" iemod-world.XXXX)/world"        # not /tmp: the sandbox has its own
 XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR

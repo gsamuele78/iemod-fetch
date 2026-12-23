@@ -18,6 +18,18 @@ Python API, which is internal.
   newest commit is run again: every two hours is asked for, GitHub starts far
   fewer. Still informational.
 
+### Changed
+- **The Flatpak's app ID is `io.github.gsamuele78.iemod-fetch`** (ADR-0064,
+  amendment); in 4.2.0 it was `io.github.gsamuele78.iemod_fetch`. For Flatpak it is
+  another application: the new one installs beside the old and starts empty.
+  To keep project, mods and backups, close the old one and, **before you start
+  the new one**:
+  `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`,
+  then `flatpak uninstall --user io.github.gsamuele78.iemod_fetch`, without
+  `--delete-data`. Then choose the game folders again. If the new one was
+  started already, `mv` stops and changes nothing: move the new one's folder
+  aside first.
+
 ### Fixed
 - **Install-order findings within one mod.** `before` and `after` over the same
   two components had one finding id, the remedy read "install X before X", and
