@@ -11,13 +11,16 @@ of these, or in a mod's own text. The report says so.
 """
 import re
 import unicodedata
-import urllib.parse
 from collections import Counter
 from dataclasses import dataclass
 
 MIN_BARE = 3          # utf-8 bytes; a shorter name is removed from paths only
-# scripts written without spaces between words: a name is inside its sentence
-_SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+# A name is kept only when an ASCII letter or digit continues it: any other
+# neighbour may be the misreading of a quote. An ASCII one after a non-ASCII
+# one is a byte pair's second half ("“" in cp932 is 0x81 0x67, "g").
+_BEFORE = r"(?:(?<![A-Za-z0-9])|(?<=[^\x00-\x7f][A-Za-z0-9]))"
+_AFTER = r"(?![A-Za-z0-9])"
+ROUNDS = 3                      # an escape of an escape: read until nothing changes
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
 _PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|USER|HOST|"
@@ -25,21 +28,23 @@ _PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
 _URL_USER = re.compile(r"(?i)\b((?:https?|ftp)://)[^/\s\"'<>@]+@")
-_URL_QUERY = re.compile(r"(?i)(\b(?:https?|ftp)://[^\s\"'<>?]+)\?(?!<removed>)[^\s\"'<>]+")
-_TOKEN = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
+_URL_QUERY = re.compile(r"(?i)(\b(?:https?|ftp)://[^\s\"'<>?]+)\?(?!<removed>)"
+                        r"(?:<TOKEN>|[^\s\"'<>])+")
+_TOKEN = re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 # a classic token is 40 hex like a commit id: only one said to be a credential
 _HEX_TOKEN = re.compile(r"(?i)((?:token|authorization|password)[\"'=:\s]{1,4})[0-9a-f]{40}\b")
 _ESCAPED = re.compile(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})"
                       r"|\\u([0-9a-fA-F]{4})")
 _PERCENT = re.compile(r"(?:%[0-9a-fA-F]{2})+")
-# anyone's home: under Users a name of up to three words when the path goes on
+# anyone's home: under Users a name of up to three words when the path goes on;
+# a name ends before a whole %XX left, not at any "%"
+_NAME = r"(?:(?!%[0-9A-Fa-f]{2})[^\\/\s\"'<>|:*?])+"
 _USERS_HOME = re.compile(
-    r"(?i)((?:\b[A-Z]:)?{s}Users{s})(?!<)[^\\/\s\"'<>|:*?%]+"
-    r"(?: [^\\/\s\"'<>|:*?%]+){0,2}(?={s})".replace("{s}", _SEP))
+    rf"(?i)((?:\b[A-Z]:)?{_SEP}Users{_SEP})(?!<){_NAME}(?: {_NAME}){{0,2}}(?={_SEP})")
 _ANY_HOME = re.compile(
-    r"(?i)((?:\b[A-Z]:)?(?:(?:{s}var)?{s}home|{s}run{s}media|{s}media|{s}Users){s})(?!<)"
-    r"[^\\/\s\"'<>|:*?%]+".replace("{s}", _SEP))
+    rf"(?i)((?:\b[A-Z]:)?(?:(?:{_SEP}var)?{_SEP}home|{_SEP}run{_SEP}media|{_SEP}media|"
+    rf"{_SEP}Users){_SEP})(?!<){_NAME}")
 _UID = re.compile(r"(?i)({s}run{s}user{s})\d+".replace("{s}", _SEP))
 _MOUNT = re.compile(r"(?i){s}tmp{s}\.mount_[^\\/\s\"']+".replace("{s}", _SEP))
 # the code pages a program here may write a name in: Windows' ANSI and OEM
@@ -58,21 +63,22 @@ class Identity:
 
 
 def _misread(text: str, reader: str) -> set[str]:
-    """`text` as decode() would give it after a program wrote it in another
-    code page (or utf-8, or the console's): read in the computer's page
-    `reader`, else cp1252."""
+    """`text` as decode() gives it after a program wrote it in another code
+    page, or the console's: by decode() itself, and whole in either page, as
+    on a line that is otherwise one of them."""
     forms = set()
     for page in _CODE_PAGES:
         try:
             data = text.encode(page)
         except UnicodeError:
             continue
+        forms.add(decode(data, "utf-8", reader))
         for read in {"cp1252", reader}:
             try:
                 forms.add(data.decode(read, "replace"))
             except LookupError:
                 continue
-    return forms
+    return {form for form in forms if form}
 
 
 def _forms(name: str, reader: str) -> set[str]:
@@ -126,11 +132,8 @@ def _root_pattern(path: str, reader: str) -> re.Pattern | None:
 
 
 def _word(name: str, reader: str) -> re.Pattern:
-    """`name` not inside a longer word; `_` and `-` part words."""
-    named = _alternatives(name, reader)
-    if _SPACELESS.search(name):
-        return re.compile(named, re.IGNORECASE)
-    return re.compile(rf"(?<![^\W_]){named}(?![^\W_])", re.IGNORECASE)
+    """`name` not inside a longer word of ASCII letters."""
+    return re.compile(_BEFORE + _alternatives(name, reader) + _AFTER, re.IGNORECASE)
 
 
 def _bare(identity: Identity) -> list[tuple[str, str]]:
@@ -207,7 +210,8 @@ class Redactor:
         Looked for by plain comparison, not with the patterns that redact."""
         plain = _PLACEHOLDER.sub("\0", text)
         flat = _flat(plain)
-        found = set()
+        read = _unescaped(plain)
+        found = {"token" for pattern in (_TOKEN, _BEARER, _HEX_TOKEN) if pattern.search(read)}
         for _pattern, label, path in self._roots:
             drive, parts = _parts(path)
             needle = "/" + "/".join(parts)
@@ -223,8 +227,7 @@ class Redactor:
             written = {name, name.replace(" ", "+")}
             if not name.isascii():
                 written |= _misread(name, self.reader) | _misread(name.upper(), self.reader)
-            spaced = not _SPACELESS.search(name)
-            if any(_holds(flat, _flat(form), path=False, bounded=spaced) for form in written):
+            if any(_holds(flat, _flat(form), path=False) for form in written):
                 found.add(f"name:{label}")
         return sorted(found)
 
@@ -246,27 +249,37 @@ def _unescaped(text: str) -> str:
             read = data.decode("cp1252", "replace")
         return "".join(c if c >= " " else f"%{ord(c):02X}" for c in read)
     # the whole run at once: half of a name decoded would match neither form
-    return _PERCENT.sub(percent, _ESCAPED.sub(letter, text))
+    for _round in range(ROUNDS):
+        read = _PERCENT.sub(percent, _ESCAPED.sub(letter, text))
+        if read == text:
+            break
+        text = read
+    return text
 
 
 def _flat(text: str) -> str:
-    text = urllib.parse.unquote(_unescaped(text))       # once more: %2520
-    text = unicodedata.normalize("NFC", text).casefold()
+    text = unicodedata.normalize("NFC", _unescaped(text)).casefold()
     return re.sub(r"[\\/]+", "/", text)
 
 
-def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
-    """`needle` in `text`, not inside a longer word; a path also not inside a
-    longer folder name (BG2 is not in BG2_backup)."""
+def _holds(text: str, needle: str, path: bool) -> bool:
+    """`needle` in `text`, not continued by an ASCII letter or digit; a path
+    also not inside a longer folder name (BG2 is not in BG2_backup)."""
+    def plain(char: str) -> bool:
+        return char.isascii() and char.isalnum()
     at = text.find(needle)
     while at >= 0:
         before = text[at - 1] if at else " "
         after = text[at + len(needle):at + len(needle) + 2] or " "
-        inside = after[0].isalnum() or (path and (
-            after[0] in "-_" or (after[0] == "." and after[1:2].isalnum())))
-        joined = before.isalnum() or (path and before in "._-")
-        if not bounded or (not inside
-                           and not (joined and (not path or needle.startswith("/")))):
+        if path:
+            inside = plain(after[0]) or after[0] in "-_" or (
+                after[0] == "." and plain(after[1:2] or " "))
+            # not one folder further down: drive_c/users/x is not /users/x
+            inside = inside or (needle.startswith("/") and (plain(before) or before in "._-"))
+        else:
+            paired = at > 1 and not text[at - 2].isascii()
+            inside = plain(after[0]) or (plain(before) and not paired)
+        if not inside:
             return True
         at = text.find(needle, at + 1)
     return False
@@ -288,10 +301,42 @@ def encoding_of(head: bytes) -> str:
     return "utf-8"
 
 
+# a stretch between bytes that are never the second of a pair: space, quotes,
+# digits, punctuation up to "?"
+_STRETCH = re.compile(rb"([\x00-\x3f]+)")
+
+
+def _stretch(data: bytes, fallback: str) -> str:
+    try:
+        return data.decode(fallback)
+    except (UnicodeDecodeError, LookupError):
+        return data.decode("cp1252", "replace")
+
+
+def _line(data: bytes, fallback: str) -> str:
+    """One line. All of one page where it holds no utf-8 (a byte pair split at
+    a stretch's edge would take a letter with it); else stretch by stretch."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    parts: list[tuple[bytes, str | None]] = []
+    for part in _STRETCH.split(data):
+        try:
+            parts.append((part, part.decode("utf-8")))
+        except UnicodeDecodeError:
+            parts.append((part, None))
+    if all(read is None or read.isascii() for _part, read in parts):
+        return _stretch(data, fallback)
+    return "".join(_stretch(part, fallback) if read is None else read
+                   for part, read in parts)
+
+
 def decode(data: bytes, encoding: str | None = None,
            fallback: str = "cp1252") -> str | None:
-    """A log's or a setting's text; None when it is not text. A line that is
-    not utf-8 is read in `fallback` (the computer's code page), else cp1252."""
+    """A log's or a setting's text; None when it is not text. What is utf-8
+    stays utf-8; a stretch that is not is read in `fallback` (the computer's
+    code page), else cp1252: a line holds both."""
     encoding = encoding or encoding_of(data)
     if encoding.startswith("utf-16"):
         return data.decode(encoding, "replace").removeprefix("\ufeff")
@@ -299,13 +344,4 @@ def decode(data: bytes, encoding: str | None = None,
     control = sum(1 for byte in data[:65536] if byte < 32 and byte not in (9, 10, 12, 13, 27))
     if control > len(data[:65536]) * 0.05:
         return None
-    lines = []
-    for line in data.split(b"\n"):
-        try:
-            lines.append(line.decode("utf-8"))
-        except UnicodeDecodeError:
-            try:
-                lines.append(line.decode(fallback))
-            except (UnicodeDecodeError, LookupError):
-                lines.append(line.decode("cp1252", "replace"))
-    return "\n".join(lines)
+    return "\n".join(_line(line, fallback) for line in data.split(b"\n"))

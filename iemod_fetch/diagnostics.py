@@ -52,7 +52,8 @@ OUTPUT_FILES = (install_run.OUTPUT_FILE, install_run.PREVIOUS_OUTPUT_FILE)
 CHECK_FIRST = """**Check the zip before you attach it.** Your home folder, user name,
 computer name and the folders of this install were replaced by placeholders.
 What this program cannot know may remain: a person's name in another folder's
-name or in a mod's own text, and names of one or two Latin letters outside paths."""
+name or in a mod's own text, and very short names (one or two Latin letters)
+outside paths."""
 
 
 class LeftOver(ConfigError):

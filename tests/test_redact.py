@@ -257,3 +257,53 @@ def test_a_name_in_angle_brackets_is_not_taken_for_a_placeholder():
     redactor = Redactor(Identity(users=("zaphodx",)))
     assert redactor.residue("<ZAPHODX>")
     assert redactor.text("<ZAPHODX> %3CZAPHODX%3E") == "<<USER>> <<USER>>"
+
+
+# ------------------------------------------- the third review of #171
+@pytest.mark.parametrize("opening, name, closing", [
+    ("“", "jerome", "”"), ("„", "Jürgen", "“"), ("‘", "jerome", "’")])
+def test_a_name_beside_a_misread_quote_is_removed(opening, name, closing):
+    redactor = Redactor(Identity(users=(name,)))
+    for said in (f"said {opening}{name}{closing} -- ".encode() + "café".encode("cp1252"),
+                 f"said {opening}{name}{closing} -- ".encode("cp1252")):
+        out = redactor.text(decode(said + b"\n"))
+        assert name not in out and redactor.residue(out) == [], out
+    misread = f"said {opening}{name}{closing}".encode().decode("cp1252", "replace")
+    assert redactor.residue(misread), "the rescan is blind to it"
+    assert name not in redactor.text(misread)
+
+
+@pytest.mark.parametrize("text", [
+    "/home/J%C3%A9r%C3%B4me%2520Dupont/x",
+    "C:%5CUsers%5CJ%25C3%25A9r%25C3%25B4me%2520Dupont%5Cx",
+    "/home/jd%2575pont/x"])
+def test_an_escape_of_an_escape_is_read(text):
+    redactor = Redactor(Identity(users=("Jérôme Dupont", "jdupont")))
+    assert redactor.residue(text), "the rescan is blind to it"
+    out = redactor.text(text)
+    assert "upont" not in out and "%75pont" not in out, out
+    assert redactor.residue(out) == []
+
+
+TOKEN = "ghp_" + "a" * 36
+
+
+@pytest.mark.parametrize("text", [
+    f"a%253Ftoken%253D{TOKEN}", f"https://x/a%3Ftoken%3D{TOKEN}", f"3D{TOKEN}"])
+def test_an_escaped_token_is_removed_and_one_left_is_seen(text):
+    redactor = Redactor(Identity())
+    assert "token" in redactor.residue(text)
+    out = redactor.text(text)
+    assert TOKEN not in out and "><" not in out, out
+    assert redactor.residue(out) == []
+
+
+def test_escaped_control_characters_stay_escaped():
+    text = "a%0Ab%00c \\u0000 \\u001b %7F"
+    out = Redactor(Identity()).text(text)
+    assert out.startswith("a%0Ab%00c \\u0000 \\u001b ") and "\n" not in out, out
+
+
+def test_a_home_ends_before_an_escape_left_undecoded():
+    assert Redactor(Identity()).text("/home/anna%0Ax") == "/home/<USER>%0Ax"
+    assert Redactor(Identity()).text("/home/100%sure/x") == "/home/<USER>/x"

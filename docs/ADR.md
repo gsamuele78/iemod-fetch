@@ -6046,15 +6046,25 @@ duration was recorded. The command line runs no install (ADR-0022).
 
 - A log may lose words that are also the player's name: the price of the above.
 - Not removed, and said in the report: a person's name in a folder that is none
-  of the known ones or in a mod's own text, and names of one or two letters
-  outside paths.
+  of the known ones or in a mod's own text, and very short names (one or two
+  Latin letters) outside paths.
 - Names are recognised in Unicode and as written in these code pages: cp874,
   cp932, cp936, cp949, cp950, cp1250-1258, and the DOS ones (cp437, 737, 775,
   850, 852, 855, 857, 862, 866). A name written in another one, split in the
   middle of a byte pair, or mangled by a second conversion, can remain.
-- They are read as the computer's code page or cp1252 would show them. A
-  name of fewer than 3 utf-8 bytes is removed from paths only; one in Chinese,
-  Japanese, Korean or Thai letters is removed even inside a word.
+- A log is read as utf-8 where it is utf-8; only the stretches that are not are
+  read in the computer's code page, else cp1252. A name is looked for as that
+  reading would show it.
+- A name is kept only where an ASCII letter or digit continues it, so a longer
+  word in another script that contains it loses it too.
+- A name under 3 bytes in utf-8 (one or two Latin letters) is removed from
+  paths only.
+- **Known to remain** (`tests/test_redact_matrix.py`): where a byte pair of the
+  computer's page starts one byte early and swallows the name's end, seen for a
+  Cyrillic name written in cp1251 and read as cp932, and an Arabic one written
+  in cp1256 and read as cp936, both after a typographic quote. Also a first and
+  last name joined by a literal `%00`.
+- Escapes (`%XX`, `\uXXXX`) are read up to three deep.
 - Long logs can take more than a minute (about 40 MiB in 30-35 s on a desktop).
 - A file with more than one hard link is left out too.
 - A Windows 8.3 name is recognised as six characters and `~n`; the hashed form
