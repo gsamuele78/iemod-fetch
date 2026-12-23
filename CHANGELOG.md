@@ -51,6 +51,11 @@ Python API, which is internal.
   every name, not only the top folders; a lower-cased mod is found by the
   next download instead of being fetched again. Found by a real test of the
   AppImage.
+- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
+  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
+  copy in `.backup/` instead of leaving it beside; where the player chose
+  lower-case, the new copy comes lower-cased. Two replacements in one
+  second no longer fail on the same backup name.
 
 ### Added
 - **`--check-https`**, on the command line and the wizard: one verified https
@@ -129,6 +134,15 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **Qt Virtual Keyboard no longer ships in the wizard's bundles** (ADR-0058,
+  amendment): Qt offers it under the GPL-3.0 or commercially, while
+  NOTICE-Qt.txt says Qt is LGPL-3.0; it was in the Linux, Windows and macOS
+  zips up to 4.1.0, collected with Qt's plugins and never used. Qml and Quick,
+  there only for it, go too: about 6 MB less to download on Linux and Windows,
+  5 on macOS. A build that carries a Qt module outside the LGPL now stops, and
+  the notice links the source of the exact Qt and PySide6 versions.
+  **Every release with the wizard's zips, 3.0.0 to 4.1.0, included this
+  GPL-3.0 component**; they stay as published.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.

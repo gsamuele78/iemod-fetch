@@ -1058,10 +1058,28 @@ on Linux without a terminal.
   `--force`, `--take-newer` and a file the player supplied all install
   through `install_from_archive`, which finds the copy on disk under its
   lower-cased name, moves it to `.backup/` and puts the new one there; it was
-  left beside it, and the next lower-casing refused on the two names. On
-  Linux a copy replaced with every name lower-case is followed by a
-  lower-cased one: the player chose that for this mod, and mod_installer
-  needs it. A copy with an upper-case name is replaced as it comes.
+  left beside it, and the next lower-casing refused on the two names. Two
+  replacements in one second keep two backups (`<folder>.<second>-2`); the
+  second failed on the first's name.
+- **A new copy comes lower-cased only where the player said yes.** The install
+  page's lower-casing keeps the yes in the mods folder
+  (`.iemod-fetch-lowercase`, hidden: never renamed, never listed; deleting it
+  stops this). On Linux, in such a folder, a new copy - a fresh mod or one
+  replaced - is lower-cased in staging, name and contents, before the copy on
+  disk is touched: a rename that fails there stops the install with the copy
+  on disk as it was, and says so; two names that would become one leave its
+  contents as the archive made it (its folder's name lower-cased), said in the
+  record, and the check before the install names them. The copy on disk is
+  found whatever the case of its name, as WeiDU finds a mod: one installed
+  before the yes, by hand or from Windows as `DlcMerger` is the one moved to
+  `.backup/`, not left beside `dlcmerger` (review of #149). Two copies that
+  differ only in case are refused, both named, unless one has the exact name
+  and the new copy is not lower-cased: which one is the mod is not this
+  program's to guess. A first try
+  lower-cased a new copy whenever the copy it replaced was all lower-case,
+  which a mod shipped that way also is: that was a choice nobody made (review
+  of #144). Lower-cased by hand (GUIDE 10.1) leaves no yes: a new copy comes
+  as it is, and the install page asks.
 - **The wizard does the check and the renames off the window's thread**:
   the check with the plan's reading of the mods, the renames at the start of
   the install's own thread (three walks of an EET mods folder, review of
@@ -4531,6 +4549,49 @@ GUI-AUDIT item 61 left two gaps in the bundles (reviews of #70).
   the release as mod_installer's is, because for about 70 packages that
   would add hundreds of MB to every release. Attaching it is the owner's
   call if a distribution host is not enough.
+
+### Amendment (2026-12-22): Qt's modules that are not LGPL stay out
+
+**Context.** NOTICE-Qt.txt says Qt is used under the LGPL-3.0. The published
+4.1.0 wizard zips, on all three systems, also carry Qt Virtual Keyboard: its
+input-method plugin and its libraries. Qt offers that module under a
+commercial licence or the GPL-3.0, not the LGPL
+(<https://doc.qt.io/qt-6/qtvirtualkeyboard-index.html>). The wizard does not
+use it; PyInstaller collects it with Qt's other plugins. The notice also gave
+Qt's source as the folder of every version.
+
+**Decision.**
+- `gui_bundle.drop_unused_qt` removes from the built folder the plugin, its
+  libraries, and Qml and Quick, with every link to them. Read from the import
+  tables of the 4.1.0 bundles, only the keyboard uses Qml and Quick, on
+  Linux, Windows and macOS.
+- `check_unwanted` stops a build that carries any Qt module outside the LGPL:
+  the closed list `QT_NOT_LGPL`, from <https://doc.qt.io/qt-6/licensing.html>
+  for Qt 6.12, plus Charts and Data Visualization (GPL-3.0 on their own
+  pages) and the two commercial-only modules of
+  <https://doc.qt.io/qt-6/qtmodules.html>. Qt's Wayland client plugin is
+  LGPL-3.0 and stays. The keyboard's and the compositor's plugins and QML
+  files, whose names do not all start with Qt's, are known by their path
+  (review of #147).
+- NOTICE-Qt.txt gives the source of the exact Qt and PySide6 versions, and
+  says no GPL-only module is in the folder.
+
+**Consequences.** Measured by applying it to the published 4.1.0 zips, each
+packed again before and after with this project's own `pack`:
+
+| | Folder | Zip |
+|---|---|---|
+| Linux | 236.5 -> 219.0 MB | 93.3 -> 86.8 MB |
+| Windows | 132.9 -> 119.0 MB | 54.6 -> 48.6 MB |
+| macOS | 118.3 -> 105.4 MB | 44.6 -> 39.8 MB |
+
+- No on-screen keyboard of Qt's in the wizard; the desktop's own is another
+  program. Typing on a touch screen (Steam Deck) was not tried, before or
+  after.
+- The list is by name and for Qt 6.12: a module Qt adds under the GPL later
+  is not caught until the list is read again, when PySide6 moves.
+- 3.0.0, 4.0.0, 4.0.1 and 4.1.0, every release with the wizard's zips, carry
+  the keyboard on all three systems, and stay as published.
 
 ---
 

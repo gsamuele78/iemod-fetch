@@ -351,10 +351,10 @@ def test_a_new_download_of_a_lower_cased_mod_replaces_it(workspace):
     """Review of #144: --refresh --force after lower-casing left `DlcMerger`
     beside `dlcmerger`. The lower-cased copy is the one replaced, kept in
     .backup/, and the new one comes lower-cased."""
-    from iemod_fetch import casing
+    from iemod_fetch import api, casing
     tmp_path, stub = workspace
     run(["-w", "WeiDU.log", "-t", "Mods"], tmp_path)
-    casing.lowercase_tree(str(tmp_path / "Mods"))
+    api.lowercase_mods(str(tmp_path / "Mods"))   # the player's yes, kept
     code, out = run(["-w", "WeiDU.log", "-t", "Mods", "--refresh", "--force"], tmp_path)
     assert code == 0, out
     mods = tmp_path / "Mods"

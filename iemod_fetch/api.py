@@ -1343,8 +1343,11 @@ def mods_not_lowercase(mods_dir: str) -> list[str]:
 def lowercase_mods(mods_dir: str) -> list[tuple[str, str]]:
     """Lower-case every name below the mods folder, on the player's word
     (ADR-0022): the renames made. ConfigError, nothing renamed, when two
-    names would become one."""
-    return casing.lowercase_tree(mods_dir)
+    names would become one. The yes is kept there: a new copy downloaded
+    into it comes lower-cased too."""
+    done = casing.lowercase_tree(mods_dir)
+    casing.mark_chosen(mods_dir)
+    return done
 
 
 def sandbox() -> str | None:
