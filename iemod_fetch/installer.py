@@ -303,6 +303,8 @@ if /i "%BATCH_MODE%"=="false" set "BATCH_MODE="
 set "CHECK=--check-last-installed=false"
 if defined BATCH_MODE set "CHECK="
 set MOD_INSTALLER_ARGS 2>nul | findstr /c:"--batch-mode" >nul && set "CHECK="
+rem findstr's "not found" is not mod_installer's: a wrapper that sets no exit code would keep it
+cmd /c exit 0
 if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%& exit /b 0)
 call "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%
 exit /b %ERRORLEVEL%
