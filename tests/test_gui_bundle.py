@@ -423,3 +423,42 @@ def test_a_program_without_the_right_resource_stops_the_build(monkeypatch, found
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' version resources")
 def test_a_real_version_resource_is_read():
     assert bundle.read_version_resource(sys.executable)["ProductName"] == "Python"
+
+
+def test_a_wrong_file_version_or_name_stops_the_build(monkeypatch):
+    monkeypatch.setattr(bundle, "package_version", lambda: "9.9.9")
+    good = {"ProductName": "iemod-fetch", "ProductVersion": "9.9.9",
+            "FileVersion": "9.9.9", "OriginalFilename": "program.exe"}
+    monkeypatch.setattr(bundle, "read_version_resource", lambda _path: good)
+    bundle.check_version_resource("program.exe")
+    for key, wrong in ("FileVersion", "0.0.1"), ("OriginalFilename", "other.exe"):
+        monkeypatch.setattr(bundle, "read_version_resource",
+                            lambda _path, k=key, w=wrong: {**good, k: w})
+        with pytest.raises(SystemExit, match="version resource"):
+            bundle.check_version_resource("program.exe")
+
+
+@pytest.mark.parametrize("module", ["gui", "cli"])
+def test_the_build_check_asks_for_the_resource_on_windows(tmp_path, monkeypatch, module):
+    """Taken out of `check()`, the resource would be verified by nobody."""
+    spec = importlib.util.spec_from_file_location(
+        "cli_bundle_for_the_resource", os.path.join(ROOT, "packaging", "cli_bundle.py"))
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    target, shared = (bundle, bundle) if module == "gui" else (cli, cli.shared)
+    asked = []
+
+    class Asked(Exception):
+        pass
+
+    def stop(path):
+        asked.append(path)
+        raise Asked
+    monkeypatch.setattr(shared, "check_version_resource", stop)
+    monkeypatch.setattr(shared, "check_unwanted", lambda _folder: None)
+    monkeypatch.setattr(target.os, "name", "nt")
+    folder = str(tmp_path / "program")
+    expected = target.executable(folder)
+    with pytest.raises(Asked):
+        target.check(folder, str(tmp_path))
+    assert asked == [expected]
