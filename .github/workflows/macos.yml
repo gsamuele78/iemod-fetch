@@ -6,28 +6,62 @@
 # held for it; the owner decided macOS should not block a pull request or a
 # release. It still runs on every pull request and on main, so a macOS
 # regression is still seen - it just does not stop anything.
+#
+# A job that gets no runner is cancelled by GitHub after 15 to 30 minutes and
+# never tried again. So four times a day main's newest commit is looked at, and
+# what has not run there yet is run (ADR-0067).
 name: macOS (informational)
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 1,7,13,19 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A pull request's new push takes the place of the one before. On main each
+# commit is a group of its own: the next merge does not cancel it, and the
+# schedule waits for that commit's own run to end before it looks.
 concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHONHASHSEED: "0"
   FORCE_COLOR: "1"
 
 jobs:
+  left:
+    name: What has not run on main's newest commit
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read            # this workflow's earlier runs, and their jobs
+    outputs:
+      tests: ${{ steps.look.outputs.tests }}
+      gui: ${{ steps.look.outputs.gui }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          python3 tools/macos_ran.py "$REPO" "$SHA" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
   test:
     name: tests on macos-latest (informational)
+    needs: [left]           # skipped but on the schedule, which must not skip this
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.tests == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -50,6 +84,8 @@ jobs:
     # The wizard's tests on macOS (GUI-AUDIT M3: offscreen on Windows, Linux
     # and macOS), informational like the rest of this file.
     name: GUI (PySide6, offscreen) on macos-latest (informational)
+    needs: [left]           # skipped but on the schedule, which must not skip this
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.gui == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30
     env:

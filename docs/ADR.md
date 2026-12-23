@@ -5593,3 +5593,73 @@ behaves with a package of its own catalogue is not measured.
   runner's kernel, and no GNOME or KDE. SELinux, Fedora's default, is not
   exercised.
 - The driver reads the window's words: a button renamed breaks it, named.
+
+---
+
+## ADR-0067 — The macOS tests run on every commit of main, sooner or later: no commit cancels another, and what got no runner is run again
+
+**Status:** accepted (2026-12-23)
+
+### Context
+
+`macos.yml` is informational since 2026-10-23: a runner that never starts must
+not hold a pull request or a release. Of the last 14 pushes to main, on 22 and 23
+December, none had both jobs run and 3 had one. Measured with GitHub's API on the last 400 runs, 800 jobs,
+2026-10-23 to 2026-12-23, each cancelled job by its annotation:
+
+| 800 jobs | |
+|---|---|
+| ran | 531: 514 green, 17 red |
+| cancelled while running | 35 |
+| cancelled with no runner: by our own `concurrency` | 152, 24 of them on main |
+| cancelled with no runner: "not acquired by Runner of type hosted" | 82, 12 of them on main |
+
+- A job that gets a runner gets it at once: half within 0.1 minutes, nine in ten
+  within 0.6. The others are given up by GitHub after 15 to 30 minutes, with a
+  notice of limited arm64 capacity, and never tried again.
+- No hour is better: on 22 and 23 December jobs that ran and jobs that did not
+  alternate within the same hour.
+- Of main's 85 pushes 65 had both jobs run, 4 one of them, 16 none. The next
+  merge cancelled the run of the one before.
+- **A run's own conclusion does not say whether it ran**: 31 of the 400 are
+  "failure" with no runner for either job, and 30 had one job of the two.
+
+### Decision
+
+1. **On main a commit is its own concurrency group**, and is not cancelled by
+   the next. On a pull request a new push still takes the old one's place: 128 of
+   the 152 are that, and are right.
+2. **Four times a day** (01:23, 07:23, 13:23, 19:23 UTC) a short Linux job asks
+   which of the two jobs no runner has taken to its end on main's newest commit
+   (`tools/macos_ran.py`), and only those run. Decided job by job, from the
+   jobs: see the table's last point. A red result is an answer, not run again.
+   If GitHub does not say, the run fails: it is not taken for "nothing left".
+3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
+   through the API: it needs `actions: write`.
+4. **Still informational.** Nothing waits for it. `release-macos.yml`, which has
+   its own six-hourly check, is not touched.
+
+### Weighed
+
+- **A second source, `macos-15-intel`.** Not now. What is shipped is arm64, and
+  whether Intel runners are easier to get is not measured. To weigh again if
+  main's newest commit is still often untested a day later: count it with the
+  same query, after a month.
+- **A Mac of the owner's as a self-hosted runner.** Possible, and the one answer
+  that does not depend on GitHub's capacity. Not for a public repository's pull
+  requests as they are: anybody's code would run on it. On main and the
+  schedule only, if ever.
+- **macOS in QEMU on Linux runners.** Rejected: its licence allows it on Apple's
+  own computers only, and arm64 macOS is not usefully emulated on them.
+- **Waiting longer for a runner.** Not ours to set: GitHub gives up by itself.
+
+### Consequences
+
+- Only main's newest commit is made up for. One in between that got no runner
+  stays untested: a fault is then found a few commits late.
+- Four chances a day are no promise: on 23 December most jobs that asked for a
+  runner got none. When all fail the workflow is red with no job run; the job's own
+  page says which it was.
+- Merges close together each hold up to two macOS jobs, where the last alone did.
+- The schedule stops by itself after 60 days without activity in the repository
+  (GitHub's rule), and starts late when GitHub is busy.

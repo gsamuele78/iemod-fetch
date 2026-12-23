@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""
+Which of macos.yml's jobs still have to run on a commit of main (ADR-0067).
+
+    macos_ran.py OWNER/REPO SHA        needs gh, and GH_TOKEN with actions: read
+
+Prints `tests=true` and `gui=true` for a job no runner ever took to its end on
+that commit, `=false` for one that did, whatever it found: a red test is an
+answer, and asking again every six hours would not change it.
+
+Read from the jobs, not from the run: GitHub calls a run "failure" also when it
+gave none of its jobs a runner (31 of 400 runs, measured), and a run may have
+had one runner out of two (30 of 400).
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+
+JOBS = {"tests": "tests on macos-latest (informational)",
+        "gui": "GUI (PySide6, offscreen) on macos-latest (informational)"}
+ANSWERS = ("success", "failure", "timed_out")
+
+
+def missing(jobs: list[dict]) -> dict[str, bool]:
+    """{output: whether that job is still to be run}."""
+    ran = {job["name"] for job in jobs
+           if job.get("runner_id") and job.get("conclusion") in ANSWERS}
+    return {key: name not in ran for key, name in JOBS.items()}
+
+
+def api(path: str, pause: float = 10) -> dict:
+    for attempt in range(1, 4):
+        done = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
+        if done.returncode == 0:
+            return dict(json.loads(done.stdout))
+        print(f"{path}: attempt {attempt} of 3: {done.stderr.strip()}", file=sys.stderr)
+        if attempt < 3:
+            time.sleep(pause)
+    raise SystemExit(f"GitHub does not answer: {path}")
+
+
+def jobs_of(repo: str, sha: str) -> list[dict]:
+    """The jobs of every macos.yml run on `sha` of main, earlier attempts too. A
+    pull request's run is left out: it tests the merge, not the commit."""
+    runs = api(f"repos/{repo}/actions/workflows/macos.yml/runs"
+               f"?head_sha={sha}&branch=main&per_page=100")["workflow_runs"]
+    return [job for run in runs if run["event"] != "pull_request"
+            for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs"
+                           "?filter=all&per_page=100")["jobs"]]
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    for key, still in missing(jobs_of(*argv)).items():
+        print(f"{key}={'true' if still else 'false'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
