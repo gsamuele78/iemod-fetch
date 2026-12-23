@@ -17,6 +17,12 @@ Python API, which is internal.
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
 
+### Fixed
+- **The release's SBOM is in SHA256SUMS and attested** like the other files;
+  up to and including 4.3.0, `iemod-fetch.sbom.json` was published with
+  neither. The notes say what is measured of the Flatpak's portal: an install
+  into a folder given through it, on a mock EET, not on a real game.
+
 ## [4.3.0] - 2026-12-23
 
 The packages 4.2.0 brought are now tested by using them, before and after
