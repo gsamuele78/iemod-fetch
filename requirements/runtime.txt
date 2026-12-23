@@ -12,8 +12,9 @@
 # that 4.3.0 fixes, among them CVE-2026-144339 (FileLock on Windows, which
 # datasync.py uses); before them CVE-2026-112940 (3.20.4-4.2.0, ReadWriteLock,
 # unused here). ADR-0043.
-filelock==4.3.0 \
-    --hash=sha256:143407310acf479e82d88068e3b9a6486f45fb410c0ed8729fe7359eaabeb6f1 \
-    --hash=sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979
-publicsuffixlist==1.1.2.20261023 \
-    --hash=sha256:c792aa3fd37076c15f1c9d9897e59e9d58e8bacdf4315eb9cc10141a26d8995c
+filelock==4.7.0 \
+    --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b \
+    --hash=sha256:e8bd243a446fc6d5b72beaf66ea9c8fe861b9c9282cd22866c41e9899182c076
+publicsuffixlist==1.1.2.20261223 \
+    --hash=sha256:246b8f166145b160ee5ce89363e0de67b92b1d9cac5fa82e6eed69b3e51bda30 \
+    --hash=sha256:ef047ed9b6457052003e49d297ee56d57807fe3fdf0ae5a6ab616ee23eddfda9
