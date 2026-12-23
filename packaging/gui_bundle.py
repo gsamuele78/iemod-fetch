@@ -148,6 +148,80 @@ def versions() -> dict:
             "python": platform.python_version()}
 
 
+# The name a signature, Explorer's properties and SmartScreen's details give
+PRODUCT = "iemod-fetch"
+
+
+def package_version() -> str:
+    with open(os.path.join(ROOT, "iemod_fetch", "__init__.py"), encoding="utf-8") as fh:
+        found = re.search(r'^__version__ = "([^"]+)"', fh.read(), re.MULTILINE)
+    if not found:
+        raise SystemExit("build aborted: no __version__ in iemod_fetch/__init__.py")
+    return found[1]
+
+
+def version_resource(version: str, name: str, description: str) -> str:
+    """PyInstaller's version file for the program `name`.exe."""
+    numbers = [int(n) for n in re.findall(r"\d+", version)[:3]]
+    fixed = tuple(numbers + [0] * (4 - len(numbers)))
+    strings = {"ProductName": PRODUCT, "ProductVersion": version, "FileVersion": version,
+               "FileDescription": description, "InternalName": name,
+               "OriginalFilename": name + ".exe"}
+    entries = ",\n        ".join(f"StringStruct({key!r}, {value!r})"
+                                 for key, value in strings.items())
+    return f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={fixed}, prodvers={fixed}, mask=0x3f, flags=0x0,
+                    OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+        {entries}])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ])
+"""
+
+
+def version_args(work: str, name: str, description: str) -> list[str]:
+    """PyInstaller's arguments for the resource; only Windows has one."""
+    if sys.platform != "win32":
+        return []
+    path = os.path.join(work, f"{name}-version.txt")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(version_resource(package_version(), name, description))
+    return ["--version-file", path]
+
+
+def read_version_resource(path: str) -> dict[str, str]:
+    """ProductName and ProductVersion as Windows reads them from `path`."""
+    out: dict[str, str] = {}
+    if sys.platform == "win32":
+        import ctypes
+        api = ctypes.WinDLL("version")
+        size = api.GetFileVersionInfoSizeW(path, None)
+        data = ctypes.create_string_buffer(size or 1)
+        if not size or not api.GetFileVersionInfoW(path, 0, size, data):
+            return out
+        value, length = ctypes.c_void_p(), ctypes.c_uint()
+        # the first language the resource names: ours is 040904B0, python.exe's 000004B0
+        if not api.VerQueryValueW(data, "\\VarFileInfo\\Translation",
+                                  ctypes.byref(value), ctypes.byref(length)):
+            return out
+        language, page = (ctypes.c_ushort * 2).from_address(value.value or 0)
+        for key in ("ProductName", "ProductVersion"):
+            block = f"\\StringFileInfo\\{language:04x}{page:04x}\\{key}"
+            if api.VerQueryValueW(data, block, ctypes.byref(value),
+                                  ctypes.byref(length)) and length.value:
+                out[key] = ctypes.wstring_at(value.value or 0)
+    return out
+
+
+def check_version_resource(program: str) -> None:
+    found = read_version_resource(program)
+    wanted = {"ProductName": PRODUCT, "ProductVersion": package_version()}
+    if found != wanted:
+        raise SystemExit(f"build aborted: {program} has version resource {found}, "
+                         f"not {wanted}")
+
+
 def build(work: str) -> str:
     entry = os.path.join(work, "iemod_fetch_gui_main.py")
     with open(entry, "w", encoding="utf-8") as fh:
@@ -159,6 +233,7 @@ def build(work: str) -> str:
     for module in EXCLUDE:
         args += ["--exclude-module", module]
     args += runtime_args() + wayland_args()
+    args += version_args(work, NAME, "iemod-fetch, the wizard")
     subprocess.run(args + [entry], check=True, cwd=work)
     folder = os.path.join(work, "out", NAME)
     if platform.system() == "Darwin" and os.path.isdir(os.path.join(work, "out",
@@ -484,6 +559,8 @@ def check_unwanted(folder: str) -> None:
 def check(folder: str, work: str) -> None:
     """Start the built program once, offscreen, as a player would."""
     check_unwanted(folder)
+    if os.name == "nt":
+        check_version_resource(executable(folder))
     project = os.path.join(work, "project")
     os.makedirs(project, exist_ok=True)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")

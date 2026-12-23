@@ -87,6 +87,7 @@ def build(work: str) -> str:
     for module in EXCLUDE:
         args += ["--exclude-module", module]
     args += shared.runtime_args()
+    args += shared.version_args(work, NAME, "iemod-fetch, the command line")
     subprocess.run(args + [entry], check=True, cwd=work)
     return os.path.join(work, "out", NAME)
 
@@ -138,6 +139,8 @@ def check(folder: str, work: str) -> None:
     """Run the unzipped program as a player would: its version, then its help
     (neither touches the network), from a folder of its own."""
     shared.check_unwanted(folder)
+    if os.name == "nt":
+        shared.check_version_resource(executable(folder))
     run = os.path.join(work, "run")
     os.makedirs(run, exist_ok=True)
     for argv, expect in (["--version"], "iemod-fetch"), (["--help"], "usage"):

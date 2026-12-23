@@ -9,6 +9,10 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The Windows programs say what they are.** `iemod-fetch-gui.exe` and the
+  command line's `iemod-fetch.exe` carry a version resource: product name
+  `iemod-fetch` and the version, shown in the file's properties. Every build
+  reads it back from the unzipped bundle and stops if it is missing or wrong.
 - **The packages are tested by using them** (ADR-0066): CI drives the AppImage
   on six Linux systems, the Windows installer and the Flatpak through a mock
   EET install with the real WeiDU, from the first page to the closed window. It
