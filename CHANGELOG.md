@@ -8,6 +8,15 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-23
+
+The packages 4.2.0 brought are now tested by using them, before and after
+each release (ADR-0066); the AppImage runtime's source is attached to the
+release, and the Windows programs carry their version. Two things are yours
+to do after the update, both under Changed: move a 4.2.0 Flatpak's data to
+its new app ID, and redo what you saved on install-order findings within one
+mod.
+
 ### Added
 - **The AppImage runtime's source is attached to the release** (ADR-0072):
   `appimage-runtime-<version>-source.tar.gz`, the program that mounts the
@@ -36,6 +45,16 @@ Python API, which is internal.
   fewer. Still informational.
 
 ### Changed
+- **What to do after updating from 4.2.0**, once:
+  - **The Flatpak**, if you installed 4.2.0's: its app ID changes (next
+    entries). Close it, then, before you start the new one,
+    `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`
+    and `flatpak override --user --reset io.github.gsamuele78.iemod_fetch`;
+    in the new one, choose the game folders again.
+  - **Install-order findings within one mod** (#154, under Fixed): an
+    `accept` or a `choose` saved on one shows as stale once, and an ignored
+    row in the install order shows as broken again. Accept, choose or ignore
+    it again; nothing else you saved changes.
 - **Runtime libraries**: filelock 4.3.0 → 4.7.0 and publicsuffixlist
   1.1.2.20261023 → 1.1.2.20261223 (the current Public Suffix List).
 - **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
