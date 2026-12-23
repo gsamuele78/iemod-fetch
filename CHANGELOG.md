@@ -8,7 +8,7 @@ Python API, which is internal.
 
 ## [Unreleased]
 
-## [4.2.0] - 2026-12-22
+## [4.2.0] - 2026-12-23
 
 Three faults of 4.1.0 found on real systems are fixed here (see Fixed): on
 Linux outside Debian and Ubuntu (Fedora, Arch, openSUSE) and in the Flatpak,
@@ -23,11 +23,12 @@ Flatpak - are verified by CI only: built, started and (the installer)
 installed, upgraded and removed on its runners. None has yet been tried on a
 player's machine; the real test is pending (docs/GUIDA-TEST-REALE.md). The
 installer is not signed, so SmartScreen warns. The Flatpak is experimental:
-WeiDU writing into a game folder given through the document portal is not
-tested and may fail (xdg-desktop-portal #1812, ADR-0064), and its app ID
-`io.github.gsamuele78.iemod_fetch` is provisional until the owner confirms
-it. Nothing is published on winget or Flathub: the manifests are written,
-not sent.
+a mock EET install through the document portal was measured working with
+flatpak 1.14.6 and xdg-desktop-portal 1.18.4 (ADR-0064); older portals may
+still hit xdg-desktop-portal #1812, and no real game has been installed
+through it. Its app ID `io.github.gsamuele78.iemod_fetch` is provisional
+until the owner confirms it. Nothing is published on winget or Flathub: the
+manifests are written, not sent.
 
 ### Added
 - **`--check-https`**, on the command line and the wizard: one verified https

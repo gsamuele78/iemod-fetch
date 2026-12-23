@@ -409,10 +409,12 @@ Limiti da sapere:
 vera:** l'AppImage, l'installer Windows e il Flatpak. La CI li costruisce e
 li avvia (l'installer lo installa, aggiorna e disinstalla), ma nessuno li ha
 ancora usati su un desktop: le righe qui sotto per AppImage, installer e
-Flatpak sono la prima prova reale. Il Flatpak è sperimentale: WeiDU che
-scrive in una cartella del gioco scelta dal dialogo (il "document portal")
-non è provato e potrebbe fallire subito (xdg-desktop-portal #1812,
-ADR-0064); il suo app ID è provvisorio.
+Flatpak sono la prima prova reale. Il Flatpak è sperimentale: un'installazione di prova di EET
+attraverso il "document portal" (la cartella del gioco scelta dal dialogo) è
+stata misurata funzionante con flatpak 1.14.6 e xdg-desktop-portal 1.18.4
+(ADR-0064); portali più vecchi possono ancora incappare in
+xdg-desktop-portal #1812, e nessun gioco vero è stato ancora installato così.
+Il suo app ID è provvisorio.
 
 | Cosa | Atteso |
 |---|---|
