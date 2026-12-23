@@ -242,10 +242,10 @@ without the bundle - its log says why, and the runtime commit it used.
 
 Publishing on Flathub is the owner's decision and pull request
 (flathub/flathub), and it fixes things for good:
-- the app ID, `io.github.gsamuele78.iemod_fetch` here - provisional, one
-  constant in `packaging/flatpak.py` and the names of the files in
-  `packaging/flatpak/`; Flathub verifies an `io.github.<user>` ID against
-  that GitHub account;
+- the app ID, `io.github.gsamuele78.iemod-fetch`: decided (ADR-0064, amendment),
+  one constant in `packaging/flatpak.py` and the names of the files in
+  `packaging/flatpak/`; Flathub takes the repository's name from its last part and
+  verifies an `io.github.<user>` ID against that GitHub account;
 - a manifest that **builds everything from source**, without network during
   the build (Python 3.14, PySide6, mod_installer and its Cargo dependencies):
   Flathub asks this of an open-source project and grants exceptions case by

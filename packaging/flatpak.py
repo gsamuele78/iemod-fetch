@@ -43,9 +43,10 @@ sys.path.insert(0, HERE)
 import gui_bundle as shared  # noqa: E402
 
 NAME = shared.NAME
-# Provisional: confirmed by the owner before any Flathub submission
-# (docs/RELEASING.md). Once published it cannot change.
-APP_ID = "io.github.gsamuele78.iemod_fetch"
+# The owner's decision (2026-12-23, ADR-0064's amendment): its last part is this
+# repository's name, hyphen included. On Flathub it could no longer change. Up to
+# 4.2.0 it was io.github.gsamuele78.iemod_fetch.
+APP_ID = "io.github.gsamuele78.iemod-fetch"
 RUNTIME = "org.freedesktop.Platform"
 SDK = "org.freedesktop.Sdk"
 RUNTIME_VERSION = "26.08"

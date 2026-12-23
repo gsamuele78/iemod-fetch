@@ -193,7 +193,7 @@ def test_a_game_under_wine_is_found_by_its_command_line(tmp_path):
 def flatpak(tmp_path, monkeypatch):
     """This program as if it ran in a Flatpak: the file Flatpak writes."""
     info = tmp_path / ".flatpak-info"
-    info.write_text("[Application]\nname=io.github.gsamuele78.iemod_fetch\n")
+    info.write_text("[Application]\nname=io.github.gsamuele78.iemod-fetch\n")
     monkeypatch.setattr(gamelock, "FLATPAK_INFO", str(info))
     return info
 

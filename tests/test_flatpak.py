@@ -75,6 +75,15 @@ def test_the_app_id_is_one_constant_and_every_file_carries_it():
         assert fh.read().count(APP_ID) == 1
 
 
+def test_the_app_id_names_this_repository():
+    """Flathub builds the repository's address from the ID, its last part as it
+    is, and takes a dash there only (ADR-0064, amendment of 2026-12-23)."""
+    io, github, user, repository = APP_ID.split(".")
+    root = ET.parse(os.path.join(FILES, f"{APP_ID}.metainfo.xml")).getroot()
+    assert (io, github) == ("io", "github") and "-" not in user
+    assert root.findtext("url[@type='homepage']") == f"https://github.com/{user}/{repository}"
+
+
 def test_the_metainfo_says_it_is_experimental():
     root = ET.parse(os.path.join(FILES, f"{APP_ID}.metainfo.xml")).getroot()
     text = " ".join(p.text or "" for p in root.iter("p"))
