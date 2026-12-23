@@ -324,11 +324,11 @@ def test_a_copy_reads_as_from_github_by_its_host_or_its_origin(url, origin, gith
 def test_take_newer_replaces_a_lower_cased_copy(tmp_path, monkeypatch):
     """Review of #144: the copy lower-cased for mod_installer is the one
     replaced, not left beside the new one."""
-    from iemod_fetch import casing
+    from iemod_fetch import api
     stub = DiscoveryStub(owners={}, releases={}, blobs={FORUM: mod_zip("v1.5 BETA")})
     setup(tmp_path, monkeypatch, stub)
     assert run(ARGS)[0] == 0
-    casing.lowercase_tree(str(tmp_path / "Mods"))
+    api.lowercase_mods(str(tmp_path / "Mods"))   # the player's yes, kept
     stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
         {"name": "m.zip", "browser_download_url": ASSET}]}}
     stub.blobs[ASSET] = mod_zip("v2.0")
