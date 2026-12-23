@@ -81,6 +81,10 @@ Python API, which is internal.
   second no longer fail on the same backup name.
 
 ### Added
+- **The packages are tested by using them** (ADR-0066): CI drives the AppImage
+  on six Linux systems, the Windows installer and the Flatpak through a mock
+  EET install with the real WeiDU, from the first page to the closed window. It
+  found the faults fixed above.
 - **`--check-https`**, on the command line and the wizard: one verified https
   request, to tell whether this system's certificates are found. Every release
   makes it from the Linux bundles on five distributions.
