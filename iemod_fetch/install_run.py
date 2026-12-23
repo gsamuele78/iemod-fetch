@@ -398,7 +398,15 @@ class InstallRun:
             save_results(self.results_file, [])
             raise
         self._process = process
-        self._job = _Job.holding(process)
+        try:
+            self._job = _Job.holding(process)
+        except OSError:                  # killed: nobody will read its output
+            for pipe in (process.stdin, process.stdout):
+                if pipe is not None:
+                    with contextlib.suppress(OSError):
+                        pipe.close()
+            process.wait()
+            raise
         try:
             self._pump(process, outcome)
         finally:
@@ -659,8 +667,20 @@ class _Job:
         self.handle = None
 
 
-def _new_job(process: subprocess.Popen) -> int:
-    """A kill-on-close Job Object, `process` in it (Windows only)."""
+def _ended(process: subprocess.Popen, within: float = 1.0) -> bool:
+    """Whether `process` is over, or is ending now."""
+    try:
+        process.wait(within)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+def _new_job(process: subprocess.Popen) -> int | None:
+    """A kill-on-close Job Object, `process` in it (Windows only). None when it
+    has ended already: Windows refuses it ("access denied"), and what it said
+    and its exit status are the outcome - an argument it does not take, a mod
+    it does not find - not that it could not be held."""
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
@@ -697,6 +717,8 @@ def _new_job(process: subprocess.Popen) -> int:
         if not ok:
             error = ctypes.get_last_error()
             kernel32.CloseHandle(wintypes.HANDLE(job))
+            if _ended(process):
+                return None
             process.kill()
             raise OSError(error, "mod_installer could not be put in a job")
         return job

@@ -873,6 +873,20 @@ def test_a_mixed_case_name_deep_in_a_mod_is_refused_too(setup):
 
 
 # ------------------------------------- a mod_installer over before it is held
+def test_whether_a_process_has_ended():
+    import subprocess
+
+    from iemod_fetch import install_run
+    over = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    assert install_run._ended(over, 30) and over.returncode == 3
+    runs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert not install_run._ended(runs, 0.1)
+    finally:
+        runs.kill()
+        runs.wait()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Job Objects are Windows'")
 def test_a_process_already_over_needs_no_job():
     """Windows refuses it with "access denied": its own exit status is kept."""
@@ -900,3 +914,19 @@ def test_a_mod_installer_over_at_once_is_read_not_lost(setup, monkeypatch):
     monkeypatch.setattr(childenv, "popen", over_at_once)
     outcome = install.run()
     assert outcome.returncode == 1 and outcome.results
+
+
+def test_a_run_that_cannot_be_held_leaves_nothing_open(setup, monkeypatch):
+    from iemod_fetch import install_run
+    held = []
+
+    def refuses(process):
+        held.append(process)
+        process.kill()
+        raise OSError(5, "no job")
+    monkeypatch.setattr(install_run._Job, "holding", refuses)
+    install, _events = run(setup, monkeypatch, {})
+    with pytest.raises(OSError, match="no job"):
+        install.run()
+    assert held[0].stdin.closed and held[0].stdout.closed
+    assert held[0].returncode is not None
