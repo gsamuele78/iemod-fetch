@@ -110,9 +110,11 @@ class Finding:
         said: tuple = ()
         if self.id_origin and self.kind == ORDER and right is not None:
             # records say one order from either end (`A before B`, `B after
-            # A`): the id takes the sides in one order, and who goes first
+            # A`): the id takes the sides in one order, and who goes first.
+            # Within one mod the key cannot say that, so the first side does
+            # (between two mods it stays the key: 4.2.0 wrote those ids)
+            said = (left,) if left[0] == right[0] else (self.first,)
             left, right = sorted((left, right))
-            said = (self.first,)
         return stable_id("conflict", self.kind, self.log, self.scope,
                          self.id_origin or self.origin, left, right, self.source,
                          *said)
@@ -202,7 +204,7 @@ def finding_options(finding: Finding) -> list[Option]:
     if finding.kind == ORDER and right is not None:
         first, second = (left, right) if finding.first == left.key else (right, left)
         return [Option(REORDER, second.mod, second.key, (), False, 0, True, True,
-                       f"install {first.mod} before {second.mod}", before=first.key)]
+                       _install_before(first, second), before=first.key)]
     if finding.kind == DEPENDS:
         wanted = right.mod if right else "the prerequisite"
         options = [_deselect(left, False)]
@@ -352,12 +354,18 @@ def _coverage(installs: Sequence[Install], ruleset: RuleSet) -> tuple[int, int]:
     return both, cleared
 
 
+def _install_before(first: Side, second: Side) -> str:
+    if first.key == second.key:
+        return f"install {first.describe(3)} before {second.describe(3)}"
+    return f"install {first.mod} before {second.mod}"
+
+
 def _remedy(kind: str, scope: str, left: Side, right: Side | None,
             direction: str | None) -> tuple[str, bool]:
     """The smallest change that clears this finding, and whether order does it."""
     if kind == ORDER and right is not None:
         first, second = (left, right) if direction == "before" else (right, left)
-        return (f"install {first.mod} before {second.mod}", True)
+        return (_install_before(first, second), True)
 
     if kind == DEPENDS:
         wanted = right.mod if right else "the prerequisite"
@@ -446,9 +454,16 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
         else:
             scope = "cross-mod"
 
-        remedy, order_fixable = _remedy(rule.kind, scope, left, right,
-                                        rule.direction)
+        direction = rule.direction
+        if (rule.kind == ORDER and scope == "same-mod" and right is not None
+                and direction != "before"):
+            # within one mod, `left` is the side that goes first
+            left, right, direction = right, left, "before"
+
+        remedy, order_fixable = _remedy(rule.kind, scope, left, right, direction)
         fixed = None
+        # by pair of mods, on purpose: not "fixed" while any order rule
+        # between them (or within one) stays broken
         if rule.kind == ORDER and plan is not None:
             fixed = (ORDER, tuple(sorted(violation.mods))) not in unresolved_by_plan
 
@@ -461,7 +476,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             raw_severity=rule.raw_severity, remedy=remedy,
             order_fixable=order_fixable, fixed_by_plan=fixed,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,
-            first=(right.key if right is not None and rule.direction != "before"
+            first=(right.key if right is not None and direction != "before"
                    else left.key) if rule.kind == ORDER else ""))
 
     _block_keep_both(report.findings, ruleset)

@@ -633,14 +633,22 @@ by its two sides alone (or as a rule file states the same mods), so that two
 statements are one finding. The id of a finding from a record (conflict, order
 or dependency) takes no file name: a decision saved on it survives a renamed
 record or a new one stating the same conflict. A record order finding's id is
-the same for `A before B` and `B after A`. An id can still move when upstream
-states a pair over other components. Warnings: an unknown section; an
-unreadable record; a record with no known section and no `tp2`; a `severity`
-that is not a text; an order rule's `direction` that is neither `before` nor
-`after`. A digit run after a dot (`3183.4.1`) is a choice inside a component,
-not a component. The floor of the workflow is unchanged.
+the same for `A before B` and `B after A`. Within one mod the sides' key cannot
+say who goes first, so the id takes the first side's components, the remedy
+names them, and each broken order is a violation of its own (10 such rules at
+473044d). An id can still move when upstream states a pair over other
+components. Warnings: an unknown section; an unreadable record; a record with
+no known section and no `tp2`; a `severity` that is not a text; an order rule's
+`direction` that is neither `before` nor `after`. A digit run after a dot
+(`3183.4.1`) is a choice inside a component, not a component. The floor of the
+workflow is unchanged.
 
 **Consequences.**
+* The ids of 4.2.0's findings within one mod change, and with them their option
+  ids; the violation's text changes too, and `ignored_order` holds it. A saved
+  `accept`, `choose` or ignored row on one is made again, once. No match on the
+  old text: "X should be installed before X" would ignore every broken order of
+  the mod.
 * 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,
   654 of them optional), 0 unparsed. On the operator's WeiDU.log in
   `tests/data` findings go from 19 to 28: 6 missing dependencies and 3 order
