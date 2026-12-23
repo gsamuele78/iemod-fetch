@@ -9,6 +9,17 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
+  amendment). With the game's folder alone given to the Flatpak, as its first
+  page suggested, the backup was made in the sandbox's memory and vanished when
+  it closed, the game already changed; with the folder chosen in the file
+  dialog it was refused and nothing could be installed. Backups now go in the
+  app's own data (`~/.var/app/<id>/data/backups`, a folder for each game's
+  path), which the page names, with
+  a warning that `flatpak uninstall --delete-data` deletes them.
+- **A backup that would not last, or has no room, is refused before it starts**,
+  on every Linux: kept in memory while the game is on a disk, or larger than
+  the space free where it goes.
 - **On Windows an install goes past its first component** (ADR-0053,
   amendment). mod_installer 16.0.0 checks after each component that
   WeiDU.log's last line is the planned one, telling capitals from small
@@ -129,6 +140,20 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **A release with nothing to install, on a tag that predates the mod**
+  (GUI-AUDIT item 60, ADR-0065): Improved-Asylum's only asset is a Windows
+  installer and its tag holds a README; the same repository's default branch
+  is now tried, with the tp2 check and a warning, never for a pinned entry.
+  Romance_Expanded still fails, its files being gone from the repository; the
+  message says what was tried. `--emit-pinned-manifest` pins a branch
+  snapshot - this one, or of a repository with no release - by its commit's
+  zipball and sha256, not by a `release_tag` that is no release; a branch
+  whose commit GitHub does not give is not pinned, and said so.
+- **A loop's question that did not say what it asks** (GUI-AUDIT item 64):
+  the questionnaire showed only "Please select 1 or 2"; it now shows what the
+  mod printed before the loop. Where one component asks that same line after
+  different lead-ins, no single answer is taken for them: they are asked
+  during the install.
 - **Qt Virtual Keyboard no longer ships in the wizard's bundles** (ADR-0058,
   amendment): Qt offers it under the GPL-3.0 or commercially, while
   NOTICE-Qt.txt says Qt is LGPL-3.0; it was in the Linux, Windows and macOS

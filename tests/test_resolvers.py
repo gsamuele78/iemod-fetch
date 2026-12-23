@@ -358,7 +358,7 @@ def test_a_repo_with_no_releases_falls_back_to_its_default_branch():
     res = GitHubResolver(client).resolve(src(key="eefixpack",
                                              github="gibberlings3/EE_Fixpack"))
     assert res.ok
-    assert res.candidate.origin == "source-snapshot"
+    assert res.candidate.origin == "branch-head"      # the stub names no commit
     assert res.candidate.url.endswith("/zipball/master")
     assert any("publishes no releases" in w for w in res.warnings)
 
@@ -367,7 +367,8 @@ def test_the_snapshot_fallback_tells_you_to_pin_it():
     client = StubClient({"releases/latest": notfound(),
                          "repos/o/r": {"default_branch": "main"}})
     res = GitHubResolver(client).resolve(src(github="o/r"))
-    assert any("release_tag" in w for w in res.warnings)
+    assert any("--emit-pinned-manifest" in w for w in res.warnings)
+    assert not any("release_tag" in w for w in res.warnings)      # no release: a 404
 
 
 def test_a_pinned_tag_never_falls_back_to_a_branch():

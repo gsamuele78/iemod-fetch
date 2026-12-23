@@ -61,6 +61,7 @@ class Services:
     download: Callable[..., Any] = api.download_tool
     backups: Callable[[str], list] = api.list_backups
     backup: Callable[..., str] = api.backup_game
+    backups_note: Callable[[list], str] = api.backups_note     # a Flatpak (ADR-0042)
     plan: Callable[..., dict] = _plan
     games: Callable[[str], dict] = api.install_games
     mods_dir: Callable[[str], str] = _mods_dir
@@ -170,8 +171,11 @@ class InstallPage(QWidget):
         self.backup_rows.setColumnStretch(1, 1)
         self.backup_state: dict[str, QLabel] = {}
         self.backup_button: dict[str, QPushButton] = {}
+        self.backups_note = _plain("")
         backups = QGroupBox("2. A backup of each game folder")
-        backups.setLayout(self.backup_rows)
+        kept = QVBoxLayout(backups)
+        kept.addLayout(self.backup_rows)
+        kept.addWidget(self.backups_note)
 
         # 3. the install
         self.install_button = QPushButton("Install")
@@ -265,6 +269,9 @@ class InstallPage(QWidget):
         self.backup_state.clear()
         self.backup_button.clear()
         self.backed_up.clear()
+        note = self.services.backups_note([f for f in self.games.values() if f])
+        self.backups_note.setText(note)
+        self.backups_note.setVisible(bool(note))
         to_check: dict[str, dict] = {}
         for row, (name, folder) in enumerate(self.games.items()):
             state = _plain("")
@@ -293,7 +300,7 @@ class InstallPage(QWidget):
         found = [b for b in listed if _same(b.get("game_dir", folder), folder)]
         if listed and not found:
             self.backup_state[folder].setText(
-                f"{folder}\nthe backups beside it are of another folder "
+                f"{folder}\nthe backups in {os.path.dirname(listed[0]['path'])} are of another folder "
                 f"({listed[0].get('game_dir')}): they do not count")
             return None
         if not found:
@@ -897,10 +904,14 @@ class _Questionnaire(QDialog):
                     continue
                 shown.add(question["key"])        # one answer per question text
                 edit = QLineEdit(self.kept.get(name, {}).get(question["key"]) or "")
-                edit.setAccessibleName(question["text"])
                 hint = (" (asked until the answer is valid)" if question["repeats"] else
                         " (asked only in some cases)" if question["conditional"] else "")
-                form.addRow(_plain(question["text"] + hint), edit)
+                # what led to a question asked in a loop, which may be all
+                # that says what 1 and 2 mean (item 64)
+                said = question.get("context") or ""
+                label = f"{said}\n{question['text']}" if said else question["text"]
+                edit.setAccessibleName(label)
+                form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))
         inner = QWidget()
         inner.setLayout(form)
