@@ -180,8 +180,7 @@ the step, and the release stays a draft. The *Tag and GitHub Release* job
 Re-run that job of that run: it takes the draft up again and publishes it.
 Do it before any newer release is out - a re-run reuses the run's plan,
 "Latest" included (step 6 above: "Do not use Re-run failed jobs on an old
-failed run"). Simulated, not yet seen
-on a real release.
+failed run"). Simulated, not yet seen on a real release.
 
 **Dry run**: *Run workflow* with `dry_run` checked builds and attests but
 publishes nothing.
