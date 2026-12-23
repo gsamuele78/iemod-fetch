@@ -8,6 +8,14 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Fixed
+- **Install-order findings within one mod.** `before` and `after` over the same
+  two components had one finding id, the remedy read "install X before X", and
+  only one broken order per mod was reported. The remedy now names the
+  components, each broken order is its own finding, and the two directions
+  have two ids. Ids of these findings from 4.2.0 change: an `accept` saved on
+  one is listed as stale once. Ids of all other findings are unchanged.
+
 ## [4.2.0] - 2026-12-23
 
 Three faults of 4.1.0 found on real systems are fixed here (see Fixed): on

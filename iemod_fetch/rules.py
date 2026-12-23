@@ -942,12 +942,9 @@ def check(install: Install, ruleset: RuleSet,
                     left_at, right_at = min(left_lines), max(right_lines)
                     wrong = left_at < right_at
                 if wrong:
-                    first, second = ((rule.left, right) if rule.direction == "before"
-                                     else (right, rule.left))
                     violations.append(Violation(
                         ORDER, rule.severity,
-                        f"{install.name(first)} should be installed before "
-                        f"{install.name(second)}",
+                        _order_summary(install, rule, right, left_hit, right_hit),
                         _order_detail(install, rule, left_at, right_at, right),
                         rule.origin, mods=(rule.left.mod, right.mod), rule=rule,
                         left_components=tuple(sorted(left_hit)),
@@ -1007,6 +1004,20 @@ def _pair_detail(install, left, left_hit, right, right_hit, message):
     if message:
         parts.append(message)
     return " - ".join(parts)
+
+
+def _order_summary(install, rule, right, left_hit, right_hit) -> str:
+    ends = [(rule.left, left_hit), (right, right_hit)]
+    if rule.direction != "before":
+        ends.reverse()
+    first, second = (install.name(spec) for spec, _hit in ends)
+    if rule.left.mod == right.mod:
+        # within one mod only the components tell the two ends apart, and
+        # `_dedupe` keeps one violation per summary
+        first, second = (f"{name} " + ", ".join(f"#{n}" for n in sorted(hit))
+                         for name, (_spec, hit) in zip((first, second), ends,
+                                                        strict=True))
+    return f"{first} should be installed before {second}"
 
 
 def _order_detail(install, rule, left_at, right_at, right):

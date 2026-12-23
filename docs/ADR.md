@@ -633,12 +633,15 @@ by its two sides alone (or as a rule file states the same mods), so that two
 statements are one finding. The id of a finding from a record (conflict, order
 or dependency) takes no file name: a decision saved on it survives a renamed
 record or a new one stating the same conflict. A record order finding's id is
-the same for `A before B` and `B after A`. An id can still move when upstream
-states a pair over other components. Warnings: an unknown section; an
-unreadable record; a record with no known section and no `tp2`; a `severity`
-that is not a text; an order rule's `direction` that is neither `before` nor
-`after`. A digit run after a dot (`3183.4.1`) is a choice inside a component,
-not a component. The floor of the workflow is unchanged.
+the same for `A before B` and `B after A`. Within one mod the sides' key cannot
+say who goes first, so the id takes the first side's components, the remedy
+names them, and each broken order is a violation of its own (10 such rules at
+473044d). An id can still move when upstream states a pair over other
+components. Warnings: an unknown section; an unreadable record; a record with
+no known section and no `tp2`; a `severity` that is not a text; an order rule's
+`direction` that is neither `before` nor `after`. A digit run after a dot
+(`3183.4.1`) is a choice inside a component, not a component. The floor of the
+workflow is unchanged.
 
 **Consequences.**
 * 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,

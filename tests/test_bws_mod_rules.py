@@ -312,3 +312,49 @@ def test_two_records_that_contradict_each_other_keep_two_ids(tmp_path):
     report = build_conflict_report([Install.from_log(parse_weidu_log(text))],
                                    RuleSet.load([rules]))
     assert len({f.id for f in report.findings}) == len(report.findings) == 2
+
+
+def same_mod_report(tmp_path, entries, *order):
+    ruleset = RuleSet.load([data(tmp_path, {"alpha.json": record(order=entries)})])
+    text = "".join(f"~alpha\\alpha.tp2~ #0 #{c} // c{c}\n" for c in order)
+    return build_conflict_report([Install.from_log(parse_weidu_log(text))],
+                                 ruleset).findings
+
+
+def test_opposite_orders_within_one_mod_have_two_ids(tmp_path):
+    """Both sides are one mod: its key alone cannot say which goes first."""
+    (before,) = same_mod_report(tmp_path / "1", [
+        {"rule": "alpha(1):alpha(3)", "direction": "before"}], 3, 1)
+    (after,) = same_mod_report(tmp_path / "2", [
+        {"rule": "alpha(1):alpha(3)", "direction": "after"}], 1, 3)
+    (mirrored,) = same_mod_report(tmp_path / "3", [
+        {"rule": "alpha(3):alpha(1)", "direction": "after"}], 3, 1)
+    assert before.id != after.id
+    assert before.id == mirrored.id
+
+
+@pytest.mark.parametrize("rule,direction,order,first,second", [
+    ("alpha(1):alpha(3)", "before", (3, 1), "#1", "#3"),
+    ("alpha(1):alpha(3)", "after", (1, 3), "#3", "#1"),
+])
+def test_the_remedy_within_one_mod_names_the_components(tmp_path, rule, direction,
+                                                        order, first, second):
+    (finding,) = same_mod_report(tmp_path, [{"rule": rule, "direction": direction}],
+                                 *order)
+    wanted = f"install alpha: {first} c{first[1:]} before alpha: {second} c{second[1:]}"
+    assert finding.remedy == wanted
+    assert [o.description for o in finding.options] == [wanted]
+
+
+def test_each_broken_order_within_one_mod_is_reported(tmp_path):
+    found_ = same_mod_report(tmp_path, [
+        {"rule": "alpha(1):alpha(2)", "direction": "before"},
+        {"rule": "alpha(3):alpha(4)", "direction": "before"}], 2, 1, 4, 3)
+    assert len(found_) == 2 and len({f.id for f in found_}) == 2
+
+
+def test_a_cross_mod_order_id_is_what_4_2_0_wrote(tmp_path):
+    """Saved decisions name it."""
+    assert report_ids(tmp_path, {"alpha.json": record(order=[
+        {"rule": "alpha(-):beta(-)", "direction": "before"}])},
+        ("beta", 0), ("alpha", 0)) == ["conflict-18f8811cc255847e"]
