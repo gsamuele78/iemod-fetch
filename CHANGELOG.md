@@ -16,6 +16,17 @@ Python API, which is internal.
   name and computer name replaced by placeholders. It is looked through again
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
+
+## [4.3.0] - 2026-12-23
+
+The packages 4.2.0 brought are now tested by using them, before and after
+each release (ADR-0066); the AppImage runtime's source is attached to the
+release, and the Windows programs carry their version. Two things are yours
+to do after the update, both under Changed: move a 4.2.0 Flatpak's data to
+its new app ID, and redo what you saved on install-order findings within one
+mod.
+
+### Added
 - **The AppImage runtime's source is attached to the release** (ADR-0072):
   `appimage-runtime-<version>-source.tar.gz`, the program that mounts the
   AppImage and the libraries linked into it (libfuse, LGPL-2.1, among them), in
@@ -43,6 +54,27 @@ Python API, which is internal.
   fewer. Still informational.
 
 ### Changed
+- **What to do after updating from 4.2.0**, once:
+  - **The Flatpak**, if you installed 4.2.0's: its app ID changes (the
+    app-ID entry below). Close it, then, **before you start the new one**:
+    `mv -T ~/.var/app/io.github.gsamuele78.iemod_fetch ~/.var/app/io.github.gsamuele78.iemod-fetch`,
+    `flatpak uninstall --user io.github.gsamuele78.iemod_fetch` (without
+    `--delete-data`) and
+    `flatpak override --user --reset io.github.gsamuele78.iemod_fetch`;
+    in the new one, choose the game folders again. If the new one was
+    started already, `mv` stops and changes nothing: move the new one's
+    folder aside first.
+  - **Install-order findings within one mod** (#154, under Fixed): an
+    `accept` or a `choose` saved on one shows as stale once, and an ignored
+    row in the install order shows as broken again. Accept, choose or ignore
+    it again; nothing else you saved changes.
+- **CI's actions**, each pinned to its release's commit: actions/setup-python
+  7.0.0 → 7.1.0, softprops/action-gh-release 3.0.3 → 3.1.0 and
+  github/codeql-action 4.39.0 → 4.39.7. codeql-action 4.39.7 fixes
+  GHSA-r4rr-x8p7-qv2x, a token exposed to later steps of the job;
+  action-gh-release 3.1.0 checks each file's SHA-256 before it publishes:
+  on an upload that does not match, the step fails and the release stays a
+  draft.
 - **Runtime libraries**: filelock 4.3.0 → 4.7.0 and publicsuffixlist
   1.1.2.20261023 → 1.1.2.20261223 (the current Public Suffix List).
 - **Python stays 3.14; 3.15 is deferred until 2027-06-30** (ADR-0043). The
