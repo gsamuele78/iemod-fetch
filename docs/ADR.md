@@ -5596,7 +5596,7 @@ behaves with a package of its own catalogue is not measured.
 
 ---
 
-## ADR-0067 — The macOS tests run on every commit of main, sooner or later: no commit cancels another, and what got no runner is run again
+## ADR-0067 — The macOS tests on main: no commit cancels another, and the newest has what got no runner run again
 
 **Status:** accepted (2026-12-23)
 
