@@ -18,7 +18,9 @@ permissions:
 
 jobs:
   probe:
-    if: github.head_ref == 'ci/macos-runner-probe'
+    # a person's edit: Sourcery adds its summary to the text, and each edit of
+    # mine started two rounds at once
+    if: github.head_ref == 'ci/macos-runner-probe' && github.event.sender.type == 'User'
     name: probe on ${{ matrix.label }}
     runs-on: ${{ matrix.label }}
     timeout-minutes: 30
