@@ -296,3 +296,41 @@ def test_a_run_that_never_starts_keeps_the_previous_output(tmp_path):
     assert (tmp_path / "output.log").read_text() == "last run"
     assert (tmp_path / "output.previous.log").read_text() == "the one before"
     assert json.loads((tmp_path / "run.json").read_text())["state"] == "not started"
+
+
+# ------------------------------------------- the second review of #171
+def test_the_computers_code_page_reaches_the_redaction(world, monkeypatch):
+    for name in ("USER", "LOGNAME", "USERNAME"):
+        monkeypatch.setenv(name, "Борис")
+    monkeypatch.setattr(diagnostics.locale, "getencoding", lambda: "cp1251")
+    install(world)
+    with open(world["game"] / "WSETUP.DEBUG", "ab") as fh:
+        fh.write("made by Борис\n".encode("cp866"))          # the console's page
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    debug = entries(world["out"])["games/BG2EE/WSETUP.DEBUG"].decode()
+    assert "made by <USER>" in debug, debug
+
+
+def test_a_version_left_uncleaned_is_caught(world, monkeypatch):
+    monkeypatch.setattr(diagnostics, "system_name", lambda: f"Linux 6.12-{USER}")
+    install(world)
+    monkeypatch.setattr(redact.Redactor, "text", lambda _self, text: text)
+    with pytest.raises(diagnostics.LeftOver, match="the versions: name:USER"):
+        api.write_diagnostics(str(world["out"]), str(world["project"]))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="os.link needs NTFS rights there")
+def test_a_hard_link_to_a_file_elsewhere_is_left_out(world, tmp_path):
+    install(world)
+    key = tmp_path / "id_rsa"
+    key.write_text("-----BEGIN PRIVATE KEY-----\n")
+    victim = world["project"] / "decisions.json"
+    os.link(key, victim)
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert not [n for n, data in entries(world["out"]).items() if b"PRIVATE KEY" in data]
+    assert [n for n, why in done["excluded"] if "link" in why] == ["decisions.json"]
+
+
+def test_no_project_has_nothing_to_report(world, monkeypatch):
+    monkeypatch.chdir(world["project"])          # a plan in the current folder
+    assert api.has_diagnostics(str(world["project"])) and not api.has_diagnostics("")

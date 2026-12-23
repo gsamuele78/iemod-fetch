@@ -52,7 +52,7 @@ OUTPUT_FILES = (install_run.OUTPUT_FILE, install_run.PREVIOUS_OUTPUT_FILE)
 CHECK_FIRST = """**Check the zip before you attach it.** Your home folder, user name,
 computer name and the folders of this install were replaced by placeholders.
 What this program cannot know may remain: a person's name in another folder's
-name or in a mod's own text, and names of one or two letters outside paths."""
+name or in a mod's own text, and names of one or two Latin letters outside paths."""
 
 
 class LeftOver(ConfigError):
@@ -83,6 +83,8 @@ def _open(path: str, root: str):
             raise Outside("a link to a file elsewhere, not followed")
     if not os.path.isfile(real):
         raise Outside("not a file")
+    if os.stat(real).st_nlink > 1:
+        raise Outside("a hard link, which may be a file from elsewhere")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     return os.fdopen(os.open(real, flags), "rb")
 
@@ -342,8 +344,8 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     for name, folder in games.items():
         folders.setdefault(LABELS.get(name, "GAME"), folder or "")
     who = who or identity(folders)
-    redactor = redact.Redactor(who)
-    version_redactor = redact.Redactor(_for_versions(who))
+    redactor = redact.Redactor(who, _fallback())
+    version_redactor = redact.Redactor(_for_versions(who), _fallback())
     recorded = run.get("versions")
     if not isinstance(recorded, dict):
         recorded = {}

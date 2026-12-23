@@ -15,9 +15,13 @@ import urllib.parse
 from collections import Counter
 from dataclasses import dataclass
 
-MIN_BARE = 3          # a shorter name is removed from paths only: it is in every text
+MIN_BARE = 3          # utf-8 bytes; a shorter name is removed from paths only
+# scripts written without spaces between words: a name is inside its sentence
+_SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
-_PLACEHOLDER = re.compile(r"<(?:[A-Z][A-Z0-9_]*|removed)>")
+# only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
+_PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|USER|HOST|"
+                          r"UID|TOKEN|removed)>")
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
 _URL_USER = re.compile(r"(?i)\b((?:https?|ftp)://)[^/\s\"'<>@]+@")
@@ -27,8 +31,8 @@ _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 # a classic token is 40 hex like a commit id: only one said to be a credential
 _HEX_TOKEN = re.compile(r"(?i)((?:token|authorization|password)[\"'=:\s]{1,4})[0-9a-f]{40}\b")
 _ESCAPED = re.compile(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})"
-                      r"|\\u((?!00[0-7])[0-9a-fA-F]{4})")
-_PERCENT = re.compile(r"(?:%[89a-fA-F][0-9a-fA-F])+")
+                      r"|\\u([0-9a-fA-F]{4})")
+_PERCENT = re.compile(r"(?:%[0-9a-fA-F]{2})+")
 # anyone's home: under Users a name of up to three words when the path goes on
 _USERS_HOME = re.compile(
     r"(?i)((?:\b[A-Z]:)?{s}Users{s})(?!<)[^\\/\s\"'<>|:*?%]+"
@@ -53,32 +57,37 @@ class Identity:
     names: tuple[str, ...] = ()       # full names
 
 
-def _misread(text: str) -> set[str]:
+def _misread(text: str, reader: str) -> set[str]:
     """`text` as decode() would give it after a program wrote it in another
-    code page: utf-8 if its bytes happen to be, else cp1252."""
+    code page (or utf-8, or the console's): read in the computer's page
+    `reader`, else cp1252."""
     forms = set()
     for page in _CODE_PAGES:
         try:
             data = text.encode(page)
         except UnicodeError:
             continue
-        forms.add(data.decode("cp1252", "replace"))
+        for read in {"cp1252", reader}:
+            try:
+                forms.add(data.decode(read, "replace"))
+            except LookupError:
+                continue
     return forms
 
 
-def _forms(name: str) -> set[str]:
-    """`name` as text may hold it: composed or not, %-encoded, and as its
-    bytes in another code page read."""
+def _forms(name: str, reader: str) -> set[str]:
+    """`name` as text may hold it: composed or not, with + for its spaces (a
+    form's encoding), and as its bytes in another code page read."""
     forms = {name, unicodedata.normalize("NFC", name), unicodedata.normalize("NFD", name)}
     if not name.isascii():
         for written in (name, name.upper(), name.lower()):
-            forms |= _misread(written)
-    forms |= {urllib.parse.quote(f, errors="replace") for f in tuple(forms)}
+            forms |= _misread(written, reader)
+    forms |= {f.replace(" ", "+") for f in tuple(forms)}
     return forms
 
 
-def _alternatives(name: str) -> str:
-    return "(?:" + "|".join(re.escape(f) for f in sorted(_forms(name), key=len,
+def _alternatives(name: str, reader: str) -> str:
+    return "(?:" + "|".join(re.escape(f) for f in sorted(_forms(name, reader), key=len,
                                                            reverse=True)) + ")"
 
 
@@ -101,24 +110,27 @@ def _parts(path: str) -> tuple[str, list[str]]:
     return drive, [p for p in re.split(r"[\\/]+", path) if p]
 
 
-def _root_pattern(path: str) -> re.Pattern | None:
+def _root_pattern(path: str, reader: str) -> re.Pattern | None:
     drive, parts = _parts(path)
     if not parts:
         return None                              # the root of a disk names nobody
     named = []
     for part in parts:
         short = [rf"{stem}~\d+" for stem in _short_names(part)]
-        named.append("(?:" + "|".join([_alternatives(part), *short]) + ")")
+        named.append("(?:" + "|".join([_alternatives(part, reader), *short]) + ")")
     # C:\x also as /c/x and /mnt/c/x; /home/x also as Wine's Z:\home\x
-    start = (rf"(?:\b{drive}(?::|%3A)|(?:/mnt)?/{drive}(?=/))?" if drive
+    start = (rf"(?:\b{drive}(?::|%3A)|(?:/mnt)?/{drive}(?=/)|(?<![\w.-]))" if drive
              # not inside another folder: .../drive_c/users/x is not /Users/x
              else r"(?<![\w.-])(?:\b[A-Z]:)?")
     return re.compile(start + _SEP + _SEP.join(named) + _END, re.IGNORECASE)
 
 
-def _word(name: str) -> re.Pattern:
+def _word(name: str, reader: str) -> re.Pattern:
     """`name` not inside a longer word; `_` and `-` part words."""
-    return re.compile(rf"(?<![^\W_]){_alternatives(name)}(?![^\W_])", re.IGNORECASE)
+    named = _alternatives(name, reader)
+    if _SPACELESS.search(name):
+        return re.compile(named, re.IGNORECASE)
+    return re.compile(rf"(?<![^\W_]){named}(?![^\W_])", re.IGNORECASE)
 
 
 def _bare(identity: Identity) -> list[tuple[str, str]]:
@@ -127,16 +139,19 @@ def _bare(identity: Identity) -> list[tuple[str, str]]:
     hosts = set(identity.hosts) | {h.split(".")[0] for h in identity.hosts}
     found = [(n, "USER") for n in (*identity.names, *identity.users)]
     found += [(h, "HOST") for h in hosts]
-    return sorted({(n.strip(), label) for n, label in found if len(n.strip()) >= MIN_BARE},
+    return sorted({(n.strip(), label) for n, label in found
+                   if len(n.strip().encode("utf-8", "replace")) >= MIN_BARE},
                   key=lambda item: (-len(item[0]), item))
 
 
 class Redactor:
-    def __init__(self, identity: Identity) -> None:
+    def __init__(self, identity: Identity, reader: str = "cp1252") -> None:
+        """`reader`: the code page decode() falls back on, the computer's."""
+        self.reader = reader
         roots = sorted(identity.roots, key=lambda item: -len(_parts(item[0])[1]))
         self._roots = [(pattern, label, path) for path, label in roots
-                       if (pattern := _root_pattern(path)) is not None]
-        self._names = [(_word(name), label, name) for name, label in _bare(identity)]
+                       if (pattern := _root_pattern(path, reader)) is not None]
+        self._names = [(_word(name, reader), label, name) for name, label in _bare(identity)]
         # how often each rule acted, for the manifest
         self.counts: Counter[str] = Counter()
 
@@ -156,21 +171,25 @@ class Redactor:
         out.append(self._sub(rule, pattern, to, text[last:]))
         return "".join(out)
 
-    def text(self, text: str) -> str:
-        text = _unescaped(text)
+    def _secrets(self, text: str) -> str:
         text = self._sub("token", _BEARER, r"\1<TOKEN>", text)
         text = self._sub("token", _HEX_TOKEN, r"\1<TOKEN>", text)
         text = self._sub("url-credential", _URL_USER, r"\1", text)
         text = self._sub("url-query", _URL_QUERY, r"\1?<removed>", text)
-        text = self._sub("token", _TOKEN, "<TOKEN>", text)
+        return self._sub("token", _TOKEN, "<TOKEN>", text)
+
+    def text(self, text: str) -> str:
+        # before the escapes are read (a %20 would end the URL) and after
+        text = self._secrets(_unescaped(self._secrets(text)))
         for pattern, label, _path in self._roots:
             text = self._sub(f"path:{label}", pattern, f"<{label}>", text)
         text = self._sub("path:APP", _MOUNT, "<APP>", text)
+        for pattern, label, _name in self._names:     # before anyone's home: a name
+            text = self._outside_placeholders(        # misread may hold a backslash
+                f"name:{label}", pattern, f"<{label}>", text)
         text = self._sub("path:USER", _USERS_HOME, r"\1<USER>", text)
         text = self._sub("path:USER", _ANY_HOME, r"\1<USER>", text)
         text = self._sub("path:UID", _UID, r"\1<UID>", text)
-        for pattern, label, _name in self._names:
-            text = self._outside_placeholders(f"name:{label}", pattern, f"<{label}>", text)
         return text
 
     def data(self, value):
@@ -192,16 +211,20 @@ class Redactor:
         for _pattern, label, path in self._roots:
             drive, parts = _parts(path)
             needle = "/" + "/".join(parts)
-            written = {needle} if needle.isascii() else {needle} | _misread(needle)
+            written = {needle, needle.replace(" ", "+")}
+            if not needle.isascii():
+                written |= _misread(needle, self.reader)
             if any(_holds(flat, _flat(form), path=True) for form in written):
                 found.add(f"path:{label}")
             if any(re.search(rf"{re.escape(stem.casefold())}~\d", flat)
                    for part in parts for stem in _short_names(part)):
                 found.add(f"path:{label}")
         for _pattern, label, name in self._names:
-            written = {name} if name.isascii() else {name} | _misread(name) \
-                | _misread(name.upper())
-            if any(_holds(flat, _flat(form), path=False) for form in written):
+            written = {name, name.replace(" ", "+")}
+            if not name.isascii():
+                written |= _misread(name, self.reader) | _misread(name.upper(), self.reader)
+            spaced = not _SPACELESS.search(name)
+            if any(_holds(flat, _flat(form), path=False, bounded=spaced) for form in written):
                 found.add(f"name:{label}")
         return sorted(found)
 
@@ -212,24 +235,27 @@ def _unescaped(text: str) -> str:
         high, low, single = match.groups()
         if single:
             code = int(single, 16)
-            return match[0] if 0xD800 <= code <= 0xDFFF else chr(code)
+            return match[0] if code < 32 or 0xD800 <= code <= 0xDFFF else chr(code)
         return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + int(low, 16) - 0xDC00)
 
     def percent(match: re.Match) -> str:
+        data = bytes.fromhex(match[0].replace("%", ""))
         try:
-            return bytes.fromhex(match[0].replace("%", "")).decode("utf-8")
+            read = data.decode("utf-8")
         except UnicodeDecodeError:
-            return str(match[0])
+            read = data.decode("cp1252", "replace")
+        return "".join(c if c >= " " else f"%{ord(c):02X}" for c in read)
+    # the whole run at once: half of a name decoded would match neither form
     return _PERCENT.sub(percent, _ESCAPED.sub(letter, text))
 
 
 def _flat(text: str) -> str:
-    text = urllib.parse.unquote(_unescaped(text))
+    text = urllib.parse.unquote(_unescaped(text))       # once more: %2520
     text = unicodedata.normalize("NFC", text).casefold()
     return re.sub(r"[\\/]+", "/", text)
 
 
-def _holds(text: str, needle: str, path: bool) -> bool:
+def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
     """`needle` in `text`, not inside a longer word; a path also not inside a
     longer folder name (BG2 is not in BG2_backup)."""
     at = text.find(needle)
@@ -239,7 +265,8 @@ def _holds(text: str, needle: str, path: bool) -> bool:
         inside = after[0].isalnum() or (path and (
             after[0] in "-_" or (after[0] == "." and after[1:2].isalnum())))
         joined = before.isalnum() or (path and before in "._-")
-        if not inside and not (joined and (not path or needle.startswith("/"))):
+        if not bounded or (not inside
+                           and not (joined and (not path or needle.startswith("/")))):
             return True
         at = text.find(needle, at + 1)
     return False

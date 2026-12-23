@@ -6052,6 +6052,11 @@ duration was recorded. The command line runs no install (ADR-0022).
   cp932, cp936, cp949, cp950, cp1250-1258, and the DOS ones (cp437, 737, 775,
   850, 852, 855, 857, 862, 866). A name written in another one, split in the
   middle of a byte pair, or mangled by a second conversion, can remain.
+- They are read as the computer's code page or cp1252 would show them. A
+  name of fewer than 3 utf-8 bytes is removed from paths only; one in Chinese,
+  Japanese, Korean or Thai letters is removed even inside a word.
+- Long logs can take more than a minute (about 40 MiB in 30-35 s on a desktop).
+- A file with more than one hard link is left out too.
 - A Windows 8.3 name is recognised as six characters and `~n`; the hashed form
   Windows uses after several collisions is not.
 - A file that is a link leading out of the project, the plan or the game folder

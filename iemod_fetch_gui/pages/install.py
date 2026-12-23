@@ -743,7 +743,7 @@ class InstallPage(QWidget):
         write, folder, error = self.services.diagnostics, self.project_dir, self.last_error
         self._reporting = True
         self.report_busy.show()
-        self._say("Writing the diagnostic report... (long logs take up to half a minute)")
+        self._say("Writing the diagnostic report... (long logs can take more than a minute)")
         self._run(lambda: write(dest, folder, error=error), self._reported)
 
     def choose_report_path(self) -> str:

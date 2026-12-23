@@ -9,6 +9,7 @@ its question asked on the page, Cancel honoured.
 import json
 import os
 import sys
+import threading
 
 import pytest
 
@@ -207,6 +208,31 @@ def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
         page.save_report()
     assert written == [(dest, str(world["tmp"]), None)]
     assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.summary.text()
+
+
+def test_the_reports_path_ends_in_zip_and_the_bar_shows_while_it_is_written(
+        qtbot, world, monkeypatch):
+    from iemod_fetch_gui.pages import install
+    asked, answers, seen = [], ["", "/x/report", "/x/r.ZIP"], []
+    monkeypatch.setattr(install.QFileDialog, "getSaveFileName",
+                        lambda _parent, _title, start, _filter:
+                        (asked.append(start), (answers.pop(0), ""))[1])
+    release = threading.Event()
+
+    def write(dest, project, error=None):
+        release.wait(10)
+        return {"path": dest, "files": [], "excluded": [], "note": None}
+    world["services"].diagnostics = write
+    page = page_of(qtbot, world)
+    assert [page.choose_report_path() for _ in range(3)] == ["", "/x/report.zip", "/x/r.ZIP"]
+    assert os.path.isabs(asked[0]) and asked[0].endswith("iemod-fetch-report.zip")
+    page.choose_report_path = lambda: str(world["tmp"] / "r.zip")
+    assert page.report_busy.isHidden()
+    with qtbot.waitSignal(page.finished, timeout=30000):
+        page.save_report()
+        seen.append(page.report_busy.isHidden())
+        release.set()
+    assert seen == [False] and page.report_busy.isHidden()
 
 
 def test_a_question_is_asked_on_the_page_and_its_answer_goes_back(qtbot, world, monkeypatch):

@@ -190,4 +190,70 @@ def test_other_tokens_are_removed_and_commit_ids_kept(secret):
 def test_another_accounts_name_with_spaces_goes_whole_whatever_the_slashes():
     for sep in ("\\", "\\\\", "/", "%5C"):
         text = sep.join(["C:", "Users", "Anna Verdi", "x"])
-        assert Redactor(Identity()).text(text) == sep.join(["C:", "Users", "<USER>", "x"])
+        shown = "\\" if sep == "%5C" else sep            # escapes are read whole
+        assert Redactor(Identity()).text(text) == shown.join(["C:", "Users", "<USER>", "x"])
+
+
+# ------------------------------------------- the second review of #171
+@pytest.mark.parametrize("name, wrote, reader, beside", [
+    ("Jérôme Dupont", "utf-8", "cp936", "中文"),
+    ("Şükrü", "utf-8", "cp1251", "Привет"),
+    ("Борис", "cp866", "cp1251", ""),
+    ("Şükrü", "cp857", "cp1254", "")])
+def test_a_name_read_in_the_computers_code_page_is_removed(name, wrote, reader, beside):
+    data = f"by {name}".encode(wrote) + b" -- " + beside.encode(reader) + b"\n"
+    text = decode(data, fallback=reader)
+    redactor = Redactor(Identity(users=(name,)), reader=reader)
+    assert redactor.residue(text), "the rescan is blind to it"
+    out = redactor.text(text)
+    assert out.startswith("by <USER> -- "), out
+    assert redactor.residue(out) == []
+
+
+@pytest.mark.parametrize("text", [
+    "C:%5CUsers%5CJ%C3%A9r%C3%B4me%20Dupont%5Cx",
+    "file:///C:/Users/J%C3%A9r%C3%B4me%20Dupont/x",
+    "/home/J%C3%A9r%C3%B4me%20Dupont",
+    "by J%C3%A9r%C3%B4me%20Dupont",
+    "by J%C3%A9r%C3%B4me+Dupont",
+    "by \\u004a\\u00e9r\\u00f4me\\u0020Dupont",
+    "J%E9r%F4me%20Dupont"])
+def test_percent_and_escaped_names_go_whole(text):
+    redactor = Redactor(Identity(roots=(("C:\\Users\\Jérôme Dupont", "HOME"),),
+                                 users=("Jérôme Dupont",)))
+    assert redactor.residue(text), "the rescan is blind to it"
+    out = redactor.text(text)
+    assert "upont" not in out, out
+    assert redactor.residue(out) == []
+
+
+def test_a_japanese_name_split_by_its_backslash_byte_goes_without_a_home_root():
+    text = decode("C:\\Users\\ソウタ\\Documents\n".encode("cp932"))
+    redactor = Redactor(Identity(users=("ソウタ",)))
+    assert redactor.text(text) == "C:\\Users\\<USER>\\Documents\n"
+
+
+@pytest.mark.parametrize("name", ["王伟", "ソウタ", "김민"])
+def test_a_short_name_in_a_script_without_spaces_is_removed(name):
+    redactor = Redactor(Identity(users=(name,)))
+    out = redactor.text(f"用户{name}的文件 and {name}.")
+    assert name not in out and redactor.residue(out) == []
+
+
+def test_wines_own_users_folder_is_not_the_windows_home():
+    redactor = Redactor(Identity(roots=(("C:\\Users\\jerome", "HOME"),), users=("jerome",)))
+    out = redactor.text("Z:\\home\\jerome\\.wine\\drive_c\\users\\jerome\\x")
+    assert out == "Z:\\home\\<USER>\\.wine\\drive_c\\users\\<USER>\\x"
+    assert redactor.residue(out) == []
+    assert redactor.text("c:\\users\\jerome\\x") == "<HOME>\\x"
+
+
+def test_a_url_with_an_escaped_space_still_loses_its_query_and_credentials():
+    out = Redactor(Identity()).text("https://me:pw@example.org/a%20b?sig=s3cret%20x end")
+    assert out == "https://example.org/a b?<removed> end", out
+
+
+def test_a_name_in_angle_brackets_is_not_taken_for_a_placeholder():
+    redactor = Redactor(Identity(users=("zaphodx",)))
+    assert redactor.residue("<ZAPHODX>")
+    assert redactor.text("<ZAPHODX> %3CZAPHODX%3E") == "<<USER>> <<USER>>"
