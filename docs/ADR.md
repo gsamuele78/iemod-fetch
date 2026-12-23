@@ -1433,6 +1433,16 @@ Dependabot in any case. The tool itself ships with no dependencies (ADR-0002).
   release on its own: a release still needs a changelog section (ADR-0027).
 - A person switches Dependabot on once, and verifies each new WeiDU digest.
 
+**Amendment (2026-12-23) - the weekly run says why it is red.** All nine of its
+runs since 2026-10-26 ended in a traceback at `gh issue list`, without gh's own
+words: the repository is a fork and its Issues were off, which is almost
+certainly the cause; the owner turned them on the same day as this amendment. The notice it had to give, that Python 3.15 is out, was
+given nowhere. Now what is behind is read first, whatever happens to the issues;
+Issues off is said with where to turn them on; and any other failure of gh is
+said in its words. With Issues on the run opens the issue and stays red until
+the pin moves, as decided above. The move to Python 3.15 is not decided here
+(ADR-0043).
+
 ---
 
 ## ADR-0029 — A UI on top of the CLI: a phased wizard that ends by installing
@@ -5669,8 +5679,8 @@ every job green, 8 minutes, the five files checked against SHA256SUMS).
   for each release, then comments on it, and closes none: nobody is looking at a run that starts by
   itself. Informational jobs count too. The job is apart, the only one with
   `issues: write`, and only for these two starts. It needs the repository's Issues
-  on (Settings, General, Features), off in a fork until someone turns them on: on
-  2026-12-23 they are off here. Until then the job is red and says so.
+  on (Settings, General, Features), off in a fork until someone turns them on: here
+  the owner did on 2026-12-23. With them off the job is red and says so.
 
 *Consequences.*
 - A red run takes nothing back: the release stays, and what to do is decided

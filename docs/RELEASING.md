@@ -290,7 +290,9 @@ Bumping it means changing `REV` and `VERSION` in that script and the two
 
 `upstream-versions.yml` compares them with upstream every Monday. It opens an
 issue per tool that is behind ("WeiDU 252.00 is available (pinned 251.00)"),
-and the run turns red until the pin is bumped. To bump: download the new WeiDU
+and the run turns red until the pin is bumped. The repository's Issues must be on
+(Settings → General → Features); with them off the run names what is behind and
+says so. To bump: download the new WeiDU
 zip yourself and compute its `sha256sum`. For mod_installer, pick the commit
 whose Cargo.toml has the new version and read its changes. Then update the
 pins and let CI prove the mock EET plan still installs.
