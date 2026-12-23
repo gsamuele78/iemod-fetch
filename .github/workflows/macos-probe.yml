@@ -1,0 +1,54 @@
+# NOT to be merged: a measurement. Which of GitHub's macOS labels gets a runner,
+# after how long, and whether the tests pass there. macos.yml asks for
+# macos-latest (macOS 26, arm64), and on 2026-12-23 main's jobs had almost none.
+#
+# The labels are the standard ones of 2026-12-23 (github/docs,
+# supported-github-runners); macos-13 and macos-14 are gone. A round starts when
+# the pull request's text is edited, which is where the results are written: a
+# schedule runs on the default branch only, and `edited` starts nothing else.
+name: macOS probe (not to be merged)
+
+on:
+  pull_request:
+    types: [opened, synchronize, edited]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.head_ref == 'ci/macos-runner-probe'
+    name: probe on ${{ matrix.label }}
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [macos-latest, macos-15, macos-15-intel, macos-26-intel]
+    env:
+      PYTHONHASHSEED: "0"
+    steps:
+      - name: The machine
+        run: |
+          uname -m
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version-file: .python-version }
+      # macos.yml's two jobs, one after the other
+      - name: Test suite
+        timeout-minutes: 12
+        run: |
+          pip install --require-hashes -r requirements/runtime.txt
+          pip install -e ".[test]"
+          python -m pytest -q
+      - name: The wizard's tests, and the api it calls
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        env: { QT_QPA_PLATFORM: offscreen, IEMOD_REQUIRE_GUI: "1" }
+        run: |
+          pip install -e ".[guitest]"
+          python -m pytest -q -rs tests/gui tests/test_project.py
