@@ -2421,8 +2421,8 @@ release check saw it.
 3. Verification is never turned off. With no certificate at all, the error says
    so and names SSL_CERT_FILE.
 4. `--check-https`, on the command line and the wizard, makes one verified
-   request; any HTTP answer proves it, a proxy's 403 too. The release makes it from both Linux bundles in Debian trixie,
-   Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
+   request; any HTTP answer proves it, a proxy's 403 or a 503 too. The release
+   makes it from both Linux bundles in Debian trixie, Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
    (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox.
 
 *Weighed.* certifi, a copy of Mozilla's certificates in the bundle: a new
@@ -4891,8 +4891,8 @@ all three through its own programs, which is why nobody had met it.
    names a library that is neither in it nor in the excludelist, vendored at
    commit c6b215f; and when it carries one the list leaves to the system,
    unless named there with why.
-3. libgbm goes from the bundle: it is Mesa's, half of the graphics driver, and
-   must be the system's. X11's client libraries, fontconfig, freetype and the
+3. libgbm and libdrm go from the bundle, if there: they are Mesa's, half of the
+   graphics driver, and must be the system's. X11's client libraries, fontconfig, freetype and the
    small ones PyInstaller always took stay, as in the zip since 3.0.
 
 *Consequences.* About 50 KB more. The two come from Ubuntu 24.04 (1.22) and
@@ -4900,6 +4900,13 @@ call the system's libwayland-client; #145 opens the window on Wayland alone on
 each distribution of its matrix, and is what says so if a newer one breaks.
 When Wayland's plugin cannot load, Qt already falls back to xcb by itself; only
 where neither can does it abort.
+
+*Known risk, for after 4.2.0.* The bundle carries Ubuntu 24.04's libstdc++ and
+libgcc_s, and libexpat and libz. Where the system's Mesa and LLVM need newer ones
+(Fedora, Arch), the graphics driver may fail to load in this process. Not
+measured: the offscreen checks and #145 (not merged yet) have no graphics card
+and do not load a GL driver. To try on a real one; then either leave them to the
+system or use the bundle's only when they are the newer.
 
 ## ADR-0061 — On Windows the wizard is also a per-user installer, built with Inno Setup
 

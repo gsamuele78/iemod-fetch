@@ -22,7 +22,7 @@ Python API, which is internal.
   libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
   bundles: without them the window did not open on a system that lacked them.
   An AppImage missing a library is no longer built, nor one that carries a
-  piece of the graphics driver: libgbm, which did travel, no longer does.
+  piece of the graphics driver: libgbm and libdrm no longer travel in it.
 - **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
   amendment). With the game's folder alone given to the Flatpak, as its first
   page suggested, the backup was made in the sandbox's memory and vanished when
