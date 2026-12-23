@@ -2423,7 +2423,8 @@ release check saw it.
 4. `--check-https`, on the command line and the wizard, makes one verified
    request; any HTTP answer proves it, a proxy's 403 or a 503 too. The release
    makes it from both Linux bundles in Debian trixie, Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
-   (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox.
+   (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox. A network
+   that fails is tried up to three times there; a TLS error is final.
 
 *Weighed.* certifi, a copy of Mozilla's certificates in the bundle: a new
 dependency, stale between releases, and blind to a certificate the user's
