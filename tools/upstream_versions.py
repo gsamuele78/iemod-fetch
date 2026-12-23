@@ -26,8 +26,10 @@ Upstream, read through the GitHub API:
   `python-version` (dependabot-core's github_actions parser reads only
   `uses:`), so this is where a new Python is noticed. It opens an issue,
   never a pull request: the move is made once a full build passes on it.
+  A minor the owner put off (PYTHON_DEFERRED) is not reported until its date.
 """
 import base64
+import datetime as dt
 import glob
 import json
 import os
@@ -105,6 +107,9 @@ def verdicts(pins: dict[str, str], latest: dict[str, str]) -> list[Verdict]:
 MANIFEST = "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
 _WORKFLOW_PYTHON = re.compile(r"""python-version\s*:\s*\[?\s*["']?([^"'\s,}\]#]+)""")
 _STABLE = re.compile(r"^3\.(\d+)\.(\d+)$")
+# A newer Python the owner decided not to move to yet, and the last day of that
+# decision (ADR-0043, amendment 2026-12-23). The only place that says so.
+PYTHON_DEFERRED = ("3.15", "2027-06-30")
 
 
 def newest_python(manifest: list) -> str | None:
@@ -156,9 +161,26 @@ def python_disagreements(places: dict[str, str]) -> list[str]:
             for place, value in places.items() if value != wanted]
 
 
-def python_issue(pinned_python: str, newest: str) -> tuple[str, str] | None:
-    if newest and _key(newest) > _key(pinned_python):
-        body = (f"Upstream: https://www.python.org/downloads/ - "
+def python_deferred(pinned_python: str, newest: str, today: dt.date) -> bool:
+    """Whether `newest` is one the deferral covers: not a later minor, and the
+    date not past."""
+    minor, until = PYTHON_DEFERRED
+    return (bool(newest) and _key(pinned_python) < _key(newest) <= _key(minor)
+            and today <= dt.date.fromisoformat(until))
+
+
+def python_issue(pinned_python: str, newest: str,
+                 today: dt.date) -> tuple[str, str] | None:
+    if (newest and _key(newest) > _key(pinned_python)
+            and not python_deferred(pinned_python, newest, today)):
+        minor, until = PYTHON_DEFERRED
+        # said while the pin is still behind the deferred minor
+        note = (f"Python {minor} was deferred until {until} (ADR-0043). "
+                + ("That date has passed: decide again.\n\n"
+                   if today > dt.date.fromisoformat(until) else
+                   f"{newest} is newer than what was deferred.\n\n")
+                if _key(pinned_python) < _key(minor) else "")
+        body = (f"{note}Upstream: https://www.python.org/downloads/ - "
                 f"{MANIFEST}\n\n"
                 "ADR-0043: the project moves when the whole toolchain supports it.\n\n"
                 f"1. Set `.python-version` to {newest}; requires-python, ruff's "
@@ -210,7 +232,10 @@ def _python_check() -> list[tuple[str, str]]:
     with urllib.request.urlopen(MANIFEST, timeout=60) as response:   # noqa: S310
         newest = newest_python(json.load(response))
     print(f"Python: pinned {places['.python-version']}, newest stable {newest}")
-    issue = python_issue(places[".python-version"], newest or "")
+    pinned_python, today = places[".python-version"], dt.date.today()
+    if python_deferred(pinned_python, newest or "", today):
+        print(f"Python: {newest} is deferred until {PYTHON_DEFERRED[1]} (ADR-0043)")
+    issue = python_issue(pinned_python, newest or "", today)
     if issue:
         issues.append(issue)
     return issues

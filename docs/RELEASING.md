@@ -304,6 +304,10 @@ setup-python can install (actions/python-versions' manifest) and opens "Python
 names the version - requires-python, ruff, mypy, the classifiers,
 `iemod_fetch.PYTHON`, a literal `python-version:` in a workflow - disagrees
 with `.python-version` (`tests/test_upstream_versions.py` fails on it too).
+A version the owner has put off is named, with the last day of that decision,
+in `PYTHON_DEFERRED` (`tools/upstream_versions.py`): 3.15 until 2027-06-30. Up
+to that day no issue and no red run for it; after it, or for 3.16, the check
+reports again. To decide again, change the date there and amend ADR-0043.
 To move: change them together, CI green on Linux and Windows, the wizard's
 bundle built and started, PySide6 and PyInstaller wheels for the new version,
 and its What's New read for changed defaults. Dependabot never touches
