@@ -8,7 +8,7 @@ from Flathub.
     python packaging/flatpak.py gui-dist/iemod-fetch-gui-linux-x86_64.zip --dist gui-dist
 
 The Flatpak holds the same PyInstaller folder as the zip, unchanged, under
-/app/lib/: Python 3.14 and Qt come with it, as in the zip and the AppImage.
+/app/lib/: Python 3.15 and Qt come with it, as in the zip and the AppImage.
 The runtime is org.freedesktop.Platform, branch RUNTIME_VERSION, for the
 graphics driver, X11/Wayland, fonts and bsdtar (libarchive) for RAR and 7z
 mods. flatpak-builder takes the branch's current commit: it is printed, not

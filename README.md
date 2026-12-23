@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/gsamuele78/iemod-fetch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gsamuele78/iemod-fetch/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml"><img alt="Security" src="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml/badge.svg"></a>
-  <a href="https://www.python.org/downloads/"><img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-blue"></a>
+  <a href="https://www.python.org/downloads/"><img alt="Python 3.15" src="https://img.shields.io/badge/python-3.15-blue"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <a href="docs/ARCHITECTURE.md"><img alt="Runtime dependencies: 0" src="https://img.shields.io/badge/runtime%20dependencies-0-brightgreen"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-informational">
@@ -33,7 +33,7 @@ the evidence does not decide is reported to you, with the reason.
 The standard library at runtime, plus two libraries that earn their place
 (publicsuffixlist, MPL-2.0: the Public Suffix List; filelock, MIT: one refresh
 of the community data at a time; ADR-0043), carried inside the one file -
-nothing to install but Python 3.14.
+nothing to install but Python 3.15.
 
 **Current release: 4.2.0** - the wizard installs the way each system
 expects: on Linux as one AppImage (ADR-0060) or, experimental, a Flatpak
@@ -49,7 +49,7 @@ mods will ask, answered in one window (ADR-0049); the game closed
 component came to (ADR-0053, ADR-0054), and a watchdog that warns, never
 stops. 4.0.1 stopped the wizard's window freezing on
 Windows (ADR-0048). 4.0.0 brought one Python version,
-3.14, and the wizard that
+3.14 (3.15 since, see the changelog), and the wizard that
 installs (milestones M5, M5b, M6, and M4 but for its item 24, a real
 end-to-end job on Windows). The wizard now goes from game and
 folders to a finished install: mod selection with conflicts and presets, the
@@ -59,7 +59,7 @@ backup checked against the game as it is, mod_installer run with WeiDU's
 questions answered, and a stopped install resumed from the games' WeiDU.log.
 Both the wizard and the command line come as programs that need no Python,
 for Linux (Debian trixie, the minimum, and Ubuntu 24.04), Windows and macOS.
-4.0 breaks: Python 3.14 for the `.pyz` and pip, RAR archives through the
+4.0 broke: Python 3.14 for the `.pyz` and pip (3.15 now), RAR archives through the
 system's tools (ADR-0047) - see *Upgrading from 3.x* in the changelog. Next
 in the plan: M4's item 24, defects to fix (M7) and what the other projects do that this
 tool does not (M8, which since 2026-10-31 also holds ten ideas read in Chriz
@@ -134,7 +134,7 @@ for why, `docs/ADR.md` for the design decisions, `docs/GUIDE.md` to use it.
 
 ## Install
 
-Python **3.14** (ADR-0043: one version, the one in `.python-version`; an
+Python **3.15** (ADR-0043: one version, the one in `.python-version`; an
 older Python is told so and stops). Where the system's Python is older
 (Debian trixie's is 3.13, Ubuntu 24.04's 3.12, macOS's own `python3` 3.9),
 take a release bundle, which carries its own: `iemod-fetch-cli-<os>-<arch>.zip`
@@ -148,7 +148,7 @@ downloaded with a browser is quarantined: `xattr -dr com.apple.quarantine
 iemod-fetch` once, in the folder you unzipped it to.
 
 ```bash
-# One file, its one library inside — on Python 3.14.
+# One file, its libraries inside — on Python 3.15.
 python3 build.py            # -> ./iemod-fetch.pyz
 ./iemod-fetch.pyz --help    # POSIX;  py iemod-fetch.pyz --help  on Windows
 
@@ -777,7 +777,7 @@ docs/            INDEX.md, GUIDE.md, ARCHITECTURE.md, TESTING.md,
 ## Tests
 
 The CI gate - what a pull request and a release must pass - runs on Linux and
-Windows, on the one Python of `.python-version` (3.14). macOS runs the same suite in a separate,
+Windows, on the one Python of `.python-version` (3.15). macOS runs the same suite in a separate,
 informational workflow: it is reported, never blocking.
 
 ```bash

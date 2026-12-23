@@ -2946,6 +2946,37 @@ are held to and tested on:
 - Debian 12, Ubuntu 22.04 and older are no longer what a release is checked
   against. A bundle may still start there; nothing says so.
 
+### Amendment (2026-12-23): Python 3.15
+
+**Context.** The decision above moves to 3.15 "when a full build of both
+bundles and every test passes on it". Measured on 2026-12-23:
+
+| What | Measured |
+|---|---|
+| setup-python (actions/python-versions) | 3.15.0 to 3.15.3 stable, Linux, Windows, macOS |
+| PySide6, shiboken6 6.12.1 | `cp310-abi3` wheels, `<3.16` |
+| PyInstaller 6.22.3 | `<3.16`, `py3-none` wheels |
+| filelock 4.3.0, publicsuffixlist | pure Python |
+| every extra, resolved with wheels only for Linux, Windows, macOS | resolves |
+| suite on 3.15.3, unchanged code, GUI tests included | 2471 passed, 60 skipped |
+| Debian trixie, Ubuntu 24.04 system Python | 3.13 and 3.12: no 3.15, as before for 3.14 |
+
+**Decision.** 3.15: `.python-version`, `requires-python`, the classifier,
+ruff's and mypy's targets, `iemod_fetch.PYTHON`, `uv.lock`. No version of a
+library moves.
+
+**PEP 686.** UTF-8 mode is now the default, in the PyInstaller bundles too
+(`sys.flags.utf8_mode` is 1 in a frozen 3.15 program, measured on Linux; the
+Windows command-line bundle's build checks it). What the program reads keeps
+its meaning because it names every encoding: a static test holds that, and one
+reads cp1251, cp1250 and cp1252 mod files in and out of UTF-8 mode. One pipe
+took the default (`ps` on macOS) and names UTF-8 now. Redirected output on
+Windows changes from the ANSI code page to UTF-8. Build and CI scripts and
+`legacy/` still take the default: they are not shipped to players' runs.
+
+**Consequences.** Breaking for pip and the `.pyz`. PySide6 and PyInstaller
+both stop below 3.16: the next move waits for them.
+
 ---
 
 ## ADR-0044 — lcc-docs' dates as a second update signal, never as a version

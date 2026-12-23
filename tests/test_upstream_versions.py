@@ -69,7 +69,7 @@ def test_a_workflow_that_names_its_own_python_is_a_disagreement(tmp_path):
                                  '        with:\n          python-version: "3.12"\n',
                                  encoding="utf-8")
     wrong = python_disagreements(python_places(str(tmp_path)))
-    assert wrong == ["x.yml python-version: 3.12 (.python-version says 3.14)"]
+    assert wrong == ["x.yml python-version: 3.12 (.python-version says 3.15)"]
     # the forms the repository used, and others (review of #50)
     for line, seen in (('with: { python-version: "3.12" }', "3.12"),
                        ("with: { python-version: '3.12', cache: pip }", "3.12"),

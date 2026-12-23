@@ -349,7 +349,7 @@ outside this repository that calls BIO's own `encode_share_payload_text` and
   install (with a `// @wlb-inputs:` answer, BIO's extras, non-ASCII text).
   `tests/test_bio.py` decodes it, re-encodes it to the same JSON payload byte
   for byte, and round-trips it through a selection keeping every field. With
-  classic zlib the code itself comes out identical; Python 3.14 on Windows
+  classic zlib the code itself comes out identical; Python 3.14 and later on Windows
   ships zlib-ng, whose deflate stream differs while inflating to the same bytes
   (the first CI run showed it), so the test compares the payload.
 * Codes **written by this tool** - a fresh export and an export over the
@@ -672,6 +672,18 @@ every wording change and teaches people to re-bless it without reading.
 parsers, where the input is genuinely hostile. Hypothesis already covers the
 parsers as far as structured generation goes; a real fuzzer would go further on
 the zip and tar readers.
+
+## Text encodings (PEP 686)
+
+Python 3.15 reads and writes text as UTF-8 by default, on Windows too.
+`tests/test_default_encoding.py` holds the program to naming every encoding (a
+static check of `iemod_fetch/` and `iemod_fetch_gui/`), and reads mods' code
+pages (cp1251, cp1250, cp1252) in and out of UTF-8 mode, expecting the same.
+To look for a default taken at run time:
+
+```bash
+PYTHONWARNDEFAULTENCODING=1 python3 -m pytest -o addopts="" -o filterwarnings=always::EncodingWarning
+```
 
 ## Running it
 

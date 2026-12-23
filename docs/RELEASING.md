@@ -265,7 +265,7 @@ Publishing on Flathub is the owner's decision and pull request
   `packaging/flatpak/`; Flathub takes the repository's name from its last part and
   verifies an `io.github.<user>` ID against that GitHub account;
 - a manifest that **builds everything from source**, without network during
-  the build (Python 3.14, PySide6, mod_installer and its Cargo dependencies):
+  the build (Python 3.15, PySide6, mod_installer and its Cargo dependencies):
   Flathub asks this of an open-source project and grants exceptions case by
   case, so the release zip is not to be counted on. It also takes no manifest written or assisted by AI, so this repository's cannot be
   reused: it is written by hand (not written yet; not for now, ADR-0064);
@@ -298,7 +298,7 @@ pins and let CI prove the mock EET plan still installs.
 **Python itself** (ADR-0043) is pinned in `.python-version`, which every
 workflow reads. The same Monday run compares it with the newest stable Python
 setup-python can install (actions/python-versions' manifest) and opens "Python
-3.15 is available (pinned 3.14)"; it also opens an issue when any place that
+3.16 is available (pinned 3.15)"; it also opens an issue when any place that
 names the version - requires-python, ruff, mypy, the classifiers,
 `iemod_fetch.PYTHON`, a literal `python-version:` in a workflow - disagrees
 with `.python-version` (`tests/test_upstream_versions.py` fails on it too).
@@ -306,6 +306,10 @@ To move: change them together, CI green on Linux and Windows, the wizard's
 bundle built and started, PySide6 and PyInstaller wheels for the new version,
 and its What's New read for changed defaults. Dependabot never touches
 `python-version`.
+
+3.14 to 3.15 (ADR-0043, amendment) changed one default that matters: text is
+UTF-8 unless an encoding is named (PEP 686). The program names every one, and
+`tests/test_default_encoding.py` fails on one that does not.
 
 Everything else (the developer tools in `pyproject.toml`, the pinned actions)
 is Dependabot's: one grouped pull request per week for each.

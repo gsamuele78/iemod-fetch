@@ -8,7 +8,7 @@ ADR-0043): PyInstaller, one folder, zipped as
     pip install . pyinstaller
     python packaging/cli_bundle.py [--dist dist]
 
-4.0.0 needs Python 3.14. Ubuntu 24.04 has 3.12, Debian trixie 3.13,
+iemod-fetch needs Python 3.15. Ubuntu 24.04 has 3.12, Debian trixie 3.13,
 macOS's /usr/bin/python3 3.9: there the .pyz does not start, and this bundle
 does. One folder rather than one file: a one-file program unpacks itself into
 a temporary folder on every start, which is slower and what antivirus software
@@ -44,7 +44,7 @@ ENTRY = "import sys\nfrom iemod_fetch.cli import main\n\nsys.exit(main())\n"
 EXCLUDE = ("tkinter", "readline", "PySide6", "shiboken6", "iemod_fetch_gui")
 # The newest glibc a Linux bundle may need: Debian trixie's, the minimum
 # platform (ADR-0043 amendment of 2026-10-31). A Python built on a newer
-# system needs a newer glibc (setup-python's 3.14 for ubuntu-24.04 needs
+# system needs a newer glibc (setup-python's 3.14 for ubuntu-24.04 needed
 # 2.38, review of #70), and the bundle would not start on the floor - so the
 # build stops instead. Ubuntu 24.04 has 2.39.
 MAX_GLIBC = (2, 41)
@@ -167,6 +167,7 @@ print("plain=" + subprocess.run(command, capture_output=True, text=True).stdout.
 print("childenv=" + childenv.run(command, capture_output=True, text=True).stdout.strip())
 ctypes.windll.kernel32.GetDllDirectoryW(32768, b)
 print("after=" + b.value)
+print("utf8_mode=%d" % sys.flags.utf8_mode)
 """
 
 
@@ -188,6 +189,9 @@ def check_child_dll_directory(work: str) -> dict[str, str]:
             not seen.get("parent") or seen.get("after") != seen.get("parent"):
         raise SystemExit(f"a child of the bundle still sees its DLL folder, or the bundle "
                          f"lost its own: {seen}\n{done.stderr}")
+    # PEP 686: the bundle reads and writes text as a pip install of 3.15 does
+    if seen.get("utf8_mode") != "1":
+        raise SystemExit(f"the bundle does not start in UTF-8 mode: {seen}")
     return seen
 
 

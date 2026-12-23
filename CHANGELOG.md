@@ -8,6 +8,16 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking for the `.pyz` and pip: Python 3.15 or newer** (ADR-0043). The
+  release bundles (wizard, command line, AppImage, Flatpak, installer) carry
+  their own Python and need nothing from you. With pip on 3.14, stay on 4.2.0
+  or run `uv python install 3.15`.
+- Text is UTF-8 by default in Python 3.15 (PEP 686). The program names the
+  encoding of everything it reads, so mods' files read as before. On Windows,
+  output **redirected** to a file or a pipe (`iemod-fetch ... > out.txt`) is
+  now UTF-8, not the ANSI code page; the console window looks as before.
+
 ### Added
 - **The AppImage runtime's source is attached to the release** (ADR-0072):
   `appimage-runtime-<version>-source.tar.gz`, the program that mounts the
