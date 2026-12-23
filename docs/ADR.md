@@ -4243,6 +4243,11 @@ The generated scripts do not run ADR-0053's comparison: WeiDU's output and
 WeiDU.log are what the operator has, as on Linux until now. The fault is
 upstream's; a report is drafted in the pull request for the owner to send.
 
+**Amendment (2026-12-23) - the report to mod_installer (the owner's decision).**
+The owner opens it, with the draft in pull request #150 brought to upstream
+HEAD 5e7c5ba, where the case-sensitive comparison of `tp_file` is still there.
+Nothing has been sent.
+
 ---
 
 ## ADR-0054 — A mod that changes how the game starts is told, with the program to start
@@ -5411,7 +5416,8 @@ Measured from the code, before writing it:
   The metainfo's `project_license` names the main licences (MIT, Qt's
   LGPL-3.0-only, mod_installer's GPL-3.0-only); Python's and the system
   libraries' are in the folder's `licenses/` and NOTICE files.
-- **Not done:** a Flathub manifest, Flatpak for arm64.
+- **Not done:** a Flathub manifest, Flatpak for arm64. (Corrected 2026-12-23:
+  this said "from the release zip by URL"; see the amendment below.)
 
 **Amendment (2026-12-22) - the portal, measured.** In the sandbox (flatpak
 1.14.6, xdg-desktop-portal 1.18.4) the first page's *Browse* opens the desktop's
@@ -5425,9 +5431,9 @@ and the time they take stay the real test's to measure.
 **Amendment (2026-12-23) - Flathub builds from source.** This ADR took a
 Flathub manifest to be possible with the release zip as its source. Flathub's
 requirements (<https://docs.flathub.org/docs/for-app-authors/requirements>,
-read 2026-12-22) ask an open-source application to be built entirely from
-source, with no network during the build, and take no manifest written or
-assisted by AI. The manifest here is therefore not the one Flathub would take:
+read 2026-12-22) ask an open-source application to be built from source, with
+no network during the build (exceptions are granted case by case), and take no
+manifest written or assisted by AI. The manifest here is therefore not the one Flathub would take:
 that one is written by hand by the owner, building Python 3.14, PySide6 and
 mod_installer. The owner's decision: **not Flathub for now**; the bundle stays
 a release asset.
@@ -5602,6 +5608,12 @@ behaves with a package of its own catalogue is not measured.
   exercised.
 - The driver reads the window's words: a button renamed breaks it, named.
 
+**Amendment (2026-12-23) - what `main` requires (the owner's decision).** The
+one required check is `Packages gate`. A Code Owners review is **not**
+required: there is a single maintainer, and GitHub does not let the author
+approve their own pull request. On 2026-12-23 `main` has no branch protection
+and no ruleset; setting it is the owner's.
+
 ---
 
 ## ADR-0067 — The macOS tests on main: no commit cancels another, and the newest has what got no runner run again
@@ -5775,8 +5787,8 @@ outside the project report the warnings.
 ### Consequences
 
 - SmartScreen and Gatekeeper go on warning; the README says how to answer.
-- The Windows executables get a version resource (product name and version),
-  which signing would ask for anyway.
+- The Windows executables carry a version resource (product name and version,
+  #158), which signing would ask for anyway.
 - No long-lived signing secret enters the release workflow.
 
 ---

@@ -4,7 +4,7 @@ Le sette questioni rimaste in sospeso e a che punto sono. Le decisioni del
 proprietario sono del 2026-12-23; quelle che cambiano il progetto sono in un
 ADR in [`ADR.md`](ADR.md).
 
-Stato: 2026-12-23, `main` a b7ead2c, release **4.2.0** (c7ffb44) pubblicata.
+Stato: 2026-12-23, `main` a a499dd0, release **4.2.0** (c7ffb44) pubblicata.
 
 Sotto ogni titolo, **Stato** dice cosa è deciso o fatto e cosa resta. Il resto
 della sezione è l'analisi del 2026-12-22, su `main` a 6a92f94 e sugli zip
@@ -15,11 +15,11 @@ a quella data. MB = 1.000.000 di byte.
 
 | # | Questione | Esito | Cosa resta |
 |---|---|---|---|
-| 1 | Sorgenti LGPL/GPL nelle release | **Fatto in parte** (#147, a4d3773, in 4.2.0) | allegare i sorgenti del runtime AppImage; verificare i link; il controllo periodico dei link |
+| 1 | Sorgenti LGPL/GPL nelle release | **Fatto in parte** (#147, a4d3773, in 4.2.0) | **da decidere** (B, C o D; raccomandata B): sorgenti del runtime AppImage allegati e controllo periodico dei link; intanto, verificare i link |
 | 2 | Tema GTK3 nel wizard Linux | **Deciso: togliere**, dopo la prova A6 (ADR-0068) | la prova A6 su GNOME (proprietario), poi la PR |
 | 3 | F5, dati di gioco reali | **Deciso: D**, script locale, niente credenziali GOG in CI (ADR-0069) | macchina e cadenza (proprietario); lo script |
-| 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | la risorsa di versione nell'exe; i segnali per riaprire |
-| 5 | winget, Flathub, app ID | **Deciso**: winget sì, Flathub no per ora, app ID `io.github.gsamuele78.iemod-fetch` | la PR del cambio di ID; l'invio a winget |
+| 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | i segnali per riaprire (la risorsa di versione è in `main`, #158, a499dd0) |
+| 5 | winget, Flathub, app ID | **Deciso**: winget sì, Flathub no per ora, app ID `io.github.gsamuele78.iemod-fetch` | il cambio di ID (#159, aperta); l'invio a winget |
 | 6 | Prossimo item M8 | **Deciso**: 53a, 47, resto del 53, 52 (ADR-0071) | il lavoro |
 | 7 | Test reale pre-release | **Fatto in gran parte in CI** (#145, 2f8757d) | A6 su GNOME, EET completo, macOS |
 
@@ -37,13 +37,15 @@ utenti reali ci siano.
   ferma se entra un modulo Qt non LGPL; `NOTICE-Qt.txt` punta ai sorgenti della
   versione esatta di Qt (`submodules/`) e di PySide6 (`PySide6-<versione>-src/`)
   (ADR-0058, emendamento; `packaging/gui_bundle.py`).
-- **Da fare: i sorgenti del runtime AppImage non sono allegati.** La release
-  4.2.0 allega solo `mod_installer-16.0.0-source.tar.gz`;
-  `NOTICE-AppImage-runtime.txt` rimanda al tag di `AppImage/type2-runtime` su
-  GitHub, un host di terzi (il punto più debole della tabella qui sotto).
-- Da fare: aprire i due link di Qt e PySide6 da una macchina che ci arriva (da
-  questa sessione `download.qt.io` è bloccato: che rispondano non è verificato),
-  e il controllo periodico dei link.
+- **Non allegati: i sorgenti del runtime AppImage.** La release 4.2.0 allega
+  solo `mod_installer-16.0.0-source.tar.gz`; `NOTICE-AppImage-runtime.txt`
+  rimanda al tag di `AppImage/type2-runtime` su GitHub, un host di terzi (il
+  punto più debole della tabella qui sotto).
+- **Da decidere, raccomandata B:** quanto allegare (B, C o D, tabella sotto), e
+  con esso se allegare i sorgenti del runtime e fare un controllo periodico dei
+  link. Il proprietario non l'ha ancora deciso.
+- Da verificare: che i due link di Qt e PySide6 rispondano, da una macchina che
+  ci arriva (da questa sessione `download.qt.io` è bloccato).
 - Le release fino alla 4.1.0 restano com'erano.
 
 **Raccomandazione: B**, cioè togliere ciò che è GPL e non serve, puntare ai
@@ -223,7 +225,8 @@ senza PR ostili.
 
 **Stato: deciso, A: rimandare** (ADR-0070). Si riapre quando ci sono insieme:
 installer pubblicato (dalla 4.2.0 lo è), winget accettato, segnalazioni di
-utenti esterni. La risorsa di versione nell'exe arriva con una PR a parte.
+utenti esterni. La risorsa di versione negli exe è in `main` (#158, a499dd0),
+non ancora in una release.
 
 **Raccomandazione: rimandare entrambe le firme.** Fare ora solo ciò che
 servirebbe comunque. Nessuna richiesta è stata avviata.
@@ -293,8 +296,8 @@ esterni che lo segnalano.
 - **winget sì.** La #145 prova `winget validate` e l'installazione da manifest
   locale (con l'installer non firmato, SmartScreen lo ferma se l'indirizzo non è
   di un sito attendibile). L'invio a winget-pkgs resta del proprietario.
-- **App ID: cambia in `io.github.gsamuele78.iemod-fetch`.** La PR è del thread
-  dei test; non è in questo documento né in `main`.
+- **App ID: cambia in `io.github.gsamuele78.iemod-fetch`.** La PR è la #159,
+  aperta: in `main` l'ID è ancora quello con il trattino basso.
 - **Flathub no, per ora.** ADR-0064 e RELEASING.md ora dicono che Flathub chiede
   il build da sorgente, non lo zip della release.
 
@@ -557,12 +560,28 @@ build corretta? E su quali macchine?
 
 ---
 
-## Ordine dei lavori
+## Altre decisioni del proprietario (2026-12-23)
 
-1. La risorsa di versione nell'exe Windows (PR a parte).
-2. Il cambio di app ID (thread dei test).
-3. I sorgenti del runtime AppImage allegati alla release.
-4. 53a, poi lo script F5, poi il 47.
+- **Protezione di `main`:** obbligatorio solo il check `Packages gate`; la
+  revisione dei Code Owners **non** va richiesta, perché c'è un solo
+  manutentore e GitHub non lascia approvare le proprie PR (ADR-0066,
+  emendamento). Il 2026-12-23 `main` non ha ancora protezioni né ruleset:
+  l'impostazione è del proprietario.
+- **Segnalazione a mod_installer:** la apre il proprietario, con la bozza della
+  #150 aggiornata a HEAD 5e7c5ba, dove il difetto c'è ancora (ADR-0053,
+  emendamento). Non è stata inviata.
+
+---
+
+## Ordine dei lavori proposto
+
+È una proposta: di deciso c'è solo l'ordine M8 (punto 4, ADR-0071).
+
+1. Il cambio di app ID (#159).
+2. I sorgenti del runtime AppImage allegati alla release, se la sezione 1 si
+   chiude con B o più.
+3. Lo script F5.
+4. 53a, 47, resto del 53, 52.
 5. Via GTK, dopo A6.
 
 ---

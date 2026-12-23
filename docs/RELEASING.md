@@ -234,8 +234,8 @@ Publishing on Flathub is the owner's decision and pull request
   that GitHub account;
 - a manifest that **builds everything from source**, without network during
   the build (Python 3.14, PySide6, mod_installer and its Cargo dependencies):
-  Flathub does not take the release zip from an open-source project. It also
-  takes no manifest written or assisted by AI, so this repository's cannot be
+  Flathub asks this of an open-source project and grants exceptions case by
+  case, so the release zip is not to be counted on. It also takes no manifest written or assisted by AI, so this repository's cannot be
   reused: it is written by hand (not written yet; not for now, ADR-0064);
 - screenshots and the rest of the metainfo Flathub's linter asks for.
 
