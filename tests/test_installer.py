@@ -281,8 +281,8 @@ def test_the_windows_script_runs_under_cmd(tmp_path, index, kind, name, value, p
     proc = subprocess.run(["cmd", "/c", str(script)], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           timeout=60, check=False)
-    assert proc.returncode == 0, proc.stdout.decode(errors="replace")
     args = (tmp_path / "args.txt").read_text().splitlines()
+    assert proc.returncode == 0, (args, proc.stdout.decode(errors="replace"))
     assert args[0] == kind
     assert str(bgee) in args                      # trailing backslash trimmed
     assert (str(bg2ee) in args) is (kind == "eet")
