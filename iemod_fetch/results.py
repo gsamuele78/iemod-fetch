@@ -28,6 +28,7 @@ from .prompts import Key, tp2_name
 
 OK, WARNINGS, ERRORS = "installed", "installed with warnings", "not installed (errors)"
 NOT_REACHED = "not reached"
+UNPLANNED = "installed, though the plan does not name it"     # a Result's note
 _VERDICTS = {"SUCCESSFULLY INSTALLED": OK, "INSTALLED WITH WARNINGS": WARNINGS,
              "NOT INSTALLED DUE TO ERRORS": ERRORS}
 
@@ -126,7 +127,9 @@ def results(planned: list[Key], log_before: str, log_after: str,
     What each planned component came to. WeiDU.log decides whether it is
     in: added since `log_before` and in `log_after`. The debug text says
     with warnings, or not installed because of errors; where it disagrees
-    with the log, the log wins and the note says so.
+    with the log, the log wins and the note says so. A component the log
+    gained and the plan does not name comes last, and is said. Keys are the
+    tp2's file name in lower case and the number: WeiDU writes capitals.
     """
     before = set(log_keys(log_before))
     after = set(log_keys(log_after))
@@ -150,4 +153,12 @@ def results(planned: list[Key], log_before: str, log_after: str,
             out.append(Result(key, name, ERRORS))
         else:
             out.append(Result(key, name, NOT_REACHED))
+    # what mod_installer's own check would have stopped at (--check-last-installed,
+    # turned off in install_run.command): a component nobody planned, said
+    planned_keys = set(planned)
+    for key in dict.fromkeys(log_keys(log_after)):
+        if key not in before and key not in planned_keys:
+            status, name = verdicts.get(key, (OK, ""))
+            out.append(Result(key, name, WARNINGS if status == WARNINGS else OK,
+                              UNPLANNED))
     return out

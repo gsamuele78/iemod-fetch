@@ -21,7 +21,8 @@ from .net import DownloadResult, sha256_file
 from .plan import Plan, WorkItem
 from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
-                        repo_from_url)
+                        repo_from_url,
+                        unpinnable_branch)
 from .urls import is_forum_post
 from .versions import newer_release
 
@@ -33,7 +34,8 @@ from .versions import newer_release
 # codeload.github.com). Measured on 2026-10-23: EET's snapshot was offered its
 # own release (v14.1, whose tp2 still says v14.0) because the API's URL did
 # not read as GitHub.
-_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot"})
+_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot", "branch-snapshot",
+                             "branch-head"})
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
                            "codeload.github.com", "objects.githubusercontent.com",
                            "release-assets.githubusercontent.com"})
@@ -266,6 +268,8 @@ class Runner:
             refused = [candidate.url]
             other = []                  # refusals for another reason than "not this mod"
             skip = {candidate.url}      # what was refused, and each source used
+            branch_tried = ""           # said when a branch had nothing either
+            from_branch: dict[str, str] = {}      # a fallback's URL -> its branch
             while True:
                 try:
                     result, outcome = self._attempt(source, folder, candidate, expect_tp2)
@@ -282,13 +286,40 @@ class Runner:
                         raise Cancelled("cancelled") from exc
                     if not isinstance(exc, NotThisMod):
                         other.append(f"{candidate.url}: {exc}")
-                    alternate = self._catalogue_alternate(source, folder, entry, skip)
+                    # A release with nothing to install, whose tag's source
+                    # does not hold the mod either: the tag may predate the
+                    # files (Improved-Asylum, GUI-AUDIT M7 item 60). The same
+                    # repository's default branch, once, never for a pin.
+                    alternate = None
+                    if (isinstance(exc, NotThisMod) and candidate.tag_of
+                            and not _pinned(source)):
+                        found = self.github.branch_snapshot(candidate.tag_of, source)
+                        if found and found[0].url not in skip:
+                            alternate, branch = found
+                            skip.add(alternate.url)
+                            from_branch[alternate.url] = branch
+                            branch_tried += (
+                                f"; release {candidate.version or '?'} of "
+                                f"{candidate.tag_of} publishes no installable package, "
+                                f"and neither its tag's source nor the default branch "
+                                f"'{branch}' holds this mod")
+                            resolution.warnings.append(
+                                f"{folder}: release {candidate.version or '?'} of "
+                                f"{candidate.tag_of} has no package and its tag's source "
+                                f"does not hold the mod; trying the default branch "
+                                f"'{branch}', which is whatever is committed today")
+                            if unpinnable_branch(alternate):
+                                resolution.warnings.append(
+                                    f"{folder}: {unpinnable_branch(alternate)}")
+                    if alternate is None:
+                        alternate = self._catalogue_alternate(source, folder, entry, skip)
                     if alternate is None:
                         if len(refused) > 1:
                             raise VerificationFailed(
                                 f"none of the {len(refused)} sources tried contained this "
                                 f"mod: {', '.join(refused)}"
-                                + "".join(f"; {why}" for why in other)) from exc
+                                + "".join(f"; {why}" for why in other)
+                                + branch_tried) from exc
                         raise
                     candidate = alternate
                     refused.append(candidate.url)
@@ -317,9 +348,12 @@ class Runner:
                         f"is used instead")
                     candidate = probe.candidate
             if len(refused) > 1:
+                used = from_branch.get(candidate.url)
+                where = (f"the default branch '{used}'" if used
+                         else entry.origin if entry else "another source")
                 resolution.warnings.append(
                     f"{folder}: {', '.join(refused[:-1])} did not contain this mod; "
-                    f"installed from {entry.origin} instead ({candidate.url})"
+                    f"installed from {where} instead ({candidate.url})"
                     + "".join(f"; {why}" for why in other))
         except Cancelled as exc:
             return Record(folder, Status.CANCELLED, "stopped during the download",
@@ -362,6 +396,8 @@ class Runner:
                        f"'{outcome.renamed_from}') - installed under the new name")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
@@ -415,6 +451,8 @@ class Runner:
                   f"you chose, {os.path.basename(path)}; {checked}")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=key, url=page,
                       sha256=result.sha256, version=outcome.version,
                       tp2_file=outcome.tp2_file, origin="supplied", bytes=result.size,
@@ -518,6 +556,8 @@ class Runner:
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,

@@ -18,7 +18,9 @@ checked by sha256. The runtime becomes the first bytes of the AppImage: it is
 MIT, with libfuse (LGPL-2.1), squashfuse (BSD) and zstd (BSD) linked in
 statically; NOTICE-AppImage-runtime.txt says so and where its source is.
 
-The AppImage is then started once, offscreen, with --check, as the zip is.
+Before it is built, every library its programs name must be in it or in
+AppImage's excludelist (appimage_libs.py). The AppImage is then started once,
+offscreen, with --check, as the zip is.
 """
 import argparse
 import hashlib
@@ -31,6 +33,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import appimage_libs  # noqa: E402
 import gui_bundle as shared  # noqa: E402
 
 NAME = shared.NAME
@@ -133,6 +136,7 @@ def main(argv=None) -> int:
     out = os.path.join(os.path.abspath(args.dist), f"{NAME}-{shared.tag()}.AppImage")
     with tempfile.TemporaryDirectory(prefix="iemod-appimage-") as work:
         root = app_dir(os.path.abspath(args.zip), work)
+        appimage_libs.check(root)
         build(root, work, out)
         check(out, work)
     sys.stdout.write(f"{out} ({os.path.getsize(out):,} bytes)\n")

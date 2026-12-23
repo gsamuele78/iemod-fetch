@@ -501,6 +501,19 @@ it inside debian:trixie with only the libraries every AppImage leaves to
 the system (the GL driver, X11/xcb, fontconfig, freetype). Unit tests:
 `tests/test_appimage.py` (the AppDir, AppRun, the pins, the desktop entry).
 
+Before it is built, `packaging/appimage_libs.py` holds every library its
+programs name to AppImage's excludelist (`tests/test_appimage_libs.py`).
+
+### An https request from the bundles (ADR-0040, amendment)
+
+A bundle that starts may still trust no site. `tools/https_in_distros.sh` runs
+`--check-https` from the wizard's and the command line's Linux folders inside
+five distributions' containers, each with its own CA certificates and no
+SSL_CERT_FILE; release.yml runs it, on pull requests that touch packaging too.
+`tests/test_https_context.py` holds the search itself: the order, a bundle with
+no certificate in it, the user's own SSL_CERT_FILE left alone, no certificates
+at all.
+
 ### The Flatpak (ADR-0064)
 
 `packaging/flatpak.py` builds the bundle with flatpak-builder on
@@ -517,6 +530,14 @@ in the app's data (`$XDG_DATA_HOME/project`), not the folder it was started
 from. `tests/conftest.py` keeps the whole suite out of a sandbox
 (`gamelock.FLATPAK_INFO` pointed at a missing file, `FLATPAK_ID` unset),
 so it passes when run from inside a Flatpak too.
+
+### A backup that lasts (ADR-0042, amendment)
+
+`tests/test_backup.py` reads a Flatpak's mount table (measured, shortened) and
+says what each folder is kept on; a backup in memory of a game on a disk, one on
+a place Linux does not describe and one with no room are refused with nothing
+written. In a Flatpak `api.backups_dir` is in the app's data and the page says
+so (`tests/gui/test_install.py`).
 
 ### The game unseen in a sandbox (ADR-0063)
 

@@ -10,6 +10,14 @@ Python API, which is internal.
 
 ## [4.2.0] - 2026-12-22
 
+Three faults of 4.1.0 found on real systems are fixed here (see Fixed): on
+Linux outside Debian and Ubuntu (Fedora, Arch, openSUSE) and in the Flatpak,
+every https request of the bundles failed with `CERTIFICATE_VERIFY_FAILED` -
+4.1.0 works when started with `SSL_CERT_FILE` pointing at the distribution's
+CA bundle; on Windows an install stopped after the first component of a mod
+whose tp2 is not all in capitals; and the wizard's zips of 3.0.0, 4.0.0, 4.0.1
+and 4.1.0 carried Qt Virtual Keyboard, a GPL-3.0 component, now left out.
+
 The new ways to install - the AppImage, the Windows installer and the
 Flatpak - are verified by CI only: built, started and (the installer)
 installed, upgraded and removed on its runners. None has yet been tried on a
@@ -22,6 +30,9 @@ it. Nothing is published on winget or Flathub: the manifests are written,
 not sent.
 
 ### Added
+- **`--check-https`**, on the command line and the wizard: one verified https
+  request, to tell whether this system's certificates are found. Every release
+  makes it from the Linux bundles on five distributions.
 - **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in
   Italian): licence sources, Qt's GTK 3 theme, real game data, code signing,
   winget and Flathub, the next M8 item and a pre-release test under an hour.
@@ -95,6 +106,77 @@ not sent.
   sandbox nothing changes.
 
 ### Fixed
+- **The Linux bundles download on every distribution** (ADR-0040, amendment).
+  On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
+  `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
+  certificates in a folder only Debian and Ubuntu have. The distribution's own
+  are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
+  certificate at all the error says what to do. 4.1.0 has the fault: start it
+  with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+  `/etc/pki/tls/certs/ca-bundle.crt`).
+- **The wizard's window opens without extra libraries** (ADR-0060, amendment).
+  libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
+  bundles: without them the window did not open on a system that lacked them.
+  An AppImage missing a library is no longer built, nor one that carries a
+  piece of the graphics driver: libgbm and libdrm no longer travel in it.
+- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
+  amendment). With the game's folder alone given to the Flatpak, as its first
+  page suggested, the backup was made in the sandbox's memory and vanished when
+  it closed, the game already changed; with the folder chosen in the file
+  dialog it was refused and nothing could be installed. Backups now go in the
+  app's own data (`~/.var/app/<id>/data/backups`, a folder for each game's
+  path), which the page names, with
+  a warning that `flatpak uninstall --delete-data` deletes them.
+- **A backup that would not last, or has no room, is refused before it starts**,
+  on every Linux: kept in memory while the game is on a disk, or larger than
+  the space free where it goes.
+- **On Windows an install goes past its first component** (ADR-0053,
+  amendment). mod_installer 16.0.0 checks after each component that
+  WeiDU.log's last line is the planned one, telling capitals from small
+  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
+  "Last installed ... does not match" after the first mod whose tp2 was not in
+  capitals already. The check is turned off, in the wizard and in the
+  generated scripts; what each component came to is read from WeiDU.log as
+  before, and a component the plan does not name is now counted apart. Linux
+  met it too where file names do not tell capitals (NTFS, ext4 with
+  casefold). **With batch mode asked in the generated scripts the
+  install can still stop**, after a mod with several components: mod_installer
+  refuses the two options together, so the check stays (fixed upstream after
+  the version pinned here). 4.1.0 gives mod_installer the same command.
+- A decision saved on a conflict from a BWS-NG mod record stays valid when
+  upstream adds or reorders records: the finding's id no longer depends on
+  which record states the pair first, or on its file name. A `severity` that
+  is not a text, and a record skipped for want of a known section and a
+  `tp2`, are now warnings.
+- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
+  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
+  copy in `.backup/` instead of leaving it beside; where the player chose
+  lower-case, the new copy comes lower-cased. Two replacements in one
+  second no longer fail on the same backup name.
+- **A release with nothing to install, on a tag that predates the mod**
+  (GUI-AUDIT item 60, ADR-0065): Improved-Asylum's only asset is a Windows
+  installer and its tag holds a README; the same repository's default branch
+  is now tried, with the tp2 check and a warning, never for a pinned entry.
+  Romance_Expanded still fails, its files being gone from the repository; the
+  message says what was tried. `--emit-pinned-manifest` pins a branch
+  snapshot - this one, or of a repository with no release - by its commit's
+  zipball and sha256, not by a `release_tag` that is no release; a branch
+  whose commit GitHub does not give is not pinned, and said so.
+- **A loop's question that did not say what it asks** (GUI-AUDIT item 64):
+  the questionnaire showed only "Please select 1 or 2"; it now shows what the
+  mod printed before the loop. Where one component asks that same line after
+  different lead-ins, no single answer is taken for them: they are asked
+  during the install.
+- **Qt Virtual Keyboard no longer ships in the wizard's bundles** (ADR-0058,
+  amendment): Qt offers it under the GPL-3.0 or commercially, while
+  NOTICE-Qt.txt says Qt is LGPL-3.0; it was in the Linux, Windows and macOS
+  zips up to 4.1.0, collected with Qt's plugins and never used. Qml and Quick,
+  there only for it, go too: about 6 MB less to download on Linux and Windows,
+  5 on macOS. A build that carries a Qt module outside the LGPL now stops, and
+  the notice links the source of the exact Qt and PySide6 versions.
+  **Every release with the wizard's zips, 3.0.0 to 4.1.0, included this
+  GPL-3.0 component**; they stay as published.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;

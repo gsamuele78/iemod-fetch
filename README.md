@@ -183,7 +183,8 @@ is added minutes later, once GitHub's macOS runner built it. Unzip it (with
 `iemod-fetch-gui` inside; it is
 attested and listed in `SHA256SUMS` like the other assets. It is one folder,
 not one file, so Qt's libraries stay separate and replaceable (Qt is
-LGPL-3.0; the licence texts and `NOTICE-Qt.txt` are in the folder, and on
+LGPL-3.0, and its GPL-only modules are left out; the licence texts and
+`NOTICE-Qt.txt` are in the folder, and on
 Linux `NOTICE-system-libraries.txt` names each library taken from the build
 system with its licence and source, ADR-0058). It is not
 signed by a publisher: Windows SmartScreen warns, and macOS refuses it until
@@ -204,6 +205,13 @@ as with the zip. It is mounted with FUSE, which most desktops have;
 without it, `--appimage-extract-and-run` starts it all the same. From 4.2.0,
 Qt's X11 libraries (`libxcb-cursor` and the like) travel inside the bundle,
 in the zip as well.
+
+Downloads are verified with your distribution's own CA certificates.
+`iemod-fetch-gui --check-https` says in one line whether they are found. The
+4.1.0 zips do not find them outside Debian and Ubuntu: start them with
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+`/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+`/etc/pki/tls/certs/ca-bundle.crt`).
 
 **On Windows, an installer** (ADR-0061):
 `iemod-fetch-gui-windows-x86_64-setup.exe` installs the same folder, plus
@@ -250,18 +258,22 @@ The sandbox has the network, a window and the GPU, and none of your folders:
 you choose the game folders in the file dialog, and the Flatpak sees only
 those. The project - its file, the plan and the downloaded mods - is kept
 in the app's own data, `~/.var/app/io.github.gsamuele78.iemod_fetch/data/project`;
-`flatpak uninstall --delete-data` removes it with the app. Three things
+`flatpak uninstall --delete-data` removes it with the app. Four things
 differ from the zip and the AppImage:
 - **The project is in the app's data**, as above, unless you give the
   Flatpak another folder (`flatpak override --user --filesystem=<folder>`)
   and start it with `--project <folder>`.
 - **It cannot see whether the game is running**, so before installing it
   asks you to confirm the game is closed (ADR-0063).
+- **Backups are kept in the app's own data**,
+  `~/.var/app/io.github.gsamuele78.iemod_fetch/data/backups`, not beside the
+  game: `flatpak uninstall --delete-data` deletes them too, so copy out what you
+  want to keep. They need room on your home's disk.
 - **A folder chosen in the dialog is seen through the document portal**
-  (`/run/user/<uid>/doc/...`), and WeiDU installing there is not tested
-  yet. The first phase says so, with the command that gives the Flatpak the
-  folder itself, for example:
-  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common/Baldur's Gate II Enhanced Edition" io.github.gsamuele78.iemod_fetch`.
+  (`/run/user/<uid>/doc/...`). An install there is tried on test games only. To
+  give the Flatpak your folders directly, give it the one that *holds* the game,
+  not the game's alone (unless it is right in your home), for example:
+  `flatpak override --user --filesystem="$HOME/.local/share/Steam/steamapps/common" io.github.gsamuele78.iemod_fetch`.
 
 The app ID `io.github.gsamuele78.iemod_fetch` is provisional until it is on
 Flathub (not yet).
@@ -424,10 +436,13 @@ steps that are each yours.
    folder registered with a space, on Windows - EET's settings would go to a folder the
    game never reads; ADR-0045): the order of phase 3 is written to
    `PROJECT/install-plan/` (as `--plan-order` writes it) and mod_installer runs
-   over it. Before that, the questions the mods will ask are put to you in one
+   over it, its own check of the last component turned off: it told `EET.TP2` from
+   `EET.tp2`, and stopped an install after one component on Windows and in Linux
+   folders that do not tell capitals (NTFS, ext4 with casefold; ADR-0053). Before that, the questions the mods will ask are put to you in one
    window (ADR-0049): those whose place in the order is sure - not under a
    condition, not printed from a variable, none after a question asked until
-   valid, and none after a component of the same mod that may still ask -
+   valid, and none after a component of the same mod that may still ask (a
+   question a mod repeats in a loop is shown with what it printed before) -
    and, during the install, every other question whose text is known: it is
    recognised when mod_installer shows it and answered by question.
    mod_installer itself only shows a question holding one of its choice

@@ -12,10 +12,7 @@ def default_project() -> str:
     the folder it was started from are not kept, and the mods downloaded
     into a project would vanish with the sandbox (review of #135)."""
     if api.sandbox():
-        data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
-            os.path.join("~", ".var", "app", os.environ.get("FLATPAK_ID", ""), "data")
-            if os.environ.get("FLATPAK_ID") else "~/.local/share")
-        folder = os.path.join(data, "project")
+        folder = os.path.join(api.sandbox_data(), "project")
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as error:
@@ -38,7 +35,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--check", action="store_true",
                         help="open the window and close it at once: proves a build "
                              "starts, Qt included (exit 0, prints 'ok')")
+    parser.add_argument("--check-https", action="store_true",
+                        help="make one verified https request, with no window: says whether "
+                             "this system's certificates are found (exit 0, prints 'https ok')")
     args = parser.parse_args(argv)
+    if args.check_https:
+        return args                              # no project is touched
     if args.project is None:
         args.project = default_project()
     return args
@@ -46,6 +48,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.check_https:                         # before Qt: it needs no library of its
+        ok, said = api.check_https()
+        sys.stdout.write(said + "\n")
+        return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
     from .pages.mods import wait_for_loaders

@@ -628,11 +628,17 @@ read as BWS-NG's `core/RuleExpression.py` reads it: `|` any, `&` all, `mode:
 all` every listed component, `optional`, a conflict of N sides as each pair, a
 component never against itself. The rule files' rules are kept as written (a
 finding's id hashes its two sides, and a saved decision names it); a record's
-equal statement of a conflict is dropped and a different one is turned the same
-way round, so the two are one finding. An unknown section, an unreadable record
-and a `direction` that is neither `before` nor `after` are warnings. A
-digit run after a dot (`3183.4.1`) is a choice inside a component, not a
-component. The floor of the workflow is unchanged.
+equal statement of a conflict is dropped, and every record conflict is turned
+by its two sides alone (or as a rule file states the same mods), so that two
+statements are one finding. The id of a finding from a record (conflict, order
+or dependency) takes no file name: a decision saved on it survives a renamed
+record or a new one stating the same conflict. A record order finding's id is
+the same for `A before B` and `B after A`. An id can still move when upstream
+states a pair over other components. Warnings: an unknown section; an
+unreadable record; a record with no known section and no `tp2`; a `severity`
+that is not a text; an order rule's `direction` that is neither `before` nor
+`after`. A digit run after a dot (`3183.4.1`) is a choice inside a component,
+not a component. The floor of the workflow is unchanged.
 
 **Consequences.**
 * 2,308 rules at 473044d (515 order, 458 incompatibility, 1,335 dependency,
@@ -1052,10 +1058,28 @@ on Linux without a terminal.
   `--force`, `--take-newer` and a file the player supplied all install
   through `install_from_archive`, which finds the copy on disk under its
   lower-cased name, moves it to `.backup/` and puts the new one there; it was
-  left beside it, and the next lower-casing refused on the two names. On
-  Linux a copy replaced with every name lower-case is followed by a
-  lower-cased one: the player chose that for this mod, and mod_installer
-  needs it. A copy with an upper-case name is replaced as it comes.
+  left beside it, and the next lower-casing refused on the two names. Two
+  replacements in one second keep two backups (`<folder>.<second>-2`); the
+  second failed on the first's name.
+- **A new copy comes lower-cased only where the player said yes.** The install
+  page's lower-casing keeps the yes in the mods folder
+  (`.iemod-fetch-lowercase`, hidden: never renamed, never listed; deleting it
+  stops this). On Linux, in such a folder, a new copy - a fresh mod or one
+  replaced - is lower-cased in staging, name and contents, before the copy on
+  disk is touched: a rename that fails there stops the install with the copy
+  on disk as it was, and says so; two names that would become one leave its
+  contents as the archive made it (its folder's name lower-cased), said in the
+  record, and the check before the install names them. The copy on disk is
+  found whatever the case of its name, as WeiDU finds a mod: one installed
+  before the yes, by hand or from Windows as `DlcMerger` is the one moved to
+  `.backup/`, not left beside `dlcmerger` (review of #149). Two copies that
+  differ only in case are refused, both named, unless one has the exact name
+  and the new copy is not lower-cased: which one is the mod is not this
+  program's to guess. A first try
+  lower-cased a new copy whenever the copy it replaced was all lower-case,
+  which a mod shipped that way also is: that was a choice nobody made (review
+  of #144). Lower-cased by hand (GUIDE 10.1) leaves no yes: a new copy comes
+  as it is, and the install page asks.
 - **The wizard does the check and the renames off the window's thread**:
   the check with the plan's reading of the mods, the renames at the start of
   the install's own thread (three walks of an EET mods folder, review of
@@ -2373,6 +2397,46 @@ or PySide6. Three constraints shaped it.
   (`tests/gui/test_check.py`); the bundle helpers are tested without
   PyInstaller (`tests/test_gui_bundle.py`).
 
+**Amendment (2026-12-22) - a bundle finds the distribution's CA certificates.**
+
+*Context.* Driving the packages in CI (#145, run 51137240383) showed that every
+https download failed with `CERTIFICATE_VERIFY_FAILED` on Fedora 45 and Arch
+(AppImage) and in the Flatpak. PyInstaller carries the build system's OpenSSL,
+and Ubuntu's looks for certificates in `/usr/lib/ssl`, which those systems do
+not have. The published 4.1.0 command-line zip does the same on Fedora, Arch
+and openSUSE. `--check`, `--version` and `--help` open no connection, so no
+release check saw it.
+
+*Decision.*
+1. `net.https_context`, the one context every connection of the tool uses
+   (`HttpClient._opener` is its only opener), loads the distribution's own
+   certificates when OpenSSL's folder is not there or holds none it opens. In
+   order:
+   `/etc/ssl/certs/ca-certificates.crt` (Debian, Ubuntu, Arch, Fedora 45),
+   `/etc/ssl/ca-bundle.pem` (openSUSE), `/etc/ssl/cert.pem`,
+   `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`,
+   `/etc/pki/tls/certs/ca-bundle.crt` (gone from Fedora 45: older ones and
+   RHEL), then the folder `/etc/ssl/certs`.
+2. SSL_CERT_FILE and SSL_CERT_DIR come first: the user's word is not added to.
+3. Verification is never turned off. With no certificate at all, the error says
+   so and names SSL_CERT_FILE.
+4. `--check-https`, on the command line and the wizard, makes one verified
+   request; any HTTP answer proves it, a proxy's 403 or a 503 too. The release
+   makes it from both Linux bundles in Debian trixie, Ubuntu 24.04, Fedora, Arch and openSUSE Tumbleweed
+   (`tools/https_in_distros.sh`), and from the Flatpak in its sandbox.
+
+*Weighed.* certifi, a copy of Mozilla's certificates in the bundle: a new
+dependency, stale between releases, and blind to a certificate the user's
+organisation added. truststore: on Linux it makes this same search of known
+paths, for one more dependency.
+
+*Consequences.* Each distribution's certificates and its updates are used. A
+distribution with another path needs SSL_CERT_FILE, or a line here. On 4.1.0,
+`SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+`/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+`/etc/pki/tls/certs/ca-bundle.crt`) works round it: tried on Fedora
+45, Arch and openSUSE.
+
 ## ADR-0041 — A mod's install place by its kind: measured, and only where the sources agree
 
 **Status**: accepted
@@ -2645,6 +2709,52 @@ unread, for the player to prune with it.
   change, not a guess.
 - The wizard's Backup phase (item 21's page) uses `api.backup_game`,
   `api.plan_restore` and `api.restore_backup`; that page is the next step.
+
+**Amendment (2026-12-22) - a backup must outlive the program; in a Flatpak it
+goes in the app's data.**
+
+*Context.* Measured with the real Flatpak on org.freedesktop.Platform 26.08
+(flatpak 1.14.6, xdg-desktop-portal 1.18.4), driven through a mock EET install
+(#145), with backups beside the game as everywhere else:
+
+| What the Flatpak was given | Backup | Install |
+|---|---|---|
+| `flatpak override` of the folder that holds the games | on the disk | done |
+| `flatpak override` of each game's folder alone - the command the first page gave | "Backed up", in the sandbox's memory (tmpfs): **gone when the Flatpak closed** | done: the game changed, no way back |
+| each game's folder, through the file dialog's portal | refused: `Operation not permitted` | blocked: a backup is required |
+| the folder that holds them, through the portal | on the disk | done |
+
+With a real game the second row would also put gigabytes in memory.
+
+*Decision.*
+1. In a Flatpak `api.backups_dir` is `$XDG_DATA_HOME/backups/<game folder>-<hash
+   of its path>`, `~/.var/app/<id>/data/backups/...`: on the disk and writable in
+   every row, and two games called alike (Steam's and GOG's) kept apart. The
+   backup step names the folder and says that
+   `flatpak uninstall --delete-data` deletes the backups too.
+2. **Everywhere on Linux, `backup.create` refuses a backup kept in memory**
+   (tmpfs, ramfs, by `/proc/self/mountinfo`) of a game that is not, and one on a
+   place that file does not describe. It fails before a byte is written, and
+   nothing installs without a backup. A game itself in memory may keep its
+   backup there: both go together.
+3. It also refuses a backup there is no room for (its size, 5% and 64 MiB
+   more), before starting: in a Flatpak the disk is now the home's, not the game's.
+4. `gamedir.portal_note` gives the override of the folder that **holds** the
+   game, and why; the game's own when what holds it is the home or wider
+   (flatpak refuses `--filesystem=/`), which the backups no longer depend on.
+
+*Weighed:* only changing the note (a player who gives the game's folder alone
+still loses the backup); a backups folder chosen by the player (new interface,
+and the same mistake is possible). Reading a file back after fsync proves
+nothing: a tmpfs gives it back too.
+
+*Consequences.* With all of it, the four rows end with the install done and the
+backup on the disk after the Flatpak is closed. The home's disk needs the room.
+Deleting the app with its data deletes the backups. Giving the folder that
+holds the games shows the sandbox everything in it, a whole Steam library if
+that is where they are. A backup made beside a game by the Flatpak before this
+is not looked for. macOS and Windows have no such check: no sandbox is shipped
+there.
 
 ## ADR-0043 — One Python version, chosen like a distribution's kernel, and the libraries that earn their place
 
@@ -3742,6 +3852,21 @@ threshold is to be set from the longest ones real installs record, with a
 margin. Until then a component that works silently for more than 10 minutes
 (SCS's big components, EET's core on a slow disk) is said, not harmed.
 
+### Amendment (2026-12-22, item 64): what led to a question asked in a loop
+
+Bardic Wonders 1008 and Warlock 0 print the question (`Make Garrick a
+Troubadour? [1] Yes [2] No`) before a `WHILE`, and only `Please select 1 or 2
+and press Enter.` at the READLN. The reading kept the second alone, so the
+questionnaire asked the player to answer without saying what. `readln.Prompt`
+now carries `context`: what was printed before the loop, since the last
+question or block end. It is shown, never matched, and not part of the key,
+so stored answers and the recognition of a question are unchanged.
+
+When one component asks the same line after different lead-ins (two loops, or
+Warlock 0's two game-specific ones), one stored answer would serve both: such
+a key is neither offered nor answered from stored answers, and the question is
+asked during the install.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -4051,6 +4176,63 @@ Measured with the real mod_installer 16.0.0 and WeiDU v251:
   errors, not reached, the two sources disagreeing) and counts them all; a
   note that says nothing went wrong ("no word on it in the debug file",
   "already installed before this run") is not listed.
+
+**Amendment (2026-12-22) - mod_installer's own check of the last component is
+turned off; this one covers it.**
+
+*Context.* The wizard installed on Windows from its own installer, driven
+through a mock EET install (#145, run 51142716271), stopped after the first
+component: `Last installed WeiduComponent { tp_file: "BG1UB.TP2" ... } does not
+match component installed: ... { tp_file: "bg1ub.tp2" ... }`. After each
+component mod_installer 16.0.0 compares the last line of `weidu.log` with the
+plan (`installers.rs`, `get_last_installed`). Its equality (`component.rs`,
+`impl PartialEq`) ignores case in the folder, the language and the number, not
+in the tp2's file name. WeiDU writes that name in capitals; the plan has it as
+the mod's author wrote it. So on Windows an install went past its first
+component only when that mod's tp2 was in capitals already.
+- On a case-sensitive file system the file is `WeiDU.log` and mod_installer
+  opens `weidu.log`: there, on most Linux systems, the check did not run. Where
+  case does not count (ext4 with casefold, NTFS or vfat mounted on Linux) it did,
+  and stopped the install the same way.
+- CI's Windows install missed it: every log in `test_real_mod_installer.py`
+  was written in capitals. They are now as the wizard writes them.
+- 4.1.0 gives mod_installer the same command (read in its source; not run).
+
+*Decision.* `install_run.command` and the generated scripts pass
+`--check-last-installed=false` (in 16.0.0's `--help`).
+
+What the check gave, and what gives it now:
+
+| Case | mod_installer's check | Here |
+|---|---|---|
+| WeiDU fails | not its job: WeiDU's exit status stops the run | the same |
+| WeiDU ends well, the component is not in WeiDU.log | stops | listed as "not reached" at the end; what depends on it, WeiDU itself refuses (REQUIRE_COMPONENT) |
+| WeiDU.log gains a component nobody planned | stops | new: listed, "installed, though the plan does not name it" |
+| The same component in other capitals | stops, wrongly | the same component: names are compared in lower case |
+
+*Weighed:* writing the plan's tp2 names in capitals, as WeiDU does. It keeps
+the check, on Windows only: the two systems would go on behaving differently, a
+component that skips itself (a false REQUIRE_PREDICATE) would stop an install
+on Windows and not on Linux, and the plan the player reads would no longer name
+the files as they are.
+
+*Batch mode.* mod_installer refuses this option together with `--batch-mode`, and
+with BATCH_MODE set to anything, "false" included. The scripts leave it out when
+MOD_INSTALLER_ARGS or BATCH_MODE asks for batch mode, and say so at their top;
+a BATCH_MODE mod_installer reads as no (0, f, n, no, off, false, in any case:
+measured) is cleared. The wizard clears BATCH_MODE and never asks for it. At the pinned commit batch mode then stops by
+itself after a batch of several components, whatever the case (measured):
+the check compares the log's last line with the batch's first. Upstream's
+5e309d9 fixes that; it is not in the build this project pins.
+
+*Consequences.* An install behaves the same on every file system. What is lost
+is the stop at the very component that did not go in: it is said at the end.
+ADR-0053's comparison is by tp2 file name and number: unlike mod_installer's, it
+does not notice a component installed in another language, nor a tp2 of the same
+name in another folder.
+The generated scripts do not run ADR-0053's comparison: WeiDU's output and
+WeiDU.log are what the operator has, as on Linux until now. The fault is
+upstream's; a report is drafted in the pull request for the owner to send.
 
 ---
 
@@ -4503,6 +4685,49 @@ GUI-AUDIT item 61 left two gaps in the bundles (reviews of #70).
   would add hundreds of MB to every release. Attaching it is the owner's
   call if a distribution host is not enough.
 
+### Amendment (2026-12-22): Qt's modules that are not LGPL stay out
+
+**Context.** NOTICE-Qt.txt says Qt is used under the LGPL-3.0. The published
+4.1.0 wizard zips, on all three systems, also carry Qt Virtual Keyboard: its
+input-method plugin and its libraries. Qt offers that module under a
+commercial licence or the GPL-3.0, not the LGPL
+(<https://doc.qt.io/qt-6/qtvirtualkeyboard-index.html>). The wizard does not
+use it; PyInstaller collects it with Qt's other plugins. The notice also gave
+Qt's source as the folder of every version.
+
+**Decision.**
+- `gui_bundle.drop_unused_qt` removes from the built folder the plugin, its
+  libraries, and Qml and Quick, with every link to them. Read from the import
+  tables of the 4.1.0 bundles, only the keyboard uses Qml and Quick, on
+  Linux, Windows and macOS.
+- `check_unwanted` stops a build that carries any Qt module outside the LGPL:
+  the closed list `QT_NOT_LGPL`, from <https://doc.qt.io/qt-6/licensing.html>
+  for Qt 6.12, plus Charts and Data Visualization (GPL-3.0 on their own
+  pages) and the two commercial-only modules of
+  <https://doc.qt.io/qt-6/qtmodules.html>. Qt's Wayland client plugin is
+  LGPL-3.0 and stays. The keyboard's and the compositor's plugins and QML
+  files, whose names do not all start with Qt's, are known by their path
+  (review of #147).
+- NOTICE-Qt.txt gives the source of the exact Qt and PySide6 versions, and
+  says no GPL-only module is in the folder.
+
+**Consequences.** Measured by applying it to the published 4.1.0 zips, each
+packed again before and after with this project's own `pack`:
+
+| | Folder | Zip |
+|---|---|---|
+| Linux | 236.5 -> 219.0 MB | 93.3 -> 86.8 MB |
+| Windows | 132.9 -> 119.0 MB | 54.6 -> 48.6 MB |
+| macOS | 118.3 -> 105.4 MB | 44.6 -> 39.8 MB |
+
+- No on-screen keyboard of Qt's in the wizard; the desktop's own is another
+  program. Typing on a touch screen (Steam Deck) was not tried, before or
+  after.
+- The list is by name and for Qt 6.12: a module Qt adds under the GPL later
+  is not caught until the list is read again, when PySide6 moves.
+- 3.0.0, 4.0.0, 4.0.1 and 4.1.0, every release with the wizard's zips, carry
+  the keyboard on all three systems, and stay as published.
+
 ---
 
 ## ADR-0059 — What krion64 saw of a mod is shown as its words, with its source and its day
@@ -4718,6 +4943,44 @@ Measured while building one, 2026-11-16:
 - **Next, in separate PRs:** a Windows per-user installer (Inno Setup),
   winget, then Flatpak. Signing (SignPath Foundation) is the owner's
   application to make.
+
+**Amendment (2026-12-22) - the window's libraries, checked; Wayland's two too.**
+
+*Context.* The first real windows (#145) did not open: on Debian trixie with
+only the excludelist's libraries, `Could not load the Qt platform plugin "xcb"`
+for want of libxcb-shape; on Wayland without XWayland, the same for `wayland`
+for want of libwayland-cursor. Qt then aborts (exit 134). A desktop usually has
+all three through its own programs, which is why nobody had met it.
+- libxcb-shape0 was not in the release's apt list.
+- libwayland-cursor and -egl were on the runner: PyInstaller leaves out every
+  libwayland by name (`depend/dylib.py`), to keep them with the system's
+  libwayland-client and GL driver.
+- AppImage's excludelist names libwayland-client only.
+
+*Decision.*
+1. The release installs libxcb-shape0; `gui_bundle.py` adds libwayland-cursor
+   and libwayland-egl by name, with their copyright files (libwayland is
+   MIT-style, "X11" in Debian's words). libwayland-client stays the system's.
+2. `packaging/appimage_libs.py` stops the build when a program in the AppImage
+   names a library that is neither in it nor in the excludelist, vendored at
+   commit c6b215f; and when it carries one the list leaves to the system,
+   unless named there with why.
+3. libgbm and libdrm go from the bundle, if there: they are Mesa's, half of the
+   graphics driver, and must be the system's. X11's client libraries, fontconfig, freetype and the
+   small ones PyInstaller always took stay, as in the zip since 3.0.
+
+*Consequences.* About 50 KB more. The two come from Ubuntu 24.04 (1.22) and
+call the system's libwayland-client; #145 opens the window on Wayland alone on
+each distribution of its matrix, and is what says so if a newer one breaks.
+When Wayland's plugin cannot load, Qt already falls back to xcb by itself; only
+where neither can does it abort.
+
+*Known risk, for after 4.2.0.* The bundle carries Ubuntu 24.04's libstdc++ and
+libgcc_s, and libexpat and libz. Where the system's Mesa and LLVM need newer ones
+(Fedora, Arch), the graphics driver may fail to load in this process. Not
+measured: the offscreen checks and #145 (not merged yet) have no graphics card
+and do not load a GL driver. To try on a real one; then either leave them to the
+system or use the bundle's only when they are the newer.
 
 ## ADR-0061 — On Windows the wizard is also a per-user installer, built with Inno Setup
 
@@ -5142,3 +5405,66 @@ Measured from the code, before writing it:
 - **Not done:** a Flathub manifest building from the release zip by URL
   (its zip source would be unpacked by flatpak-builder, whose handling of
   the zip's links is not measured), Flatpak for arm64.
+
+**Amendment (2026-12-22) - the portal, measured.** In the sandbox (flatpak
+1.14.6, xdg-desktop-portal 1.18.4) the first page's *Browse* opens the desktop's
+own dialog through the portal, and an install through the portal's mount works:
+mock EET, 13 components, the real mod_installer and WeiDU. `getcwd()` answers
+there (`/run/flatpak/doc/...`): xdg-desktop-portal #1812 is met outside the
+sandbox, on `/run/user/<uid>/doc`, not in it. What did stop or endanger an
+install was the backup (ADR-0042, amendment). Real games, thousands of files
+and the time they take stay the real test's to measure.
+
+---
+
+## ADR-0065 — A release with nothing to install, whose tag lacks the mod, falls back to the default branch
+
+**Status:** accepted
+**Date:** 2026-12-22
+
+### Context
+
+A release with no archive asset is taken as a source snapshot of its tag
+(a repository with no release at all already gets its default branch, warned).
+Two mods of the supplied log then had no tp2 (GUI-AUDIT item 60). Measured
+on 2026-12-22 with a temporary step in the download-sources workflow and
+`git ls-tree`:
+
+- Spellhold-Studios/Improved-Asylum: release v1.0.1 has one asset, an NSIS
+  installer (`ImpAsylumV101.exe`, 5,388,373 bytes, 213 files with
+  `impasylum/setup-impasylum.tp2`). `.exe` is ignored unless `--allow-exe`.
+  Tags v1.0.0 and v1.0.1 point at the "Initial commit", which holds a README;
+  the mod is on the default branch.
+- Otherwisely/BG2-Romance-Expanded: releases v1.0.0 to v1.0.7 have no asset.
+  Only tag v1.0.1 holds the mod; the author deleted its folder from the
+  default branch on 2024-02-13. In v1.0.1 component #2 is "Unlock Other
+  Romances", in the supplied log #2 is "Phaere Expanded": that tag is not the
+  copy the log was made with.
+
+### Decision
+
+When a release has nothing to install, its tag's snapshot holds no tp2 of the
+mod and the entry pins nothing (`sha256`, `release_tag`, `asset`), try the
+same repository's default branch once, with the same tp2 check, and warn that
+it is what is committed today. No other repository, no older tag, no search
+(ADR-0006).
+
+### Consequences
+
+- Improved-Asylum installs without `--allow-exe`.
+- Romance_Expanded still fails; the message names the release, the tag and the
+  branch. The player supplies the file (ADR-0052). Not pinned to v1.0.1.
+- The branch is unreleased content, as for a repository with no releases.
+  A dry run plans the tag's snapshot: the fallback is only known after the
+  download.
+- The branch is fetched by its commit's sha, and pinned as `url` = that
+  commit's zipball plus its sha256, beside `github` (trusted owners and the
+  mod's link keep it; a page that is not the repository's is noted). If
+  GitHub does not give the commit (quota, 403), the moving branch is used and
+  **not pinned**: its sha256 would refuse it at the next push. A release
+  tag's snapshot is pinned as before (`github`, `release_tag`, sha256), the
+  tag read from its URL rather than the tp2's VERSION. GitHub does not promise
+  that a zipball's bytes never change; if they do, the sha256 refuses it.
+- Alternative not taken: unpacking the NSIS installer by default. It would
+  need 7-Zip for every such mod and weakens the `.exe` default.
+

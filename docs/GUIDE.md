@@ -621,8 +621,14 @@ both games of an EET setup.
 (`eet/eet.tp2`), so on a case-sensitive file system a mod shipped as `EET.TP2`
 is "not found" partway through the install. The script refuses mixed-case mods
 before anything runs. The wizard asks, before installing, and lower-cases every
-name in the mods folder on your yes (ADR-0022). From the command line, either
-lower-case them as the last step before installing:
+name in the mods folder on your yes (ADR-0022). That yes is kept in the mods
+folder as the hidden file `.iemod-fetch-lowercase`: on Linux, a mod
+downloaded into that folder afterwards comes lower-cased too, a new one or
+one replaced (delete the file to stop it). Mods lower-cased by an earlier
+version have no such file, so the wizard asks again the next time a new copy
+brings upper-case names. From the command line, either lower-case them as the
+last step before installing (and, for downloads to come lower-cased as well,
+`touch Mods/.iemod-fetch-lowercase`):
 
 ```bash
 find Mods -depth -mindepth 1 -name '*[[:upper:]]*' -exec sh -c \
@@ -775,6 +781,13 @@ log onto BG2EE, handing EET's core the BGEE path, and stops at the first error.
 | `ALLOW_EXISTING=1` | off | install over a modded game |
 | `ALLOW_MIXED_CASE=1` | off | skip the Linux lower-case check |
 | `MOD_INSTALLER_ARGS` | none | passed through, e.g. `--casefold` |
+| `BATCH_MODE=1` | off | mod_installer's batch mode; `0`, `f`, `n`, `no`, `off`, `false` are off |
+
+Batch mode, asked here or with `--batch-mode` in `MOD_INSTALLER_ARGS`, can stop
+the install after a mod with several components: mod_installer refuses it together
+with the option that turns off its check of the last component, and at the
+version pinned here (`3b6827a`) that check fails on a batch. Upstream fixed it
+in `5e309d9`. Without batch mode the script turns the check off.
 
 ### 10.4 Check the game folders before installing
 
@@ -816,7 +829,9 @@ there, and `--resolve-conflicts` moves it there if your log has it after the cor
 | each mod | a release tag + sha256 via `--emit-pinned-manifest` | "latest" changes under you; a pin refuses anything that changed |
 
 A mod with no releases: fetch it once, then pin the archive's sha256 the same
-way. Never install from a branch head you did not pin.
+way. Never install from a branch head you did not pin. The tool takes a
+repository's default branch, and says so, when it has no release, or when a
+release has no package and its tag's source lacks the mod (ADR-0065).
 
 ### 10.6 What is and is not guaranteed
 

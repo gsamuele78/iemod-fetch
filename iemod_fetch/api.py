@@ -25,6 +25,7 @@ import stat
 import struct
 import sys
 import tempfile
+import urllib.error
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 from collections.abc import Callable, Mapping, Sequence
@@ -41,7 +42,7 @@ from . import datasync
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
-from .errors import ConfigError
+from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import parse_release_cache
 from . import gamedir
 from . import mi_parser
@@ -69,6 +70,7 @@ from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisio
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
+from .results import UNPLANNED
 from .runner import Options, Runner
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
@@ -87,7 +89,7 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
-           "backups_dir",
+           "backups_dir", "backups_note", "sandbox_data", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
@@ -274,6 +276,27 @@ def prepare_https() -> None:
     """
     with contextlib.suppress(Exception):
         https_context()
+
+
+def check_https(url: str = "https://github.com/robots.txt") -> tuple[bool, str]:
+    """
+    One verified https request, as every download makes: whether a verified
+    connection was made, and that in words. Any answer proves it, a refusal too
+    (a proxy's 403, a 429, a 503 to every attempt): this asks about certificates, not about the page. A
+    release's bundles are held to it on each distribution (ADR-0040, amendment):
+    starting proves nothing of a program that carries the OpenSSL of the system
+    it was built on.
+    """
+    try:
+        HttpClient(retries=2).read_bytes(url, limit=1024 * 1024)
+    except HttpStatusError as exc:
+        return True, f"https ok (HTTP {exc.status})"
+    except (ModFetchError, OSError) as exc:
+        # a status worth retrying ends as "giving up", with the answer as its cause
+        if isinstance(exc.__cause__, urllib.error.HTTPError):
+            return True, f"https ok (HTTP {exc.__cause__.code})"
+        return False, str(exc)
+    return True, "https ok"
 
 
 def update_data(settings: Settings | None = None, force: bool = False,
@@ -967,8 +990,8 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
     log installs it in), and the answers the log records (`// @wlb-inputs:`).
 
     Returns {"components": [{"log", "tp2", "number", "language", "questions":
-    [{"key", "text", "raw", "known", "conditional", "repeats", "via", "file",
-    "line"}], "recorded": [answers], "status", "unread": [...]}],
+    [{"key", "text", "raw", "context", "known", "conditional", "repeats", "via",
+    "file", "line", "beforehand", "by_question", "ambiguous"}], "recorded": [answers], "status", "unread": [...]}],
     "unattended": bool, "counts": {status: n}}. A status is:
       "unknown"     the mod is not in the mods folder, a question's text is set
                     elsewhere, or reading the component could not follow a path
@@ -1016,8 +1039,10 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             components.append({
                 "log": name, "tp2": tp2, "number": number, "language": lang,
                 "questions": [{"key": q.key, "text": q.text, "raw": q.raw, "known": q.keyed,
+                               "context": q.context,
                                "conditional": q.conditional, "repeats": q.repeats,
                                "via": q.via, "file": q.file, "line": q.line,
+                               "ambiguous": q.key in _ambiguous(asked),
                                "beforehand": i < ahead} for i, q in enumerate(asked)],
                 "recorded": recorded, "status": _status(read, asked, recorded),
                 "unread": unread})
@@ -1051,6 +1076,16 @@ def _coverage(components: list[dict]) -> dict:
                                                    for c in components)}
 
 
+def _ambiguous(asked: Sequence[readln.Prompt]) -> set[str]:
+    """The keys under which one component asks different things: the same line
+    after different lead-ins (item 64). One stored answer cannot serve both,
+    so none is taken or offered for them."""
+    said: dict[str, set[str]] = {}
+    for q in asked:
+        said.setdefault(q.key, set()).add(q.context)        # "" is a lead-in too
+    return {key for key, contexts in said.items() if len(contexts) > 1}
+
+
 def _beforehand(asked: Sequence[readln.Prompt]) -> int:
     """
     How many of a component's questions, from the first, can be answered
@@ -1064,8 +1099,9 @@ def _beforehand(asked: Sequence[readln.Prompt]) -> int:
     one). A component with an unknown question has none (install_questions).
     """
     count, seen = 0, set()
+    ambiguous = _ambiguous(asked)
     for q in asked:
-        if q.conditional or not q.keyed or q.key in seen:
+        if q.conditional or not q.keyed or q.key in seen or q.key in ambiguous:
             break
         seen.add(q.key)
         count += 1
@@ -1140,7 +1176,7 @@ def _by_question(components: list[dict]) -> None:
             for q in c["questions"]:
                 text = " ".join(q["text"].split()) if q["known"] else ""
                 q["by_question"] = bool(
-                    text and prompts.recognisable(text)
+                    text and not q.get("ambiguous") and prompts.recognisable(text)
                     and mi_parser.asked(q.get("raw") or q["text"])
                     and seen.get(text, set()) == {c["number"]})
 
@@ -1295,7 +1331,8 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
         raw.update({(key, q["key"]): q.get("raw") or q["text"]
                     for q in component["questions"] if q["known"] and q["text"]})
         given = (answers or {}).get(answer_key(component), {})
-        by_key[key] = {k: v for k, v in given.items() if v is not None}
+        unclear = {q["key"] for q in component["questions"] if q.get("ambiguous")}
+        by_key[key] = {k: v for k, v in given.items() if v is not None and k not in unclear}
         # the recorded answers are this program's row (write_install_answers):
         # each one's question is known; any other row is handed out in order
         row = []
@@ -1325,14 +1362,25 @@ def mods_not_lowercase(mods_dir: str) -> list[str]:
 def lowercase_mods(mods_dir: str) -> list[tuple[str, str]]:
     """Lower-case every name below the mods folder, on the player's word
     (ADR-0022): the renames made. ConfigError, nothing renamed, when two
-    names would become one."""
-    return casing.lowercase_tree(mods_dir)
+    names would become one. The yes is kept there: a new copy downloaded
+    into it comes lower-cased too."""
+    done = casing.lowercase_tree(mods_dir)
+    casing.mark_chosen(mods_dir)
+    return done
 
 
 def sandbox() -> str | None:
     """The sandbox this program runs in, in words (a Flatpak, ADR-0064), or
     None: what it may see and keep differs there."""
     return gamelock.sandbox()
+
+
+def sandbox_data() -> str:
+    """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
+    Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
+    app = os.environ.get("FLATPAK_ID")
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
+        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
 
 
 def games_unseen() -> str | None:
@@ -2246,17 +2294,40 @@ def _list_mods(settings, stream) -> int:
 
 
 def backups_dir(game_dir: str) -> str:
-    """Where a game folder's backups go unless told: beside it, never in it."""
+    """
+    Where a game folder's backups go unless told: beside it, never in it. In a
+    Flatpak, in the app's own data (ADR-0042, amendment): beside the game is
+    either refused (a folder chosen through the document portal) or the
+    sandbox's memory, lost when it closes (a game folder given alone).
+    """
     game_dir = os.path.abspath(game_dir)
-    return os.path.join(os.path.dirname(game_dir),
-                        f"{os.path.basename(game_dir) or 'game'}-iemod-backups")
+    name = os.path.basename(game_dir) or "game"
+    if sandbox():
+        # every game's are in one place there: two called alike are told by their path
+        return os.path.join(sandbox_data(), "backups",
+                            f"{name}-{backup.path_digest(game_dir)[:8]}")
+    return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
+
+
+def backups_note(games: Sequence[str]) -> str:
+    """What to know of where `games`' backups go, in words; "" when they are
+    beside the game."""
+    if not games or not sandbox():
+        return ""
+    app = os.environ.get("FLATPAK_ID") or "<the app's ID>"
+    return (f"In this Flatpak the backups are kept in the app's own data, "
+            f"{os.path.dirname(backups_dir(games[0]))}, on your disk. "
+            f"`flatpak uninstall --delete-data {app}` deletes them too: copy out the ones "
+            f"you want to keep first.")
 
 
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,
                 on_event=None, cancel=None) -> str:
     """Back a game folder up before installing (ADR-0042); the backup's path."""
+    advice = ("In a sandbox, only its own data and the folders it was given are on the "
+              "disk: keep the backup in one of those") if sandbox() else ""
     return backup.create(game_dir, backups or backups_dir(game_dir), name=name,
-                         on_progress=on_event, cancel=cancel)
+                         on_progress=on_event, cancel=cancel, advice=advice)
 
 
 def verify_backup(path: str) -> dict:
