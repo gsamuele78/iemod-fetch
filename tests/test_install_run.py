@@ -870,3 +870,69 @@ def test_a_mixed_case_name_deep_in_a_mod_is_refused_too(setup):
     problems = preflight(setup["games"], setup["mods"], setup["program"], setup["program"])
     assert any(f"lower-case on Linux: {os.path.join('ub', 'SETUP-UB.TP2')}" in p
                for p in problems)
+
+
+# ------------------------------------- a mod_installer over before it is held
+def test_whether_a_process_has_ended():
+    import subprocess
+
+    from iemod_fetch import install_run
+    over = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    assert install_run._ended(over, 30) and over.returncode == 3
+    runs = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert not install_run._ended(runs, 0.1)
+    finally:
+        runs.kill()
+        runs.wait()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Job Objects are Windows'")
+def test_a_process_already_over_needs_no_job():
+    """Windows refuses it with "access denied": its own exit status is kept."""
+    import subprocess
+
+    from iemod_fetch import install_run
+    over = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    over.wait()
+    assert install_run._new_job(over) is None and over.returncode == 3
+
+
+def test_a_mod_installer_over_at_once_is_read_not_lost(setup, monkeypatch):
+    """The race of CI's Windows run on 7113d2f5, made certain: mod_installer is
+    over before it can be held. On Windows the run then ended in "could not be
+    put in a job", its output and exit status lost."""
+    from iemod_fetch import childenv
+    monkeypatch.setenv("FAKE_FAIL", "eet.tp2#0")
+    install, _events = run(setup, monkeypatch, {})
+    start = childenv.popen
+
+    def over_at_once(*args, **kwargs):
+        process = start(*args, **kwargs)
+        process.wait(60)
+        return process
+    monkeypatch.setattr(childenv, "popen", over_at_once)
+    outcome = install.run()
+    assert outcome.returncode == 1 and outcome.results
+
+
+def test_a_run_that_cannot_be_held_is_stopped_and_leaves_nothing_open(setup, monkeypatch):
+    """Whatever refused it, a job that could not even be made included: left
+    running, it would be waited for with Cancel unable to reach it."""
+    import time
+
+    from iemod_fetch import install_run
+    held = []
+
+    def refuses(process):
+        held.append(process)
+        raise OSError(8, "no job")
+    monkeypatch.setattr(install_run._Job, "holding", refuses)
+    install, _events = run(setup, monkeypatch, {})
+    install.argv = [sys.executable, "-c", "import time; time.sleep(20)"]
+    start = time.monotonic()
+    with pytest.raises(OSError, match="no job"):
+        install.run()
+    assert time.monotonic() - start < 10
+    assert held[0].stdin.closed and held[0].stdout.closed
+    assert held[0].returncode not in (None, 0)

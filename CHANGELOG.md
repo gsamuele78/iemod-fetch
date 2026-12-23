@@ -14,6 +14,12 @@ Python API, which is internal.
   EET install with the real WeiDU, from the first page to the closed window. It
   found the faults 4.2.0 fixes in them.
 
+### Fixed
+- **Windows: a mod_installer that ends at once is read, not lost.** When it
+  stopped before the wizard had put it in its job, the page said
+  "mod_installer could not be put in a job" instead of what mod_installer said.
+  Since 4.0.0.
+
 ## [4.2.0] - 2026-12-23
 
 Three faults of 4.1.0 found on real systems are fixed here (see Fixed): on
