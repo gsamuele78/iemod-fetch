@@ -9,6 +9,20 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **The Linux bundles download on every distribution** (ADR-0040, amendment).
+  On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
+  `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
+  certificates in a folder only Debian and Ubuntu have. The distribution's own
+  are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
+  certificate at all the error says what to do. 4.1.0 has the fault: start it
+  with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+  `/etc/pki/tls/certs/ca-bundle.crt`).
+- **The wizard's window opens without extra libraries** (ADR-0060, amendment).
+  libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
+  bundles: without them the window did not open on a system that lacked them.
+  An AppImage missing a library is no longer built, nor one that carries a
+  piece of the graphics driver: libgbm and libdrm no longer travel in it.
 - **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
   amendment). With the game's folder alone given to the Flatpak, as its first
   page suggested, the backup was made in the sandbox's memory and vanished when
@@ -68,6 +82,9 @@ Python API, which is internal.
   second no longer fail on the same backup name.
 
 ### Added
+- **`--check-https`**, on the command line and the wizard: one verified https
+  request, to tell whether this system's certificates are found. Every release
+  makes it from the Linux bundles on five distributions.
 - **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in
   Italian): licence sources, Qt's GTK 3 theme, real game data, code signing,
   winget and Flathub, the next M8 item and a pre-release test under an hour.

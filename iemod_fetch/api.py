@@ -25,6 +25,7 @@ import stat
 import struct
 import sys
 import tempfile
+import urllib.error
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 from collections.abc import Callable, Mapping, Sequence
@@ -41,7 +42,7 @@ from . import datasync
 from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
-from .errors import ConfigError
+from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import parse_release_cache
 from . import gamedir
 from . import mi_parser
@@ -275,6 +276,27 @@ def prepare_https() -> None:
     """
     with contextlib.suppress(Exception):
         https_context()
+
+
+def check_https(url: str = "https://github.com/robots.txt") -> tuple[bool, str]:
+    """
+    One verified https request, as every download makes: whether a verified
+    connection was made, and that in words. Any answer proves it, a refusal too
+    (a proxy's 403, a 429, a 503 to every attempt): this asks about certificates, not about the page. A
+    release's bundles are held to it on each distribution (ADR-0040, amendment):
+    starting proves nothing of a program that carries the OpenSSL of the system
+    it was built on.
+    """
+    try:
+        HttpClient(retries=2).read_bytes(url, limit=1024 * 1024)
+    except HttpStatusError as exc:
+        return True, f"https ok (HTTP {exc.status})"
+    except (ModFetchError, OSError) as exc:
+        # a status worth retrying ends as "giving up", with the answer as its cause
+        if isinstance(exc.__cause__, urllib.error.HTTPError):
+            return True, f"https ok (HTTP {exc.__cause__.code})"
+        return False, str(exc)
+    return True, "https ok"
 
 
 def update_data(settings: Settings | None = None, force: bool = False,
