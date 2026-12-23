@@ -492,6 +492,38 @@ built by the wizard before its window is drawn; the limit stays 100 ms.
 With it, windows-latest measured median 10.9 ms, worst 11.8 ms over 30 runs
 (before: 15.5 and 63.9 ms) - what ubuntu-latest measures.
 
+### The packages, used as a player uses them (ADR-0066)
+
+`tests/packages/` drives the packaged wizard from outside, by the names it gives
+a screen reader (AT-SPI on Linux, UI Automation on Windows), through a mock EET
+install: mods downloaded from a local mirror, WeiDU from its pinned release,
+both games backed up, a mod's question answered, 13 components installed by the
+real mod_installer and WeiDU. `world.py verify` judges it from the games: their
+WeiDU.log against the plan and the choice, `EET.flag`, the answer WeiDU got, a
+backup of each game still there. `.github/workflows/packages.yml` runs it:
+
+| Package | Where | What else is checked |
+|---|---|---|
+| AppImage | Debian trixie, Ubuntu 24.04 and latest, Fedora, Arch, openSUSE, with only what an AppImage leaves to the system | X11 with FUSE, X11 without, Wayland without XWayland; the window closed, exit 0 |
+| Windows installer | windows-latest | the files against the zip's, byte for byte; registry and shortcuts; nothing left after uninstall; a user who is no administrator; `winget validate`; install and uninstall by winget from local manifests, with the test's own address made a trusted site (SmartScreen stops the unsigned installer otherwise) |
+| Flatpak | its sandbox, with a session bus and the portals | the game folders given four ways; what *Browse* opens; flatpak-builder-lint, said |
+
+It runs on pull requests that touch packaging or the bench (`Packages gate` says
+which of its jobs must end well, and ends at once on the others), and by hand on a
+release's tag (`gh api repos/OWNER/REPO/actions/workflows/packages.yml/dispatches
+-f ref=main -f 'inputs[tag]=v4.2.0'`), which tests the published files, once they match its SHA256SUMS. Locally:
+
+```bash
+python tests/packages/world.py make DIR && python tests/packages/world.py verify DIR
+tests/packages/appimage.sh THE.AppImage debian:trixie x11 mount out    # Docker
+tests/packages/flatpak.sh THE.flatpak portal out                       # flatpak, Flathub
+```
+
+`tests/test_packages_tools.py` holds the verdict itself: an untouched game, a
+missing component and a backup that is gone are each called so. What it does not
+cover: a real mod's body, real game data, a desktop's own look and double click,
+SmartScreen, a GPU (docs/GUIDA-TEST-REALE.md, section 9).
+
 ### The Linux AppImage (ADR-0060)
 
 `packaging/appimage.py` wraps the checked Linux zip into an AppImage with

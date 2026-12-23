@@ -305,7 +305,9 @@ start at all; the `xcb` ones open its window on an X11 or XWayland desktop
 Wayland one. From 4.2.0 the `xcb` libraries travel inside the zip and the
 AppImage, and only the graphics driver is the system's. The command-line zip needs none of them. The
 `bundles-distros` workflow measures each release again on these
-distributions.
+distributions, and the `packages` one installs a mock EET with the AppImage,
+the Windows installer and the Flatpak, driving their window
+([docs/TESTING.md](docs/TESTING.md)).
 
 **Testing on a real machine**: [`docs/GUIDA-TEST-REALE.md`](docs/GUIDA-TEST-REALE.md)
 (in Italian) walks through a real install on Debian trixie, Ubuntu 24.04+,

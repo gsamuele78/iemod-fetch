@@ -1,0 +1,335 @@
+# The AppImage, the Windows installer and the Flatpak used as a player uses
+# them (ADR-0066): started on a real display on the distributions players run,
+# driven from outside by the names a screen reader is given, through a mock EET
+# install with the real WeiDU; the installer's files, shortcuts and registry
+# looked at, and what an uninstall leaves; the Flatpak's game folders given
+# through the document portal. No game data: tests/packages/world.py's.
+#
+# Its own workflow, not release.yml's: it measures systems whose images change
+# under it, and Flathub. Which of its jobs a release should wait for is said in
+# ADR-0066. By hand on a release's tag it takes that release's files; on a pull
+# request it builds them, as release.yml does.
+name: Packages on a player's system
+
+on:
+  pull_request:            # no `paths:` - the job "changes" decides (tools/packages_gate.py)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose files to test (empty: build them from this branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash            # -o pipefail: a check's exit is not lost to tee
+
+concurrency:
+  group: packages-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Whether the packages are touched
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.which.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - id: which
+        env: { EVENT: "${{ github.event_name }}" }
+        run: |
+          if [ "$EVENT" = pull_request ]; then    # HEAD is its merge into the base, HEAD^1
+            python3 tools/packages_gate.py touched HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "run=true" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  linux-build:
+    name: The Linux packages
+    needs: [changes]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The release's files
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-linux-*' -p SHA256SUMS
+          cd gui-dist        # each file by its own line there: one not listed fails
+          for file in iemod-fetch-gui-*; do grep -E "^[0-9a-f]{64} [ *]$file\$" SHA256SUMS; done > ../sums
+          sha256sum -c ../sums
+          rm SHA256SUMS
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        if: inputs.tag == ''
+        with: { python-version-file: .python-version }
+      # release.yml's own list: what this job lacks, the release's bundle lacks
+      - name: Qt's system libraries, and musl
+        if: inputs.tag == ''
+        run: |
+          packages=$(python - <<'PY'
+          import re
+          text = open(".github/workflows/release.yml", encoding="utf-8").read()
+          step = text.split("- name: Qt's system libraries (Linux)", 1)[1].split("- name:", 1)[0]
+          print(" ".join(re.findall(r"\blib[a-z0-9.-]+|desktop-file-utils", step.split("install", 1)[1])))
+          PY
+          )
+          echo "$packages"
+          sudo apt-get update -q
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -q $packages musl-tools
+      - name: Build them as release.yml does
+        if: inputs.tag == ''
+        run: |
+          pip install --require-hashes -r requirements/runtime.txt
+          pip install ".[gui]" "pyinstaller==6.22.3"
+          python packaging/mod_installer.py --out mod_installer-build
+          python packaging/gui_bundle.py --dist gui-dist --mod-installer mod_installer-build
+          python packaging/appimage.py gui-dist/iemod-fetch-gui-linux-*.zip --dist gui-dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-linux
+          path: gui-dist/
+          retention-days: 7
+
+  libraries:
+    name: AppImage libraries against the excludelist
+    needs: [linux-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages-linux, path: gui-dist }
+      - name: Every library it lacks is one every desktop has
+        run: |
+          chmod +x gui-dist/*.AppImage
+          "$PWD"/gui-dist/iemod-fetch-gui-linux-x86_64.AppImage --appimage-extract > /dev/null
+          python3 packaging/appimage_libs.py squashfs-root | tee -a "$GITHUB_STEP_SUMMARY"
+
+  appimage:
+    name: AppImage on ${{ matrix.image }}
+    needs: [linux-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:trixie", "ubuntu:24.04", "ubuntu:latest", "fedora:latest",
+                "archlinux:latest", "opensuse/tumbleweed:latest"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version-file: .python-version }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages-linux, path: gui-dist }
+      - name: The display and the hand that drives it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb weston imagemagick dbus at-spi2-core python3-gi \
+            gir1.2-atspi-2.0 python3-xlib
+          pip install --require-hashes -r requirements/runtime.txt
+          pip install pytest
+      # each driven to the end of a mock EET install, in a container that has
+      # only what an AppImage leaves to the system
+      - name: X11, mounted with FUSE
+        env: { IMAGE: "${{ matrix.image }}" }
+        run: |
+          chmod +x gui-dist/*.AppImage
+          tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" x11 mount out/x11-mount
+      - name: X11, no FUSE (--appimage-extract-and-run)
+        if: ${{ !cancelled() }}
+        env: { IMAGE: "${{ matrix.image }}" }
+        run: tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" x11 extract out/x11-extract
+      - name: Wayland without XWayland, mounted with FUSE
+        if: ${{ !cancelled() }}
+        env: { IMAGE: "${{ matrix.image }}" }
+        run: tests/packages/appimage.sh gui-dist/*.AppImage "$IMAGE" wayland mount out/wayland-mount
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: appimage-${{ strategy.job-index }}
+          path: out/
+          retention-days: 14
+
+  windows:
+    name: Windows installer
+    needs: [changes]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      IEMOD_RELEASE_TAG: ${{ inputs.tag }}       # the version the files must say
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version-file: .python-version }
+      - name: The release's files
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" -D gui-dist -p 'iemod-fetch-gui-windows-*' -p SHA256SUMS
+          cd gui-dist        # each file by its own line there: one not listed fails
+          for file in iemod-fetch-gui-*; do grep -E "^[0-9a-f]{64} [ *]$file\$" SHA256SUMS; done > ../sums
+          sha256sum -c ../sums
+          rm SHA256SUMS
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      - name: Build it as release.yml does
+        if: inputs.tag == ''
+        run: |
+          pip install ".[gui]" "pyinstaller==6.22.3"
+          python packaging/mod_installer.py --out mod_installer-build
+          python packaging/gui_bundle.py --dist gui-dist --mod-installer mod_installer-build
+          python packaging/windows_installer.py gui-dist/iemod-fetch-gui-windows-*.zip --dist gui-dist
+      - run: |
+          pip install pytest "pywinauto==0.6.9" psutil pillow
+      - name: Installed, looked at, driven to the end of a mock EET install, uninstalled
+        run: python tests/packages/windows.py installed gui-dist/*-setup.exe gui-dist/*windows*.zip out
+      - name: By a user who is no administrator
+        if: ${{ !cancelled() }}
+        run: python tests/packages/windows.py standard gui-dist/*-setup.exe out
+      # Informational: it hangs on SmartScreen, the Store's source and the
+      # runner's own winget, none of them ours
+      - name: By winget, from local manifests
+        id: winget
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python tests/packages/windows.py winget gui-dist/*-setup.exe out
+      - name: What winget's part came to
+        if: ${{ !cancelled() }}
+        env: { OUTCOME: "${{ steps.winget.outcome }}" }
+        run: |
+          echo "winget, from local manifests (informational): **$OUTCOME**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" != success ]; then
+            echo "::warning title=winget::validate, install or uninstall ended in: $OUTCOME. It does not fail this job"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows
+          path: |
+            out/*.log
+            out/*.txt
+            out/shots/
+            ${{ runner.temp }}/winget.png
+          retention-days: 14
+
+  flatpak:
+    name: Flatpak, its folders given each way
+    needs: [linux-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with: { python-version-file: .python-version }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages-linux, path: gui-dist }
+      - name: flatpak, the portals, a display, a user namespace, a runtime folder
+        timeout-minutes: 12
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder appstream desktop-file-utils \
+            librsvg2-common xdg-desktop-portal xdg-desktop-portal-gtk fuse3 xvfb imagemagick dbus at-spi2-core \
+            python3-gi gir1.2-atspi-2.0 python3-xlib
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          ls -ld "/run/user/$(id -u)" "/run/user/$(id -u)"/* || true
+          mount | grep "/run/user" || true
+          sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
+          pip install --require-hashes -r requirements/runtime.txt
+          pip install pytest
+      - name: The bundle
+        run: |
+          if ! ls gui-dist/*.flatpak > /dev/null 2>&1; then
+            python packaging/flatpak.py gui-dist/iemod-fetch-gui-linux-*.zip --dist gui-dist
+          fi
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      # the documented way: `flatpak override --filesystem=`
+      - name: The folder that holds both games given by flatpak override
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak override out/override
+      # the command its first page gives for one game folder (gamedir.portal_note)
+      - name: The two game folders alone given by flatpak override
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak override-game out/override-game
+      # what the file dialog gives: measured, and said when it changes (ADR-0066)
+      - name: The game folders chosen in the file dialog (document portal)
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak portal out/portal
+      - name: The folder that holds both games, through the document portal
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak portal-parent out/portal-parent
+      - name: What Browse opens
+        if: ${{ !cancelled() }}
+        run: tests/packages/flatpak.sh gui-dist/*.flatpak browse out/browse
+      # Flathub's own linter, on what a submission would hold: said, not enforced
+      # (nothing is submitted; ADR-0064)
+      - name: flatpak-builder-lint
+        if: ${{ !cancelled() }}
+        run: |
+          flatpak install --user --noninteractive -y flathub org.flatpak.Builder > /dev/null
+          mkdir -p lint
+          python -c "import json, sys; sys.path.insert(0, 'packaging'); import flatpak as f; json.dump(f.manifest('source'), open(f'lint/{f.APP_ID}.json', 'w'), indent=2)"
+          ostree --version > /dev/null 2>&1 || sudo apt-get install -y -q ostree
+          ostree init --mode=archive-z2 --repo=lint/repo
+          flatpak build-import-bundle lint/repo gui-dist/*.flatpak
+          for what in "manifest lint/io.github.gsamuele78.iemod_fetch.json" "repo lint/repo"; do
+            echo "LINT $what"
+            # shellcheck disable=SC2086
+            flatpak run --user --filesystem="$PWD" --command=flatpak-builder-lint \
+              org.flatpak.Builder $what || echo "exit $?"
+          done 2>&1 | tee out/lint.txt
+          { echo '```'; cat out/lint.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: flatpak
+          path: out/
+          retention-days: 14
+
+  # The one check to mark as required: it ends on every pull request, at once
+  # when the packages are not touched
+  gate:
+    name: Packages gate
+    needs: [changes, libraries, appimage, windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read            # this run's jobs, by name
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The required jobs ended well, or nothing asked for them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGES: ${{ needs.changes.result }}
+          RUN: ${{ needs.changes.outputs.run }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
+        run: |
+          if [ "$CHANGES" != success ]; then echo "::error::what this change touches is not known"; exit 1; fi
+          if [ "$RUN" != true ]; then
+            echo "The packages are not touched: not tried" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          for round in 1 2 3; do
+            if gh api "$JOBS" > jobs.json; then break; fi
+            if [ "$round" = 3 ]; then echo "::error::GitHub does not list this run's jobs"; exit 1; fi
+            sleep 10
+          done
+          python3 tools/packages_gate.py verdict jobs.json | tee -a "$GITHUB_STEP_SUMMARY"

@@ -4979,7 +4979,7 @@ where neither can does it abort.
 *Known risk, for after 4.2.0.* The bundle carries Ubuntu 24.04's libstdc++ and
 libgcc_s, and libexpat and libz. Where the system's Mesa and LLVM need newer ones
 (Fedora, Arch), the graphics driver may fail to load in this process. Not
-measured: the offscreen checks and #145 (not merged yet) have no graphics card
+measured: the offscreen checks and ADR-0066's bench have no graphics card
 and do not load a GL driver. To try on a real one; then either leave them to the
 system or use the bundle's only when they are the newer.
 
@@ -5469,3 +5469,119 @@ it is what is committed today. No other repository, no older tag, no search
 - Alternative not taken: unpacking the NSIS installer by default. It would
   need 7-Zip for every such mod and weakens the `.exe` default.
 
+---
+
+## ADR-0066 — The packages are tested by using them: a real display, a hand from outside, the real WeiDU
+
+**Status:** accepted (2026-12-22)
+
+### Context
+
+4.2.0 adds an AppImage (ADR-0060), a Windows installer (ADR-0061) and a
+Flatpak (ADR-0064). Their release checks start the program offscreen with
+`--check` and close it. None opened a window, pressed a button, downloaded a
+file or installed a mod from a package; that was left to a person with a
+desktop (docs/GUIDA-TEST-REALE.md).
+
+Ways weighed:
+- **More `--check`.** Cheap, and blind to what follows: every fault below
+  got past it.
+- **A hidden "install without a window" switch in the wizard.** Tests a path
+  no player takes, and ships test code in the product.
+- **Driving the packaged program from outside, by the names it gives a screen
+  reader.** AT-SPI on Linux and UI Automation on Windows are what the
+  desktop's own test tools use (dogtail, pywinauto). Nothing is injected, the
+  same steps serve every package, and a control without a name fails. Chosen.
+
+### Decision
+
+1. **`tests/packages/`** holds the bench:
+   - `world.py` makes a player's machine: two synthetic games, the mock EET
+     mods of `tests/data/eetmock` on a local mirror, one mod that asks a
+     question, a project. It also gives the verdict, from the games' own
+     WeiDU.log against the plan and the choice, `EET.flag`, and the answer
+     typed in the wizard as WeiDU received it.
+   - `drive.py` goes through the wizard's five pages: mods downloaded, WeiDU
+     downloaded from its pinned release, both games backed up, the question
+     answered, the plan installed, the window closed.
+   - `appimage.sh`, `flatpak.sh` and `windows.py` start each package.
+2. **The AppImage runs in a container that has only what an AppImage leaves to
+   the system** (`player_system.sh`), its window on this machine's Xvfb or
+   weston. The hand that drives it stays outside, so its own packages never
+   lend the AppImage a library. Six systems: Debian trixie, Ubuntu 24.04 and
+   latest, Fedora, Arch, openSUSE Tumbleweed; X11 mounted with FUSE, X11
+   extracted without it, Wayland with no XWayland.
+3. **The AppImage's libraries are held to the excludelist**
+   (`packaging/appimage_libs.py`, ADR-0060). appimagelint was weighed: its only
+   build is a moving "continuous" one, which cannot be pinned by digest.
+4. **The Windows installer** is looked at, not only run: the files against the
+   zip's, byte for byte; the registry entry; the shortcuts; what is left after
+   an uninstall. It is also installed by a user who is no administrator, and by
+   winget from manifests on the runner's disk. Nothing is sent to winget.
+5. **The Flatpak's game folders are given each way a player can give them**:
+   `flatpak override` of the folder holding both games and of each game alone,
+   each game through the document portal, the folder holding both through it.
+   The backups must still be on this machine once it is closed.
+   flatpak-builder-lint is said, not enforced.
+6. **A fault of the product is not hidden by the bench.** Where one stops
+   everything behind it, the workaround is an environment variable named in
+   the workflow with the reason, removed when the fault is fixed.
+7. **A workflow of its own** (`packages.yml`), and by hand on a release's tag.
+   It needs Docker Hub, five distributions' mirrors and Flathub: one of them
+   down must not hold a release back, so it is not in `release.yml`.
+8. **One check to require: `Packages gate`** (`tools/packages_gate.py`). It
+   wants three jobs to have ended well: the libraries check, the AppImage on
+   Debian trixie, the Windows installer. They found the worst faults, and need
+   the least of what is not ours. The other distributions and the Flatpak are
+   informational, and so is winget's step in the Windows job: it depends on
+   SmartScreen, the Store's source and the runner's winget.
+   - The workflow starts on every pull request and its first job decides
+     whether the packages are touched. With a `paths:` filter it would not
+     start, and a required check that never starts is waited for, for ever.
+   - What counts as touched: what the packages are made with (`packaging/`, the
+     dependencies, `release.yml`'s apt list), what the bench reads (the
+     wizard's pages, the mock mods) and the two modules that failed in them.
+     **Not the rest of `iemod_fetch`**, for its cost: nearly every pull request,
+     some 25 minutes of runners each. A fault there that only a package shows
+     is met by the next pull request that touches one, or by the run on a tag.
+     A file moved counts where it was too.
+   - Not the three jobs by name: a matrix that is skipped is listed under its
+     name as written, `AppImage on ${{ matrix.image }}`, so "AppImage on
+     debian:trixie" would be waited for too.
+   - Requiring it is a setting of the repository, the owner's to make. Whether a
+     release should wait for it is to be weighed again after some weeks: two
+     complete runs, both green, say little of how often it fails for others.
+
+### What it found
+
+Seven faults no earlier check could see, each now fixed in a change of its own:
+
+| Fault | Where | Fixed in |
+|---|---|---|
+| every https download fails: the bundle's OpenSSL looks for certificates where only Debian and Ubuntu have them | AppImage on Fedora and Arch, Flatpak; the 4.1.0 zip too | ADR-0040 |
+| the window does not open: libxcb-shape, libwayland-cursor missing | AppImage on Debian trixie (X11), on Wayland alone | ADR-0060 |
+| libgbm, half of the graphics driver, travels in the bundle | Linux bundles (found by the library check, no failure seen) | ADR-0060 |
+| EET refused: its folders are not lower-case | the wizard on Linux | ADR-0022 |
+| the install stops after its first component | the wizard on Windows | ADR-0053 |
+| the backup is made in the sandbox's memory and lost | Flatpak, game folder given alone | ADR-0042 |
+| no backup can be made, so nothing installs | Flatpak, folder chosen in the dialog | ADR-0042 |
+
+One is not the program's: **SmartScreen stops the unsigned installer** when it
+comes from the Internet, and `winget install --silent` from a local manifest
+then waits for a click without saying so (ZoneId 3 on the file,
+`CHXSmartScreen.exe` running). The bench leaves SmartScreen on and makes its own
+address a trusted site. The installer is unsigned by ADR-0061; how winget
+behaves with a package of its own catalogue is not measured.
+
+### Consequences
+
+- What a person must still do is shorter and named (docs/GUIDA-TEST-REALE.md,
+  section 9): real games, a real desktop's double click and file dialog,
+  SmartScreen, speed.
+- **The games are synthetic.** WeiDU checks their marker files and runs the
+  mods' own conditions; no real mod's body, no merge of real game data.
+  ROADMAP F5 stays open.
+- A container is not a distribution's desktop: same libraries, but the
+  runner's kernel, and no GNOME or KDE. SELinux, Fedora's default, is not
+  exercised.
+- The driver reads the window's words: a button renamed breaks it, named.

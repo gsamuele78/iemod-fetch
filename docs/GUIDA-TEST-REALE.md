@@ -406,9 +406,8 @@ Limiti da sapere:
 ## 9. Checklist del test
 
 **Cosa è nuovo nella 4.2.0 e non è ancora stato provato su una macchina
-vera:** l'AppImage, l'installer Windows e il Flatpak. La CI li costruisce e
-li avvia (l'installer lo installa, aggiorna e disinstalla), ma nessuno li ha
-ancora usati su un desktop: le righe qui sotto per AppImage, installer e
+vera:** l'AppImage, l'installer Windows e il Flatpak. Nessuno li ha ancora
+usati su un desktop: le righe qui sotto per AppImage, installer e
 Flatpak sono la prima prova reale. Il Flatpak è sperimentale: un'installazione di prova di EET
 attraverso il "document portal" (la cartella del gioco scelta dal dialogo) è
 stata misurata funzionante con flatpak 1.14.6 e xdg-desktop-portal 1.18.4
@@ -416,12 +415,26 @@ stata misurata funzionante con flatpak 1.14.6 e xdg-desktop-portal 1.18.4
 xdg-desktop-portal #1812, e nessun gioco vero è stato ancora installato così.
 Il suo app ID è provvisorio.
 
+Una parte la fa già la CI (`packages.yml`, ADR-0066): AppImage su sei sistemi
+Linux, installer Windows e Flatpak vengono installati, aperti e **usati** fino in
+fondo su un EET di prova, con mod_installer e WeiDU veri. A mano restano le cose
+che la CI non può vedere:
+
+| Resta a mano | Perché |
+|---|---|
+| giochi veri e mod vere | nessun dato di gioco in CI: i giochi di prova hanno pochi file e 13 componenti finti; tempi, dimensioni e domande vere non sono misurati |
+| il gioco che parte dopo l'installazione | serve il gioco |
+| SmartScreen e l'antivirus | in CI nessuno risponde all'avviso. Misurato: con un file che viene da Internet SmartScreen ferma l'installer, non firmato, prima che parta, **anche con `winget install --silent`** da un manifest locale, che resta in attesa senza dire perché. Con il pacchetto nel catalogo di winget non è misurato |
+| scheda grafica, desktop, doppio clic, icona | la CI ha uno schermo virtuale, senza GPU e senza GNOME o KDE |
+| la scelta della cartella nel dialogo del Flatpak | la CI controlla che il dialogo si apra, e dà la cartella allo stesso portal senza cliccarci |
+| Steam Deck, Bazzite | i container condividono il kernel del runner e non sono un sistema immutabile |
+
 | Cosa | Atteso |
 |---|---|
 | `--check` | la finestra si apre e si chiude senza errori |
 | `--check-https` | stampa `https ok`. Con la 4.1.0, che non ha questa opzione, fuori da Debian e Ubuntu ogni download fallisce con `CERTIFICATE_VERIFY_FAILED`: avviala con `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE: `/etc/ssl/ca-bundle.pem`; Fedora prima della 45 e RHEL: `/etc/pki/tls/certs/ca-bundle.crt`) |
-| Finestra vera, X11 | su una sessione X11 (o `QT_QPA_PLATFORM=xcb`) la procedura guidata si apre e si usa: in CI gira solo "offscreen", le librerie xcb del bundle non vengono mai caricate lì |
-| Finestra vera, Wayland | su una sessione Wayland (Bazzite, Steam Deck in modalità desktop) si apre; se no, prova `QT_QPA_PLATFORM=xcb` e indica quale funziona |
+| Finestra vera, X11 | su una sessione X11 (o `QT_QPA_PLATFORM=xcb`) la procedura guidata si apre e si legge bene: la CI la apre e la usa su un X11 virtuale, senza scheda grafica e senza un desktop |
+| Finestra vera, Wayland | su una sessione Wayland (Bazzite, Steam Deck in modalità desktop) si apre; se no, prova `QT_QPA_PLATFORM=xcb` e indica quale funziona. La CI prova solo weston senza schermo |
 | AppImage | parte con `chmod +x` e doppio clic o da terminale; indica se è servito `--appimage-extract-and-run` |
 | Archivi RAR/7z con l'AppImage | `command -v bsdtar unar 7z` sul sistema dove gira l'AppImage; una mod in RAR e una in 7z si estraggono (su Bazzite: indica come hai installato `unar`) |
 | Installer Windows (solo se provi anche su Windows) | `iemod-fetch-gui-windows-x86_64-setup.exe` si installa senza richiesta di amministratore; non è firmato, quindi SmartScreen avvisa ("Ulteriori informazioni", poi "Esegui comunque"): indica cosa dice esattamente; la voce nel menu Start apre la procedura guidata; la disinstallazione da "App installate" lascia i progetti e `%LOCALAPPDATA%\iemod-fetch\data`; con una versione precedente già installata, la nuova la sostituisce senza crearne una seconda |

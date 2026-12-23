@@ -8,6 +8,12 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **The packages are tested by using them** (ADR-0066): CI drives the AppImage
+  on six Linux systems, the Windows installer and the Flatpak through a mock
+  EET install with the real WeiDU, from the first page to the closed window. It
+  found the faults 4.2.0 fixes in them.
+
 ### Fixed
 - **Windows: a mod_installer that ends at once is read, not lost.** When it
   stopped before the wizard had put it in its job, the page said

@@ -22,8 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 NEEDED = re.compile(r"\(NEEDED\).*\[(.+)\]")
 # On the excludelist and carried all the same, as the zip always did: libraries of
 # their own, not halves of a driver, that PyInstaller takes from the build system.
-# The window opened with them on every system of #145's matrix (that change is not
-# merged yet), without a graphics card: ADR-0060's known risk. Anything else on the
+# The window opened with them on every system of ADR-0066's bench, without a
+# graphics card: ADR-0060's known risk. Anything else on the
 # list stops the build: the GL driver, libgbm and libdrm (Mesa), libxcb, glibc,
 # libwayland-client.
 CARRIED = {"libX11.so.6", "libX11-xcb.so.1", "libfontconfig.so.1", "libfreetype.so.6",

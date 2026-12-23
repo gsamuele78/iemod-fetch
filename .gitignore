@@ -20,6 +20,7 @@ venv/
 
 # Built artifacts: reproducible from `python3 build.py`, so not tracked.
 iemod-fetch.pyz
+.flatpak-builder/
 *.sbom.json
 
 # Operator files: someone's own catalogue, logs and staged mods.
