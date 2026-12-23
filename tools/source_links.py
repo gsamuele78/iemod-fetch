@@ -18,11 +18,15 @@ release waits for it.
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import json
 import os
 import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -31,16 +35,15 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urldefrag, urlsplit
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "packaging"))
-import appimage  # noqa: E402
-import windows_installer  # noqa: E402
-
 REPOSITORY = "gsamuele78/iemod-fetch"
 BUNDLE = re.compile(r"^iemod-fetch-(gui|cli)-.*\.zip$")
 NOTICE = re.compile(r"(^|/)NOTICE[^/]*\.txt$")
 ADDRESS = re.compile(r"https?://[^\s<>()\"']+")
 AGENT = {"User-Agent": "source-links/1.0"}
+# The notices written into the AppImage and the Windows installer, and not in a
+# zip: the module of packaging/ that has each one's text.
+WRITTEN = {"AppImage": ("appimage", "RUNTIME_NOTICE"),
+           "Windows installer": ("windows_installer", "INSTALLER_NOTICE")}
 GONE = (404, 410)
 TRIES, WAIT = 4, 10.0
 
@@ -63,17 +66,52 @@ def in_bundle(name: str, data: bytes) -> dict[str, set[str]]:
     return found
 
 
-def read(url: str, timeout: float = 120) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT),  # noqa: S310 (https)
-                                timeout=timeout) as response:
-        return bytes(response.read())
+def read(url: str, token: str = "") -> bytes:
+    """What is at `url`. A token goes to that address only, not where it
+    redirects."""
+    request = urllib.request.Request(url, headers=AGENT)  # noqa: S310 (https)
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    said = ""
+    for attempt in range(TRIES):
+        time.sleep(WAIT * attempt)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310
+                return bytes(response.read())
+        except (OSError, http.client.HTTPException) as exc:
+            said = f"{type(exc).__name__}: {exc}"
+    raise SystemExit(f"{url}: {said}: nothing was checked")
+
+
+def written_at(tag: str) -> dict[str, str]:
+    """{package: its own notice} as the release's own packaging/ writes it. A
+    release from before a package existed has none."""
+    notices = {}
+    with tempfile.TemporaryDirectory(prefix="iemod-links-") as work:
+        with tarfile.open(fileobj=io.BytesIO(
+                read(f"https://github.com/{REPOSITORY}/archive/refs/tags/{tag}.tar.gz"))) as tar:
+            tar.extractall(work, filter="data")
+        packaging = os.path.join(work, os.listdir(work)[0], "packaging")
+        env = {name: value for name, value in os.environ.items() if name != "GITHUB_TOKEN"}
+        for package, (module, notice) in WRITTEN.items():
+            if not os.path.isfile(os.path.join(packaging, f"{module}.py")):
+                continue
+            done = subprocess.run([sys.executable, "-c",
+                                   f"import {module}; print({module}.{notice})"],
+                                  cwd=packaging, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", check=False)
+            if done.returncode != 0:
+                raise SystemExit(f"{tag}: the {package}'s notice was not read:\n{done.stderr}")
+            notices[package] = done.stdout
+    return notices
 
 
 def published(tag: str | None) -> dict[str, set[str]]:
-    """The addresses in a published release's bundles, and those of the two
-    notices only the AppImage and the Windows installer have (from this tree)."""
+    """The addresses in a published release's bundles, and in the notices only
+    its AppImage and its Windows installer have."""
     which = f"tags/{tag}" if tag else "latest"
-    release = json.loads(read(f"https://api.github.com/repos/{REPOSITORY}/releases/{which}"))
+    release = json.loads(read(f"https://api.github.com/repos/{REPOSITORY}/releases/{which}",
+                              os.environ.get("GITHUB_TOKEN", "")))
     bundles = [asset for asset in release["assets"] if BUNDLE.match(asset["name"])]
     if not bundles:
         raise SystemExit(f"{release['tag_name']}: no bundle to read")
@@ -83,10 +121,9 @@ def published(tag: str | None) -> dict[str, set[str]]:
         for address, where in in_bundle(asset["name"],
                                         read(asset["browser_download_url"])).items():
             found.setdefault(address, set()).update(where)
-    for name, text in (("AppImage", appimage.RUNTIME_NOTICE),
-                       ("Windows installer", windows_installer.INSTALLER_NOTICE)):
+    for package, text in written_at(release["tag_name"]).items():
         for address in addresses(text):
-            found.setdefault(address, set()).add(f"{name}'s notice")
+            found.setdefault(address, set()).add(f"the {package}'s own notice")
     return found
 
 
@@ -94,8 +131,7 @@ def ask(address: str) -> str:
     """"" when it answers, else what it said the last time."""
     said = ""
     for attempt in range(TRIES):
-        if attempt:
-            time.sleep(WAIT * attempt)
+        time.sleep(WAIT * attempt)
         try:
             with urllib.request.urlopen(urllib.request.Request(address, headers=AGENT),  # noqa: S310
                                         timeout=60) as response:
@@ -104,8 +140,8 @@ def ask(address: str) -> str:
         except urllib.error.HTTPError as exc:
             exc.close()
             said = f"gone (HTTP {exc.code})" if exc.code in GONE else f"HTTP {exc.code}"
-        except OSError as exc:
-            said = f"no answer ({exc})"
+        except (OSError, http.client.HTTPException) as exc:
+            said = f"no answer ({type(exc).__name__}: {exc})"
     return said
 
 

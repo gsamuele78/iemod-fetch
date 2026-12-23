@@ -36,4 +36,5 @@ jobs:
       - name: Ask each address
         env:
           TAG: ${{ inputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}      # the API's request limit, nothing else
         run: python tools/source_links.py ${TAG:+--tag "$TAG"}

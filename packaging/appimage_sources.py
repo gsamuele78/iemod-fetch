@@ -18,6 +18,8 @@ The runtime itself is read first: it must be the one these sources are for,
 and say the versions it can say. A new runtime stops the release until this
 list is brought to it.
 
+Each download has three tries.
+
     python packaging/appimage_sources.py --dist runtime-source
 """
 from __future__ import annotations
@@ -25,14 +27,15 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import http.client
 import io
 import os
+import re
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
-import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +46,7 @@ import appimage  # noqa: E402
 # program says of itself (measured 2026-12-23).
 RUNTIME_SHA256 = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 RUNTIME_REV = "dd6cebedcbddde9c82f89b011e8e1d40b6e43868"
-SAYS = {"type2-runtime": b"type2-runtime/commit/dd6cebe",
+SAYS = {"type2-runtime": f"type2-runtime/commit/{RUNTIME_REV[:7]}".encode(),
         "libfuse": b"\x003.15.0\x00",
         "zstd": b"\x001.5.6\x00",
         "zlib": b" inflate 1.3.1 ",
@@ -51,8 +54,8 @@ SAYS = {"type2-runtime": b"type2-runtime/commit/dd6cebe",
 
 RUNTIME_REPOSITORY = "https://github.com/AppImage/type2-runtime"
 # Alpine's recipes, 3.21-stable on 2025-11-06, two days before the runtime's
-# release. Those of these four did not change between the runtime's commit
-# (2025-10-27) and its release.
+# commit and release (both 2025-11-08). Those of these four did not change from
+# 2025-10-02, or before, to 2026-04-09.
 APORTS_REPOSITORY = "https://github.com/alpinelinux/aports"
 APORTS_REV = "3eefe013233a0474c75a51fdc0ba509d01efeb79"
 APORTS = ("main/musl", "main/zlib", "main/zstd", "community/mimalloc2")
@@ -88,6 +91,7 @@ ARCHIVES = (
       ALPINE + "mimalloc-2.1.7.tar.gz")),
 )
 
+TRIES, WAIT = 3, 5.0
 SOURCE = appimage.RUNTIME_SOURCE
 README = f"""The source of the AppImage runtime in iemod-fetch-gui-linux-x86_64.AppImage
 
@@ -114,8 +118,9 @@ How the versions are known. libfuse and squashfuse are named, with their
 digests, in the runtime's scripts/common/install-dependencies.sh. The runtime's
 program itself says its commit and the versions of libfuse, zlib and zstd. It
 does not say those of musl and mimalloc: the runtime is built on the image
-alpine:3.21, without a digest, and these are the versions Alpine 3.21 had from
-the runtime's commit (2025-10-27) to its release (2025-11-08).
+alpine:3.21, without a digest, and these are the versions Alpine 3.21 had when
+the runtime was committed and released (2025-11-08): its recipes for these four
+did not change in the month before, nor in the five after.
 
 GCC's support library (libgcc) may be in the program too, under the GPL-3.0
 with the GCC Runtime Library Exception, which does not ask for its source here.
@@ -138,18 +143,16 @@ def matches(data: bytes, digest: str) -> bool:
     return kind(data).hexdigest() == digest
 
 
-def download(name: str, digest: str, urls: tuple[str, ...], tries: int = 3,
-             wait: float = 5) -> bytes:
+def download(name: str, digest: str, urls: tuple[str, ...]) -> bytes:
     """The archive, from the first address that gives the pinned bytes."""
     said = []
-    for attempt in range(tries):
-        if attempt:
-            time.sleep(wait * attempt)
+    for attempt in range(TRIES):
+        time.sleep(WAIT * attempt)
         for url in urls:
             try:
                 with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (pinned https)
-                    data = response.read()
-            except (OSError, urllib.error.URLError) as exc:
+                    data = bytes(response.read())
+            except (OSError, http.client.HTTPException) as exc:
                 said.append(f"{url}: {exc}")
                 continue
             if matches(data, digest):
@@ -160,7 +163,16 @@ def download(name: str, digest: str, urls: tuple[str, ...], tries: int = 3,
 
 def from_git(repository: str, rev: str, paths: tuple[str, ...], work: str) -> bytes:
     """`git archive` of `paths` at `rev`: a commit id names its content."""
-    folder = tempfile.mkdtemp(dir=work)
+    for attempt in range(TRIES):
+        time.sleep(WAIT * attempt)
+        try:
+            return archive(repository, rev, paths, tempfile.mkdtemp(dir=work))
+        except subprocess.CalledProcessError as exc:
+            said = str(exc)
+    raise SystemExit(f"no source from {repository} at {rev}: {said}")
+
+
+def archive(repository: str, rev: str, paths: tuple[str, ...], folder: str) -> bytes:
 
     def git(*args: str) -> bytes:
         done = subprocess.run(["git", *args], cwd=folder, check=True, stdout=subprocess.PIPE)
@@ -170,6 +182,25 @@ def from_git(repository: str, rev: str, paths: tuple[str, ...], work: str) -> by
     git("remote", "add", "origin", repository)
     git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", rev)
     return git("archive", "--format=tar", rev, *paths)
+
+
+def agree(runtime_tar: bytes, recipes_tar: bytes) -> None:
+    """Stop unless the recipes attached name the archives attached: each
+    archive's digest is beside its name in the runtime's build script (sha256)
+    or in Alpine's recipe (sha512)."""
+    named = set()
+    for data, file in ((runtime_tar, "install-dependencies.sh"), (recipes_tar, "APKBUILD")):
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            for member in tar.getmembers():
+                held = tar.extractfile(member) if member.name.endswith("/" + file) else None
+                if held:
+                    named |= set(re.findall(r"\b([0-9a-f]{64}|[0-9a-f]{128})  ([\w.-]+)",
+                                            held.read().decode("utf-8")))
+    # the build script keeps squashfuse's archive under its version alone
+    other = [name for name, digest, _ in ARCHIVES
+             if not {(digest, name), (digest, name.removeprefix("squashfuse-"))} & named]
+    if other:
+        raise SystemExit(f"no source: the recipes attached do not name {other} with that digest")
 
 
 def pack(files: dict[str, bytes], path: str) -> None:
@@ -191,12 +222,13 @@ def main(argv=None) -> int:
     os.makedirs(args.dist, exist_ok=True)
     out = os.path.join(args.dist, SOURCE)
     with tempfile.TemporaryDirectory(prefix="iemod-sources-") as work:
-        with open(appimage.fetch(*appimage.RUNTIME, os.path.join(work, "runtime")), "rb") as fh:
-            read_runtime(fh.read())
+        address, digest = appimage.RUNTIME
+        read_runtime(download("the runtime", digest, (address,)))
         files = {f"archives/{name}": download(name, digest, urls)
                  for name, digest, urls in ARCHIVES}
         files["type2-runtime.tar"] = from_git(RUNTIME_REPOSITORY, RUNTIME_REV, (), work)
         files["alpine-recipes.tar"] = from_git(APORTS_REPOSITORY, APORTS_REV, APORTS, work)
+    agree(files["type2-runtime.tar"], files["alpine-recipes.tar"])
     files["README.txt"] = README.encode()
     files["SHA256SUMS"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
                                   for name, data in sorted(files.items())).encode()

@@ -47,7 +47,7 @@ Python API, which is internal.
 
 ### Fixed
 - **The AppImage's notice names mimalloc** (MIT), linked into its runtime and
-  left out until 4.2.0.
+  left out up to and including 4.2.0.
 - **Install-order findings within one mod.** `before` and `after` over the same
   two components had one finding id, the remedy read "install X before X", and
   only one broken order per mod was reported. The remedy now names the

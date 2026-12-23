@@ -4,10 +4,12 @@ runtime that is packed, in the pinned bytes, and in the release's files. The
 downloads themselves are the release's rehearsal on a pull request.
 """
 import hashlib
+import http.client
 import io
 import os
 import re
 import sys
+import subprocess
 import tarfile
 import urllib.error
 
@@ -17,6 +19,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "packaging"))
 import appimage  # noqa: E402
 import appimage_sources as sources  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch):
+    monkeypatch.setattr(sources, "WAIT", 0)
+
+
+def a_tar(name, text):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        info = tarfile.TarInfo(name)
+        info.size = len(text)
+        tar.addfile(info, io.BytesIO(text.encode()))
+    return out.getvalue()
+
+
+def recipes(kind):
+    """The runtime's build script (64) or an Alpine recipe (128), naming the archives."""
+    return "\n".join(f"{digest}  {name.removeprefix('squashfuse-')}"
+                     for name, digest, _ in sources.ARCHIVES if len(digest) == kind)
+
+
+SCRIPT = a_tar("scripts/common/install-dependencies.sh", recipes(64))
+APKBUILD = a_tar("main/all/APKBUILD", recipes(128))
 
 
 def test_the_sources_are_for_the_runtime_that_is_packed():
@@ -35,32 +61,64 @@ def test_another_runtime_stops_the_build(monkeypatch):
 
 
 def test_an_archive_is_taken_only_in_the_pinned_bytes(monkeypatch):
-    """The first address is down, the second gives other bytes, the third is right."""
+    """The first address is down, the second breaks off, the third gives other
+    bytes, the fourth is right."""
     good = b"the archive"
-    answers = {"https://a/": None, "https://b/": b"other", "https://c/": good}
+    answers = {"https://a/": urllib.error.URLError("down"),
+               "https://b/": http.client.IncompleteRead(b"the"),
+               "https://c/": b"other", "https://d/": good}
 
     def urlopen(url, timeout):
-        if answers[url] is None:
-            raise urllib.error.URLError("down")
+        if isinstance(answers[url], Exception):
+            raise answers[url]
         return io.BytesIO(answers[url])
 
     monkeypatch.setattr(sources.urllib.request, "urlopen", urlopen)
     for kind in (hashlib.sha256, hashlib.sha512):
         digest = kind(good).hexdigest()
-        assert sources.download("x", digest, tuple(answers), wait=0) == good
+        assert sources.download("x", digest, tuple(answers)) == good
         with pytest.raises(SystemExit) as stopped:
-            sources.download("x", digest, ("https://a/", "https://b/"), wait=0)
-        assert "down" in str(stopped.value) and "not the pinned bytes" in str(stopped.value)
+            sources.download("x", digest, ("https://a/", "https://b/", "https://c/"))
+        for said in ("down", "IncompleteRead", "not the pinned bytes"):
+            assert str(stopped.value).count(said) == sources.TRIES
+
+
+def test_git_has_the_same_tries(tmp_path, monkeypatch):
+    asked = []
+
+    def archive(*args):
+        asked.append(args)
+        if len(asked) < fails + 1:
+            raise subprocess.CalledProcessError(128, "git fetch")
+        return b"tar"
+
+    monkeypatch.setattr(sources, "archive", archive)
+    fails = sources.TRIES - 1
+    assert sources.from_git("https://a/", "rev", (), str(tmp_path)) == b"tar"
+    asked.clear()
+    fails = sources.TRIES
+    with pytest.raises(SystemExit, match="no source from https://a/ at rev"):
+        sources.from_git("https://a/", "rev", (), str(tmp_path))
+
+
+def test_recipes_of_other_versions_stop_the_build():
+    """APORTS_REV moved and an archive not, or the other way round."""
+    sources.agree(SCRIPT, APKBUILD)
+    musl = next(digest for name, digest, _ in sources.ARCHIVES if name.startswith("musl"))
+    moved = a_tar("main/all/APKBUILD", recipes(128).replace(musl, "0" * 128))
+    with pytest.raises(SystemExit, match="musl"):
+        sources.agree(SCRIPT, moved)
+    with pytest.raises(SystemExit, match="squashfuse"):
+        sources.agree(a_tar("scripts/common/install-dependencies.sh", ""), APKBUILD)
 
 
 def test_what_is_attached_says_what_it_is(tmp_path, monkeypatch):
-    runtime = tmp_path / "runtime"
-    runtime.write_bytes(b"".join(sources.SAYS.values()))
-    monkeypatch.setattr(sources, "RUNTIME_SHA256",
-                        hashlib.sha256(runtime.read_bytes()).hexdigest())
-    monkeypatch.setattr(appimage, "fetch", lambda *_: str(runtime))
-    monkeypatch.setattr(sources, "download", lambda name, *_: name.encode())
-    monkeypatch.setattr(sources, "from_git", lambda repository, *_: repository.encode())
+    runtime = b"".join(sources.SAYS.values())
+    monkeypatch.setattr(sources, "RUNTIME_SHA256", hashlib.sha256(runtime).hexdigest())
+    monkeypatch.setattr(sources, "download", lambda name, *_: (
+        runtime if name == "the runtime" else name.encode()))
+    monkeypatch.setattr(sources, "from_git", lambda repository, *_: (
+        SCRIPT if repository == sources.RUNTIME_REPOSITORY else APKBUILD))
     for dist in ("one", "two"):
         assert sources.main(["--dist", str(tmp_path / dist)]) == 0
     made = tmp_path / "one" / sources.SOURCE
