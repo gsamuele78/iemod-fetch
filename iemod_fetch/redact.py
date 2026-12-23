@@ -20,6 +20,8 @@ MIN_BARE = 3          # utf-8 bytes; a shorter name is removed from paths only
 # one is a byte pair's second half ("“" in cp932 is 0x81 0x67, "g").
 _BEFORE = r"(?:(?<![A-Za-z0-9])|(?<=[^\x00-\x7f][A-Za-z0-9]))"
 _AFTER = r"(?![A-Za-z0-9])"
+# scripts written against Latin letters and digits with no space: no edge at all
+_SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 ROUNDS = 3                      # an escape of an escape: read until nothing changes
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
@@ -132,8 +134,12 @@ def _root_pattern(path: str, reader: str) -> re.Pattern | None:
 
 
 def _word(name: str, reader: str) -> re.Pattern:
-    """`name` not inside a longer word of ASCII letters."""
-    return re.compile(_BEFORE + _alternatives(name, reader) + _AFTER, re.IGNORECASE)
+    """`name` not inside a longer word of ASCII letters; one in a script without
+    spaces wherever it is."""
+    named = _alternatives(name, reader)
+    if _SPACELESS.search(name):
+        return re.compile(named, re.IGNORECASE)
+    return re.compile(_BEFORE + named + _AFTER, re.IGNORECASE)
 
 
 def _bare(identity: Identity) -> list[tuple[str, str]]:
@@ -227,7 +233,8 @@ class Redactor:
             written = {name, name.replace(" ", "+")}
             if not name.isascii():
                 written |= _misread(name, self.reader) | _misread(name.upper(), self.reader)
-            if any(_holds(flat, _flat(form), path=False) for form in written):
+            bounded = not _SPACELESS.search(name)
+            if any(_holds(flat, _flat(form), False, bounded) for form in written):
                 found.add(f"name:{label}")
         return sorted(found)
 
@@ -258,11 +265,13 @@ def _unescaped(text: str) -> str:
 
 
 def _flat(text: str) -> str:
-    text = unicodedata.normalize("NFC", _unescaped(text)).casefold()
+    # "ß" folds to two ASCII letters, which would look like a longer word
+    text = unicodedata.normalize("NFC", _unescaped(text)).replace("ß", "\ue000")
+    text = text.replace("\u1e9e", "\ue000").casefold()
     return re.sub(r"[\\/]+", "/", text)
 
 
-def _holds(text: str, needle: str, path: bool) -> bool:
+def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
     """`needle` in `text`, not continued by an ASCII letter or digit; a path
     also not inside a longer folder name (BG2 is not in BG2_backup)."""
     def plain(char: str) -> bool:
@@ -279,7 +288,7 @@ def _holds(text: str, needle: str, path: bool) -> bool:
         else:
             paired = at > 1 and not text[at - 2].isascii()
             inside = plain(after[0]) or (plain(before) and not paired)
-        if not inside:
+        if not inside or not bounded:
             return True
         at = text.find(needle, at + 1)
     return False
@@ -313,13 +322,18 @@ def _stretch(data: bytes, fallback: str) -> str:
         return data.decode("cp1252", "replace")
 
 
+_UTF_8 = re.compile(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}"
+                    rb"|[\xf0-\xf4][\x80-\xbf]{3}")
+
+
 def _line(data: bytes, fallback: str) -> str:
     """One line. All of one page where it holds no utf-8 (a byte pair split at
     a stretch's edge would take a letter with it); else stretch by stretch."""
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        pass
+        if not _UTF_8.search(data):              # none to keep: no splitting
+            return _stretch(data, fallback)
     parts: list[tuple[bytes, str | None]] = []
     for part in _STRETCH.split(data):
         try:

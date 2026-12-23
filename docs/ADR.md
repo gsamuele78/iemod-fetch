@@ -6055,8 +6055,10 @@ duration was recorded. The command line runs no install (ADR-0022).
 - A log is read as utf-8 where it is utf-8; only the stretches that are not are
   read in the computer's code page, else cp1252. A name is looked for as that
   reading would show it.
-- A name is kept only where an ASCII letter or digit continues it, so a longer
-  word in another script that contains it loses it too.
+- In scripts written with spaces, a name is kept only where an ASCII letter or
+  digit continues it; one in Chinese, Japanese, Korean or Thai letters is
+  removed wherever it is. A longer word in another script that contains a name
+  loses it too: a short Cyrillic or Greek one ("Лев", "Ян") breaks many words.
 - A name under 3 bytes in utf-8 (one or two Latin letters) is removed from
   paths only.
 - **Known to remain** (`tests/test_redact_matrix.py`): where a byte pair of the
@@ -6064,7 +6066,11 @@ duration was recorded. The command line runs no install (ADR-0022).
   Cyrillic name written in cp1251 and read as cp932, and an Arabic one written
   in cp1256 and read as cp936, both after a typographic quote. Also a first and
   last name joined by a literal `%00`.
-- Escapes (`%XX`, `\uXXXX`) are read up to three deep.
+- Escapes (`%XX`, `\uXXXX`) are read up to three deep; a fourth is not.
+- The typographic quote before a name read as cp932 is of the same kind as the
+  two cases above.
+- Chinese, Japanese or Korean text in UTF-16-LE without its mark is not
+  recognised as UTF-16.
 - Long logs can take more than a minute (about 40 MiB in 30-35 s on a desktop).
 - A file with more than one hard link is left out too.
 - A Windows 8.3 name is recognised as six characters and `~n`; the hashed form

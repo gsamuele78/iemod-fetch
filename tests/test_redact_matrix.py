@@ -60,5 +60,5 @@ def test_no_name_is_left_whatever_page_wrote_it(tmp_path, monkeypatch, reader):
         with zipfile.ZipFile(out) as archive:
             written = archive.read("output.log").decode().split("\n")
         leaked += [key for key, line in zip(made, written, strict=False)
-                   if "<USER>" not in line]
+                   if "<USER>" not in line or name in line]
     assert set(leaked) <= KNOWN, f"{len(leaked)} left: {leaked[:12]}"

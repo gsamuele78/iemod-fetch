@@ -307,3 +307,50 @@ def test_escaped_control_characters_stay_escaped():
 def test_a_home_ends_before_an_escape_left_undecoded():
     assert Redactor(Identity()).text("/home/anna%0Ax") == "/home/<USER>%0Ax"
     assert Redactor(Identity()).text("/home/100%sure/x") == "/home/<USER>/x"
+
+
+# ------------------------------------------ the fourth review of #171
+@pytest.mark.parametrize("name, said", [
+    ("王伟", "正在安装 王伟BG2EE 的日志，用户王伟123"),
+    ("ソウタ", "ソウタMod をインストール中、ソウタ2"),
+    ("김민준", "김민준PC 에서 실행"),
+    ("สมชาย", "ผู้ใช้สมชายPC")])
+def test_a_name_in_a_script_without_spaces_goes_beside_latin_letters(name, said):
+    redactor = Redactor(Identity(users=(name,)))
+    assert redactor.residue(said), "the rescan is blind to it"
+    out = redactor.text(said)
+    assert name not in out and redactor.residue(out) == [], out
+
+
+def test_a_quote_in_utf_8_stays_one_on_a_line_of_another_page():
+    data = "said “jerome” -- ".encode() + "café".encode("cp1252")
+    assert decode(data) == "said “jerome” -- café"
+
+
+def test_a_name_is_looked_for_as_the_stretches_would_read_it():
+    """"Р’" in cp1251 is also the utf-8 of "В": the stretches read it so."""
+    name = "Р’ Иван"
+    text = decode(f"by {name}\n".encode("cp1251"), fallback="cp1251")
+    assert text == "by В Иван\n"
+    redactor = Redactor(Identity(users=(name,)), reader="cp1251")
+    assert redactor.residue(text)
+    assert redactor.text(text) == "by <USER>\n"
+
+
+def test_the_rescan_sees_a_name_after_the_second_half_of_a_byte_pair():
+    text = decode("“jerome”\n".encode("cp932"))
+    assert text == "\ufffdgjerome\ufffdh\n"
+    redactor = Redactor(Identity(users=("jerome",)))
+    assert redactor.residue(text) == ["name:USER"]
+    assert redactor.text(text) == "\ufffdg<USER>\ufffdh\n"
+
+
+def test_an_escape_three_deep_is_read():
+    redactor = Redactor(Identity(users=("jdupont",)))
+    assert redactor.residue("/x/jd%252575pont")
+    assert "pont" not in redactor.text("/x/jd%252575pont")
+
+
+def test_a_letter_that_folds_to_two_does_not_hide_a_neighbour():
+    redactor = Redactor(Identity(users=("jerome",)))
+    assert redactor.residue("ßgjerome") == ["name:USER"]
