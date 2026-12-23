@@ -204,7 +204,9 @@ attach that source to the release; anything else, look again the next day.
 Once the release is out, `release.yml` starts `packages.yml` on its tag: the
 AppImage on six systems, the Windows installer, the Flatpak, from the published
 files. Every week it tests the newest release again. The release does not wait
-for it and is not taken back by it. If a job fails, an issue names it:
+for it and is not taken back by it. If a job fails, an issue names it - the
+repository's Issues must be on (Settings → General → Features), or the job "An
+issue when a release's packages fail" is red and says so:
 
 1. Read that job's log. A mirror, Docker Hub or Flathub that did not answer: run
    the failed jobs again and close the issue.

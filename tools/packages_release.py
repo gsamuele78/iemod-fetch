@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 
 BENCH = "tests/packages/drive.py"
+TAG = re.compile(r"v\d+\.\d+\.\d+")
 
 
 def run(*args: str) -> str:
@@ -43,6 +45,8 @@ def has_bench(tag: str) -> bool:
 def which(event: str, tag: str) -> tuple[str, str]:
     if event == "schedule" and not tag:
         tag = newest(os.environ["GITHUB_REPOSITORY"])
+    if tag and not TAG.fullmatch(tag):
+        raise SystemExit(f"not a release's tag, vX.Y.Z: {tag!r}")
     ref = f"refs/tags/{tag}" if tag and has_bench(tag) else os.environ["GITHUB_SHA"]
     return tag, ref
 

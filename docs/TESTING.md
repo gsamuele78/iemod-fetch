@@ -514,7 +514,7 @@ once it is out, started by release.yml; every week on the newest release; and by
 on a release's tag (`gh api repos/OWNER/REPO/actions/workflows/packages.yml/dispatches
 -f ref=main -f 'inputs[tag]=v4.2.0'`), which tests the published files, once they match its SHA256SUMS, with the bench of
 that tag (`main`'s for 4.2.0, which has none). After a release and in the weekly run a
-failure opens an issue. Locally:
+failure opens an issue, if the repository's Issues are on. Locally:
 
 ```bash
 python tests/packages/world.py make DIR && python tests/packages/world.py verify DIR

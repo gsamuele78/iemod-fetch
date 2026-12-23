@@ -5668,15 +5668,23 @@ every job green, 8 minutes, the five files checked against SHA256SUMS).
 - **A failure opens an issue** (`tools/packages_issue.py`; the owner's choice), one
   for each release, then comments on it, and closes none: nobody is looking at a run that starts by
   itself. Informational jobs count too. The job is apart, the only one with
-  `issues: write`, and only for these two starts.
+  `issues: write`, and only for these two starts. It needs the repository's Issues
+  on (Settings, General, Features), off in a fork until someone turns them on: on
+  2026-12-23 they are off here. Until then the job is red and says so.
 
 *Consequences.*
 - A red run takes nothing back: the release stays, and what to do is decided
   from the issue.
 - A mirror, Docker Hub or Flathub down opens an issue as well; its text says to
   read the cause first.
-- A mistake in the bench is mended for the releases after it, not for one
-  already out.
+- The workflow is `main`'s and the bench is the tag's. A bench changed on `main`
+  with the lines that call it can make an older release red for nothing, until the
+  next one; and a mistake in a bench is mended for the releases after it, not for
+  one already out.
+- Started by a release, by the schedule, and the issue: none of the three can be
+  tried from a pull request. Their parts are tested
+  (`tests/test_packages_release.py`, `tests/test_packages_issue.py`); the first
+  run of each from `main` is the proof.
 - Started by hand with no tag it still builds from the branch.
 
 ---

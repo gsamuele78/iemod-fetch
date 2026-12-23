@@ -354,7 +354,8 @@ jobs:
           python3 tools/packages_gate.py verdict jobs.json | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Nobody is looking at a run a schedule or release.yml started. Apart from the
-  # rest, and the only one that may write issues (tools/packages_issue.py).
+  # rest, and the only one that may write issues (tools/packages_issue.py). The
+  # repository's Issues must be on.
   report:
     name: An issue when a release's packages fail
     needs: [changes, linux-build, libraries, appimage, windows, flatpak, gate]
@@ -370,7 +371,7 @@ jobs:
         with: { persist-credentials: false }
       - env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.changes.outputs.tag }}
+          TAG: ${{ inputs.tag || needs.changes.outputs.tag }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100
         run: |
