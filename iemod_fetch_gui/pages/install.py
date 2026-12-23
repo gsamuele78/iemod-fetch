@@ -755,7 +755,9 @@ class InstallPage(QWidget):
             return ""
         counts: dict[str, int] = {}
         for result in results:
-            counts[result.status] = counts.get(result.status, 0) + 1
+            # not among the planned ones that went in
+            status = "not planned" if result.note == api.UNPLANNED else result.status
+            counts[status] = counts.get(status, 0) + 1
         looks = [r for r in results if r.status != "installed" or r.note not in _QUIET_NOTES]
         if looks:
             self._append("== What each component came to (WeiDU.log and WeiDU's own word):")
@@ -766,7 +768,8 @@ class InstallPage(QWidget):
             if len(looks) > MAX_SHOWN:
                 self._append(f"  ... and {len(looks) - MAX_SHOWN} more "
                              f"(install-plan/results.json lists them all)")
-        order = ("installed", "installed with warnings", "not installed (errors)", "not reached")
+        order = ("installed", "installed with warnings", "not installed (errors)", "not reached",
+                 "not planned")
         return ", ".join(f"{counts[status]} {status}" for status in order if counts.get(status))
 
     def _launch_advice(self, results: list | None = None) -> str:

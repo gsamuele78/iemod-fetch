@@ -212,9 +212,10 @@ def test_the_command_is_the_one_the_scripts_run(setup):
     assert argv[:2] == ["/mi", "eet"]
     assert argv[argv.index("--bg1-log-file") + 1].endswith("WeiDU-BGEE.log")
     assert argv[argv.index("--bg2-game-directory") + 1] == setup["games"]["EET"]
-    assert argv[-8:] == ["--mod-directories", "/mods", "--weidu-binary", "/weidu",
+    assert argv[-9:] == ["--mod-directories", "/mods", "--weidu-binary", "/weidu",
                          "--language", "it_IT", "--download=false",
-                         "--skip-installed=false"]
+                         "--skip-installed=false",
+                         "--check-last-installed=false"]
     one = command(setup["plan"], {"BG2EE": "/g"}, "/mods", "/mi", "/weidu")
     assert one[:6] == ["/mi", "normal", "--game-directory", "/g", "--log-file",
                        os.path.join(setup["plan"], "WeiDU.log")]
@@ -448,6 +449,7 @@ def test_mod_installer_is_told_not_to_skip(setup, monkeypatch):
     """Its skip reads `weidu.log` in lower case (16.0.0): what is left is ours."""
     install, _events = run(setup, monkeypatch, {"eet.tp2#0": [EET_QUESTION]})
     assert "--skip-installed=false" in install.argv
+    assert "--check-last-installed=false" in install.argv
 
 
 def test_a_component_stopped_half_way_is_not_resumed(setup, monkeypatch):

@@ -149,6 +149,16 @@ def test_the_real_logs_produce_a_clean_eet_installer(index):
     assert installer.mode == "eet" and installer.problems == []
 
 
+# what asks mod_installer for batch mode, and whether --check-last-installed=false
+# is passed then: 16.0.0 refuses the two together (measured, a BATCH_MODE=false too)
+BATCH_MODES = [("", "", True), ("MOD_INSTALLER_ARGS", "--casefold", True),
+               ("MOD_INSTALLER_ARGS", "--casefold --batch-mode", False),
+               ("BATCH_MODE", "true", False), ("BATCH_MODE", "On", False),
+               ("BATCH_MODE", "false", True), ("BATCH_MODE", "FALSE", True),
+               ("BATCH_MODE", "0", True), ("BATCH_MODE", "No", True),
+               ("BATCH_MODE", "off", True)]
+
+
 # --------------------------------------------- the shell script, executed
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="POSIX shell script")
 class TestShellScriptRuns:
@@ -161,7 +171,11 @@ class TestShellScriptRuns:
         if installed_mods:
             (bgee / "WeiDU.log").write_text(HEADER + BGEE_LINES[0] + "\n")
         fake = tmp_path / "fake_mod_installer"
-        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_OUT"\n')
+        # refuses the two together, as mod_installer does; BATCH_MODE's presence counts
+        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_OUT"\n'
+                        'case " $* ${BATCH_MODE+--batch-mode}" in\n'
+                        '    *--check-last-installed*--batch-mode*|'
+                        '*--batch-mode*--check-last-installed*) exit 2 ;;\nesac\n')
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         weidu = tmp_path / "weidu"
         weidu.write_text("#!/bin/sh\n")
@@ -181,7 +195,7 @@ class TestShellScriptRuns:
         proc = self._run(plan_dir, env)
         assert proc.returncode == 0, proc.stdout.decode()
         args = (tmp_path / "args.txt").read_text().splitlines()
-        assert args[0] == "eet"
+        assert args[0] == "eet" and args[-1] == "--check-last-installed=false"
         pairs = dict(zip(args[1::2], args[2::2], strict=False))
         assert pairs["--bg1-game-directory"] == str(tmp_path / "BGEE")
         assert pairs["--bg2-game-directory"] == str(tmp_path / "BG2 EE")
@@ -189,6 +203,27 @@ class TestShellScriptRuns:
         assert pairs["--bg2-log-file"] == str(plan_dir / "WeiDU.log")
         assert pairs["--mod-directories"] == str(tmp_path / "Mods")
         assert pairs["--language"] == "en_US"
+
+    @pytest.mark.parametrize(("name", "value", "passed"), BATCH_MODES)
+    @pytest.mark.parametrize("kind", ["eet", "normal"])
+    def test_the_last_component_check_is_off_unless_batch_mode_is_asked(
+            self, tmp_path, index, kind, name, value, passed):
+        plan_dir, env = self._setup(tmp_path, index)
+        if kind == "normal":
+            build_installer(plan_order([(write_log(tmp_path, "one.log", BGEE_LINES),
+                                         PRE_EET_LOG)], index),
+                            mods_relpath="../Mods").write(str(plan_dir))
+            env.update(GAME_DIR=env["BGEE_DIR"], MODS_DIR=str(tmp_path / "Mods"))
+        env.pop("BATCH_MODE", None)
+        if name:
+            env[name] = value
+        script = plan_dir / ("install-eet.sh" if kind == "eet" else "install.sh")
+        proc = subprocess.run(["sh", str(script)], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=60, check=False)
+        assert proc.returncode == 0, proc.stdout.decode()
+        args = (tmp_path / "args.txt").read_text().splitlines()
+        assert args[0] == kind
+        assert ("--check-last-installed=false" in args) is passed
 
     def test_it_refuses_a_directory_that_is_not_a_game(self, tmp_path, index):
         plan_dir, env = self._setup(tmp_path, index)
@@ -230,27 +265,40 @@ class TestShellScriptRuns:
 
 # ------------------------------------------- the cmd script, on Windows CI
 @pytest.mark.skipif(not sys.platform.startswith("win"), reason="cmd.exe script")
-def test_the_windows_script_runs_under_cmd(tmp_path, index):
+@pytest.mark.parametrize("kind", ["eet", "normal"])
+@pytest.mark.parametrize(("name", "value", "passed"), BATCH_MODES)
+def test_the_windows_script_runs_under_cmd(tmp_path, index, kind, name, value, passed):
     plan_dir = tmp_path / "plan"
-    build_installer(eet_plan(tmp_path, index), mods_relpath="../Mods").write(
-        str(plan_dir))
+    plan = eet_plan(tmp_path, index) if kind == "eet" else plan_order(
+        [(write_log(tmp_path, "one.log", BGEE_LINES), PRE_EET_LOG)], index)
+    build_installer(plan, mods_relpath="../Mods").write(str(plan_dir))
     (tmp_path / "Mods").mkdir()
     bgee, bg2ee = make_game(tmp_path / "BGEE"), make_game(tmp_path / "BG2 EE")
     fake = tmp_path / "fake_mod_installer.cmd"
-    fake.write_text('@echo off\r\n(for %%a in (%*) do @echo %%~a) > "%ARGS_OUT%"\r\n')
+    # refuses BATCH_MODE with the option, as mod_installer does; else sets no exit code
+    fake.write_text('@echo off\r\n(for %%a in (%*) do @echo %%~a) > "%ARGS_OUT%"\r\n'
+                    'if defined BATCH_MODE (findstr /c:"--check-last" "%ARGS_OUT%" >nul '
+                    '&& exit /b 2 & exit /b 0)\r\n')
+    (bgee / "WeiDU.log").write_text(HEADER)       # nothing in it: findstr's exit code is 1
     weidu = tmp_path / "weidu.exe"
     weidu.write_bytes(b"MZ")
     env = dict(os.environ, BGEE_DIR=str(bgee) + "\\", BG2EE_DIR=str(bg2ee),
                MOD_INSTALLER=str(fake), WEIDU=str(weidu),
-               ARGS_OUT=str(tmp_path / "args.txt"))
-    proc = subprocess.run(["cmd", "/c", str(plan_dir / "install-eet.cmd")], env=env,
+               GAME_DIR=str(bgee) + "\\", ARGS_OUT=str(tmp_path / "args.txt"))
+    env.pop("BATCH_MODE", None)
+    if name:
+        env[name] = value
+    script = plan_dir / ("install-eet.cmd" if kind == "eet" else "install.cmd")
+    proc = subprocess.run(["cmd", "/c", str(script)], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           timeout=60, check=False)
-    assert proc.returncode == 0, proc.stdout.decode(errors="replace")
     args = (tmp_path / "args.txt").read_text().splitlines()
-    assert args[0] == "eet"
+    assert proc.returncode == 0, (args, proc.stdout.decode(errors="replace"))
+    assert args[0] == kind
     assert str(bgee) in args                      # trailing backslash trimmed
-    assert str(bg2ee) in args
+    assert (str(bg2ee) in args) is (kind == "eet")
+    # the stand-in is a batch file: cmd splits its arguments at "=" too
+    assert ("--check-last-installed" in args) is passed
 
 
 # ----------------------------------------------------------------- the CLI

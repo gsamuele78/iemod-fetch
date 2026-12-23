@@ -159,7 +159,8 @@ def _sh_banner(unresolved: bool) -> str:
             f"#        and WeiDU (https://github.com/WeiDUorg/weidu/releases).\n"
             f"# Optional: MODS_DIR, MOD_INSTALLER, WEIDU, LANGUAGE, DRY_RUN=1,\n"
             f"#           ALLOW_EXISTING=1, ALLOW_MIXED_CASE=1,\n"
-            f"#           MOD_INSTALLER_ARGS (passed through, e.g. --casefold).\n")
+            f"#           MOD_INSTALLER_ARGS (passed through, e.g. --casefold).\n"
+            + _batch_note("#"))
     if unresolved:
         text += ("#\n# WARNING: this plan has UNRESOLVED conflicts or order findings.\n"
                  "# Read the iemod-fetch report before installing it.\n")
@@ -210,8 +211,30 @@ fi
 """
 
 
+# Both scripts pass --check-last-installed=false: mod_installer's check compares the
+# tp2's case with WeiDU.log's capitals and stops a Windows install after its first
+# component (install_run.command, ADR-0053). It refuses the option together with
+# batch mode - asked by option or by BATCH_MODE, whose very presence counts, a
+# "false" too - so there the option is left out. BATCH_MODE is read as
+# mod_installer reads it (measured): 0, f, n, no, off, false, in any case, are no.
+_BATCH_NOTE = """Batch mode (BATCH_MODE=1, or --batch-mode in MOD_INSTALLER_ARGS) can stop the
+install after a mod with several components: there mod_installer keeps its check
+of the last one (commit 3b6827a; fixed upstream in 5e309d9).
+"""
+
+
+def _batch_note(mark: str) -> str:
+    return "".join(f"{mark} {line}\n" for line in _BATCH_NOTE.splitlines())
+
+
 def _sh_run() -> str:
     return """
+batch=1
+case "${BATCH_MODE:-}" in
+    ""|0|[Ff]|[Nn]|[Nn][Oo]|[Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]) unset BATCH_MODE; batch=0 ;;
+esac
+case "${MOD_INSTALLER_ARGS:-}" in *--batch-mode*) batch=1 ;; esac
+[ "$batch" = 1 ] || set -- "$@" --check-last-installed=false
 if [ "${DRY_RUN:-0}" = 1 ]; then
     printf '%s\\n' "would run: $MOD_INSTALLER $*"
     exit 0
@@ -259,7 +282,8 @@ def _cmd_banner(unresolved: bool) -> str:
             f"rem Needs: mod_installer.exe (https://github.com/dark0dave/mod_installer)\n"
             f"rem        and weidu.exe (https://github.com/WeiDUorg/weidu/releases).\n"
             f"rem Optional: MODS_DIR MOD_INSTALLER WEIDU LANGUAGE DRY_RUN=1\n"
-            f"rem           ALLOW_EXISTING=1 MOD_INSTALLER_ARGS\n")
+            f"rem           ALLOW_EXISTING=1 MOD_INSTALLER_ARGS\n"
+            + _batch_note("rem"))
     if unresolved:
         text += ("rem WARNING: this plan has UNRESOLVED conflicts or order findings.\n"
                  "rem Read the iemod-fetch report before installing it.\n")
@@ -290,8 +314,17 @@ if exist "%{var}%\\WeiDU.log" if not "%ALLOW_EXISTING%"=="1" findstr /b /c:"~" "
 
 def _cmd_run(args: str) -> str:
     return f"""set "ARGS={args}"
-if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %MOD_INSTALLER_ARGS%& exit /b 0)
-call "%MOD_INSTALLER%" %ARGS% %MOD_INSTALLER_ARGS%
+for %%V in (0 f n no off false) do if /i "%BATCH_MODE%"=="%%V" set "BATCH_MODE="
+set "CHECK=--check-last-installed=false"
+if defined BATCH_MODE set "CHECK="
+setlocal EnableDelayedExpansion
+set "ASKED="
+if defined MOD_INSTALLER_ARGS if not "!MOD_INSTALLER_ARGS:--batch-mode=!"=="!MOD_INSTALLER_ARGS!" set "ASKED=1"
+endlocal & if "%ASKED%"=="1" set "CHECK="
+rem a check's exit code above is not mod_installer's: a wrapper that sets none would keep it
+cmd /c exit 0
+if "%DRY_RUN%"=="1" (echo would run: "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%& exit /b 0)
+call "%MOD_INSTALLER%" %ARGS% %CHECK% %MOD_INSTALLER_ARGS%
 exit /b %ERRORLEVEL%
 """
 
