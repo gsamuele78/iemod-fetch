@@ -188,7 +188,7 @@ jobs:
       - name: WeiDU, verified against its pinned digest
         run: |
           mkdir -p "$RUNNER_TEMP/weidu"
-          curl -fsSL -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
+          curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
           echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
           chmod +x "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
@@ -242,7 +242,7 @@ jobs:
           WEIDU_WIN_URL: https://github.com/WeiDUorg/weidu/releases/download/v251.00/WeiDU-Windows-251.zip
           WEIDU_WIN_SHA256: a54c6198d6ebed8139793fcacb225500d563657c23fc775b840383f9750493d8
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_WIN_URL"
+          curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_WIN_URL"
           echo "$WEIDU_WIN_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           # windows-latest no longer ships unzip (exit 127, 2026-12-22):
           # Python's zipfile is on every runner and refuses absolute members.

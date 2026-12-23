@@ -8,84 +8,35 @@ Python API, which is internal.
 
 ## [Unreleased]
 
-### Fixed
-- **The Linux bundles download on every distribution** (ADR-0040, amendment).
-  On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
-  `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
-  certificates in a folder only Debian and Ubuntu have. The distribution's own
-  are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
-  certificate at all the error says what to do. 4.1.0 has the fault: start it
-  with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
-  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
-  `/etc/pki/tls/certs/ca-bundle.crt`).
-- **The wizard's window opens without extra libraries** (ADR-0060, amendment).
-  libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
-  bundles: without them the window did not open on a system that lacked them.
-  An AppImage missing a library is no longer built, nor one that carries a
-  piece of the graphics driver: libgbm and libdrm no longer travel in it.
-- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
-  amendment). With the game's folder alone given to the Flatpak, as its first
-  page suggested, the backup was made in the sandbox's memory and vanished when
-  it closed, the game already changed; with the folder chosen in the file
-  dialog it was refused and nothing could be installed. Backups now go in the
-  app's own data (`~/.var/app/<id>/data/backups`, a folder for each game's
-  path), which the page names, with
-  a warning that `flatpak uninstall --delete-data` deletes them.
-- **A backup that would not last, or has no room, is refused before it starts**,
-  on every Linux: kept in memory while the game is on a disk, or larger than
-  the space free where it goes.
-- **On Windows an install goes past its first component** (ADR-0053,
-  amendment). mod_installer 16.0.0 checks after each component that
-  WeiDU.log's last line is the planned one, telling capitals from small
-  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
-  "Last installed ... does not match" after the first mod whose tp2 was not in
-  capitals already. The check is turned off, in the wizard and in the
-  generated scripts; what each component came to is read from WeiDU.log as
-  before, and a component the plan does not name is now counted apart. Linux
-  met it too where file names do not tell capitals (NTFS, ext4 with
-  casefold). **With batch mode asked in the generated scripts the
-  install can still stop**, after a mod with several components: mod_installer
-  refuses the two options together, so the check stays (fixed upstream after
-  the version pinned here). 4.1.0 gives mod_installer the same command.
-- **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
-  BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
-  many conflicts and dependencies, into each mod's own `data/mods` record;
-  the tool read only `data/rules`. On that data a new install had 351 rules
-  (3 about order), and an existing one refused the update and kept February's.
-  Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
-  conflicts of several sides), a conflict both mods state reported once: 2,308 rules at commit 473044d, against 851.
-  Expect new findings: the records' rules come from each mod's current tp2
-  and may not match an older copy of the mod.
-- The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
-  are read as kinds (spells and items, party customisation).
-- A decision saved on a conflict from a BWS-NG mod record stays valid when
-  upstream adds or reorders records: the finding's id no longer depends on
-  which record states the pair first, or on its file name. A `severity` that
-  is not a text, and a record skipped for want of a known section and a
-  `tp2`, are now warnings.
-- A community data update the guard refused is examined again by a newer
-  version of the tool, not only once upstream commits again.
-- **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
-  needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
-  `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as
-  the only way on. The install page now names the mods that are not
-  lower-case and, on the player's yes, lower-cases every name in the mods
-  folder (`casing.py`): two names that would become one stop it, both named,
-  before anything is renamed. The check before the install now looks at
-  every name, not only the top folders; a lower-cased mod is found by the
-  next download instead of being fetched again. Found by a real test of the
-  AppImage.
-- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
-  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
-  copy in `.backup/` instead of leaving it beside; where the player chose
-  lower-case, the new copy comes lower-cased. Two replacements in one
-  second no longer fail on the same backup name.
-
 ### Added
 - **The packages are tested by using them** (ADR-0066): CI drives the AppImage
   on six Linux systems, the Windows installer and the Flatpak through a mock
   EET install with the real WeiDU, from the first page to the closed window. It
-  found the faults fixed above.
+  found the faults 4.2.0 fixes in them.
+
+## [4.2.0] - 2026-12-23
+
+Three faults of 4.1.0 found on real systems are fixed here (see Fixed): on
+Linux outside Debian and Ubuntu (Fedora, Arch, openSUSE) and in the Flatpak,
+every https request of the bundles failed with `CERTIFICATE_VERIFY_FAILED` -
+4.1.0 works when started with `SSL_CERT_FILE` pointing at the distribution's
+CA bundle; on Windows an install stopped after the first component of a mod
+whose tp2 is not all in capitals; and the wizard's zips of 3.0.0, 4.0.0, 4.0.1
+and 4.1.0 carried Qt Virtual Keyboard, a GPL-3.0 component, now left out.
+
+The new ways to install - the AppImage, the Windows installer and the
+Flatpak - are verified by CI only: built, started and (the installer)
+installed, upgraded and removed on its runners. None has yet been tried on a
+player's machine; the real test is pending (docs/GUIDA-TEST-REALE.md). The
+installer is not signed, so SmartScreen warns. The Flatpak is experimental:
+a mock EET install through the document portal was measured working with
+flatpak 1.14.6 and xdg-desktop-portal 1.18.4 (ADR-0064); older portals may
+still hit xdg-desktop-portal #1812, and no real game has been installed
+through it. Its app ID `io.github.gsamuele78.iemod_fetch` is provisional
+until the owner confirms it. Nothing is published on winget or Flathub: the
+manifests are written, not sent.
+
+### Added
 - **`--check-https`**, on the command line and the wizard: one verified https
   request, to tell whether this system's certificates are found. Every release
   makes it from the Linux bundles on five distributions.
@@ -162,6 +113,59 @@ Python API, which is internal.
   sandbox nothing changes.
 
 ### Fixed
+- **A release does not stop on a moment's network cut** in its check of https
+  from the Linux bundles: a timeout, a cut connection or a mirror that does not
+  answer is tried up to three times, saying why. A TLS error still fails at
+  once. The gate's download of WeiDU, checked against its digest, is tried
+  again too when GitHub answers 5xx.
+- **The Linux bundles download on every distribution** (ADR-0040, amendment).
+  On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
+  `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
+  certificates in a folder only Debian and Ubuntu have. The distribution's own
+  are now loaded; SSL_CERT_FILE and SSL_CERT_DIR still come first, and with no
+  certificate at all the error says what to do. 4.1.0 has the fault: start it
+  with `SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt` (openSUSE:
+  `/etc/ssl/ca-bundle.pem`; Fedora before 45 and RHEL:
+  `/etc/pki/tls/certs/ca-bundle.crt`).
+- **The wizard's window opens without extra libraries** (ADR-0060, amendment).
+  libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
+  bundles: without them the window did not open on a system that lacked them.
+  An AppImage missing a library is no longer built, nor one that carries a
+  piece of the graphics driver: libgbm and libdrm no longer travel in it.
+- **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
+  amendment). With the game's folder alone given to the Flatpak, as its first
+  page suggested, the backup was made in the sandbox's memory and vanished when
+  it closed, the game already changed; with the folder chosen in the file
+  dialog it was refused and nothing could be installed. Backups now go in the
+  app's own data (`~/.var/app/<id>/data/backups`, a folder for each game's
+  path), which the page names, with
+  a warning that `flatpak uninstall --delete-data` deletes them.
+- **A backup that would not last, or has no room, is refused before it starts**,
+  on every Linux: kept in memory while the game is on a disk, or larger than
+  the space free where it goes.
+- **On Windows an install goes past its first component** (ADR-0053,
+  amendment). mod_installer 16.0.0 checks after each component that
+  WeiDU.log's last line is the planned one, telling capitals from small
+  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
+  "Last installed ... does not match" after the first mod whose tp2 was not in
+  capitals already. The check is turned off, in the wizard and in the
+  generated scripts; what each component came to is read from WeiDU.log as
+  before, and a component the plan does not name is now counted apart. Linux
+  met it too where file names do not tell capitals (NTFS, ext4 with
+  casefold). **With batch mode asked in the generated scripts the
+  install can still stop**, after a mod with several components: mod_installer
+  refuses the two options together, so the check stays (fixed upstream after
+  the version pinned here). 4.1.0 gives mod_installer the same command.
+- A decision saved on a conflict from a BWS-NG mod record stays valid when
+  upstream adds or reorders records: the finding's id no longer depends on
+  which record states the pair first, or on its file name. A `severity` that
+  is not a text, and a record skipped for want of a known section and a
+  `tp2`, are now warnings.
+- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
+  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
+  copy in `.backup/` instead of leaving it beside; where the player chose
+  lower-case, the new copy comes lower-cased. Two replacements in one
+  second no longer fail on the same backup name.
 - **A release with nothing to install, on a tag that predates the mod**
   (GUI-AUDIT item 60, ADR-0065): Improved-Asylum's only asset is a Windows
   installer and its tag holds a README; the same repository's default branch
@@ -185,6 +189,29 @@ Python API, which is internal.
   the notice links the source of the exact Qt and PySide6 versions.
   **Every release with the wizard's zips, 3.0.0 to 4.1.0, included this
   GPL-3.0 component**; they stay as published.
+- **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
+  BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
+  many conflicts and dependencies, into each mod's own `data/mods` record;
+  the tool read only `data/rules`. On that data a new install had 351 rules
+  (3 about order), and an existing one refused the update and kept February's.
+  Read with BWS-NG's notation (`&`, `|`, `mode: all`, optional dependencies,
+  conflicts of several sides), a conflict both mods state reported once: 2,308 rules at commit 473044d, against 851.
+  Expect new findings: the records' rules come from each mod's current tp2
+  and may not match an older copy of the mod.
+- The categories lcc-docs (`Sort`, `Objet`) and BWS-NG (`party`) began to use
+  are read as kinds (spells and items, party customisation).
+- A community data update the guard refused is examined again by a newer
+  version of the tool, not only once upstream commits again.
+- **EET from the wizard installs on Linux** (ADR-0022 amendment): mod_installer
+  needs lower-case names there, the wizard downloads EET as `EET`, `EET_end`,
+  `EET_gui`, and the install refused them, leaving GUIDE 10.1's command as
+  the only way on. The install page now names the mods that are not
+  lower-case and, on the player's yes, lower-cases every name in the mods
+  folder (`casing.py`): two names that would become one stop it, both named,
+  before anything is renamed. The check before the install now looks at
+  every name, not only the top folders; a lower-cased mod is found by the
+  next download instead of being fetched again. Found by a real test of the
+  AppImage.
 - **A question's dialog during an install is released once answered**
   (review of #124): each one stayed alive, parented to the install page,
   until the page closed.
@@ -245,6 +272,14 @@ Python API, which is internal.
   none: 11 libraries in the command line, about 90 in the wizard); the
   wizard carries Python's licence too. GNU Readline (GPL-3.0), which
   neither program uses, is left out of both.
+
+### Security
+- **filelock 4.3.0** (ADR-0043): pip-audit lists 30 advisories in 4.2.4,
+  the version 4.1.0 carried, all fixed in 4.3.0; one, CVE-2026-144339, is in
+  `FileLock` on Windows, which the community-data lock uses: another local
+  account could delay its acquisition. The .pyz, the wheel and the bundles
+  carry 4.3.0, and pyproject now asks for `filelock>=4.3.0,<5`, so an
+  install from the sdist cannot pick a vulnerable one.
 
 ### Documentation
 - `docs/GUIDA-TEST-REALE.md` (in Italian): a real install on Debian trixie,
