@@ -49,6 +49,9 @@ Python API, which is internal.
   aside first.
 
 ### Fixed
+- **macOS: the check for a running game no longer depends on the locale.** What
+  `ps` writes is read as UTF-8, and a program named with bytes that are not
+  valid UTF-8 no longer stops the check with `UnicodeDecodeError`.
 - **The weekly check of the pinned tools says why it is red** (ADR-0028). With
   the repository's Issues off it ended in a traceback every week, and what was
   behind was told to nobody.

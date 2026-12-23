@@ -142,7 +142,11 @@ def _a_program_that_waits(folder):
 
 def test_a_game_really_running_from_the_folder_is_refused(tmp_path):
     argv = _a_program_that_waits(str(tmp_path))
-    process = subprocess.Popen(argv, stdout=subprocess.DEVNULL)  # noqa: S603
+    # Ubuntu 26.04's sleep is uutils' one program for every command, picked by
+    # the name it is run as: called "Baldur" it exits at once, and the check
+    # saw it only when it won the race
+    named = ["sleep", *argv[1:]] if sys.platform.startswith("linux") else argv
+    process = subprocess.Popen(named, executable=argv[0], stdout=subprocess.DEVNULL)  # noqa: S603
     try:
         deadline = time.monotonic() + 10
         found = []
@@ -235,3 +239,26 @@ def test_unverifiable_is_never_counted_as_seen(tmp_path):
 
 def test_with_no_folder_there_is_nothing_to_confirm(flatpak):
     assert gamelock.problems({}) == []
+
+
+# ------------------------------------------------ what `ps` writes (macOS)
+def test_what_ps_writes_is_read_as_utf_8_and_never_stops_the_check(monkeypatch):
+    """`ps` writes bytes: a path is UTF-8 whatever the locale says, and a
+    program may name itself with bytes that are not."""
+    written = b"   42 /Games/Citt\xc3\xa0/Baldur\n   43 /x/\xff\xfe\n"
+    child = f"import sys; sys.stdout.buffer.write({written!r})"
+    run = subprocess.run
+    monkeypatch.setattr(gamelock.subprocess, "run",
+                        lambda _argv, **kwargs: run([sys.executable, "-c", child], **kwargs))
+    assert gamelock._macos() == [(42, "/Games/Citt\u00e0/Baldur"), (43, "/x/\ufffd\ufffd")]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the real ps of macOS")
+def test_a_program_named_with_bytes_that_are_not_utf_8_is_listed():
+    process = subprocess.Popen([b"/nowhere/\xff\xfe", b"30"],  # noqa: S603
+                               executable="/bin/sleep")
+    try:
+        assert process.pid in [pid for pid, _ in gamelock._macos()]
+    finally:
+        process.kill()
+        process.wait()
