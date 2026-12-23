@@ -12,6 +12,7 @@ anywhere: the player chooses what to do with the file.
 import contextlib
 import getpass
 import json
+import locale
 import os
 import platform
 import socket
@@ -33,6 +34,12 @@ TAIL = 8 * MIB
 SMALL = 2 * MIB                    # any other file
 TOTAL = 40 * MIB                   # all of them, unpacked
 ATTACHABLE = 25 * 1000 * 1000      # GitHub's limit for an attached zip
+MARGIN = 64 * KIB                  # read past a cut, redacted before it is cut
+
+LABELS = {"BGEE": "GAME_BGEE", "BG2EE": "GAME_BG2EE", "EET": "GAME_BG2EE"}
+# a computer or user called like the system it runs keeps its name in the versions
+SYSTEM_WORDS = frozenset(("arch", "bazzite", "cachyos", "debian", "fedora", "linux", "mint",
+                          "steamdeck", "steamos", "suse", "ubuntu", "windows"))
 
 # from the project, and from the plan folder
 PROJECT_FILES = ("selection.json", "decisions.json", "install-order.txt",
@@ -52,37 +59,85 @@ class LeftOver(ConfigError):
     """Something that names the player was still there: nothing was written."""
 
 
+class Outside(Exception):
+    """A file that is a link to somewhere else, or not a file."""
+
+
 @dataclass(frozen=True)
 class Source:
     name: str                      # in the zip
     path: str
+    root: str = ""                 # the folder the file must really be in
     start: int = 0                 # of the file: what this run added begins here
     head: int = 0                  # kept from the start when it is too long
     tail: int = SMALL
 
 
-def _read(source: Source) -> tuple[str | None, int]:
-    """(the text, how many bytes were cut); None when it is not text. Cuts are
-    at line ends: half a path could not be recognised."""
-    with open(source.path, "rb") as fh:
+def _open(path: str, root: str):
+    """`path` for reading, only when it is a file that lies in `root`: a link
+    to a key or a password elsewhere is never followed."""
+    real = os.path.realpath(path)
+    if root:
+        inside = os.path.realpath(root)
+        if os.path.commonpath([real, inside]) != inside:
+            raise Outside("a link to a file elsewhere, not followed")
+    if not os.path.isfile(real):
+        raise Outside("not a file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    return os.fdopen(os.open(real, flags), "rb")
+
+
+def _fallback() -> str:
+    """The computer's own code page, for a line that is not utf-8."""
+    page = locale.getencoding()
+    return "cp1252" if page.lower().replace("-", "") in ("utf8", "cp65001") else page
+
+
+def _trim(text: str, size: int, end: bool) -> str:
+    """The first (or last) `size` characters of redacted text, at a line's end
+    where there is one."""
+    if size <= 0:
+        return ""
+    if len(text) <= size:
+        return text
+    if end:
+        kept = text[-size:]
+        at = kept.find("\n")
+        return kept[at + 1:] if 0 <= at < len(kept) - 1 else kept
+    kept = text[:size]
+    return kept[:kept.rfind("\n") + 1] or kept
+
+
+def _read(source: Source, clean: Callable[[str], str]) -> tuple[str | None, int]:
+    """(the redacted text, how many bytes were cut); None when it is not text.
+    A long file is redacted past each cut before it is cut: half a path would
+    not be recognised."""
+    with _open(source.path, source.root) as fh:
         size = fh.seek(0, os.SEEK_END)
         start = source.start if size >= source.start else 0    # replaced since
         fh.seek(0)
         encoding = redact.encoding_of(fh.read(4000))
         unit = 2 if encoding.startswith("utf-16") else 1
         fh.seek(start)
-        if size - start <= source.head + source.tail:
-            return redact.decode(fh.read(), encoding), 0
-        head = fh.read(source.head - source.head % unit)
-        fh.seek(size - source.tail + (source.tail % unit))
-        tail = fh.read()
-    first, last = redact.decode(head, encoding), redact.decode(tail, encoding)
-    if first is None or last is None:
-        return None, 0
-    first = first[:first.rfind("\n") + 1]
-    last = last[last.find("\n") + 1:] if "\n" in last else ""
-    cut = size - start - len(head) - len(tail)
-    return f"{first}[... {cut} bytes left out ...]\n{last}", cut
+        if size - start <= source.head + source.tail + MARGIN:
+            text = redact.decode(fh.read(), encoding, _fallback())
+            if text is None:
+                return None, 0
+            text = clean(text)
+            if size - start <= source.head + source.tail:
+                return text, 0
+            first, last = text, text
+        else:
+            head = fh.read(source.head + MARGIN if source.head else 0)
+            fh.seek((size - source.tail - MARGIN) // unit * unit)
+            tail = fh.read()
+            parts = [redact.decode(part, encoding, _fallback()) for part in (head, tail)]
+            if parts[0] is None or parts[1] is None:
+                return None, 0
+            first, last = clean(parts[0]), clean(parts[1])
+    first, last = _trim(first, source.head, False), _trim(last, source.tail, True)
+    cut = max(1, size - start - len(first.encode("utf-8")) - len(last.encode("utf-8")))
+    return f"{first}[... about {cut} bytes left out ...]\n{last}", cut
 
 
 def _json_plain(text: str) -> str:
@@ -93,11 +148,19 @@ def _json_plain(text: str) -> str:
         return text
 
 
-def _load(path: str) -> dict:
+def _text(path: str, root: str) -> str:
+    """A small file's text, "" when there is none to read."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except (OSError, ValueError):
+        with _open(path, root) as fh:
+            return str(fh.read(TAIL), "utf-8", "replace")
+    except (OSError, ValueError, Outside):
+        return ""
+
+
+def _load(path: str, root: str) -> dict:
+    try:
+        data = json.loads(_text(path, root))
+    except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -190,10 +253,10 @@ def identity(folders: dict[str, str] | None = None) -> redact.Identity:
 
 
 def _sources(project: str, plan: str, games: dict[str, str], run: dict) -> list[Source]:
-    sources = [Source(name, os.path.join(project, name)) for name in PROJECT_FILES]
-    sources += [Source(f"plan/{name}", os.path.join(plan, *name.split("/")))
+    sources = [Source(name, os.path.join(project, name), project) for name in PROJECT_FILES]
+    sources += [Source(f"plan/{name}", os.path.join(plan, *name.split("/")), plan)
                 for name in PLAN_FILES]
-    sources += [Source(name, os.path.join(plan, name), head=0, tail=TAIL)
+    sources += [Source(name, os.path.join(plan, name), plan, tail=TAIL)
                 for name in OUTPUT_FILES]
     since = {os.path.normcase(os.path.abspath(g["folder"])): g.get("debug_from", 0)
              for g in run.get("games", []) if isinstance(g, dict) and g.get("folder")}
@@ -202,9 +265,9 @@ def _sources(project: str, plan: str, games: dict[str, str], run: dict) -> list[
             continue
         start = since.get(os.path.normcase(os.path.abspath(folder)), 0)
         sources += [
-            Source(f"games/{name}/WeiDU.log", os.path.join(folder, "WeiDU.log")),
+            Source(f"games/{name}/WeiDU.log", os.path.join(folder, "WeiDU.log"), folder),
             Source(f"games/{name}/{install_run.DEBUG_FILE}",
-                   os.path.join(folder, install_run.DEBUG_FILE), start=start,
+                   os.path.join(folder, install_run.DEBUG_FILE), folder, start=start,
                    head=HEAD, tail=TAIL)]
     return sources
 
@@ -212,17 +275,14 @@ def _sources(project: str, plan: str, games: dict[str, str], run: dict) -> list[
 def _components(plan: str, games: dict[str, str]) -> tuple[list[dict], str]:
     """Each component's outcome, and where it comes from: results.json, else
     the games' WeiDU.logs against the plan (an install run by its scripts)."""
-    recorded = _load(os.path.join(plan, install_run.RESULTS_FILE)).get("components")
+    recorded = _load(os.path.join(plan, install_run.RESULTS_FILE), plan).get("components")
     if recorded:
         return recorded, "the run's results"
     found: list[dict] = []
     with contextlib.suppress(ConfigError, OSError):
         for log, folder in install_run.phases(plan, {k: v for k, v in games.items() if v}):
-            with open(log, encoding="utf-8", errors="replace") as fh:
-                planned = verdicts.log_keys(fh.read())
-            with open(os.path.join(folder, "WeiDU.log"), encoding="utf-8",
-                      errors="replace") as fh:
-                after = fh.read()
+            planned = verdicts.log_keys(_text(log, plan))
+            after = _text(os.path.join(folder, "WeiDU.log"), folder)
             found += [r.as_dict() for r in verdicts.results(planned, "", after, "")]
     return found, "the games' WeiDU.log only"
 
@@ -232,8 +292,7 @@ def _duration(seconds: float) -> str:
         else f"{seconds / 3600:.1f} h"
 
 
-def _report(run: dict, components: list[dict], source: str, error: str | None,
-            files: list[tuple[str, int]]) -> str:
+def _report(run: dict, components: list[dict], source: str, error: str | None) -> str:
     """The report's body: everything in it goes through the redactor."""
     lines = ["## The run", ""]
     if not run:
@@ -257,25 +316,14 @@ def _report(run: dict, components: list[dict], source: str, error: str | None,
                   f"| {item.get('status')} |" for item in components]
     else:
         lines.append("None recorded.")
-    lines += ["", "## Files", ""]
-    lines += [f"- `{name}` ({size:,} bytes)" for name, size in files]
     return "\n".join(lines) + "\n"
 
 
-def _without(text: str, trusted: list[str]) -> str:
-    """`text` less what this program wrote itself: a computer called "fedora"
-    is not named by the system's own name."""
-    for value in trusted:
-        text = text.replace(value, "")
-    return text
-
-
-def _strings(value) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    items = value.values() if isinstance(value, dict) else \
-        value if isinstance(value, list) else []
-    return [s for item in items for s in _strings(item)]
+def _for_versions(who: redact.Identity) -> redact.Identity:
+    """Without names that are only the system's: "Fedora Linux" names nobody."""
+    def real(names: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(n for n in names if n.split(".")[0].casefold() not in SYSTEM_WORDS)
+    return redact.Identity(who.roots, real(who.users), real(who.hosts), who.names)
 
 
 def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None = None,
@@ -289,33 +337,40 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     rule, when something that names the player is still there.
     """
     plan = plan_folder(project)
-    run = _load(os.path.join(plan, install_run.RUN_FILE))
+    run = _load(os.path.join(plan, install_run.RUN_FILE), plan)
     folders = {"PROJECT": project, "MODS": mods_dir or ""}
-    folders.update({f"GAME_{name}": folder for name, folder in games.items()})
-    redactor = redact.Redactor(who or identity(folders))
+    for name, folder in games.items():
+        folders.setdefault(LABELS.get(name, "GAME"), folder or "")
+    who = who or identity(folders)
+    redactor = redact.Redactor(who)
+    version_redactor = redact.Redactor(_for_versions(who))
     recorded = run.get("versions")
     if not isinstance(recorded, dict):
         recorded = {}
-    seen = {**versions(tools), **{k: str(v) for k, v in recorded.items() if v}}
+    seen = {name: version_redactor.text(str(value)) for name, value in
+            {**versions(tools), **{k: v for k, v in recorded.items() if v}}.items()}
 
     entries: list[tuple[str, str]] = []
     excluded: list[tuple[str, str]] = []
     cut: list[tuple[str, int]] = []
     total = 0
     for source in _sources(project, plan, games, run):
-        if not os.path.isfile(source.path):
+        if not os.path.lexists(source.path):
             continue
+        clean = redactor.text
+        if source.name.endswith(".json"):
+            clean = lambda text: redactor.text(_json_plain(text))     # noqa: E731
         try:
-            text, dropped = _read(source)
+            text, dropped = _read(source, clean)
+        except Outside as exc:
+            excluded.append((source.name, str(exc)))
+            continue
         except OSError as exc:
             excluded.append((source.name, f"cannot be read: {exc.strerror}"))
             continue
         if text is None:
             excluded.append((source.name, "not a text file"))
             continue
-        if source.name.endswith(".json"):
-            text = _json_plain(text)
-        text = redactor.text(text)
         size = len(text.encode("utf-8"))
         if total + size > TOTAL:
             excluded.append((source.name, "over the zip's total size"))
@@ -326,37 +381,31 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
             cut.append((source.name, dropped))
 
     components, source_of = _components(plan, games)
-    body = redactor.text(_report(run, redactor.data(components), source_of, error,
-                                 [(n, len(t.encode("utf-8"))) for n, t in entries]))
-    header = ("# iemod-fetch diagnostic report\n\n" + CHECK_FIRST + "\n\n## Versions\n\n"
+    body = redactor.text(_report(run, redactor.data(components), source_of, error))
+    # the names in the zip are this program's own words: never redacted
+    listed = "\n## Files\n\n" + "".join(
+        f"- `{n}` ({len(t.encode('utf-8')):,} bytes)\n" for n, t in entries)
+    header = (CHECK_FIRST + "\n\n# iemod-fetch diagnostic report\n\n## Versions\n\n"
               + "".join(f"- {name}: {value}\n" for name, value in seen.items()) + "\n")
+    reasons = redactor.data([why for _name, why in excluded])
     manifest = {
         "v": 1, "written": round(clock()), "versions": seen,
         "files": [{"name": n, "bytes": len(t.encode("utf-8"))} for n, t in entries],
-        "cut": redactor.data([{"name": n, "bytes": b} for n, b in cut]),
-        "excluded": redactor.data([{"name": n, "why": w} for n, w in excluded]),
+        "cut": [{"name": n, "bytes": b} for n, b in cut],
+        "excluded": [{"name": n, "why": why}
+                     for (n, _), why in zip(excluded, reasons, strict=True)],
         "redactions": dict(sorted(redactor.counts.items())),
     }
-    entries = [("report.md", header + body),
+
+    # look again, everywhere: what was read, the report and the versions
+    left = [f"{name}: {rule}" for name, text in entries for rule in redactor.residue(text)]
+    left += [f"report.md: {rule}" for rule in redactor.residue(body)]
+    left += [f"manifest.json: {rule}" for rule in redactor.residue("\n".join(reasons))]
+    left += [f"the versions: {rule}"
+             for rule in version_redactor.residue("\n".join(seen.values()))]
+    entries = [("report.md", header + body + listed),
                ("manifest.json", json.dumps(manifest, indent=1, ensure_ascii=False) + "\n"),
                *entries]
-    entries = [(redactor.text(name), text) for name, text in entries]
-
-    # its own words are not the player's; then look again, everywhere
-    trusted = sorted(set(seen.values()), key=len, reverse=True)
-    left = []
-    for name, text in entries:
-        if name == "report.md":
-            checked = _without(header, trusted) + body
-        elif name == "manifest.json":
-            checked = _without("\n".join(_strings(
-                {k: v for k, v in manifest.items() if k != "redactions"})), trusted)
-        elif name == f"plan/{install_run.RUN_FILE}":
-            checked = _without(text, trusted)
-        else:
-            checked = text
-        left += [f"{name}: {rule}" for rule in redactor.residue(checked)]
-        left += [f"the name of {name}: {rule}" for rule in redactor.residue(name)]
     if left:
         raise LeftOver("the diagnostic zip was not written: something that names you is "
                        "still in it (the value is not shown) - " + "; ".join(left)

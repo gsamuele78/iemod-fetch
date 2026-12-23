@@ -118,6 +118,11 @@ class Journal:
             self._file = open(path, "wb")   # noqa: SIM115 - closed by end()
         self._save()
 
+    def not_started(self) -> None:
+        """Said in run.json; the output of the run before is left as it is."""
+        self.data["state"] = "not started"
+        self._save()
+
     def line(self, text: str) -> None:
         if self._file is None:
             return
@@ -489,10 +494,8 @@ class InstallRun:
             # it never started: an earlier run's record must not stay (review of #98)
             save_answered(self.asked_file, [])
             save_results(self.results_file, [])
-            self.journal.start()
-            self.journal.end("not started")
+            self.journal.not_started()
             raise
-        self.journal.start()
         self._process = process
         try:
             self._job = _Job.holding(process)
@@ -505,8 +508,9 @@ class InstallRun:
                     with contextlib.suppress(OSError):
                         pipe.close()
             process.wait()
-            self.journal.end("not started")
+            self.journal.not_started()
             raise
+        self.journal.start()              # it is running: the output rotates
         state = "interrupted"
         try:
             self._pump(process, outcome)

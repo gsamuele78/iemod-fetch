@@ -1380,6 +1380,8 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
 
 def has_diagnostics(project: str) -> bool:
     """Whether there is an install, planned or run, to report on."""
+    if not project:                     # not the folder this program runs in
+        return False
     try:
         diagnostics.plan_folder(project)
     except ConfigError:

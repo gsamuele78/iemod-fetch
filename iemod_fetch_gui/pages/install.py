@@ -31,7 +31,7 @@ from PySide6.QtCore import QObject, QThread, Qt, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
@@ -194,6 +194,10 @@ class InstallPage(QWidget):
         self.summary = _plain("")
         self.needs = _plain("")
         self.resume_state = _plain("")
+        self.report_busy = QProgressBar()      # the report: how long is not known
+        self.report_busy.setRange(0, 0)
+        self.report_busy.setAccessibleName("Writing the diagnostic report")
+        self.report_busy.hide()
         self.output = QPlainTextEdit()
         self.output.setReadOnly(True)
         self.output.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
@@ -206,6 +210,7 @@ class InstallPage(QWidget):
         buttons.addWidget(self.report_button)
         run = QVBoxLayout()
         run.addLayout(buttons)
+        run.addWidget(self.report_busy)
         run.addWidget(self.resume_state)
         run.addWidget(self.needs)
         run.addWidget(self.summary)
@@ -737,14 +742,18 @@ class InstallPage(QWidget):
             return
         write, folder, error = self.services.diagnostics, self.project_dir, self.last_error
         self._reporting = True
-        self._say("Writing the diagnostic report...")
+        self.report_busy.show()
+        self._say("Writing the diagnostic report... (long logs take up to half a minute)")
         self._run(lambda: write(dest, folder, error=error), self._reported)
 
     def choose_report_path(self) -> str:
         """Where to write it; "" cancels (a test answers instead)."""
         dest, _filter = QFileDialog.getSaveFileName(
-            self, "Save diagnostic report", "iemod-fetch-report.zip", "Zip files (*.zip)")
-        return str(dest)
+            self, "Save diagnostic report",
+            os.path.join(os.path.expanduser("~"), "iemod-fetch-report.zip"),
+            "Zip files (*.zip)")
+        dest = str(dest)
+        return dest if not dest or dest.lower().endswith(".zip") else dest + ".zip"
 
     def _reported(self, done: dict) -> None:
         self._append("In the report:\n" + "\n".join(
@@ -853,6 +862,7 @@ class InstallPage(QWidget):
 
     def _finished(self) -> None:
         self._reporting = False
+        self.report_busy.hide()
         self._thread = None
         self._install = None
         self._asking = None

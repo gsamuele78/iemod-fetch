@@ -6024,6 +6024,8 @@ duration was recorded. The command line runs no install (ADR-0022).
   each game's WeiDU.log and this run's part of WSETUP.DEBUG; `report.md` and
   `manifest.json`. No game or mod file, environment, settings file, download
   state, JSON report or cache.
+- **Versions are cleaned too** (a kernel may carry the user's name); only a
+  computer or user called like the system ("fedora") keeps it there.
 - **Limits**: a WSETUP.DEBUG keeps its first 64 KiB and last 8 MiB, an output
   its last 8 MiB, other files 2 MiB; 40 MiB in all. Cuts are at line ends and
   said in the file and the manifest.
@@ -6038,7 +6040,7 @@ duration was recorded. The command line runs no install (ADR-0022).
   message names the file and the rule, never the value.
 - **Only when asked, and sent nowhere.**
 - A computer or user called like a common word ("fedora", "deck") is removed
-  from the logs all the same; the versions this program writes keep it.
+  from the logs all the same.
 
 ### Consequences
 
@@ -6046,6 +6048,16 @@ duration was recorded. The command line runs no install (ADR-0022).
 - Not removed, and said in the report: a person's name in a folder that is none
   of the known ones or in a mod's own text, and names of one or two letters
   outside paths.
+- Names are recognised in Unicode and as written in these code pages: cp874,
+  cp932, cp936, cp949, cp950, cp1250-1258, and the DOS ones (cp437, 737, 775,
+  850, 852, 855, 857, 862, 866). A name written in another one, split in the
+  middle of a byte pair, or mangled by a second conversion, can remain.
+- A Windows 8.3 name is recognised as six characters and `~n`; the hashed form
+  Windows uses after several collisions is not.
+- A file that is a link leading out of the project, the plan or the game folder
+  is left out, and the manifest says so.
+- A classic 40-hex GitHub token is removed only where it is called a token,
+  authorization or password: by itself it looks like a commit id.
 - An install run by the emitted scripts has no `run.json` or output: its
   components come from WeiDU.log alone. Recording there is a follow-up.
 - The project folder now holds up to 32 MiB of output; it holds the player's

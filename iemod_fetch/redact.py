@@ -16,21 +16,32 @@ from collections import Counter
 from dataclasses import dataclass
 
 MIN_BARE = 3          # a shorter name is removed from paths only: it is in every text
-_SEP = r"(?:\\+|/+|%2F|%5C)"
+_SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 _PLACEHOLDER = re.compile(r"<(?:[A-Z][A-Z0-9_]*|removed)>")
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
 _URL_USER = re.compile(r"(?i)\b((?:https?|ftp)://)[^/\s\"'<>@]+@")
 _URL_QUERY = re.compile(r"(?i)(\b(?:https?|ftp)://[^\s\"'<>?]+)\?(?!<removed>)[^\s\"'<>]+")
 _TOKEN = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
-# anyone's home: a name with spaces only when the path goes on after it
+_BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
+# a classic token is 40 hex like a commit id: only one said to be a credential
+_HEX_TOKEN = re.compile(r"(?i)((?:token|authorization|password)[\"'=:\s]{1,4})[0-9a-f]{40}\b")
+_ESCAPED = re.compile(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})"
+                      r"|\\u((?!00[0-7])[0-9a-fA-F]{4})")
+_PERCENT = re.compile(r"(?:%[89a-fA-F][0-9a-fA-F])+")
+# anyone's home: under Users a name of up to three words when the path goes on
+_USERS_HOME = re.compile(
+    r"(?i)((?:\b[A-Z]:)?{s}Users{s})(?!<)[^\\/\s\"'<>|:*?%]+"
+    r"(?: [^\\/\s\"'<>|:*?%]+){0,2}(?={s})".replace("{s}", _SEP))
 _ANY_HOME = re.compile(
-    r"(?i)((?:\b[A-Z]:)?(?:{s}var)?{s}(?:home|Users|run{s}media|media){s})"
-    r"(?!<)(?:[^\\/\r\n\"'<>|:*?]+(?=[\\/])|[^\\/\s\"'<>|:*?%]+)".replace("{s}", _SEP))
+    r"(?i)((?:\b[A-Z]:)?(?:(?:{s}var)?{s}home|{s}run{s}media|{s}media|{s}Users){s})(?!<)"
+    r"[^\\/\s\"'<>|:*?%]+".replace("{s}", _SEP))
 _UID = re.compile(r"(?i)({s}run{s}user{s})\d+".replace("{s}", _SEP))
 _MOUNT = re.compile(r"(?i){s}tmp{s}\.mount_[^\\/\s\"']+".replace("{s}", _SEP))
-# code pages whose bytes, read as cp1252, give the other form of a name
-_CODE_PAGES = ("utf-8", "cp1250", "cp1251", "cp1253", "cp866", "cp850", "cp437")
+# the code pages a program here may write a name in: Windows' ANSI and OEM
+_CODE_PAGES = ("utf-8", "cp874", "cp932", "cp936", "cp949", "cp950", "cp1250", "cp1251",
+               "cp1253", "cp1254", "cp1255", "cp1256", "cp1257", "cp1258", "cp437", "cp737",
+               "cp775", "cp850", "cp852", "cp855", "cp857", "cp862", "cp866")
 
 
 @dataclass(frozen=True)
@@ -42,17 +53,27 @@ class Identity:
     names: tuple[str, ...] = ()       # full names
 
 
+def _misread(text: str) -> set[str]:
+    """`text` as decode() would give it after a program wrote it in another
+    code page: utf-8 if its bytes happen to be, else cp1252."""
+    forms = set()
+    for page in _CODE_PAGES:
+        try:
+            data = text.encode(page)
+        except UnicodeError:
+            continue
+        forms.add(data.decode("cp1252", "replace"))
+    return forms
+
+
 def _forms(name: str) -> set[str]:
     """`name` as text may hold it: composed or not, %-encoded, and as its
     bytes in another code page read."""
     forms = {name, unicodedata.normalize("NFC", name), unicodedata.normalize("NFD", name)}
-    forms |= {urllib.parse.quote(f) for f in tuple(forms)}
     if not name.isascii():
-        for page in _CODE_PAGES:
-            try:
-                forms.add(name.encode(page).decode("cp1252"))
-            except UnicodeError:
-                continue
+        for written in (name, name.upper(), name.lower()):
+            forms |= _misread(written)
+    forms |= {urllib.parse.quote(f, errors="replace") for f in tuple(forms)}
     return forms
 
 
@@ -61,12 +82,15 @@ def _alternatives(name: str) -> str:
                                                            reverse=True)) + ")"
 
 
-def _short_name(part: str) -> str | None:
-    """The pattern of the Windows 8.3 name a long folder name gets."""
-    letters = re.sub(r"[^A-Za-z0-9]", "", part)
-    if len(part) <= 8 and " " not in part:
-        return None
-    return re.escape(letters[:6]) + r"~\d" if letters else None
+def _short_names(part: str) -> set[str]:
+    """The starts of the Windows 8.3 name a long folder name gets: accents
+    taken off, or their letters dropped."""
+    if len(part) <= 8 and " " not in part and part.isascii():
+        return set()
+    plain = unicodedata.normalize("NFKD", part)
+    stems = {re.sub(r"[^A-Za-z0-9]", "", text)[:6] for text in
+             ("".join(c for c in plain if not unicodedata.combining(c)), part)}
+    return {stem for stem in stems if len(stem) >= 3}
 
 
 def _parts(path: str) -> tuple[str, list[str]]:
@@ -83,11 +107,12 @@ def _root_pattern(path: str) -> re.Pattern | None:
         return None                              # the root of a disk names nobody
     named = []
     for part in parts:
-        short = _short_name(part)
-        named.append(f"(?:{_alternatives(part)}|{short})" if short else _alternatives(part))
+        short = [rf"{stem}~\d+" for stem in _short_names(part)]
+        named.append("(?:" + "|".join([_alternatives(part), *short]) + ")")
     # C:\x also as /c/x and /mnt/c/x; /home/x also as Wine's Z:\home\x
     start = (rf"(?:\b{drive}(?::|%3A)|(?:/mnt)?/{drive}(?=/))?" if drive
-             else r"(?:\b[A-Z]:)?")
+             # not inside another folder: .../drive_c/users/x is not /Users/x
+             else r"(?<![\w.-])(?:\b[A-Z]:)?")
     return re.compile(start + _SEP + _SEP.join(named) + _END, re.IGNORECASE)
 
 
@@ -132,12 +157,16 @@ class Redactor:
         return "".join(out)
 
     def text(self, text: str) -> str:
+        text = _unescaped(text)
+        text = self._sub("token", _BEARER, r"\1<TOKEN>", text)
+        text = self._sub("token", _HEX_TOKEN, r"\1<TOKEN>", text)
         text = self._sub("url-credential", _URL_USER, r"\1", text)
         text = self._sub("url-query", _URL_QUERY, r"\1?<removed>", text)
         text = self._sub("token", _TOKEN, "<TOKEN>", text)
         for pattern, label, _path in self._roots:
             text = self._sub(f"path:{label}", pattern, f"<{label}>", text)
         text = self._sub("path:APP", _MOUNT, "<APP>", text)
+        text = self._sub("path:USER", _USERS_HOME, r"\1<USER>", text)
         text = self._sub("path:USER", _ANY_HOME, r"\1<USER>", text)
         text = self._sub("path:UID", _UID, r"\1<UID>", text)
         for pattern, label, _name in self._names:
@@ -161,17 +190,42 @@ class Redactor:
         flat = _flat(plain)
         found = set()
         for _pattern, label, path in self._roots:
-            needle = "/" + "/".join(_parts(path)[1])
-            if _holds(flat, _flat(needle), path=True):
+            drive, parts = _parts(path)
+            needle = "/" + "/".join(parts)
+            written = {needle} if needle.isascii() else {needle} | _misread(needle)
+            if any(_holds(flat, _flat(form), path=True) for form in written):
+                found.add(f"path:{label}")
+            if any(re.search(rf"{re.escape(stem.casefold())}~\d", flat)
+                   for part in parts for stem in _short_names(part)):
                 found.add(f"path:{label}")
         for _pattern, label, name in self._names:
-            if _holds(flat, _flat(name), path=False):
+            written = {name} if name.isascii() else {name} | _misread(name) \
+                | _misread(name.upper())
+            if any(_holds(flat, _flat(form), path=False) for form in written):
                 found.add(f"name:{label}")
         return sorted(found)
 
 
+def _unescaped(text: str) -> str:
+    """\\u00e9 and %c3%a9 as the letters they are: a cut JSON keeps the first."""
+    def letter(match: re.Match) -> str:
+        high, low, single = match.groups()
+        if single:
+            code = int(single, 16)
+            return match[0] if 0xD800 <= code <= 0xDFFF else chr(code)
+        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + int(low, 16) - 0xDC00)
+
+    def percent(match: re.Match) -> str:
+        try:
+            return bytes.fromhex(match[0].replace("%", "")).decode("utf-8")
+        except UnicodeDecodeError:
+            return str(match[0])
+    return _PERCENT.sub(percent, _ESCAPED.sub(letter, text))
+
+
 def _flat(text: str) -> str:
-    text = unicodedata.normalize("NFC", urllib.parse.unquote(text)).casefold()
+    text = urllib.parse.unquote(_unescaped(text))
+    text = unicodedata.normalize("NFC", text).casefold()
     return re.sub(r"[\\/]+", "/", text)
 
 
@@ -184,7 +238,8 @@ def _holds(text: str, needle: str, path: bool) -> bool:
         after = text[at + len(needle):at + len(needle) + 2] or " "
         inside = after[0].isalnum() or (path and (
             after[0] in "-_" or (after[0] == "." and after[1:2].isalnum())))
-        if not inside and (path or not before.isalnum()):
+        joined = before.isalnum() or (path and before in "._-")
+        if not inside and not (joined and (not path or needle.startswith("/"))):
             return True
         at = text.find(needle, at + 1)
     return False
@@ -206,8 +261,10 @@ def encoding_of(head: bytes) -> str:
     return "utf-8"
 
 
-def decode(data: bytes, encoding: str | None = None) -> str | None:
-    """A log's or a setting's text; None when it is not text."""
+def decode(data: bytes, encoding: str | None = None,
+           fallback: str = "cp1252") -> str | None:
+    """A log's or a setting's text; None when it is not text. A line that is
+    not utf-8 is read in `fallback` (the computer's code page), else cp1252."""
     encoding = encoding or encoding_of(data)
     if encoding.startswith("utf-16"):
         return data.decode(encoding, "replace").removeprefix("\ufeff")
@@ -220,5 +277,8 @@ def decode(data: bytes, encoding: str | None = None) -> str | None:
         try:
             lines.append(line.decode("utf-8"))
         except UnicodeDecodeError:
-            lines.append(line.decode("cp1252", "replace"))
+            try:
+                lines.append(line.decode(fallback))
+            except (UnicodeDecodeError, LookupError):
+                lines.append(line.decode("cp1252", "replace"))
     return "\n".join(lines)

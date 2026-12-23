@@ -119,3 +119,75 @@ def test_utf_16_inside_an_utf_8_log_is_read_and_binary_is_refused():
     mixed = b"ok\n" + "mrossi".encode("utf-16-le") + b"\nok\n" * 20
     assert "mrossi" in decode(mixed)
     assert decode(bytes(range(256)) * 20) is None
+
+
+# ------------------------------------------- the independent review of #171
+@pytest.mark.parametrize("page, name", [
+    ("cp1254", "Şükrü"), ("cp866", "Борис"), ("cp1251", "Ќирил"), ("cp932", "ソウタ"),
+    ("cp936", "张伟明"), ("cp949", "김민수"), ("cp950", "陳小明"), ("cp1253", "Γιώργος"),
+    ("cp1255", "דניאל"), ("cp1256", "محمد"), ("cp874", "สมชาย"), ("cp1258", "Nguyên"),
+    ("cp857", "Şükrü")])
+def test_a_name_in_any_code_page_is_removed_or_seen(page, name):
+    identity = Identity(roots=((f"C:\\Users\\{name}", "HOME"),), users=(name,))
+    for written in (name, name.upper()):
+        try:
+            data = f"C:\\Users\\{written}\\Documents for {written}\n".encode(page)
+        except UnicodeEncodeError:
+            continue
+        redactor = Redactor(identity)
+        assert redactor.residue(decode(data)), "the rescan is blind to it"
+        out = redactor.text(decode(data))
+        assert out == "<HOME>\\Documents for <USER>\n", out
+        assert redactor.residue(out) == []
+
+
+def test_the_computers_own_code_page_is_tried_before_cp1252():
+    assert decode("Şükrü\n".encode("cp1254"), fallback="cp1254") == "Şükrü\n"
+
+
+@pytest.mark.parametrize("text", [
+    '"J\\u00e9r\\u00f4me Dupont" (a cut json',
+    "J%c3%a9r%c3%b4me Dupont",
+    "C:\\Users\\JEROME~1\\x",
+    "C:\\Users\\JEROME~12\\x",
+    "C:\\Users\\JRMEDU~1\\x",
+])
+def test_escaped_and_short_forms_are_removed(text):
+    redactor = Redactor(Identity(roots=(("C:\\Users\\Jérôme Dupont", "HOME"),),
+                                 users=("Jérôme Dupont",)))
+    assert redactor.residue(text), "the rescan is blind to it"
+    out = redactor.text(text)
+    assert "upont" not in out and "~1" not in out, out
+    assert redactor.residue(out) == []
+
+
+def test_a_mixed_separator_is_cleaned_not_only_refused():
+    redactor = Redactor(Identity(roots=(("/home/jo", "HOME"),), users=("jo",)))
+    out = redactor.text(r'"\/home\/jo\/x"')
+    assert out == r'"<HOME>\/x"' and redactor.residue(out) == []
+
+
+def test_a_path_inside_another_folder_is_not_taken_for_the_home():
+    redactor = Redactor(Identity(roots=(("/Users/jerome", "HOME"),), users=("jerome",)))
+    out = redactor.text("/x/wine/drive_c/users/jerome/a")
+    assert out == "/x/wine/drive_c/users/<USER>/a" and redactor.residue(out) == []
+
+
+def test_a_sentence_after_a_home_is_not_eaten():
+    redactor = Redactor(Identity())
+    assert redactor.text("/home/jerome is here /x") == "/home/<USER> is here /x"
+    assert redactor.text(r"C:\Users\Mary Jane Watson\x") == r"C:\Users\<USER>\x"
+
+
+@pytest.mark.parametrize("secret", [
+    "Authorization: Bearer abcDEF123456.ghiJKL",
+    "token=0123456789abcdef0123456789abcdef01234567"])
+def test_other_tokens_are_removed_and_commit_ids_kept(secret):
+    out = Redactor(Identity()).text(secret + " commit 0123456789abcdef0123456789abcdef01234567")
+    assert "<TOKEN>" in out and out.endswith("commit 0123456789abcdef0123456789abcdef01234567")
+
+
+def test_another_accounts_name_with_spaces_goes_whole_whatever_the_slashes():
+    for sep in ("\\", "\\\\", "/", "%5C"):
+        text = sep.join(["C:", "Users", "Anna Verdi", "x"])
+        assert Redactor(Identity()).text(text) == sep.join(["C:", "Users", "<USER>", "x"])

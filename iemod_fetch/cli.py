@@ -5,6 +5,7 @@ Nothing is decided here. The parser turns flags into `api.Settings`; what the
 tool does with them is `api.run`, the same function a GUI calls (ADR-0029).
 """
 import argparse
+import os
 import sys
 
 from . import __version__, api
@@ -318,6 +319,7 @@ def main(argv=None, stream=sys.stdout) -> int:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
     try:
+        _check_diagnostics(parser_alone := build_parser(), parser_alone.parse_args(argv))
         if args.diagnostics:
             return _diagnostics(args, stream)
         return api.run(api.Settings.from_namespace(args), stream, config).exit_code
@@ -330,6 +332,26 @@ def main(argv=None, stream=sys.stdout) -> int:
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
+
+
+# what may be given with --diagnostics
+_WITH_DIAGNOSTICS = ("diagnostics", "project", "bgee_dir", "bg2ee_dir", "force", "config")
+
+
+def _check_diagnostics(parser, given) -> None:
+    """--diagnostics does one thing: another action beside it would be dropped
+    without a word; --project means nothing without it."""
+    if not given.diagnostics:
+        if given.project != parser.get_default("project"):
+            raise ConfigError("--project goes with --diagnostics")
+        return
+    others = sorted({action.option_strings[-1] for action in parser._actions
+                     if action.option_strings and action.dest not in _WITH_DIAGNOSTICS
+                     and getattr(given, action.dest, None) not in (None, action.default)})
+    if others:
+        raise ConfigError(f"--diagnostics goes alone: not with {', '.join(others)}")
+    if os.path.exists(given.diagnostics) and not given.force:
+        raise ConfigError(f"{given.diagnostics} exists: choose another name, or --force")
 
 
 def _diagnostics(args, stream) -> int:
