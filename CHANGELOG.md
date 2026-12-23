@@ -49,6 +49,9 @@ Python API, which is internal.
   aside first.
 
 ### Fixed
+- **The weekly check of the pinned tools says why it is red** (ADR-0028). With
+  the repository's Issues off it ended in a traceback every week, and what was
+  behind was told to nobody.
 - **The AppImage's notice names mimalloc** (MIT), linked into its runtime and
   left out up to and including 4.2.0.
 - **Install-order findings within one mod.** `before` and `after` over the same

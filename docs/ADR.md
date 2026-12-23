@@ -1433,6 +1433,16 @@ Dependabot in any case. The tool itself ships with no dependencies (ADR-0002).
   release on its own: a release still needs a changelog section (ADR-0027).
 - A person switches Dependabot on once, and verifies each new WeiDU digest.
 
+**Amendment (2026-12-23) - the weekly run says why it is red.** All nine of its
+runs since 2026-10-26 ended in a traceback at `gh issue list`, without gh's own
+words: the repository is a fork and its Issues are off, which is almost
+certainly the cause. The notice it had to give, that Python 3.15 is out, was
+given nowhere. Now what is behind is read first, whatever happens to the issues;
+Issues off is said with where to turn them on; and any other failure of gh is
+said in its words. With Issues on the run opens the issue and stays red until
+the pin moves, as decided above. The move to Python 3.15 is not decided here
+(ADR-0043).
+
 ---
 
 ## ADR-0029 — A UI on top of the CLI: a phased wizard that ends by installing

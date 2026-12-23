@@ -7,6 +7,12 @@ upstream and opens one issue per tool behind - never a pull request, because
 a new digest must be checked by a person (the method of
 Proxmox_biome_log_collector's upstream-versions.yml).
 """
+import json
+import subprocess
+
+import pytest
+
+from tools import upstream_versions
 from tools.upstream_versions import newest_weidu, pinned, verdicts
 
 CI = """
@@ -99,3 +105,55 @@ def test_a_newer_python_gets_an_issue_and_the_same_one_none():
     assert ".python-version" in body and "--check" in body
     assert python_issue("3.14", "3.14") is None
     assert python_issue("3.14", "") is None
+
+
+@pytest.fixture
+def behind(monkeypatch):
+    """WeiDU behind, a newer Python out; gh answers what each test says."""
+    gh = {"has_issues": "true\n", "open": [], "created": [], "fail": None}
+
+    def run(args, **_):
+        if gh["fail"] and gh["fail"] in args:
+            return subprocess.CompletedProcess(args, 1, "", "GraphQL: not\nfound\n")
+        said = ""
+        if args[1] == "api":
+            assert args[2] == "repos/o/r"
+            said = gh["has_issues"]
+        elif args[1:3] == ["issue", "list"]:
+            said = json.dumps([{"title": title} for title in gh["open"]])
+        else:
+            gh["created"].append(args[args.index("--title") + 1])
+        return subprocess.CompletedProcess(args, 0, said, "")
+    monkeypatch.setenv("GH_REPO", "o/r")
+    monkeypatch.setattr(upstream_versions.subprocess, "run", run)
+    monkeypatch.setattr(upstream_versions, "_upstream",
+                        lambda: {"weidu": "999.00", "mod_installer": "0.0.1"})
+    monkeypatch.setattr(upstream_versions, "_python_check", lambda: [("Python 9.9", "body")])
+    return gh
+
+
+def test_an_issue_for_each_that_has_none_open(behind, capsys):
+    behind["open"] = ["Python 9.9"]
+    assert upstream_versions.main() == 1                # red until the pin moves
+    created, = behind["created"]
+    assert created.startswith("WeiDU 999.00 is available")
+    assert f"opened: {created}" in capsys.readouterr().out
+
+
+def test_with_issues_off_it_names_what_is_behind_and_where_to_turn_them_on(behind, capsys):
+    behind["has_issues"] = "false\n"
+    with pytest.raises(SystemExit) as stopped:
+        upstream_versions.main()
+    out = capsys.readouterr().out
+    assert stopped.value.code == 1 and not behind["created"]
+    assert "::error title=No issue opened::Issues are off" in out
+    assert "WeiDU 999.00 is available" in out and "Python 9.9" in out
+    assert "Settings → General → Features" in out
+
+
+def test_what_gh_said_is_not_lost(behind, capsys):
+    behind["fail"] = "list"
+    with pytest.raises(SystemExit) as stopped:
+        upstream_versions.main()
+    assert stopped.value.code == 1
+    assert "::error title=gh failed::gh issue list: GraphQL: not found\n" in capsys.readouterr().out
