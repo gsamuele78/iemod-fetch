@@ -8,8 +8,9 @@
 # regression is still seen - it just does not stop anything.
 #
 # A job that gets no runner is cancelled by GitHub after 15 to 30 minutes and
-# never tried again. So four times a day main's newest commit is looked at, and
-# what has not run there yet is run (ADR-0067).
+# never tried again. So main's newest commit is looked at on a schedule, and what
+# has not run there yet is run. Twelve times a day are asked for; GitHub started
+# about 2 of 4 a day for release-macos.yml, hours late (ADR-0067).
 name: macOS (informational)
 
 on:
@@ -17,7 +18,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "23 1,7,13,19 * * *"
+    - cron: "23 */2 * * *"
   workflow_dispatch:
 
 permissions:

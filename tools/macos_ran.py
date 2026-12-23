@@ -6,7 +6,7 @@ Which of macos.yml's jobs still have to run on a commit of main (ADR-0067).
 
 Prints `tests=true` and `gui=true` for a job no runner ever took to its end on
 that commit, `=false` for one that did, whatever it found: a red test is an
-answer, and asking again every six hours would not change it.
+answer, and asking again would not change it.
 
 Read from the jobs, not from the run: GitHub calls a run "failure" also when it
 gave none of its jobs a runner (31 of 400 runs, measured), and a run may have
