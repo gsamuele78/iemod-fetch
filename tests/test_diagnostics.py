@@ -160,12 +160,15 @@ def test_with_no_plan_there_is_nothing_to_report(tmp_path, capsys):
     assert not (tmp_path / "r.zip").exists()
 
 
-def test_a_long_log_keeps_its_start_and_end_at_whole_lines(tmp_path, monkeypatch):
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_long_log_keeps_its_start_and_end_at_whole_lines(tmp_path, end):
     path = tmp_path / "long.log"
-    path.write_text("".join(f"line {n:05d} /home/{USER}/x\n" for n in range(2000)))
+    path.write_bytes("".join(f"line {n:05d} /home/{USER}/x{end}"
+                             for n in range(2000)).encode())
     text, cut = diagnostics._read(diagnostics.Source("long.log", str(path), head=300,
                                                      tail=300))
-    assert cut > 0 and text.startswith("line 00000") and text.endswith("01999 /home/zaphodx/x\n")
+    assert cut > 0 and text.startswith("line 00000")
+    assert text.endswith(f"01999 /home/{USER}/x{end}")
     assert all(line.startswith(("line ", "[... ")) and line.endswith(("/x", "...]"))
                for line in text.splitlines())
 
