@@ -9,6 +9,10 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **A release does not stop on a moment's network cut** in its check of https
+  from the Linux bundles: a timeout, a cut connection or a mirror that does not
+  answer is tried up to three times, saying why. A TLS error still fails at
+  once.
 - **The Linux bundles download on every distribution** (ADR-0040, amendment).
   On Fedora, Arch, openSUSE and in the Flatpak every https request failed with
   `CERTIFICATE_VERIFY_FAILED`: the bundle's OpenSSL, Ubuntu's, looks for the CA
