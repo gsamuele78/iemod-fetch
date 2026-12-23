@@ -916,17 +916,23 @@ def test_a_mod_installer_over_at_once_is_read_not_lost(setup, monkeypatch):
     assert outcome.returncode == 1 and outcome.results
 
 
-def test_a_run_that_cannot_be_held_leaves_nothing_open(setup, monkeypatch):
+def test_a_run_that_cannot_be_held_is_stopped_and_leaves_nothing_open(setup, monkeypatch):
+    """Whatever refused it, a job that could not even be made included: left
+    running, it would be waited for with Cancel unable to reach it."""
+    import time
+
     from iemod_fetch import install_run
     held = []
 
     def refuses(process):
         held.append(process)
-        process.kill()
-        raise OSError(5, "no job")
+        raise OSError(8, "no job")
     monkeypatch.setattr(install_run._Job, "holding", refuses)
     install, _events = run(setup, monkeypatch, {})
+    install.argv = [sys.executable, "-c", "import time; time.sleep(20)"]
+    start = time.monotonic()
     with pytest.raises(OSError, match="no job"):
         install.run()
+    assert time.monotonic() - start < 10
     assert held[0].stdin.closed and held[0].stdout.closed
-    assert held[0].returncode is not None
+    assert held[0].returncode not in (None, 0)

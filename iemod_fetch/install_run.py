@@ -400,7 +400,10 @@ class InstallRun:
         self._process = process
         try:
             self._job = _Job.holding(process)
-        except OSError:                  # killed: nobody will read its output
+        except OSError:
+            # Whatever refused it: it must not go on where Cancel cannot reach
+            # it, and nobody will read its output
+            process.kill()
             for pipe in (process.stdin, process.stdout):
                 if pipe is not None:
                     with contextlib.suppress(OSError):
@@ -717,9 +720,8 @@ def _new_job(process: subprocess.Popen) -> int | None:
         if not ok:
             error = ctypes.get_last_error()
             kernel32.CloseHandle(wintypes.HANDLE(job))
-            if _ended(process):
+            if error == 5 and _ended(process):       # ERROR_ACCESS_DENIED
                 return None
-            process.kill()
             raise OSError(error, "mod_installer could not be put in a job")
         return job
     raise OSError("Job Objects are Windows'")
