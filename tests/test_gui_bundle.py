@@ -41,7 +41,9 @@ def test_the_zip_is_named_for_its_system(monkeypatch, system, machine, expected)
 def test_the_qt_notice_names_the_licence_versions_and_source():
     text = bundle.notice(VERSIONS)
     assert "LGPL-3.0-only" in text and "Qt 6.12.0" in text and "PySide6 6.12.0" in text
-    assert "https://download.qt.io/official_releases/qt/" in text
+    # the source of the exact versions, not the folder of all of them
+    assert "https://download.qt.io/official_releases/qt/6.12/6.12.0/submodules/\n" in text
+    assert "/QtForPython/pyside6/PySide6-6.12.0-src/\n" in text
     assert "licenses/LGPL-3.0-only.txt" in text and "licenses/GPL-3.0-only.txt" in text
 
 
@@ -287,3 +289,99 @@ def test_a_build_that_carries_readline_stops(tmp_path):
     with pytest.raises(SystemExit, match="libreadline.so.8"):
         bundle.check_unwanted(str(folder))
     bundle.check_unwanted(str(_with_libraries(tmp_path / "ok", ["libssl.so.3"])))
+
+
+# The names as they are in the 4.1.0 bundles, one layout per system
+KEYBOARD = {
+    "linux": (["_internal/PySide6/Qt/plugins/platforminputcontexts/libqtvirtualkeyboardplugin.so",
+               "_internal/PySide6/Qt/lib/libQt6VirtualKeyboard.so.6",
+               "_internal/PySide6/Qt/lib/libQt6VirtualKeyboardQml.so.6",
+               "_internal/PySide6/Qt/lib/libQt6Qml.so.6",
+               "_internal/PySide6/Qt/lib/libQt6QmlWorkerScript.so.6",
+               "_internal/PySide6/Qt/lib/libQt6Quick.so.6"],
+              ["_internal/PySide6/Qt/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so",
+               "_internal/PySide6/Qt/plugins/platforms/libqvnc.so",
+               "_internal/PySide6/Qt/lib/libQt6WaylandClient.so.6",
+               "_internal/PySide6/Qt/lib/libQt6Core.so.6", "_internal/PySide6/QtCore.abi3.so"]),
+    "windows": (["_internal/PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll",
+                 "_internal/PySide6/Qt6VirtualKeyboard.dll", "_internal/PySide6/Qt6Qml.dll",
+                 "_internal/PySide6/Qt6QmlMeta.dll", "_internal/PySide6/Qt6Quick.dll"],
+                ["_internal/PySide6/Qt6Core.dll", "_internal/PySide6/QtCore.pyd",
+                 "_internal/PySide6/Qt6Network.dll"]),
+    "macos": (["PySide6/Qt/plugins/platforminputcontexts/libqtvirtualkeyboardplugin.dylib",
+               "PySide6/Qt/lib/QtVirtualKeyboard.framework/Versions/A/QtVirtualKeyboard",
+               "PySide6/Qt/lib/QtQml.framework/Versions/A/QtQml"],
+              ["PySide6/Qt/lib/QtCore.framework/Versions/A/QtCore"])}
+
+
+def _files(folder, names):
+    for name in names:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"x")
+
+
+@pytest.mark.parametrize("system", KEYBOARD)
+def test_qts_virtual_keyboard_is_left_out(tmp_path, system):
+    """GPL-3.0 only, never used by the wizard, and collected by PyInstaller
+    with Qt's plugins: in every wizard bundle up to 4.1.0."""
+    unwanted, wanted = KEYBOARD[system]
+    _files(tmp_path, unwanted + wanted)
+    with pytest.raises(SystemExit, match="not under the LGPL"):
+        bundle.check_unwanted(str(tmp_path))
+    assert bundle.drop_unused_qt(str(tmp_path))
+    bundle.check_unwanted(str(tmp_path))
+    left = sorted(path.relative_to(tmp_path).as_posix()
+                  for path in tmp_path.rglob("*") if path.is_file())
+    assert left == sorted(wanted)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symbolic links need a privilege on Windows")
+def test_the_links_to_what_is_left_out_go_too(tmp_path):
+    """A dangling link would break the macOS signature, and unzip as a dead file."""
+    _files(tmp_path, ["lib/QtQml.framework/Versions/A/QtQml", "lib/libQt6Quick.so.6",
+                      "lib/libQt6Core.so.6"])
+    for name, to in (("QtQml", "lib/QtQml.framework/Versions/A/QtQml"),
+                     ("libQt6Quick.so.6", "lib/libQt6Quick.so.6"),
+                     ("libQt6Core.so.6", "lib/libQt6Core.so.6")):
+        (tmp_path / name).symlink_to(to)
+    bundle.drop_unused_qt(str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ["lib", "libQt6Core.so.6"]
+    assert os.listdir(tmp_path / "lib") == ["libQt6Core.so.6"]
+
+
+@pytest.mark.parametrize("name", [
+    "libQt6Charts.so.6", "Qt6DataVisualizationQml.dll", "QtGraphs.framework", "QtGraphs.abi3.so",
+    "Qt6Quick3DRuntimeRender.dll", "libQt6WaylandCompositor.so.6", "QtNetworkAuth.pyd",
+    "libQt6WaylandEglCompositorHwIntegration.so.6", "Qt6VncServer.dll", "QtHttpServer.pyd"])
+def test_a_build_with_a_qt_module_that_is_not_lgpl_stops(tmp_path, name):
+    _files(tmp_path, ["PySide6/" + name])
+    with pytest.raises(SystemExit, match=name):
+        bundle.check_unwanted(str(tmp_path))
+
+
+# Files of the two modules whose own names do not start with Qt's
+OTHER_NAMES = [
+    "PySide6/Qt/qml/QtQuick/VirtualKeyboard/Styles/libqtvkbstylesplugin.so",
+    "PySide6/Qt/plugins/virtualkeyboard/libqtvkbhunspellplugin.so",
+    "PySide6/plugins/virtualkeyboard/qtvkbhunspellplugin.dll",
+    "PySide6/Qt/lib/libQt6VirtualKeyboardSettings.so.6",
+    "PySide6/Qt/qml/QtWayland/Compositor/libqwaylandcompositorplugin.so",
+    "PySide6/Qt/plugins/wayland-graphics-integration-server/libqt-wayland-compositor-shm.so"]
+
+
+@pytest.mark.parametrize("name", OTHER_NAMES)
+def test_the_keyboards_and_the_compositors_other_files_stop_a_build(tmp_path, name):
+    """Review of #147: these passed the check, having no Qt prefix."""
+    _files(tmp_path, [name])
+    with pytest.raises(SystemExit, match="not under the LGPL"):
+        bundle.check_unwanted(str(tmp_path))
+
+
+def test_the_keyboards_other_files_are_left_out_and_the_wayland_client_stays(tmp_path):
+    client = ["PySide6/Qt/lib/libQt6WaylandClient.so.6",
+              "PySide6/Qt/plugins/wayland-graphics-integration-client/libdmabuf-server.so"]
+    _files(tmp_path, OTHER_NAMES[:4] + client)
+    bundle.drop_unused_qt(str(tmp_path))
+    bundle.check_unwanted(str(tmp_path))
+    assert sorted(path.relative_to(tmp_path).as_posix()
+                  for path in tmp_path.rglob("*") if path.is_file()) == sorted(client)
