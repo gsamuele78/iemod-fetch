@@ -622,8 +622,8 @@ def test_a_folder_to_become_a_file_keeps_no_case_twin(tmp_path):
 # ------------------------------------------ a backup that lasts (ADR-0042, amendment)
 MOUNTS = """\
 1 0 0:50 / / rw,nosuid - tmpfs tmpfs rw
-2 1 254:0 /home/me/games/bg2ee {home}/games/bg2ee rw - ext4 /dev/vda rw
-3 1 254:0 /home/me/.var/app/x {home}/.var/app/x rw - ext4 /dev/vda rw
+2 1 254:0 /players/me/games/bg2ee /players/me/games/bg2ee rw - ext4 /dev/vda rw
+3 1 254:0 /players/me/.var/app/x /players/me/.var/app/x rw - ext4 /dev/vda rw
 4 1 0:60 / /run/user/1000/doc rw - fuse.portal portal rw
 5 1 254:1 / /mnt/with\\040space rw - btrfs /dev/vdb rw
 """
@@ -631,17 +631,18 @@ MOUNTS = """\
 
 @pytest.fixture
 def flatpak_mounts(tmp_path):
-    """The mount table of a Flatpak given one game folder: measured, shortened."""
+    """The mount table of a Flatpak given one game folder: measured, shortened. Not
+    under /home, as it was: on macOS and Fedora Atomic that is a link."""
     path = tmp_path / "mountinfo"
-    path.write_text(MOUNTS.format(home="/home/me"))
+    path.write_text(MOUNTS)
     return str(path)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux's mount table")
 @pytest.mark.parametrize(("path", "kind"), [
-    ("/home/me/games/bg2ee", "ext4"), ("/home/me/games/bg2ee/override", "ext4"),
-    ("/home/me/games", "tmpfs"), ("/home/me/games/bg2ee-iemod-backups", "tmpfs"),
-    ("/home/me/.var/app/x/data/backups/bg2ee", "ext4"),
+    ("/players/me/games/bg2ee", "ext4"), ("/players/me/games/bg2ee/override", "ext4"),
+    ("/players/me/games", "tmpfs"), ("/players/me/games/bg2ee-iemod-backups", "tmpfs"),
+    ("/players/me/.var/app/x/data/backups/bg2ee", "ext4"),
     ("/run/user/1000/doc/ab12/games", "fuse.portal"), ("/mnt/with space/games", "btrfs")])
 def test_what_a_folder_is_kept_on_is_read_from_the_mounts(flatpak_mounts, path, kind):
     found = backup._filesystem(path, flatpak_mounts)
