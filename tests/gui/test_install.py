@@ -748,6 +748,35 @@ def test_outside_a_sandbox_the_confirmation_is_not_passed(qtbot, world):
     assert passed == [False] and page.outcome.ok
 
 
+def test_the_questionnaire_says_what_a_loops_question_asks(qtbot):
+    """`Please select 1 or 2` alone cannot be answered (item 64)."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    from PySide6.QtWidgets import QLabel, QWidget
+    components = [{"tp2": "a.tp2", "number": 0, "questions": [
+        {"key": "Please select 1 or 2", "text": "Please select 1 or 2",
+         "context": "Make Somebody a Troubadour?\n[1] Yes\n[2] No", "beforehand": True,
+         "repeats": True, "conditional": True}]}]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _Questionnaire(parent, components, {})
+    shown = [label.text() for label in dialog.findChildren(QLabel)]
+    assert any("Make Somebody a Troubadour?" in t and "[2] No" in t
+               and "Please select 1 or 2" in t for t in shown)
+
+
+def test_the_field_of_a_loops_question_is_named_with_what_led_to_it(qtbot):
+    """A screen reader must not hear only `Please select 1 or 2`."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    from PySide6.QtWidgets import QWidget
+    components = [{"tp2": "a.tp2", "number": 0, "questions": [
+        {"key": "k", "text": "Please select 1 or 2", "context": "Make a Troubadour?",
+         "beforehand": True, "repeats": True, "conditional": False}]}]
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _Questionnaire(parent, components, {})
+    assert dialog.fields[0][2].accessibleName() == "Make a Troubadour?\nPlease select 1 or 2"
+
+
 def test_mods_not_lower_case_are_lower_cased_on_the_players_word(qtbot, world):
     """ADR-0022 amendment: on Linux mod_installer cannot find a mod with
     upper-case names; the page asks before the install, and lower-cases them
@@ -818,3 +847,22 @@ def test_the_real_check_and_rename_run_off_the_window_thread(qtbot, world):
     assert "Lower-cased 2 name(s)" in page.output.toPlainText()
     assert len(threads) == 2 and threading.main_thread() not in threads
     assert page.outcome.ok
+
+
+def test_where_a_flatpak_keeps_the_backups_is_said_and_elsewhere_nothing_is(qtbot, world):
+    page = page_of(qtbot, world)
+    assert page.backups_note.isHidden()
+    world["services"].backups_note = lambda folders: "kept in the app's data: " + ", ".join(folders)
+    page.refresh()
+    assert not page.backups_note.isHidden() and str(world["game"]) in page.backups_note.text()
+
+
+def test_a_backup_refused_is_said_and_nothing_can_be_installed(qtbot, world):
+    def refused(folder, on_event=None, cancel=None):
+        raise ConfigError(f"no backup made: {folder} is in memory")
+    world["services"].backup = refused
+    page = page_of(qtbot, world)
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.back_up(str(world["game"]))
+    assert "no backup made" in page.summary.text()
+    assert not page.install_button.isEnabled()
