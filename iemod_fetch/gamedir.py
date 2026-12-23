@@ -275,7 +275,9 @@ def portal_note(label: str, folder: str | None) -> str | None:
     """A note for a game folder seen through the document portal, with the
     command that gives the Flatpak the folder holding it; None for any other
     folder. Not the game's folder alone: what is beside it is then the
-    sandbox's memory (ADR-0042, amendment). An install through the portal is
+    sandbox's memory (ADR-0042, amendment). The game's alone, though, when what
+    holds it is the home or wider: the backups are in the app's data anyway,
+    and flatpak refuses "/". An install through the portal is
     measured on synthetic games only (ADR-0064, amendment)."""
     if not folder or not PORTAL_PATH.match(folder):
         return None
@@ -283,15 +285,30 @@ def portal_note(label: str, folder: str | None) -> str | None:
     with contextlib.suppress(OSError, AttributeError):   # older portals: no attribute
         host = os.fsdecode(os.getxattr(folder, HOST_PATH_XATTR)).rstrip("\0") or None
     app = os.environ.get("FLATPAK_ID") or "<the app's ID>"
-    target = shlex.quote(os.path.dirname(host.rstrip("/"))) if host else \
+    parent = os.path.dirname(host.rstrip("/")) if host else ""
+    alone = bool(parent) and _whole_home(parent)
+    target = shlex.quote(host.rstrip("/") if alone else parent) if host else \
         "<the folder that holds the game folder>"
+    why = (f"Only the game's folder, because what holds it, {parent}, is too much to give: "
+           f"anything written beside the game would be lost when the Flatpak closes (its "
+           f"backups are not, they are in the app's own data)") if alone else (
+           "Give the folder that holds the game, not the "
+           "game's alone: what is written beside the game would stay in the sandbox's "
+           "memory and be lost when it closes")
     return (f"{label} is seen through the Flatpak document portal ({folder}); an install "
             f"there is tried on test games only (the Flatpak is experimental). To give the "
             f"Flatpak your folders directly, close it, run "
             f"`flatpak override --user --filesystem={target} {app}`, start it again "
-            f"and choose the folder again. Give the folder that holds the game, not the "
-            f"game's alone: what is written beside the game would stay in the sandbox's "
-            f"memory and be lost when it closes")
+            f"and choose the folder again. {why}")
+
+
+def _whole_home(folder: str) -> bool:
+    """The player's home, or a folder that holds it (/, /home). Fedora Atomic's
+    home is /var/home, by its other name /home."""
+    def plain(path: str) -> str:
+        path = path.rstrip("/") + "/"
+        return path[4:] if path.startswith("/var/home/") else path
+    return plain(os.path.expanduser("~")).startswith(plain(folder))
 
 
 def check_folders(game: str, bgee_dir: str | None,

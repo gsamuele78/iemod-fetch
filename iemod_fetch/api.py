@@ -2266,7 +2266,9 @@ def backups_dir(game_dir: str) -> str:
     game_dir = os.path.abspath(game_dir)
     name = os.path.basename(game_dir) or "game"
     if sandbox():
-        return os.path.join(sandbox_data(), "backups", name)
+        # every game's are in one place there: two called alike are told by their path
+        return os.path.join(sandbox_data(), "backups",
+                            f"{name}-{backup.path_digest(game_dir)[:8]}")
     return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
 
 
@@ -2285,8 +2287,10 @@ def backups_note(games: Sequence[str]) -> str:
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,
                 on_event=None, cancel=None) -> str:
     """Back a game folder up before installing (ADR-0042); the backup's path."""
+    advice = ("In a sandbox, only its own data and the folders it was given are on the "
+              "disk: keep the backup in one of those") if sandbox() else ""
     return backup.create(game_dir, backups or backups_dir(game_dir), name=name,
-                         on_progress=on_event, cancel=cancel)
+                         on_progress=on_event, cancel=cancel, advice=advice)
 
 
 def verify_backup(path: str) -> dict:

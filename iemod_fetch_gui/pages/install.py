@@ -300,7 +300,7 @@ class InstallPage(QWidget):
         found = [b for b in listed if _same(b.get("game_dir", folder), folder)]
         if listed and not found:
             self.backup_state[folder].setText(
-                f"{folder}\nthe backups beside it are of another folder "
+                f"{folder}\nthe backups in {os.path.dirname(listed[0]['path'])} are of another folder "
                 f"({listed[0].get('game_dir')}): they do not count")
             return None
         if not found:

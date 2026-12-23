@@ -663,8 +663,8 @@ def test_a_backup_in_memory_of_a_game_on_disk_is_refused_and_nothing_is_written(
     and gone when it closed, with the game already changed."""
     root = game(tmp_path)
     on(backups=("tmpfs", "/"), **{os.path.basename(root): ("ext4", str(root))})
-    with pytest.raises(ConfigError, match=r"in memory \(tmpfs at /\).*holds the game"):
-        backup.create(str(root), str(tmp_path / "backups"))
+    with pytest.raises(ConfigError, match=r"in memory \(tmpfs at /\).*is closed\. Mine$"):
+        backup.create(str(root), str(tmp_path / "backups"), advice="Mine")
     assert not (tmp_path / "backups").exists()
 
 
@@ -689,6 +689,24 @@ def test_no_room_for_the_backup_is_said_before_it_starts(tmp_path, monkeypatch):
     assert not (tmp_path / "backups").exists()
 
 
+def test_the_room_asked_for_has_a_margin(tmp_path, monkeypatch):
+    root = game(tmp_path)                       # a few bytes of game: never "0 MiB"
+    monkeypatch.setattr(backup, "_room", lambda _folder: 60 * 2**20)
+    with pytest.raises(ConfigError, match=r"needs 64 MiB in .*, and 60 MiB are free"):
+        backup.create(str(root), str(tmp_path / "backups"))
+    assert backup._needed(1000 * 2**20) == 1114 * 2**20
+
+
+def test_the_sandbox_advice_is_given_only_in_a_sandbox(tmp_path, monkeypatch):
+    from iemod_fetch import api
+    said = []
+    monkeypatch.setattr(backup, "create", lambda *a, **k: said.append(k["advice"]) or "")
+    for where in (None, "a Flatpak sandbox"):
+        monkeypatch.setattr(api, "sandbox", lambda where=where: where)
+        api.backup_game(str(tmp_path))
+    assert said[0] == "" and "In a sandbox" in said[1]
+
+
 def test_the_room_is_that_of_the_nearest_folder_there(tmp_path):
     assert backup._room(str(tmp_path / "not" / "yet"))
 
@@ -703,10 +721,15 @@ def test_in_a_flatpak_backups_go_in_the_apps_data(tmp_path, monkeypatch):
     monkeypatch.setattr(gamelock, "FLATPAK_INFO", str(info))
     monkeypatch.setenv("FLATPAK_ID", "io.github.example.app")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    assert api.backups_dir(where) == str(tmp_path / "data" / "backups" / "BG2EE")
+    kept = api.backups_dir(where)
+    assert os.path.dirname(kept) == str(tmp_path / "data" / "backups")
+    assert os.path.basename(kept).startswith("BG2EE-")
+    # Steam's and GOG's, called alike, are not mixed; one folder keeps its place
+    assert kept != api.backups_dir(os.path.join(str(tmp_path), "gog", "BG2EE"))
+    assert kept == api.backups_dir(where + os.sep)
     note = api.backups_note([where])
     assert str(tmp_path / "data" / "backups") in note
     assert "flatpak uninstall --delete-data io.github.example.app" in note
     monkeypatch.delenv("XDG_DATA_HOME")
-    assert api.backups_dir(where).endswith(
-        os.path.join(".var", "app", "io.github.example.app", "data", "backups", "BG2EE"))
+    assert os.path.dirname(api.backups_dir(where)).endswith(
+        os.path.join(".var", "app", "io.github.example.app", "data", "backups"))
