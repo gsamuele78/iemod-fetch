@@ -210,7 +210,8 @@ def test_a_turkish_name_in_weidus_code_page_is_not_in_the_zip(world, monkeypatch
 
 
 def test_a_kernel_named_after_the_user_is_cleaned_in_the_versions(world, monkeypatch):
-    monkeypatch.setattr(diagnostics.platform, "release", lambda: f"6.12.1-{USER}-custom")
+    monkeypatch.setattr(diagnostics, "system_name",
+                        lambda: f"Fedora Linux 44, Linux 6.12.1-{USER}-custom")
     install(world)
     api.write_diagnostics(str(world["out"]), str(world["project"]))
     found = entries(world["out"])
