@@ -396,6 +396,8 @@ class Runner:
                        f"'{outcome.renamed_from}') - installed under the new name")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
@@ -449,6 +451,8 @@ class Runner:
                   f"you chose, {os.path.basename(path)}; {checked}")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=key, url=page,
                       sha256=result.sha256, version=outcome.version,
                       tp2_file=outcome.tp2_file, origin="supplied", bytes=result.size,
@@ -552,6 +556,8 @@ class Runner:
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
+        if outcome.note:
+            detail += f"; {outcome.note}"
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
