@@ -187,6 +187,28 @@ def test_the_install_asks_first_then_runs_and_shows_mod_installer(qtbot, world):
     assert "SETUP-UB.TP2" in (world["game"] / "WeiDU.log").read_text()
 
 
+def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
+    """ADR-0073: after a run, a zip; nothing without a place to write it."""
+    written = []
+
+    def write(dest, project, error=None):
+        written.append((dest, project, error))
+        return {"path": dest, "files": [("report.md", 10)], "excluded": [], "note": None}
+    world["services"].diagnostics = write
+    world["services"].has_diagnostics = lambda _project: True
+    backed_up(world)
+    page = page_of(qtbot, world)
+    page.choose_report_path = lambda: ""
+    page.save_report()
+    assert not written and not page.running()
+    dest = str(world["tmp"] / "r.zip")
+    page.choose_report_path = lambda: dest
+    with qtbot.waitSignal(page.finished, timeout=30000):
+        page.save_report()
+    assert written == [(dest, str(world["tmp"]), None)]
+    assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.summary.text()
+
+
 def test_a_question_is_asked_on_the_page_and_its_answer_goes_back(qtbot, world, monkeypatch):
     backed_up(world)
     monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"setup-ub.tp2#0": ["Which portraits?"]}))

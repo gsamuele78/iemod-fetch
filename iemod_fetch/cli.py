@@ -24,6 +24,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--check-https", action="store_true",
                         help="make one verified https request and stop: says whether this "
                              "system's certificates are found (exit 0, prints 'https ok')")
+    parser.add_argument("--diagnostics", metavar="OUT.zip",
+                        help="write a zip to attach to a bug report about the last "
+                             "install of --project, your names and paths removed, and "
+                             "stop; nothing is sent anywhere. With --bgee-dir/--bg2ee-dir "
+                             "for games the project does not name")
+    parser.add_argument("--project", metavar="DIR", default=".",
+                        help="with --diagnostics: the project folder, or the --plan-order "
+                             "folder the scripts installed from (default: %(default)s)")
     parser.add_argument("--config", metavar="PATH",
                         help="INI file of defaults (default: iemod-fetch.ini in the "
                              "working directory, the target directory, %%APPDATA%% or "
@@ -310,6 +318,8 @@ def main(argv=None, stream=sys.stdout) -> int:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
     try:
+        if args.diagnostics:
+            return _diagnostics(args, stream)
         return api.run(api.Settings.from_namespace(args), stream, config).exit_code
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
@@ -320,6 +330,21 @@ def main(argv=None, stream=sys.stdout) -> int:
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
+
+
+def _diagnostics(args, stream) -> int:
+    done = api.write_diagnostics(args.diagnostics, args.project, args.bgee_dir,
+                                 args.bg2ee_dir)
+    print(f"written: {done['path']} ({done['bytes']:,} bytes, "
+          f"{done['redactions']} replacement(s))", file=stream)
+    for name, size in done["files"]:
+        print(f"  {name} ({size:,} bytes)", file=stream)
+    for name, why in done["excluded"]:
+        print(f"  left out: {name}: {why}", file=stream)
+    if done["note"]:
+        print(f"note: {done['note']}", file=stream)
+    print("Check the zip before you attach it; nothing was sent.", file=stream)
+    return 0
 
 
 def _parse_with_config(parser, argv):

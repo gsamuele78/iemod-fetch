@@ -32,10 +32,11 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import casing, gamelock, mi_parser, resume
 from . import results as verdicts
-from .atomic import write_text
+from .atomic import replace, write_text
 from . import childenv
 from .childenv import child_env
 from .errors import ConfigError
@@ -83,6 +84,96 @@ ASKED_FILE = "answers.json"
 RESULTS_FILE = "results.json"
 PARSER_DIR = "mod_installer-config"   # ADR-0057, beside the plan
 DEBUG_FILE = "WSETUP.DEBUG"     # WeiDU's --autolog, appended to (--logapp)
+# ADR-0073: the run's record and output, for a bug report; local files, the
+# names and paths in them are removed only in the diagnostic zip
+RUN_FILE, OUTPUT_FILE, PREVIOUS_OUTPUT_FILE = "run.json", "output.log", "output.previous.log"
+OUTPUT_MAX = 16 * 1024 * 1024     # each output file; its newest half is kept past it
+
+
+class Journal:
+    """
+    install-plan/run.json and output.log (ADR-0073): when the run started and
+    ended, each batch's time, how it ended, and every line of output, written
+    as it comes so that a crash leaves it. Two output files at most, this
+    run's and the one before. A record that cannot be written never stops the
+    install.
+    """
+
+    def __init__(self, folder: str | None, record: dict | None = None,
+                 limit: int = OUTPUT_MAX, clock: Callable[[], float] = time.time) -> None:
+        self.folder, self.limit, self.clock = folder, limit, clock
+        self.data: dict = {"v": 1, "state": "running", **(record or {}), "batches": []}
+        self._file: Any = None
+        self._size = 0
+        self._batch: float | None = None
+
+    def start(self) -> None:
+        if not self.folder:
+            return
+        self.data["started"] = self.clock()
+        path = os.path.join(self.folder, OUTPUT_FILE)
+        with contextlib.suppress(OSError):
+            replace(path, os.path.join(self.folder, PREVIOUS_OUTPUT_FILE), budget_s=1.0)
+        with contextlib.suppress(OSError):
+            self._file = open(path, "wb")   # noqa: SIM115 - closed by end()
+        self._save()
+
+    def line(self, text: str) -> None:
+        if self._file is None:
+            return
+        data = (text.rstrip("\r\n") + "\n").encode("utf-8", "replace")
+        try:
+            if self._size + len(data) > self.limit:
+                self._halve()
+            self._file.write(data)
+            self._file.flush()
+            self._size += len(data)
+        except OSError:
+            self._close()
+
+    def _halve(self) -> None:
+        path = os.path.join(self.folder or "", OUTPUT_FILE)
+        self._file.close()
+        with open(path, "rb") as fh:
+            fh.seek(max(0, self._size - self.limit // 2))
+            fh.readline()                     # never half a line
+            kept = b"[earlier output dropped]\n" + fh.read()
+        self._file = open(path, "wb")          # noqa: SIM115
+        self._file.write(kept)
+        self._size = len(kept)
+
+    def batch(self, batch: tuple) -> None:
+        self._end_batch()
+        self.data["batches"].append(
+            {"batch": [f"{tp2} #{number}" for tp2, number in batch]})
+        self._batch = self.clock()
+        self._save()
+
+    def _end_batch(self) -> None:
+        if self._batch is not None:
+            self.data["batches"][-1]["seconds"] = round(self.clock() - self._batch, 1)
+            self._batch = None
+
+    def end(self, state: str, **more: Any) -> None:
+        self._end_batch()
+        self._close()
+        if not self.folder:
+            return
+        self.data.update(more, state=state, ended=self.clock())
+        self.data["seconds"] = round(self.data["ended"] - self.data["started"], 1)
+        self._save()
+
+    def _close(self) -> None:
+        if self._file is not None:
+            with contextlib.suppress(OSError):
+                self._file.close()
+            self._file = None
+
+    def _save(self) -> None:
+        if self.folder:
+            with contextlib.suppress(OSError):
+                write_text(os.path.join(self.folder, RUN_FILE),
+                           json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
 
 
 def save_results(path: str | None, found: list,
@@ -325,7 +416,9 @@ class InstallRun:
                  by_key: dict[Key, dict[str, str]] | None = None,
                  row_keys: dict[Key, list[str]] | None = None,
                  parser_dir: str | None = None,
-                 raw_texts: dict[tuple[Key, str], str] | None = None) -> None:
+                 raw_texts: dict[tuple[Key, str], str] | None = None,
+                 journal: Journal | None = None) -> None:
+        self.journal = journal or Journal(None)
         recorded: dict = {}
         for path in logs:
             try:
@@ -396,7 +489,10 @@ class InstallRun:
             # it never started: an earlier run's record must not stay (review of #98)
             save_answered(self.asked_file, [])
             save_results(self.results_file, [])
+            self.journal.start()
+            self.journal.end("not started")
             raise
+        self.journal.start()
         self._process = process
         try:
             self._job = _Job.holding(process)
@@ -409,9 +505,12 @@ class InstallRun:
                     with contextlib.suppress(OSError):
                         pipe.close()
             process.wait()
+            self.journal.end("not started")
             raise
+        state = "interrupted"
         try:
             self._pump(process, outcome)
+            state = "cancelled" if outcome.cancelled else "ended"
         finally:
             save_answered(self.asked_file, outcome.answered)
             # Only standard input is closed here: the output belongs to the
@@ -425,6 +524,7 @@ class InstallRun:
             self._job.close()
             outcome.results = [r for phase in self._phases for r in phase.results()]
             save_results(self.results_file, outcome.results, outcome.silences)
+            self.journal.end(state, returncode=outcome.returncode)
         return outcome
 
     def _pump(self, process: subprocess.Popen, outcome: Outcome) -> None:
@@ -503,6 +603,8 @@ class InstallRun:
                 close_batch()
                 return
             events = reader.feed(line)
+            if events:                  # not mod_installer's rows of dots
+                self.journal.line(line)
             if events:
                 # a line that says something; mod_installer 12.1.1's rows of
                 # dots (no events) are not output - they come exactly while
@@ -514,6 +616,7 @@ class InstallRun:
             for event in events:
                 if event.kind == "batch":
                     close_batch()
+                    self.journal.batch(event.batch)
                     batch, longest = event.batch, 0.0
                     self.answers.start(event.batch)
                     self._given = set()
@@ -582,6 +685,7 @@ class InstallRun:
         except OSError:
             return True                   # it ended meanwhile: its exit code says how
         outcome.answered.append(Answered(text, answer, source))
+        self.journal.line(f"-> {answer}  ({source})")
         self.on_event(Event("answer", f"{answer}  ({source})", question.batch))
         return True
 
@@ -978,7 +1082,8 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
           by_key: dict[Key, dict[str, str]] | None = None,
           row_keys: dict[Key, list[str]] | None = None,
           raw_texts: dict[tuple[Key, str], str] | None = None,
-          confirmed_closed: bool = False, **timing) -> InstallRun:
+          confirmed_closed: bool = False, record: dict | None = None,
+          **timing) -> InstallRun:
     """
     An install ready to run, after the checks; ConfigError says what stops
     it. `resume_install`: go on where the games' WeiDU.logs say it stopped
@@ -1007,9 +1112,15 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
         raise ConfigError("; ".join(problems))
     argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
+    installed = phases(plan_dir, games)
+    record = dict(record or {}, resumed=resume_install, games=[
+        {"log": os.path.basename(log), "folder": folder,
+         "debug_from": _size(os.path.join(folder, DEBUG_FILE))}
+        for log, folder in installed])
     return InstallRun(argv, logs, cwd=mods_dir, ask=ask, on_event=on_event,
                       bgee_dir=bgee_dir, games=games, tools=(mod_installer, weidu),
-                      asked_file=asked_file, phases=phases(plan_dir, games),
+                      asked_file=asked_file, phases=installed,
+                      journal=Journal(results_dir, record),
                       results_file=os.path.join(results_dir, RESULTS_FILE),
                       expected=expected, by_key=by_key, row_keys=row_keys,
                       parser_dir=os.path.join(os.path.dirname(asked_file), PARSER_DIR),

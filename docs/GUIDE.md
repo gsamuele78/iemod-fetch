@@ -428,6 +428,18 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 ---
 
+## Reporting a problem
+
+`iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save
+diagnostic report...*) writes what a bug report needs, your names and folders
+replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
+the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
+game. If it says *something that names you is still in it*, it wrote nothing:
+report the file and rule names it prints (they hold no value). Check the zip
+before you attach it.
+
+---
+
 ## Files it writes under `--target`
 
 | Path | Purpose |

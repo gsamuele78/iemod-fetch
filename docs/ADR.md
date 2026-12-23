@@ -5993,3 +5993,67 @@ released on 2025-11-08 - not what the program says.
 - A dead link turns that workflow red and nothing else: no release waits for it.
   A host that is only down does the same: the run says 404 and 410 apart.
 - Older releases' links are asked for by hand (`tag`).
+
+---
+
+## ADR-0073 — The diagnostic bundle: what goes in, what is removed, nothing sent
+
+**Status:** accepted (the owner's decision; design approved before the code)
+**Date:** 2026-12-23
+**Carries out:** ADR-0071's first item (ROADMAP 53a)
+
+### Context
+
+Reporting a failure took a shell script from the real-test guide, which copies
+files as they are: the player's home folder and user name are in them. The
+output of mod_installer was shown in the wizard and kept nowhere, and no
+duration was recorded. The command line runs no install (ADR-0022).
+
+### Decision
+
+- **Core, not GUI**: `redact.py` (pure: text in, text out, the identity given)
+  and `diagnostics.py` (collects, writes the zip), through
+  `api.write_diagnostics`. The wizard (*Save diagnostic report...*) and
+  `iemod-fetch --diagnostics OUT.zip --project DIR` only call it.
+- **A record of each run**, in `install-plan/`: `run.json` (start, end, each
+  batch's time, exit code, versions, where this run's part of WSETUP.DEBUG
+  begins) and `output.log`, written line by line so that a crash leaves it.
+  Bounded: 16 MiB each, this run's output and the one before.
+- **A list of what goes in**, never a list of what stays out: the selection,
+  decisions, order, answers, planned logs, results, run record and output;
+  each game's WeiDU.log and this run's part of WSETUP.DEBUG; `report.md` and
+  `manifest.json`. No game or mod file, environment, settings file, download
+  state, JSON report or cache.
+- **Limits**: a WSETUP.DEBUG keeps its first 64 KiB and last 8 MiB, an output
+  its last 8 MiB, other files 2 MiB; 40 MiB in all. Cuts are at line ends and
+  said in the file and the manifest.
+- **What is removed**: the project, mods, game, program and home folders become
+  placeholders; anyone's `/home`, `Users` or `/run/media` folder `<USER>`; the
+  user, full and computer names, as whole words and whatever their case; URL
+  credentials and queries; GitHub tokens. In the forms logs write them: either
+  slash, doubled, %-encoded, Wine's `Z:`, 8.3 names, UTF-16 and code pages.
+  File names too.
+- **Fail closed**: the result is looked through again by plain comparison, not
+  by the patterns that removed. If anything is left, no zip is written, and the
+  message names the file and the rule, never the value.
+- **Only when asked, and sent nowhere.**
+- A computer or user called like a common word ("fedora", "deck") is removed
+  from the logs all the same; the versions this program writes keep it.
+
+### Consequences
+
+- A log may lose words that are also the player's name: the price of the above.
+- Not removed, and said in the report: a person's name in a folder that is none
+  of the known ones or in a mod's own text, and names of one or two letters
+  outside paths.
+- An install run by the emitted scripts has no `run.json` or output: its
+  components come from WeiDU.log alone. Recording there is a follow-up.
+- The project folder now holds up to 32 MiB of output; it holds the player's
+  paths and stays on their computer.
+
+### Validation
+
+`tests/test_diagnostics.py`: with an invented user, computer and home, what the
+guide's script collects holds all three and the zip holds none.
+`tests/test_redact.py`: each form and encoding. `tests/test_real_weidu.py`: the
+same on a WSETUP.DEBUG written by the real WeiDU.

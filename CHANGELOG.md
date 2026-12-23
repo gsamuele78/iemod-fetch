@@ -9,6 +9,13 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **A diagnostic report to attach to a bug report** (ADR-0073): *Save
+  diagnostic report...* on the wizard's install page, or `iemod-fetch
+  --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,
+  versions, each component's outcome and the duration, your home folder, user
+  name and computer name replaced by placeholders. It is looked through again
+  and not written if something is left; nothing is sent. The wizard now keeps
+  each install's output and record in `install-plan/` (bounded).
 - **The AppImage runtime's source is attached to the release** (ADR-0072):
   `appimage-runtime-<version>-source.tar.gz`, the program that mounts the
   AppImage and the libraries linked into it (libfuse, LGPL-2.1, among them), in

@@ -330,6 +330,13 @@ watchdog avvisa (`!!` nell'output), annota mod e ora.
 
 ## 7. Cosa raccogliere
 
+**Dalle versioni successive alla 4.2.0:** nella pagina di installazione premi
+*Save diagnostic report...* (dopo la fine, un errore o un Cancel), apri lo zip,
+controllalo e allegalo insieme a `note.txt`. Home, nome utente e nome della
+macchina sono sostituiti da segnaposto (ADR-0073); un nome vero scritto altrove
+può restare. Con la **4.2.0**, o se il pulsante non va, usa lo script qui sotto,
+che copia i file **così come sono**, percorsi compresi.
+
 Prima scrivi, a mano, `~/iemod-test/report/note.txt` con:
 
 - giro A o B, distribuzione, giochi da GOG o Steam, nativi o Windows;
