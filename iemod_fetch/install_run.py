@@ -282,7 +282,8 @@ def command(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: 
     # (resume.py), the same on every system (item 23).
     # --check-last-installed=false: after each component it compares the last
     # line of `weidu.log` with the plan, the tp2's case included, and WeiDU
-    # writes it in capitals: on Windows an install stopped after its first
+    # writes it in capitals: on Windows, and in a Linux folder that does not
+    # tell capitals (NTFS, ext4 with casefold), an install stopped after its first
     # component unless the mod's tp2 was in capitals too. What went in is
     # checked here, from the same log (results.py, ADR-0053)
     tail = ["--mod-directories", mods_dir, "--weidu-binary", weidu, "--language", language,

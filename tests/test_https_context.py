@@ -220,6 +220,36 @@ def test_check_https_answers_for_the_command_line_and_the_wizard(monkeypatch):
     assert said() == (0, "https ok (HTTP 403)")
 
 
+@pytest.mark.parametrize("status", [403, 404, 429, 500, 503])
+def test_any_answer_is_a_verified_connection(monkeypatch, status):
+    """Through the client's own retries: 429 and 5xx end there as "giving up"."""
+    import urllib.error
+
+    from iemod_fetch import api
+    asked = []
+
+    def answers(self, url, *args, **kwargs):
+        asked.append(url)
+        raise urllib.error.HTTPError(url, status, "no", {}, None)
+    monkeypatch.setattr(net.HttpClient, "open", answers)
+    monkeypatch.setattr(net.HttpClient, "_wait", lambda *a, **k: None)
+    assert api.check_https() == (True, f"https ok (HTTP {status})")
+    assert len(asked) == (2 if status in net._RETRYABLE_STATUS else 1)
+
+
+def test_a_connection_that_never_answers_is_not_ok(monkeypatch):
+    import urllib.error
+
+    from iemod_fetch import api
+
+    def fails(self, url, *args, **kwargs):
+        raise urllib.error.URLError("CERTIFICATE_VERIFY_FAILED")
+    monkeypatch.setattr(net.HttpClient, "open", fails)
+    monkeypatch.setattr(net.HttpClient, "_wait", lambda *a, **k: None)
+    ok, text = api.check_https()
+    assert not ok and "CERTIFICATE_VERIFY_FAILED" in text
+
+
 def test_check_https_does_not_read_the_ini(tmp_path, monkeypatch):
     import io
 

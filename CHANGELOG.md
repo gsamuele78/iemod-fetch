@@ -22,19 +22,7 @@ Python API, which is internal.
   libxcb-shape, libwayland-cursor and libwayland-egl travel in the Linux
   bundles: without them the window did not open on a system that lacked them.
   An AppImage missing a library is no longer built, nor one that carries a
-  piece of the graphics driver: libgbm, which did travel, no longer does.
-- **On Windows an install goes past its first component** (ADR-0053,
-  amendment). mod_installer 16.0.0 checks after each component that
-  WeiDU.log's last line is the planned one, telling capitals from small
-  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
-  "Last installed ... does not match" after the first mod whose tp2 was not in
-  capitals already. The check is turned off, in the wizard and in the
-  generated scripts; what each component came to is read from WeiDU.log as
-  before, and a component the plan does not name is now counted apart. Linux
-  met it too where file names do not tell capitals (NTFS, ext4 with
-  casefold). In the scripts, asking for batch mode keeps the check: the two
-  options exclude each other. 4.1.0 gives
-  mod_installer the same command.
+  piece of the graphics driver: libgbm and libdrm no longer travel in it.
 - **In the Flatpak a backup is no longer lost or refused** (ADR-0042,
   amendment). With the game's folder alone given to the Flatpak, as its first
   page suggested, the backup was made in the sandbox's memory and vanished when
@@ -46,6 +34,19 @@ Python API, which is internal.
 - **A backup that would not last, or has no room, is refused before it starts**,
   on every Linux: kept in memory while the game is on a disk, or larger than
   the space free where it goes.
+- **On Windows an install goes past its first component** (ADR-0053,
+  amendment). mod_installer 16.0.0 checks after each component that
+  WeiDU.log's last line is the planned one, telling capitals from small
+  letters; WeiDU writes the tp2's name in capitals, so an install stopped with
+  "Last installed ... does not match" after the first mod whose tp2 was not in
+  capitals already. The check is turned off, in the wizard and in the
+  generated scripts; what each component came to is read from WeiDU.log as
+  before, and a component the plan does not name is now counted apart. Linux
+  met it too where file names do not tell capitals (NTFS, ext4 with
+  casefold). **With batch mode asked in the generated scripts the
+  install can still stop**, after a mod with several components: mod_installer
+  refuses the two options together, so the check stays (fixed upstream after
+  the version pinned here). 4.1.0 gives mod_installer the same command.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;
