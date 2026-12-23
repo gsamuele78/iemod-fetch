@@ -19,7 +19,7 @@ a quella data. MB = 1.000.000 di byte.
 | 2 | Tema GTK3 nel wizard Linux | **Deciso: togliere**, dopo la prova A6 (ADR-0068) | la prova A6 su GNOME (proprietario), poi la PR |
 | 3 | F5, dati di gioco reali | **Deciso: D**, script locale, niente credenziali GOG in CI (ADR-0069) | macchina e cadenza (proprietario); lo script |
 | 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | i segnali per riaprire (la risorsa di versione è in `main`, #158, a499dd0) |
-| 5 | winget, Flathub, app ID | **Deciso**: winget sì, Flathub no per ora, app ID `io.github.gsamuele78.iemod-fetch` | il cambio di ID (#159, aperta); l'invio a winget |
+| 5 | winget, Flathub, app ID | **Deciso**: winget sì, Flathub no per ora, app ID `io.github.gsamuele78.iemod-fetch` | l'invio a winget (il cambio di ID è fatto con la #159) |
 | 6 | Prossimo item M8 | **Deciso**: 53a, 47, resto del 53, 52 (ADR-0071) | il lavoro |
 | 7 | Test reale pre-release | **Fatto in gran parte in CI** (#145, 2f8757d) | A6 su GNOME, EET completo, macOS |
 
@@ -298,16 +298,20 @@ esterni che lo segnalano.
 - **winget sì.** La #145 prova `winget validate` e l'installazione da manifest
   locale (con l'installer non firmato, SmartScreen lo ferma se l'indirizzo non è
   di un sito attendibile). L'invio a winget-pkgs resta del proprietario.
-- **App ID: cambia in `io.github.gsamuele78.iemod-fetch`.** La PR è la #159,
-  aperta: in `main` l'ID è ancora quello con il trattino basso.
+- **App ID: `io.github.gsamuele78.iemod-fetch`**, cambiato con la #159. La 4.2.0 ha
+  ancora quello con il trattino basso; chi la usa sposta i dati a mano (README).
 - **Flathub no, per ora.** ADR-0064 e RELEASING.md ora dicono che Flathub chiede
   il build da sorgente, non lo zip della release.
 
-**Raccomandazione:** winget sì, dopo la prova dell'installer (sezione 7, C);
+**Raccomandazione del 2026-12-22** (per l'app ID si è deciso altrimenti): winget
+sì, dopo la prova dell'installer (sezione 7, C);
 app ID invariato finché Flathub non risponde; Flathub no per ora. Nessuna PR
 esterna è stata aperta.
 
 ### 5a. App ID Flatpak
+
+> **Deciso il 2026-12-23:** `io.github.gsamuele78.iemod-fetch`, senza aspettare
+> Flathub (ADR-0064, emendamento). Il testo sotto è quello su cui si è deciso.
 
 Le fonti tirano in due direzioni:
 
@@ -322,7 +326,7 @@ Le fonti tirano in due direzioni:
 
 | ID | A favore | Contro |
 |---|---|---|
-| `io.github.gsamuele78.iemod_fetch` (oggi) | segue la raccomandazione D-Bus; nessun lavoro | l'indirizzo ricavato è `github.com/gsamuele78/iemod_fetch`, non questo repo: serve un'eccezione, che Flathub prevede "after manually checking" |
+| `io.github.gsamuele78.iemod_fetch` (fino alla 4.2.0) | segue la raccomandazione D-Bus; nessun lavoro | l'indirizzo ricavato è `github.com/gsamuele78/iemod_fetch`, non questo repo: serve un'eccezione, che Flathub prevede "after manually checking" |
 | `io.github.gsamuele78.iemod-fetch` | l'indirizzo ricavato è questo repo | ammesso, ma sconsigliato da D-Bus. Oggi l'app non chiede un nome D-Bus proprio nei permessi |
 | dominio proprio, es. `org.esempio.iemod_fetch` | sopravvive a un cambio di account | un dominio da tenere per sempre |
 
@@ -498,7 +502,7 @@ release.
 Usa l'app ID della release che provi.
 
 ```bash
-APP=io.github.gsamuele78.iemod_fetch
+APP=io.github.gsamuele78.iemod-fetch      # fino alla 4.2.0: io.github.gsamuele78.iemod_fetch
 flatpak install --user ~/iemod-test/iemod-fetch-gui-linux-x86_64.flatpak
 flatpak info --user --show-permissions $APP     # nessuna riga filesystems=
 flatpak run $APP
@@ -581,7 +585,7 @@ build corretta? E su quali macchine?
 sorgenti del runtime vanno allegati (punto 2, ADR-0072), non l'ordine fra i
 punti.
 
-1. Il cambio di app ID (#159).
+1. Il cambio di app ID: fatto con la #159.
 2. I sorgenti del runtime AppImage allegati alla release, il NOTICE corretto e
    il controllo dei link.
 3. Lo script F5.

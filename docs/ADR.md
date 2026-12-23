@@ -5428,6 +5428,35 @@ sandbox, on `/run/user/<uid>/doc`, not in it. What did stop or endanger an
 install was the backup (ADR-0042, amendment). Real games, thousands of files
 and the time they take stay the real test's to measure.
 
+**Amendment (2026-12-23) - the app ID is `io.github.gsamuele78.iemod-fetch`.** The
+owner's decision; point 4 above, "provisional", is over.
+
+*Context.* 4.2.0's bundle was `io.github.gsamuele78.iemod_fetch`. Flathub builds the
+repository's address from an `io.github` ID "by taking the last component of the ID
+as-is" (its requirements): that one named github.com/gsamuele78/iemod_fetch, which
+does not exist, and its linter said so (`appid-url-not-reachable`). A dash "is only
+allowed in the last component", where it is here. An ID already published is not
+renamed: the application is submitted anew. D-Bus advises against hyphens in names;
+the wizard takes no name of its own on the bus.
+
+*Decision.* The constant, the three files' names and what they hold. The old ID is
+not listed as `provides` or `replaces` in the metainfo: those are for software
+centres that had it from a repository, and it was never in one.
+
+*Consequences.*
+- For Flatpak it is another application. Whoever installed 4.2.0's keeps it beside
+  the new one, with project, mods and backups in the old one's
+  `~/.var/app/` folder. Moving them is by hand: the CHANGELOG and the README have
+  the commands, tried from the published 4.2.0 after a full mock install: the new one
+  opens the project, and the backups are under the names it looks for. The wizard
+  cannot do it: its sandbox does not show it the other's
+  folder.
+- What was granted to the old ID, by the file dialog or by `flatpak override`, is
+  not the new one's: the game folders are chosen again.
+- The files a release attaches keep their names.
+- `packages.yml` on a tag may meet either ID: the bench runs the app by the ID its
+  bundle has.
+
 **Amendment (2026-12-23) - Flathub builds from source.** This ADR took a
 Flathub manifest to be possible with the release zip as its source. Flathub's
 requirements (<https://docs.flathub.org/docs/for-app-authors/requirements>,
