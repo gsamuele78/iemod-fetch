@@ -142,7 +142,11 @@ def _a_program_that_waits(folder):
 
 def test_a_game_really_running_from_the_folder_is_refused(tmp_path):
     argv = _a_program_that_waits(str(tmp_path))
-    process = subprocess.Popen(argv, stdout=subprocess.DEVNULL)  # noqa: S603
+    # Ubuntu 26.04's sleep is uutils' one program for every command, picked by
+    # the name it is run as: called "Baldur" it exits at once, and the check
+    # saw it only when it won the race
+    named = ["sleep", *argv[1:]] if sys.platform.startswith("linux") else argv
+    process = subprocess.Popen(named, executable=argv[0], stdout=subprocess.DEVNULL)  # noqa: S603
     try:
         deadline = time.monotonic() + 10
         found = []
