@@ -4161,8 +4161,9 @@ the files as they are.
 
 *Batch mode.* mod_installer refuses this option together with `--batch-mode`, and
 with BATCH_MODE set to anything, "false" included. The scripts leave it out when
-MOD_INSTALLER_ARGS or BATCH_MODE asks for batch mode; the wizard clears
-BATCH_MODE and never asks for it. At the pinned commit batch mode then stops by
+MOD_INSTALLER_ARGS or BATCH_MODE asks for batch mode, and say so at their top;
+a BATCH_MODE mod_installer reads as no (0, f, n, no, off, false, in any case:
+measured) is cleared. The wizard clears BATCH_MODE and never asks for it. At the pinned commit batch mode then stops by
 itself after a batch of several components, whatever the case (measured):
 the check compares the log's last line with the batch's first. Upstream's
 5e309d9 fixes that; it is not in the build this project pins.

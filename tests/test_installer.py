@@ -153,7 +153,10 @@ def test_the_real_logs_produce_a_clean_eet_installer(index):
 # is passed then: 16.0.0 refuses the two together (measured, a BATCH_MODE=false too)
 BATCH_MODES = [("", "", True), ("MOD_INSTALLER_ARGS", "--casefold", True),
                ("MOD_INSTALLER_ARGS", "--casefold --batch-mode", False),
-               ("BATCH_MODE", "true", False), ("BATCH_MODE", "false", True)]
+               ("BATCH_MODE", "true", False), ("BATCH_MODE", "On", False),
+               ("BATCH_MODE", "false", True), ("BATCH_MODE", "FALSE", True),
+               ("BATCH_MODE", "0", True), ("BATCH_MODE", "No", True),
+               ("BATCH_MODE", "off", True)]
 
 
 # --------------------------------------------- the shell script, executed
@@ -168,7 +171,11 @@ class TestShellScriptRuns:
         if installed_mods:
             (bgee / "WeiDU.log").write_text(HEADER + BGEE_LINES[0] + "\n")
         fake = tmp_path / "fake_mod_installer"
-        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_OUT"\n')
+        # refuses the two together, as mod_installer does; BATCH_MODE's presence counts
+        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_OUT"\n'
+                        'case " $* ${BATCH_MODE+--batch-mode}" in\n'
+                        '    *--check-last-installed*--batch-mode*|'
+                        '*--batch-mode*--check-last-installed*) exit 2 ;;\nesac\n')
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         weidu = tmp_path / "weidu"
         weidu.write_text("#!/bin/sh\n")
@@ -268,7 +275,11 @@ def test_the_windows_script_runs_under_cmd(tmp_path, index, kind, name, value, p
     (tmp_path / "Mods").mkdir()
     bgee, bg2ee = make_game(tmp_path / "BGEE"), make_game(tmp_path / "BG2 EE")
     fake = tmp_path / "fake_mod_installer.cmd"
-    fake.write_text('@echo off\r\n(for %%a in (%*) do @echo %%~a) > "%ARGS_OUT%"\r\n')
+    # refuses BATCH_MODE with the option, as mod_installer does; else sets no exit code
+    fake.write_text('@echo off\r\n(for %%a in (%*) do @echo %%~a) > "%ARGS_OUT%"\r\n'
+                    'if defined BATCH_MODE (findstr /c:"--check-last" "%ARGS_OUT%" >nul '
+                    '&& exit /b 2 & exit /b 0)\r\n')
+    (bgee / "WeiDU.log").write_text(HEADER)       # nothing in it: findstr's exit code is 1
     weidu = tmp_path / "weidu.exe"
     weidu.write_bytes(b"MZ")
     env = dict(os.environ, BGEE_DIR=str(bgee) + "\\", BG2EE_DIR=str(bg2ee),

@@ -29,9 +29,10 @@ Python API, which is internal.
   generated scripts; what each component came to is read from WeiDU.log as
   before, and a component the plan does not name is now counted apart. Linux
   met it too where file names do not tell capitals (NTFS, ext4 with
-  casefold). In the scripts, asking for batch mode keeps the check: the two
-  options exclude each other. 4.1.0 gives
-  mod_installer the same command.
+  casefold). **With batch mode asked in the generated scripts the
+  install can still stop**, after a mod with several components: mod_installer
+  refuses the two options together, so the check stays (fixed upstream after
+  the version pinned here). 4.1.0 gives mod_installer the same command.
 - **BWS-NG's rules in the mod records are read** (ADR-0016, amendment).
   BigWorldSetup-NG 1.0.0-beta (2026-12-13) moved its order rules, and added
   many conflicts and dependencies, into each mod's own `data/mods` record;

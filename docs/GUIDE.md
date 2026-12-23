@@ -781,6 +781,13 @@ log onto BG2EE, handing EET's core the BGEE path, and stops at the first error.
 | `ALLOW_EXISTING=1` | off | install over a modded game |
 | `ALLOW_MIXED_CASE=1` | off | skip the Linux lower-case check |
 | `MOD_INSTALLER_ARGS` | none | passed through, e.g. `--casefold` |
+| `BATCH_MODE=1` | off | mod_installer's batch mode; `0`, `f`, `n`, `no`, `off`, `false` are off |
+
+Batch mode, asked here or with `--batch-mode` in `MOD_INSTALLER_ARGS`, can stop
+the install after a mod with several components: mod_installer refuses it together
+with the option that turns off its check of the last component, and at the
+version pinned here (`3b6827a`) that check fails on a batch. Upstream fixed it
+in `5e309d9`. Without batch mode the script turns the check off.
 
 ### 10.4 Check the game folders before installing
 
