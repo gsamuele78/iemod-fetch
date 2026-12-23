@@ -1,61 +1,53 @@
 # Decisioni aperte
 
-Materiale per decidere in fretta le sette questioni rimaste in sospeso.
-**Qui non è deciso niente**: ogni sezione propone, il proprietario decide, e
-la decisione presa diventa un ADR (o un emendamento) in [`ADR.md`](ADR.md).
+Le sette questioni rimaste in sospeso e a che punto sono. Le decisioni del
+proprietario sono del 2026-12-23; quelle che cambiano il progetto sono in un
+ADR in [`ADR.md`](ADR.md).
 
-Stato: 2026-12-22, `main` a 6a92f94. Le misure sono sugli zip **4.1.0
-pubblicati**: gli artefatti CI di `main` non erano scaricabili dalla rete di
-questa sessione. I bundle di `main` hanno in più le librerie xcb (ADR-0060) e
-in meno readline (ADR-0058): i totali cambiano di poco, le differenze no.
-MB = 1.000.000 di byte.
+Stato: 2026-12-23, `main` a a499dd0, release **4.2.0** (c7ffb44) pubblicata.
+
+Sotto ogni titolo, **Stato** dice cosa è deciso o fatto e cosa resta. Il resto
+della sezione è l'analisi del 2026-12-22, su `main` a 6a92f94 e sugli zip
+4.1.0: è lasciata com'era, come motivazione, e dove parla al presente va letta
+a quella data. MB = 1.000.000 di byte.
 
 ## In breve
 
-| # | Decisione | Raccomandazione | Costo | Cosa sblocca |
-|---|---|---|---|---|
-| 1 | Sorgenti LGPL/GPL nelle release | **Togliere Qt Virtual Keyboard (GPL, non usata)**, link ai sorgenti esatti di Qt, allegare i sorgenti del runtime AppImage | mezza giornata; -6,5 MB sullo zip Linux, circa +5 MB di allegati | release con dichiarazioni di licenza corrette |
-| 2 | Tema GTK3 nel wizard Linux | **Toglierlo, ma dopo una prova su GNOME** con il dialogo del portale | 1-2 ore più la prova; -7,4 MB sullo zip | 34 librerie di sistema in meno da licenziare e aggiornare |
-| 3 | F5, dati di gioco reali | **Script locale sulla macchina del proprietario**; niente runner sul repo pubblico, niente credenziali GOG in CI | 1-2 giorni, circa 30 GB di disco | F5, F7, F9, F10 e il corpus per l'item 47 |
-| 4 | Firma del codice | **Rimandare**; preparare solo i metadati dell'exe | ora: 1-2 ore. Poi: 0 per SignPath se accetta, 99 USD/anno Apple | meno avvisi all'avvio, non subito |
-| 5 | winget, Flathub, app ID | **winget sì**, dopo la prova dell'installer. **Flathub no per ora**. **App ID: chiedere a Flathub** prima di cambiarlo, le fonti non concordano | winget 1-2 ore; ID una domanda, poi forse 1 ora; Flathub giorni | `winget install`; un ID che resta valido |
-| 6 | Prossimo item M8 | **53a (pacchetto diagnostico), 47, resto del 53, 52** | S, M, M, M | segnalazioni utili, poi spiegate al giocatore |
-| 7 | Test reale pre-release | **Fare la checklist qui sotto** | circa 55 minuti, preparazione esclusa | 2, 5 e l'uscita della Flatpak da "sperimentale" |
+| # | Questione | Esito | Cosa resta |
+|---|---|---|---|
+| 1 | Sorgenti LGPL/GPL nelle release | **Deciso: B** il 2026-12-23 (ADR-0072); fatto in parte (#147, a4d3773, in 4.2.0) | allegare i sorgenti del runtime AppImage e correggerne il NOTICE; il controllo periodico dei link (PR a parte) |
+| 2 | Tema GTK3 nel wizard Linux | **Deciso: togliere**, dopo la prova A6 (ADR-0068) | la prova A6 su GNOME (proprietario), poi la PR |
+| 3 | F5, dati di gioco reali | **Deciso: D**, script locale, niente credenziali GOG in CI (ADR-0069) | macchina e cadenza (proprietario); lo script |
+| 4 | Firma del codice | **Deciso: rimandare** (ADR-0070) | i segnali per riaprire (la risorsa di versione è in `main`, #158, a499dd0) |
+| 5 | winget, Flathub, app ID | **Deciso**: winget sì, Flathub no per ora, app ID `io.github.gsamuele78.iemod-fetch` | il cambio di ID (#159, aperta); l'invio a winget |
+| 6 | Prossimo item M8 | **Deciso**: 53a, 47, resto del 53, 52 (ADR-0071) | il lavoro |
+| 7 | Test reale pre-release | **Fatto in gran parte in CI** (#145, 2f8757d) | A6 su GNOME, EET completo, macOS |
 
-Tre cose da guardare per prime, perché contraddicono quello che il repo dice oggi:
-
-- **I bundle contengono una libreria Qt che non è LGPL** (sezione 1).
-- **Flathub vuole il build da sorgente**, non lo zip che ADR-0064 e
-  RELEASING.md danno per buono (sezione 5).
-- **L'app ID attuale non corrisponde alla lettera al nome del repository**
-  secondo la regola di Flathub; la specifica D-Bus però preferisce proprio il
-  trattino basso (sezione 5).
-
-**Due blocchi noti, da correggere prima dei test su Linux.** Le correzioni
-arrivano da PR separate; toccano le sezioni 5 e 7.
-
-*Certificati.* I bundle Linux cercano i certificati in `/usr/lib/ssl`, il
-percorso di Debian e Ubuntu (letto nella `libcrypto` del bundle 4.1.0). Nei test dei pacchetti della #145
-([run 51137240383](https://github.com/gsamuele78/iemod-fetch/actions/runs/51137240383))
-il download di WeiDU finisce con `CERTIFICATE_VERIFY_FAILED` su Fedora, su Arch
-e nella Flatpak. Altre distribuzioni con un percorso diverso, come openSUSE,
-sono a rischio, ma lì quel run si è fermato prima.
-
-*Librerie della finestra.* All'AppImage mancano `libwayland-cursor.so.0`,
-`libwayland-egl.so.1` e `libxcb-shape.so.0` (stesso run, job 157931207503). Su
-sistemi minimi il programma si chiude all'avvio con uscita 134 e "Could not
-load the Qt platform plugin": visto su Debian trixie con X11, su Ubuntu 24.04 e
-openSUSE con Wayland. Molto probabilmente la causa è quella; un desktop
-completo può averle già.
-
-**Assunzioni:** il proprietario agisce come persona fisica nell'UE, non come
-organizzazione; la priorità resta il giocatore su Linux e Windows. **Manca:**
-quanti utenti reali ci sono. I contatori della 4.1.0 (46 download per gli zip
-Linux, 1 per Windows e macOS) sono compatibili con la sola CI.
+Le assunzioni del 2026-12-22 restano: il proprietario agisce come persona fisica
+nell'UE, la priorità è il giocatore su Linux e Windows, e non si sa quanti
+utenti reali ci siano.
 
 ---
 
 ## 1. Sorgenti LGPL/GPL e runtime AppImage
+
+**Stato: deciso, B**, il 2026-12-23 (ADR-0072); fatto in parte con la #147
+(a4d3773), pubblicato con la 4.2.0.
+
+- Fatto: Qt Virtual Keyboard, Qml e Quick non sono più nei bundle; il build si
+  ferma se entra un modulo Qt non LGPL; `NOTICE-Qt.txt` punta ai sorgenti della
+  versione esatta di Qt (`submodules/`) e di PySide6 (`PySide6-<versione>-src/`)
+  (ADR-0058, emendamento; `packaging/gui_bundle.py`).
+- **Da fare, in una PR a parte dopo questa (thread dei test):** allegare alla
+  release i sorgenti del runtime AppImage nelle versioni usate nel build, circa
+  10 MB (misura riferita, non rifatta qui; la tabella sotto stimava 5); la
+  release 4.2.0 allega solo `mod_installer-16.0.0-source.tar.gz`. Correggere
+  `NOTICE-AppImage-runtime.txt`, che non nomina mimalloc.
+- **Da fare, nella stessa PR:** un controllo periodico che i link ai sorgenti
+  di terzi rispondano.
+- Da verificare: che i due link di Qt e PySide6 rispondano, da una macchina che
+  ci arriva (da questa sessione `download.qt.io` è bloccato).
+- Le release fino alla 4.1.0 restano com'erano.
 
 **Raccomandazione: B**, cioè togliere ciò che è GPL e non serve, puntare ai
 sorgenti esatti e allegare solo quelli del runtime AppImage.
@@ -106,11 +98,15 @@ stato provato.
   anche `libreadline` (GPL-3.0), già esclusa su `main` da ADR-0058: vale la
   pena una riga nelle note per entrambe.
 
-**Da decidere:** B, C o D? E la correzione entra nella 4.2.0 o in una 4.2.1?
+**Deciso il 2026-12-23: B.** La parte su Virtual Keyboard e link è nella
+4.2.0; il resto va in una release successiva.
 
 ---
 
 ## 2. Tema GTK3 di Qt nel wizard Linux
+
+**Stato: deciso, B** (ADR-0068), in attesa della prova **A6** su GNOME, che fa
+il proprietario. Nessuna modifica al bundle finché la prova non è fatta.
 
 **Raccomandazione: B**, cioè togliere GTK e usare il dialogo del portale,
 **dopo** averlo provato su un GNOME vero (sezione 7, riga A6).
@@ -173,6 +169,11 @@ probabile, non misurato.
 
 ## 3. F5: dati di gioco reali
 
+**Stato: deciso, D** (ADR-0069): script locale sulla macchina del proprietario,
+nessuna credenziale GOG in CI. Il criterio di F5 nel ROADMAP è aggiornato.
+**Restano da scegliere al proprietario la macchina e la cadenza**; lo script non
+è scritto.
+
 **Raccomandazione: D ora**, cioè uno script locale. C solo se serve una
 cadenza fissa. **Mai A. B richiede una decisione esplicita, ed è sconsigliata.**
 
@@ -223,6 +224,11 @@ senza PR ostili.
 ---
 
 ## 4. Firma del codice
+
+**Stato: deciso, A: rimandare** (ADR-0070). Si riapre quando ci sono insieme:
+installer pubblicato (dalla 4.2.0 lo è), winget accettato, segnalazioni di
+utenti esterni. La risorsa di versione negli exe è in `main` (#158, a499dd0),
+non ancora in una release.
 
 **Raccomandazione: rimandare entrambe le firme.** Fare ora solo ciò che
 servirebbe comunque. Nessuna richiesta è stata avviata.
@@ -286,6 +292,16 @@ esterni che lo segnalano.
 ---
 
 ## 5. winget, Flathub e app ID
+
+**Stato: deciso.**
+
+- **winget sì.** La #145 prova `winget validate` e l'installazione da manifest
+  locale (con l'installer non firmato, SmartScreen lo ferma se l'indirizzo non è
+  di un sito attendibile). L'invio a winget-pkgs resta del proprietario.
+- **App ID: cambia in `io.github.gsamuele78.iemod-fetch`.** La PR è la #159,
+  aperta: in `main` l'ID è ancora quello con il trattino basso.
+- **Flathub no, per ora.** ADR-0064 e RELEASING.md ora dicono che Flathub chiede
+  il build da sorgente, non lo zip della release.
 
 **Raccomandazione:** winget sì, dopo la prova dell'installer (sezione 7, C);
 app ID invariato finché Flathub non risponde; Flathub no per ora. Nessuna PR
@@ -373,6 +389,9 @@ sul manifest Flathub.
 
 ## 6. Prossimo item M8
 
+**Stato: deciso** (ADR-0071): 53a, 47, resto del 53 (53b-d), 52. Il 53 è
+spezzato nel ROADMAP. Nessuno è iniziato.
+
 **Raccomandazione, in ordine:** 53a, 47, resto del 53, 52. Il 53 è un elenco
 di cose diverse: conviene spezzarlo.
 
@@ -400,6 +419,27 @@ posto: è una scelta di pubblico, non tecnica.
 ---
 
 ## 7. Test reale pre-release, meno di un'ora
+
+**Stato: in gran parte coperto in CI** dalla #145 (2f8757d,
+`.github/workflows/packages.yml`, ADR-0066), che usa i pacchetti come un
+giocatore: AppImage su sei distribuzioni (X11 con e senza FUSE, Wayland),
+installer Windows con winget, Flatpak con le cartelle date in quattro modi e il
+dialogo *Browse*, fino a un finto EET completo di 13 componenti con i veri
+mod_installer e WeiDU. I due blocchi trovati (certificati, librerie della
+finestra) sono corretti nella #148 (62869b5), in 4.2.0.
+
+**Resta:**
+
+- **A6**, il dialogo del portale su un GNOME vero (decide la sezione 2);
+- **EET completo** con giochi e mod veri (F5, sezione 3);
+- **macOS**;
+- ciò che la CI non ha: un desktop vero (un container non è GNOME né KDE),
+  SELinux, una GPU, e la risposta a SmartScreen
+  ([`GUIDA-TEST-REALE.md`](GUIDA-TEST-REALE.md), sezione 9).
+
+La CI costruisce i pacchetti dal commit in prova, non scarica i file della
+release. La checklist qui sotto è quella proposta il 2026-12-22: le indicazioni
+sull'aggiro dei certificati e su dove prendere la build sono superate.
 
 **Raccomandazione:** fare A e B sulla macchina Linux e C su Windows prima di
 togliere "sperimentale" o inviare a winget. Completa
@@ -522,21 +562,31 @@ build corretta? E su quali macchine?
 
 ---
 
-## Se le raccomandazioni passano: ordine dei lavori
+## Altre decisioni del proprietario (2026-12-23)
 
-1. **Verifica.** Eseguire la sezione 7 su una build con i certificati corretti. Decide GTK
-   (A6), lo stato della Flatpak (B) e l'invio a winget (C).
-2. **Realizzazione**, una PR per riga:
-   - licenze: via Virtual Keyboard, link esatti, sorgenti del runtime;
-   - correzione di RELEASING.md e ADR-0064 su Flathub, e l'app ID solo se la
-     risposta di Flathub lo chiede;
-   - via GTK, se A6 è andata bene;
-   - risorsa di versione nell'exe;
-   - 53a, poi lo script F5, poi il 47.
-3. **Validazione.** Per ogni PR sul packaging: il build che si ferma se la
-   libreria tolta ritorna, `--check` sulle cinque distribuzioni e su Windows,
-   e di nuovo le righe A2-A5. Per il 47: precisione misurata su esempi non
-   usati per tararlo.
+- **Protezione di `main`:** obbligatorio solo il check `Packages gate`; la
+  revisione dei Code Owners **non** va richiesta, perché c'è un solo
+  manutentore e GitHub non lascia approvare le proprie PR (ADR-0066,
+  emendamento). Il 2026-12-23 `main` non ha ancora protezioni né ruleset:
+  l'impostazione è del proprietario.
+- **Segnalazione a mod_installer:** la apre il proprietario, con la bozza della
+  #150 aggiornata a HEAD 5e7c5ba, dove il difetto c'è ancora (ADR-0053,
+  emendamento). Non è stata inviata.
+
+---
+
+## Ordine dei lavori proposto
+
+È una proposta: di deciso ci sono l'ordine M8 (punto 4, ADR-0071) e che i
+sorgenti del runtime vanno allegati (punto 2, ADR-0072), non l'ordine fra i
+punti.
+
+1. Il cambio di app ID (#159).
+2. I sorgenti del runtime AppImage allegati alla release, il NOTICE corretto e
+   il controllo dei link.
+3. Lo script F5.
+4. 53a, 47, resto del 53, 52.
+5. Via GTK, dopo A6.
 
 ---
 

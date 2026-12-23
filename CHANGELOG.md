@@ -9,6 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The owner's decisions are written down** (ADR-0068 to 0072, and
+  docs/DECISIONI-APERTE.md): Qt's GTK3 theme goes once the portal dialog is
+  tried on GNOME, F5 is a local script, code signing waits, and the next M8
+  items are ordered. For the licences, the AppImage runtime's source will be
+  attached to releases and third-party source links checked. ADR-0064 and
+  RELEASING are corrected: Flathub asks for a build from source.
 - **The Windows programs say what they are.** `iemod-fetch-gui.exe` and the
   command line's `iemod-fetch.exe` carry a version resource: product name
   `iemod-fetch` and the version, shown in the file's properties. Every build

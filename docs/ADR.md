@@ -4243,6 +4243,11 @@ The generated scripts do not run ADR-0053's comparison: WeiDU's output and
 WeiDU.log are what the operator has, as on Linux until now. The fault is
 upstream's; a report is drafted in the pull request for the owner to send.
 
+**Amendment (2026-12-23) - the report to mod_installer (the owner's decision).**
+The owner opens it, with the draft in pull request #150 brought to upstream
+HEAD 5e7c5ba, where the case-sensitive comparison of `tp_file` is still there.
+Nothing has been sent.
+
 ---
 
 ## ADR-0054 — A mod that changes how the game starts is told, with the program to start
@@ -5370,8 +5375,8 @@ Measured from the code, before writing it:
    (`dist/iemod-fetch-*`), named in the notes as experimental, with the
    flathub remote needed for the runtime.
 7. **Flathub is the owner's.** Publishing there is a pull request to
-   flathub/flathub with a manifest whose source is the release zip by URL
-   and sha256; nothing here sends it.
+   flathub/flathub; nothing here sends it. (Corrected 2026-12-23: see the
+   amendment below on the manifest's source.)
 
 ### Consequences
 
@@ -5411,9 +5416,8 @@ Measured from the code, before writing it:
   The metainfo's `project_license` names the main licences (MIT, Qt's
   LGPL-3.0-only, mod_installer's GPL-3.0-only); Python's and the system
   libraries' are in the folder's `licenses/` and NOTICE files.
-- **Not done:** a Flathub manifest building from the release zip by URL
-  (its zip source would be unpacked by flatpak-builder, whose handling of
-  the zip's links is not measured), Flatpak for arm64.
+- **Not done:** a Flathub manifest, Flatpak for arm64. (Corrected 2026-12-23:
+  this said "from the release zip by URL"; see the amendment below.)
 
 **Amendment (2026-12-22) - the portal, measured.** In the sandbox (flatpak
 1.14.6, xdg-desktop-portal 1.18.4) the first page's *Browse* opens the desktop's
@@ -5423,6 +5427,16 @@ there (`/run/flatpak/doc/...`): xdg-desktop-portal #1812 is met outside the
 sandbox, on `/run/user/<uid>/doc`, not in it. What did stop or endanger an
 install was the backup (ADR-0042, amendment). Real games, thousands of files
 and the time they take stay the real test's to measure.
+
+**Amendment (2026-12-23) - Flathub builds from source.** This ADR took a
+Flathub manifest to be possible with the release zip as its source. Flathub's
+requirements (<https://docs.flathub.org/docs/for-app-authors/requirements>,
+read 2026-12-22) ask an open-source application to be built from source, with
+no network during the build (exceptions are granted case by case), and take no
+manifest written or assisted by AI. The manifest here is therefore not the one Flathub would take:
+that one is written by hand by the owner, building Python 3.14, PySide6 and
+mod_installer. The owner's decision: **not Flathub for now**; the bundle stays
+a release asset.
 
 ---
 
@@ -5594,6 +5608,12 @@ behaves with a package of its own catalogue is not measured.
   exercised.
 - The driver reads the window's words: a button renamed breaks it, named.
 
+**Amendment (2026-12-23) - what `main` requires (the owner's decision).** The
+one required check is `Packages gate`. A Code Owners review is **not**
+required: there is a single maintainer, and GitHub does not let the author
+approve their own pull request. On 2026-12-23 `main` has no branch protection
+and no ruleset; setting it is the owner's.
+
 ---
 
 ## ADR-0067 — The macOS tests on main: no commit cancels another, and the newest has what got no runner run again
@@ -5679,3 +5699,156 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 - Merges close together each hold up to two macOS jobs, where the last alone did.
 - The schedule stops by itself after 60 days without activity in the repository
   (GitHub's rule), and starts late when GitHub is busy.
+
+---
+
+## ADR-0068 — The Linux wizard drops Qt's GTK3 theme, once the portal dialog is tried on GNOME
+
+**Status:** accepted (the owner's decision), awaiting the check A6 on a real GNOME
+**Date:** 2026-12-23
+
+### Context
+
+`libqgtk3.so` brings 34 system libraries nothing else in the bundle uses, each
+with a licence to ship and advisories to follow. Measured on the 4.1.0 bundle:
+without it the folder is 19.5 MB smaller and the zip 7.4 MB. GNOME and XFCE
+load it for their native file dialog; KDE does not. The bundle already carries
+Qt's portal theme (`QT_QPA_PLATFORMTHEME=xdgdesktopportal`), which asks the
+desktop's own dialog through xdg-desktop-portal; on a real GNOME it has not
+been tried (docs/DECISIONI-APERTE.md, sections 2 and 7).
+
+### Decision
+
+Remove the GTK3 theme from the bundle, and on GNOME and XFCE choose the portal
+theme when the player set none. Only after A6 - the wizard on a real GNOME
+with the portal theme opens GNOME's dialog and takes the chosen folder - which
+is the owner's to run. Until then the bundle is unchanged.
+
+### Consequences
+
+- With A6 passed: 34 fewer system libraries, and on GNOME or XFCE without a
+  portal the player sees Qt's dialog.
+- With A6 failed, this decision is taken again (keep GTK, or drop it and
+  accept Qt's dialog).
+- Undone by removing one exclusion from `gui_bundle.py`.
+
+---
+
+## ADR-0069 — F5 is a local script on the owner's machine; no GOG credential in CI
+
+**Status:** accepted (the owner's decision); machine and cadence still to choose
+**Date:** 2026-12-23
+
+### Context
+
+F5 asks for an install on the real BG:EE+SoD and BG2:EE 2.6.6.0. The
+repository is public: GitHub advises against self-hosted runners on public
+repositories, since a pull request can reach the machine. GOG accounts and
+their contents are personal. Mods are third-party code that can run commands
+during an install. A private repository with a runner, or GOG credentials as a
+CI secret, were weighed too (docs/DECISIONI-APERTE.md, section 3).
+
+### Decision
+
+A script the owner runs on their own machine, in a throwaway VM or container,
+on the published releases; the games read-only, each run on a copy; the
+results attached by hand. No self-hosted runner on this repository and no GOG
+credential in CI. Which machine, and how often, the owner still chooses.
+
+### Consequences
+
+- ROADMAP F5 is met by the script's attached results, not by a nightly job.
+- It is no gate: a regression is seen after a release, not on the pull
+  request.
+- Its outputs (`results.json`, `WSETUP.DEBUG`, the two `WeiDU.log`) are the
+  corpus item 47 lacks; no game file is attached.
+
+---
+
+## ADR-0070 — Code signing is put off
+
+**Status:** accepted (the owner's decision)
+**Date:** 2026-12-23
+
+### Context
+
+SignPath Foundation signs Windows executables of open-source projects free of
+charge but asks for a verifiable reputation, which a young fork with one
+maintainer may not show, and a manual approval of every release. Apple's
+Developer ID costs 99 USD a year. A signature does not by itself remove
+SmartScreen's warning at once (docs/DECISIONI-APERTE.md, section 4).
+
+### Decision
+
+Sign nothing yet, on either system. Reopen when all three hold: the installer
+is published (it is, since 4.2.0), winget has accepted the package, and users
+outside the project report the warnings.
+
+### Consequences
+
+- SmartScreen and Gatekeeper go on warning; the README says how to answer.
+- The Windows executables carry a version resource (product name and version,
+  #158), which signing would ask for anyway.
+- No long-lived signing secret enters the release workflow.
+
+---
+
+## ADR-0071 — The next M8 items: the diagnostic bundle first, then the classifier
+
+**Status:** accepted (the owner's decision)
+**Date:** 2026-12-23
+
+### Context
+
+Item 53 holds four unrelated things. Item 47, the known-issue classifier,
+needs real, labelled output to be measured, and the repository has none; a
+wrong diagnosis is worse than none. A diagnostic bundle makes such output
+arrive with the reports.
+
+### Decision
+
+The order is 53a (post-install report and diagnostic bundle, paths removed),
+47, the rest of 53 (53b `AT_EXIT` scripts, 53c duration estimate, 53d
+translation), then 52 (community patches, which change mod content and need
+their own ADR). ROADMAP carries the table.
+
+### Consequences
+
+- 47 starts later, on data 53a, the real test and F5's script provide.
+- A translated wizard (53d) waits; if the players turn out to read little
+  English, the owner may move it up.
+
+---
+
+## ADR-0072 — What the releases carry of LGPL and GPL source
+
+**Status:** accepted (the owner's decision: option B), carried out in part
+**Date:** 2026-12-23
+
+### Context
+
+The bundles ship Qt and PySide6 (LGPL-3.0), system libraries, and in the
+AppImage a runtime with libfuse (LGPL-2.1) linked in statically. Four ways
+were weighed (docs/DECISIONI-APERTE.md, section 1): leave as is; drop what is
+GPL and unused, link the exact sources and attach only the runtime's; also
+attach Qt's and PySide6's; attach every source. This is not legal advice.
+
+### Decision
+
+Option B. Qt Virtual Keyboard stays out, with the build stopping on a Qt
+module outside the LGPL, and NOTICE-Qt.txt links the exact Qt and PySide6
+sources (both done, #147, ADR-0058). Releases attach the exact sources of the
+AppImage runtime (type2-runtime and what it links statically) in the versions
+the runtime was built from, and a periodic check says when a third party's
+source link no longer answers.
+
+### Consequences
+
+- Still to do, in a pull request of its own: attach the runtime's sources
+  (about 10 MB, as measured for that work), name mimalloc in
+  NOTICE-AppImage-runtime.txt, and add the link check. Until then a release
+  attaches only mod_installer's source.
+- Qt's, PySide6's and the system libraries' sources stay on third parties'
+  hosts: a link that dies leaves the obligation, and that source is then
+  attached.
+- Releases already published stay as they were.

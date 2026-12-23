@@ -232,8 +232,11 @@ Publishing on Flathub is the owner's decision and pull request
   constant in `packaging/flatpak.py` and the names of the files in
   `packaging/flatpak/`; Flathub verifies an `io.github.<user>` ID against
   that GitHub account;
-- a manifest whose source is the release zip by URL and sha256, not the
-  folder this repository builds from (not written yet);
+- a manifest that **builds everything from source**, without network during
+  the build (Python 3.14, PySide6, mod_installer and its Cargo dependencies):
+  Flathub asks this of an open-source project and grants exceptions case by
+  case, so the release zip is not to be counted on. It also takes no manifest written or assisted by AI, so this repository's cannot be
+  reused: it is written by hand (not written yet; not for now, ADR-0064);
 - screenshots and the rest of the metainfo Flathub's linter asks for.
 
 ## Pinned test toolchain
