@@ -191,7 +191,8 @@ def version_args(work: str, name: str, description: str) -> list[str]:
 
 
 def read_version_resource(path: str) -> dict[str, str]:
-    """ProductName and ProductVersion as Windows reads them from `path`."""
+    """The names and versions `check_version_resource` asks for, as Windows
+    reads them from `path`."""
     out: dict[str, str] = {}
     if sys.platform == "win32":
         import ctypes
@@ -206,7 +207,7 @@ def read_version_resource(path: str) -> dict[str, str]:
                                   ctypes.byref(value), ctypes.byref(length)):
             return out
         language, page = (ctypes.c_ushort * 2).from_address(value.value or 0)
-        for key in ("ProductName", "ProductVersion"):
+        for key in ("ProductName", "ProductVersion", "FileVersion", "OriginalFilename"):
             block = f"\\StringFileInfo\\{language:04x}{page:04x}\\{key}"
             if api.VerQueryValueW(data, block, ctypes.byref(value),
                                   ctypes.byref(length)) and length.value:
@@ -216,7 +217,9 @@ def read_version_resource(path: str) -> dict[str, str]:
 
 def check_version_resource(program: str) -> None:
     found = read_version_resource(program)
-    wanted = {"ProductName": PRODUCT, "ProductVersion": package_version()}
+    version = package_version()
+    wanted = {"ProductName": PRODUCT, "ProductVersion": version, "FileVersion": version,
+              "OriginalFilename": os.path.basename(program)}
     if found != wanted:
         raise SystemExit(f"build aborted: {program} has version resource {found}, "
                          f"not {wanted}")
