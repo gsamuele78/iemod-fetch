@@ -750,6 +750,25 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: gh workflow run bundles-distros.yml --repo "$REPOSITORY" --ref main -f tag="$TAG"
 
+  # The published files used as a player uses them (packages.yml, ADR-0066).
+  # Only queued, like the two above: one of its distributions down does not
+  # turn a release red that is already out. A failure opens an issue there. Not
+  # for an older version filled in later: its files are from before the bench.
+  packages:
+    name: Start the test of the published packages
+    needs: [decide, publish-github]
+    if: needs.decide.outputs.release == 'true' && needs.decide.outputs.latest == 'true' && !inputs.dry_run && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write           # workflow_dispatch of packages.yml, nothing else
+    steps:
+      - name: Dispatch packages.yml for the tag
+        env:
+          TAG: ${{ needs.decide.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh workflow run packages.yml --repo "$REPOSITORY" --ref main -f tag="$TAG" -f report=true
+
   publish-pypi:
     name: PyPI (trusted publishing)
     needs: [decide, build, provenance]
