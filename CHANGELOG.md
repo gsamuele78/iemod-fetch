@@ -37,6 +37,11 @@ Python API, which is internal.
   every name, not only the top folders; a lower-cased mod is found by the
   next download instead of being fetched again. Found by a real test of the
   AppImage.
+- **A new copy of a lower-cased mod replaces it** (ADR-0022 amendment):
+  `--refresh`, `--force`, `--take-newer` and a supplied file put the old
+  copy in `.backup/` instead of leaving it beside; where the player chose
+  lower-case, the new copy comes lower-cased. Two replacements in one
+  second no longer fail on the same backup name.
 
 ### Added
 - **The owner's open decisions, written up** (docs/DECISIONI-APERTE.md, in

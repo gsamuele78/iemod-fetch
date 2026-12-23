@@ -1058,10 +1058,28 @@ on Linux without a terminal.
   `--force`, `--take-newer` and a file the player supplied all install
   through `install_from_archive`, which finds the copy on disk under its
   lower-cased name, moves it to `.backup/` and puts the new one there; it was
-  left beside it, and the next lower-casing refused on the two names. On
-  Linux a copy replaced with every name lower-case is followed by a
-  lower-cased one: the player chose that for this mod, and mod_installer
-  needs it. A copy with an upper-case name is replaced as it comes.
+  left beside it, and the next lower-casing refused on the two names. Two
+  replacements in one second keep two backups (`<folder>.<second>-2`); the
+  second failed on the first's name.
+- **A new copy comes lower-cased only where the player said yes.** The install
+  page's lower-casing keeps the yes in the mods folder
+  (`.iemod-fetch-lowercase`, hidden: never renamed, never listed; deleting it
+  stops this). On Linux, in such a folder, a new copy - a fresh mod or one
+  replaced - is lower-cased in staging, name and contents, before the copy on
+  disk is touched: a rename that fails there stops the install with the copy
+  on disk as it was, and says so; two names that would become one leave its
+  contents as the archive made it (its folder's name lower-cased), said in the
+  record, and the check before the install names them. The copy on disk is
+  found whatever the case of its name, as WeiDU finds a mod: one installed
+  before the yes, by hand or from Windows as `DlcMerger` is the one moved to
+  `.backup/`, not left beside `dlcmerger` (review of #149). Two copies that
+  differ only in case are refused, both named, unless one has the exact name
+  and the new copy is not lower-cased: which one is the mod is not this
+  program's to guess. A first try
+  lower-cased a new copy whenever the copy it replaced was all lower-case,
+  which a mod shipped that way also is: that was a choice nobody made (review
+  of #144). Lower-cased by hand (GUIDE 10.1) leaves no yes: a new copy comes
+  as it is, and the install page asks.
 - **The wizard does the check and the renames off the window's thread**:
   the check with the plan's reading of the mods, the renames at the start of
   the install's own thread (three walks of an EET mods folder, review of
