@@ -8,7 +8,10 @@ with upstream and opens one issue per tool that is behind. It never opens a
 pull request: a new digest has to be checked by a person. This is the method of
 Proxmox_biome_log_collector's upstream-versions.yml.
 
-    python3 tools/upstream_versions.py     # needs gh, GH_TOKEN; exit 1 = behind
+    python3 tools/upstream_versions.py     # needs gh, GH_TOKEN, GH_REPO; exit 1 = behind
+
+The repository must have its Issues on (Settings, General, Features): a fork
+starts with them off. What could not be done is said in an ::error.
 
 Upstream, read through the GitHub API:
 * WeiDU: the newest WeiDUorg/weidu tag that is a release (vNNN.NN). Nightlies
@@ -34,6 +37,7 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from collections.abc import Iterable
+from typing import NoReturn
 
 CI = ".github/workflows/ci.yml"
 _WEIDU_PIN = re.compile(r"WEIDU_URL:\s*\S*/releases/download/v(\d+\.\d+)/")
@@ -168,9 +172,17 @@ def python_issue(pinned_python: str, newest: str) -> tuple[str, str] | None:
     return None
 
 
+def _stop(title: str, said: str) -> NoReturn:
+    print(f"::error title={title}::{' '.join(said.split())}")
+    sys.exit(1)
+
+
 def _gh(*args: str) -> str:
-    return subprocess.run(["gh", *args], capture_output=True, text=True,
-                          check=True).stdout
+    """gh's output. When it fails, what it said, which a traceback leaves out."""
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        _stop("gh failed", f"gh {' '.join(args[:2])}: {done.stderr or done.stdout}")
+    return done.stdout
 
 
 def _upstream() -> dict[str, str]:
@@ -204,28 +216,31 @@ def _python_check() -> list[tuple[str, str]]:
     return issues
 
 
+def _open(issues: list[tuple[str, str]]) -> None:
+    """An issue for each, unless one with that title is open."""
+    if _gh("api", f"repos/{os.environ['GH_REPO']}", "--jq", ".has_issues").strip() != "true":
+        _stop("No issue opened", "Issues are off in this repository, so none was opened for "
+              + "; ".join(title for title, _ in issues)
+              + ": turn them on in Settings → General → Features")
+    open_ = {issue["title"] for issue in json.loads(
+        _gh("issue", "list", "--state", "open", "--limit", "1000", "--json", "title"))}
+    for title, body in issues:
+        if title not in open_:
+            _gh("issue", "create", "--title", title, "--body", body)
+            print(f"opened: {title}")
+
+
 def main() -> int:
     with open(CI, encoding="utf-8") as fh:
         pins = pinned(fh.read())
     latest = _upstream()
     for tool in ("weidu", "mod_installer"):
         print(f"{NAMES[tool]}: pinned {pins.get(tool)}, upstream {latest.get(tool)}")
-    behind = verdicts(pins, latest)
-    for verdict in behind:
-        search = f'in:title "{NAMES[verdict.tool]} {verdict.latest} is available"'
-        open_ = _gh("issue", "list", "--state", "open", "--search", search,
-                    "--json", "number", "--jq", "length").strip()
-        if open_ == "0":
-            _gh("issue", "create", "--title", verdict.title, "--body", verdict.body)
-            print(f"opened: {verdict.title}")
-    python = _python_check()
-    for title, body in python:
-        open_ = _gh("issue", "list", "--state", "open", "--search",
-                    f'in:title "{title}"', "--json", "number", "--jq", "length").strip()
-        if open_ == "0":
-            _gh("issue", "create", "--title", title, "--body", body)
-            print(f"opened: {title}")
-    return 1 if behind or python else 0  # a red run means something to bump
+    issues = [(verdict.title, verdict.body) for verdict in verdicts(pins, latest)]
+    issues += _python_check()
+    if issues:
+        _open(issues)
+    return 1 if issues else 0  # a red run means something to bump
 
 
 if __name__ == "__main__":
