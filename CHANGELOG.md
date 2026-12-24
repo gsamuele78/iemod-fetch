@@ -17,6 +17,12 @@ Python API, which is internal.
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
 
+### Changed
+- **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
+  against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
+  too. The macOS bundle is still built and started on arm64. The tests'
+  own server no longer looks its name up as it starts, 35 s each time on Intel.
+
 ### Fixed
 - **Closing the wizard during an install asks first, and never leaves WeiDU
   writing on its own** (ADR-0074). *Cancel the install and close* stops
@@ -31,6 +37,7 @@ Python API, which is internal.
 - **Two tests of Cancel no longer race a clock**: they cancel once the install
   has begun, not after half a second or one, which a slow machine outlasts.
   So does the test of Cancel during a rate limit's wait: once the wait has begun.
+  And the test of an install's long silence ends the silence once it was said.
 - **The release's SBOM is in SHA256SUMS and attested** like the other files;
   up to and including 4.3.0, `iemod-fetch.sbom.json` was published with
   neither. The notes say what is measured of the Flatpak's portal: an install

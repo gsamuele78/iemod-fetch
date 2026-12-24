@@ -644,7 +644,8 @@ the script (on the latest release), and by hand on any tag.
 ### The suite on macOS (ADR-0067)
 
 `macos.yml` runs the suite and the wizard's tests on macOS for each pull request
-and each commit of main. Informational: GitHub often has no macOS runner, and
+and each commit of main, on Intel (`macos-26-intel`), the runner GitHub gives most
+often; on main it asks for arm64 (`macos-latest`), what players have, too. Informational: GitHub often has no macOS runner, and
 cancels the job after 15 to 30 minutes. **"cancelled" there is not a result**, and
 neither is a red run whose jobs have no steps. A scheduled run with nothing left
 to do is green even where the commit's tests were red: read the run whose macOS

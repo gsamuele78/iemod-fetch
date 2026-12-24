@@ -804,7 +804,8 @@ docs/            INDEX.md, GUIDE.md, ARCHITECTURE.md, TESTING.md,
 
 The CI gate - what a pull request and a release must pass - runs on Linux and
 Windows, on the one Python of `.python-version` (3.14). macOS runs the same suite in a separate,
-informational workflow: it is reported, never blocking.
+informational workflow, on Intel and, on `main`, on Apple silicon when GitHub has a
+runner: it is reported, never blocking.
 
 ```bash
 python3 -m pytest -q      # 2,200 collected; a few skip (platform/opt-in; the GUI tests need .[guitest]), no network

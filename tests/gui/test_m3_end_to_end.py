@@ -36,6 +36,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import QModelIndex, Qt, QTimer  # noqa: E402
 
+from conftest import LoopbackServer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.cli import main as cli_main  # noqa: E402
 from iemod_fetch.config import load_config  # noqa: E402
@@ -186,7 +187,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     zips = tmp_path / "zips"
     zips.mkdir()
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mods)
+    httpd = LoopbackServer(("127.0.0.1", 0), Mods)
     httpd.daemon_threads = True
     httpd.hits, httpd.lock, httpd.slow = [], threading.Lock(), f"{SLOW}.zip"
     httpd.stopping = threading.Event()
