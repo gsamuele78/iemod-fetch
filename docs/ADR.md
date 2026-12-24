@@ -5866,7 +5866,7 @@ for private repositories only, since a fork's pull request can run its code ther
   tests. Jobs of two pull requests, or of one and main, may still run side by side.
   *Since then (the same evening, to 21:37 UTC):* two and three at once twice more, and
   none stopped. Three of twenty in all, in three of five times side by side, in none of
-  nine alone: the hypothesis is weaker, the single job stays for what it saves.
+  nine alone: the hypothesis is weaker, and the single job stays for what it saves.
 - A test held too long (two minutes in the wizard's tests, five in the suite) ends its
   run as a failure, with every thread's stack. A job that is stopped all the same is the
   runner's, and `tools/macos_ran.py` no longer takes it for an answer: the schedule asks

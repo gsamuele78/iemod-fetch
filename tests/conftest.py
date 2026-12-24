@@ -95,7 +95,7 @@ def fake_opener(monkeypatch):
 
 class LoopbackServer(http.server.ThreadingHTTPServer):
     """HTTPServer looks its own address up by name as it starts: on GitHub's Intel
-    Macs the first one of a process took 35 s to come up."""
+    Macs that took the first one of a process 35 s."""
 
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)
