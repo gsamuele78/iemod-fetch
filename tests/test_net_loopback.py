@@ -14,6 +14,7 @@ import zipfile
 
 import pytest
 
+from conftest import LoopbackServer
 from iemod_fetch.errors import HttpStatusError, TooLarge
 from iemod_fetch.net import HttpClient
 
@@ -74,7 +75,7 @@ def server(monkeypatch):
     for var in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("no_proxy", "127.0.0.1")
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Script)
+    httpd = LoopbackServer(("127.0.0.1", 0), _Script)
     httpd.daemon_threads = True
     httpd.script, httpd.hits = [], []
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
