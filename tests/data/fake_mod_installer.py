@@ -10,6 +10,8 @@ FAKE_QUESTIONS: JSON {"tp2.tp2#n": ["question", ...]} asked for a component.
 FAKE_TRANSCRIPT: a file every answer is appended to, one per line.
 FAKE_FAIL: "tp2.tp2#n" - that component fails, exit status 1.
 FAKE_SLOW: seconds slept after each batch starts (to cancel meanwhile).
+FAKE_UNTIL: a file; each batch says nothing until it is there (30 s at most),
+  takes it away, and says nothing for half a second more.
 FAKE_GRANDCHILD: a file the pid of a sleeping child is written to - WeiDU's
   place - started with the first batch, never waited for.
 FAKE_EXIT_EARLY: with FAKE_GRANDCHILD, exit 0 right after starting it,
@@ -79,6 +81,14 @@ def install(game, log_file, questions, transcript, fail, slow):
             if os.environ.get("FAKE_EXIT_EARLY"):
                 return 0
         time.sleep(slow)
+        until = os.environ.get("FAKE_UNTIL")
+        if until:
+            end = time.monotonic() + 30
+            while not os.path.exists(until) and time.monotonic() < end:
+                time.sleep(0.02)
+            time.sleep(0.5)
+            if os.path.exists(until):
+                os.remove(until)
         version = os.environ.get("FAKE_VERSION", "v1")
         weidu = ["[weidu] WeiDU version 25100", "    "]        # one WeiDU per batch
         for tp2, _folder, _lang, number, line in batch:
