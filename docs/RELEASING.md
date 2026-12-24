@@ -40,7 +40,8 @@ main-line merge where `__version__` first became X.Y.Z, so the pull request's
 review fixes are in and nothing merged later is. Then, in order:
 
 1. re-runs the entire CI gate (Linux and Windows), including the real-WeiDU
-   job; macOS runs in `macos.yml` and is informational, not part of the gate;
+   job; macOS runs in `macos.yml`, on Intel and on arm64 when GitHub has a runner,
+   and is informational, not part of the gate;
 2. builds that commit: sdist, wheel and `.pyz`, after checking that its
    `__version__` matches the tag; records `SHA256SUMS`; writes a CycloneDX SBOM;
    and builds the wizard without Python (ADR-0040): a PyInstaller folder on

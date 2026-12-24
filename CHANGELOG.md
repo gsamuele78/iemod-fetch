@@ -17,6 +17,11 @@ Python API, which is internal.
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
 
+### Changed
+- **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
+  against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
+  too. The macOS bundle is still built and started on arm64.
+
 ### Fixed
 - **Closing the wizard while it works in the background no longer hangs.** With
   the mod list loading, a check or a plan running, the window went but the

@@ -4,9 +4,11 @@ Which of macos.yml's jobs still have to run on a commit of main (ADR-0067).
 
     macos_ran.py OWNER/REPO SHA        needs gh, and GH_TOKEN with actions: read
 
-Prints `tests=true` and `gui=true` for a job no runner ever took to its end on
-that commit, `=false` for one that did, whatever it found: a red test is an
-answer, and asking again would not change it.
+Prints `intel=` (the suite and the wizard's tests on Intel, one job), `tests=` and
+`gui=` (each on arm64), "true" where no runner ever took that job to its end on
+that commit. One that did is an answer whatever it found: a red test asked again
+would not change. A job stopped before its end is not one, until three were.
+Each is counted by itself: Intel's answer says nothing of arm64's.
 
 Read from the jobs, not from the run: GitHub calls a run "failure" also when it
 gave none of its jobs a runner (31 of 400 runs, measured), and a run may have
@@ -18,19 +20,25 @@ import json
 import subprocess
 import sys
 import time
+from collections import Counter
 
-JOBS = {"tests": "tests on macos-latest (informational)",
+JOBS = {"intel": "suite and GUI on macos-26-intel (informational)",
+        "tests": "tests on macos-latest (informational)",
         "gui": "GUI (PySide6, offscreen) on macos-latest (informational)"}
-# "cancelled" on a runner is a job over its timeout-minutes, or stopped by hand:
-# on main nothing else cancels one. Run again it would only hang again
-ANSWERS = ("success", "failure", "timed_out", "cancelled")
+# "cancelled" is no answer, on a runner either: a test that hangs ends its own run
+# as a failure (macos.yml's faulthandler), so a job over its timeout-minutes is a
+# runner that stopped, as three of the first fourteen on Intel did (ADR-0067)
+ANSWERS = ("success", "failure", "timed_out")
+STOPPED = 3                     # runners that stopped on one job: it is let go
 PAGES = 20                      # of 100: far more than one commit can have
 
 
 def missing(jobs: list[dict]) -> dict[str, bool]:
     """{output: whether that job is still to be run}."""
-    ran = {job["name"] for job in jobs
-           if job.get("runner_id") and job.get("conclusion") in ANSWERS}
+    had = [job for job in jobs if job.get("runner_id")]
+    ran = {job["name"] for job in had if job.get("conclusion") in ANSWERS}
+    stopped = Counter(job["name"] for job in had if job.get("conclusion") == "cancelled")
+    ran |= {name for name, times in stopped.items() if times >= STOPPED}
     return {key: name not in ran for key, name in JOBS.items()}
 
 
@@ -70,7 +78,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     for key, still in missing(jobs_of(*argv)).items():
-        print(f"{key}={'true' if still else 'false'}")
+        print(f"{key}={str(still).lower()}")
     return 0
 
 

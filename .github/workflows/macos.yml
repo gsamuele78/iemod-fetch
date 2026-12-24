@@ -7,6 +7,13 @@
 # release. It still runs on every pull request and on main, so a macOS
 # regression is still seen - it just does not stop anything.
 #
+# On Intel, macos-26-intel: the runner GitHub gives here, 8 times of 11 when it
+# was measured, where arm64's macos-latest had 2. One job for both the suite and
+# the wizard's tests: of two at once one runner stopped, three times of three. arm64 is what players have and
+# what is shipped, so main asks for it too, for when there is one (ADR-0067). The
+# bundle is built and started on arm64 by release-macos.yml. GitHub drops Intel in
+# autumn 2027: to look at again by the middle of that year.
+#
 # A job that gets no runner is cancelled by GitHub after 15 to 30 minutes and
 # never tried again. So main's newest commit is looked at on a schedule, and what
 # has not run there yet is run. Twelve times a day are asked for; GitHub started
@@ -45,6 +52,7 @@ jobs:
       contents: read
       actions: read            # this workflow's earlier runs, and their jobs
     outputs:
+      intel: ${{ steps.look.outputs.intel }}
       tests: ${{ steps.look.outputs.tests }}
       gui: ${{ steps.look.outputs.gui }}
     steps:
@@ -59,12 +67,15 @@ jobs:
           set -o pipefail
           python3 tools/macos_ran.py "$REPO" "$SHA" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
-  test:
-    name: tests on macos-latest (informational)
-    needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.tests == 'true') }}
-    runs-on: macos-latest
-    timeout-minutes: 30
+  intel:
+    name: suite and GUI on macos-26-intel (informational)
+    # `left` is skipped but on the schedule, which must not skip this; on the
+    # schedule it must have answered: without an answer nothing is run
+    needs: [left]
+    if: ${{ !cancelled() && (github.event_name != 'schedule'
+      || needs.left.result == 'success' && needs.left.outputs.intel == 'true') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -79,16 +90,57 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[test]"
       - name: Test suite
-        run: python -m pytest -q
+        # A test held for five minutes ends the run and prints every thread's stack
+        # (two minutes for the wizard's). So a job that still runs into its timeout,
+        # with no log, is a runner that stopped: three of the first fourteen did.
+        run: >-
+          python -m pytest -q --durations=10
+          -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
+      # The wizard's tests (GUI-AUDIT M3: offscreen on Windows, Linux and macOS),
+      # whatever the suite found: they are another answer.
+      - if: ${{ !cancelled() }}
+        run: pip install -e ".[guitest]"
+      - name: The wizard's tests, and the api it calls
+        if: ${{ !cancelled() }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+          IEMOD_REQUIRE_GUI: "1"
+        run: >-
+          python -m pytest -q -rs --durations=10
+          -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
+          tests/gui tests/test_project.py
+
+  # The same two on arm64, what players have: on main only, and two jobs, for what
+  # little chance of a runner each has.
+  test:
+    name: tests on macos-latest (informational)
+    needs: [left]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (github.event_name != 'schedule'
+      || needs.left.result == 'success' && needs.left.outputs.tests == 'true') }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      - run: pip install -e ".[test]"
+      - name: Test suite
+        run: >-
+          python -m pytest -q --durations=10
+          -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
   gui:
-    # The wizard's tests on macOS (GUI-AUDIT M3: offscreen on Windows, Linux
-    # and macOS), informational like the rest of this file.
     name: GUI (PySide6, offscreen) on macos-latest (informational)
-    needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.gui == 'true') }}
+    needs: [left]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (github.event_name != 'schedule'
+      || needs.left.result == 'success' && needs.left.outputs.gui == 'true') }}
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       QT_QPA_PLATFORM: offscreen
       IEMOD_REQUIRE_GUI: "1"
@@ -100,10 +152,10 @@ jobs:
           python-version-file: .python-version
           cache: pip
           cache-dependency-path: pyproject.toml
-      # the runtime's libraries as shipped, by hash, before the extras: an
-      # extra's loose range would otherwise pull a newer one than the pin
-      # (test_build_zipapp builds from the pinned versions)
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[guitest]"
       - name: The wizard's tests, and the api it calls
-        run: python -m pytest -q -rs tests/gui tests/test_project.py
+        run: >-
+          python -m pytest -q -rs --durations=10
+          -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
+          tests/gui tests/test_project.py

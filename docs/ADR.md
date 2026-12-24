@@ -5782,7 +5782,7 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 
 ### Weighed
 
-- **A second source, `macos-15-intel`.** Not now. What is shipped is arm64, and
+- **A second source, `macos-15-intel`.** Not now (see the amendment). What is shipped is arm64, and
   whether Intel runners are easier to get is not measured. To weigh again if
   main's newest commit is still often untested a day later: count it with the
   same query, after a month.
@@ -5804,6 +5804,80 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
 - Merges close together each hold up to two macOS jobs, where the last alone did.
 - The schedule stops by itself after 60 days without activity in the repository
   (GitHub's rule), and starts late when GitHub is busy.
+
+**Amendment (2026-12-24) - the tests run on Intel; arm64 is asked for on main.**
+The owner's choice, from a measurement.
+
+*Context.* On main's pushes from 22 December 4 jobs of 66 had a runner; the
+schedule's first four runs chose rightly what was left, and 1 job of 8 had one. It
+is `macos-latest` that is short: macOS 26 on arm64. A pull request made for it (#166,
+closed) asked for GitHub's four standard labels eleven times, from 2026-12-23 16:19 to
+2026-12-24 15:26 UTC, with both jobs' steps:
+
+| Label | Had a runner | Wait | The suite; the wizard's tests |
+|---|---|---|---|
+| `macos-26-intel` | 8 of 11 | 36 s at most in six, 20 and 23 minutes in two | 6 of 8 green; 8 of 8 |
+| `macos-latest` (arm64) | 2 of 11 | 10 and 32 minutes | 2 of 2; 2 of 2 |
+| `macos-15` (arm64) | 1 of 11 | 6 minutes | 1 of 1; 1 of 1 |
+| `macos-15-intel` | 0 of 11 | | |
+
+Both reds were one test that cancelled after a fixed half second, mended before this
+(#173). The first two rounds ran at once, over the plan's five macOS jobs at a time.
+**One day, just before Christmas**: GitHub's capacity may be another in January.
+`macos-13` and `macos-14` no longer exist.
+
+*Decision.*
+- The suite and the wizard's tests run on `macos-26-intel`, one after the other in one
+  job: pull requests, main, the schedule. Still informational.
+- On main and the schedule they are asked for on `macos-latest` too, as two jobs, for
+  when there is a runner. Not on pull requests, whose jobs would mostly wait for nothing.
+- `tools/macos_ran.py` counts each job by itself: Intel's answer does not stand for
+  arm64's, and the schedule asks only for what is left.
+- `release-macos.yml` stays on `macos-latest`: what is shipped is arm64, and it is
+  built and started there.
+
+*Not chosen.* Larger runners: for organizations on the Team or Enterprise Cloud plan
+only, and paid for public repositories too. A self-hosted Mac: GitHub recommends them
+for private repositories only, since a fork's pull request can run its code there, and
+"on main only" in our workflow does not hold, because the fork may change it.
+
+*Consequences.*
+- It costs nothing: standard runners are free for public repositories. Five macOS jobs
+  run at a time, and a commit of main now asks for three.
+- **When arm64 has no runner, what players have is not tested**: the suite and the
+  wizard's tests on Apple silicon, the libraries compiled for it, its timing. It was
+  hardly ever tested before either. Its bundle is still built and started at each
+  release.
+- Intel is slower: 365 to 533 seconds for both, against 218 to 237.
+- **A bridge, with an end.** GitHub said it drops Intel on macOS when it retires the
+  macOS 15 image, "in Fall 2027"
+  (<https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/>).
+  That image is deprecated from 2 August 2027 and gone on 29 November 2027
+  (<https://github.com/actions/runner-images/issues/15456>). That `macos-26-intel` ends
+  with it is **inferred from the two, not announced**: neither names it. **To be looked
+  at again by the middle of 2027.**
+- **An Intel runner may stop for good.** Three of the first fourteen jobs that had one
+  did, on 2026-12-24 between 18:38 and 20:28 UTC: the wizard's tests, the suite, and a
+  `pip install` before any test. None closed its step when GitHub ended the job at its
+  timeout, nor left a log; none of the 321 jobs on arm64 ever did that.
+  **Hypothesis, not proven: two at once.** In this change's first three rounds, two
+  Intel jobs ran side by side and one of each two stopped; #166's eight ran alone, and
+  none did. The hours differ too. So Intel has one job, the suite and then the wizard's
+  tests. Jobs of two pull requests, or of one and main, may still run side by side.
+- A test held too long (two minutes in the wizard's tests, five in the suite) ends its
+  run as a failure, with every thread's stack. A job that is stopped all the same is the
+  runner's, and `tools/macos_ran.py` no longer takes it for an answer: the schedule asks
+  again, until three runners have stopped on that job of that commit. One that got no
+  runner costs nothing and is not counted.
+- When the schedule's look at what is left fails, no macOS job is asked for: the next
+  look, two hours later, asks again.
+
+*To be checked a week after the merge:* at least 80% of main's commits have run on
+Intel within 24 hours. Measured so: for each push to main, the first Intel job that had
+a runner and an answer (success or failure), in any run of `macos.yml` for that commit
+but a pull request's; its `completed_at` against the `created_at` of the push's own run.
+The schedule takes only the newest commit, so one that another follows at once has its
+own push's try alone. If it is less, this is weighed again.
 
 ---
 
