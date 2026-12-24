@@ -476,8 +476,10 @@ during it, and how many events the window handled during it. When the loop
 is held past 40 ms, `faulthandler.dump_traceback_later` - a C watchdog that
 needs no GIL, re-armed at every tick - writes every thread's stack at that
 moment beside the trace, and the summary shows it. The `GUI
-latency` workflow runs the test 30 times on ubuntu-latest and windows-latest
-and publishes that summary.
+latency` workflow runs the test 30 times on ubuntu-latest, windows-latest and
+macos-26-intel and publishes that summary. Beside it runs `tools/stall_witness.py`, a
+process that only sleeps 10 ms at a time and writes when it woke late: a gap during
+which it was held too was the machine's.
 
 First measurement (#96, 30 runs each, 2026-10-31): ubuntu-latest median
 11.1 ms, worst 13.8 ms; windows-latest median 15.5 ms, worst 63.9 ms, none

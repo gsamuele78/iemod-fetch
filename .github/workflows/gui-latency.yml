@@ -9,7 +9,7 @@ name: GUI latency
 on:
   pull_request:
     paths: ["tools/gui_latency_summary.py", ".github/workflows/gui-latency.yml",
-            "tests/gui/test_m3_end_to_end.py"]
+            "tools/stall_witness.py", "tests/gui/test_m3_end_to_end.py"]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     env:
       QT_QPA_PLATFORM: offscreen
       IEMOD_REQUIRE_GUI: "1"
@@ -47,15 +47,20 @@ jobs:
           # relative: the test resolves it against where pytest ran (Git
           # Bash's $PWD, /d/a/..., is no path Windows' Python can open)
           mkdir -p traces
+          # beside them, a process that only sleeps: held too, it was the machine
+          python tools/stall_witness.py traces/witness.txt &
+          witness=$!
           for i in $(seq -w 1 "$RUNS"); do
             IEMOD_LATENCY_TRACE="traces/trace-$i.json" \
               python -m pytest -q -p no:cacheprovider tests/gui/test_m3_end_to_end.py \
               > "traces/pytest-$i.txt" 2>&1 || echo "run $i: the test failed"
           done
+          kill "$witness" || echo "the witness was gone"
       - name: What held the long gaps
         shell: bash
         run: |
-          python tools/gui_latency_summary.py traces/trace-*.json --over 50 | tee summary.txt
+          python tools/gui_latency_summary.py traces/trace-*.json --over 50 \
+            --witness traces/witness.txt | tee summary.txt
           { echo '```'; tail -n 200 summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

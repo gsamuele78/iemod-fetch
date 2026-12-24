@@ -14,9 +14,11 @@ runner not scheduling the process). Where the run held the loop past 40 ms,
 faulthandler's watchdog (a C thread, no GIL needed) wrote every thread's
 stack at that moment to <trace>.stacks.txt, shown after the run: what the
 download, the test's own HTTP server (in the same process) and the window
-were each running while the window waited.
+were each running while the window waited. With --witness, what
+tools/stall_witness.py wrote meanwhile: how much of the gap a process that does
+nothing was held as well - the machine's share.
 
-    python tools/gui_latency_summary.py trace-*.json --over 50
+    python tools/gui_latency_summary.py trace-*.json --over 50 --witness FILE
 """
 from __future__ import annotations
 
@@ -26,7 +28,19 @@ import statistics
 import sys
 
 
-def explain(path: str, over_s: float) -> tuple[float, list[str]]:
+def held_too(path: str) -> list[tuple[float, float]]:
+    """(start, end) of each time the witness woke late. Its last line may be cut."""
+    spans = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.endswith("\n"):
+                end, late = map(float, line.split())
+                spans.append((end - late, end))
+    return spans
+
+
+def explain(path: str, over_s: float,
+            witness: list[tuple[float, float]] | None = None) -> tuple[float, list[str]]:
     with open(path, encoding="utf-8") as fh:
         trace = json.load(fh)
     gaps = trace["gaps"]
@@ -48,6 +62,9 @@ def explain(path: str, over_s: float) -> tuple[float, list[str]]:
                              f"{max(0.0, min(e, end) - max(b, start)) / gap:.0%} of the gap")
         else:
             lines.append("    no garbage collection overlapped it")
+        if witness is not None:
+            share = sum(max(0.0, min(e, end) - max(b, start)) for b, e in witness) / gap
+            lines.append(f"    the witness was held for {share:.0%} of the gap")
         for when, what in (("sent before", before), ("sent during", inside)):
             for t, kind, folder in what:
                 lines.append(f"    {when}: {kind} {folder} at {(t - start) * 1000:+.0f} ms")
@@ -62,10 +79,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=float, default=100.0, help="the test's limit (ms)")
     parser.add_argument("--stack-lines", type=int, default=60,
                         help="lines of each run's stack dump to show")
+    parser.add_argument("--witness", help="what tools/stall_witness.py wrote")
     args = parser.parse_args(argv)
+    witness = held_too(args.witness) if args.witness else None
     worst = []
     for path in args.traces:
-        top, lines = explain(path, args.over / 1000)
+        top, lines = explain(path, args.over / 1000, witness)
         worst.append(top)
         print(f"{path}: longest gap {top * 1000:.1f} ms")
         print("\n".join(lines))
