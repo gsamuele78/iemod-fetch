@@ -458,13 +458,27 @@ def test_cancel_ends_a_wait_for_a_rate_limit(fake_opener):
         raise urllib.error.HTTPError(req.full_url, 403, "x", {"Retry-After": "60"},
                                      io.BytesIO())
     fake_opener(default=limited)
+    begun, waits = threading.Event(), []
+
+    class Cancel(threading.Event):
+        """Tells when the wait begins, so the cancel cannot come before it."""
+
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            begun.set()
+            return super().wait(timeout)
+
     client = HttpClient()                  # the real time.sleep
-    client.cancel = threading.Event()
-    threading.Timer(0.2, client.cancel.set).start()
+    client.cancel = Cancel()
+    # should the wait never tell, the cancel still comes: a failure, not a hang
+    threading.Thread(target=lambda: (begun.wait(20), client.cancel.set()),
+                     daemon=True).start()
     started = time.monotonic()
     with pytest.raises(Cancelled):
         client.get_json("https://api.github.com/x")
-    assert time.monotonic() - started < 5 and calls["n"] == 1
+    # well under the 60 s asked for, and wide enough for a slow machine
+    assert time.monotonic() - started < 30
+    assert waits == [60] and calls["n"] == 1
 
 
 def test_the_runner_hands_its_cancel_to_the_client(tmp_path):
