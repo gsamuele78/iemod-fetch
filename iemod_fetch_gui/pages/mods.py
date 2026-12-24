@@ -259,8 +259,11 @@ def _in_thread(call: Callable[[], Any], done: Callable, failed: Callable,
     thread.started.connect(worker.run)
     worker.done.connect(relay.on_done)
     worker.failed.connect(relay.on_failed)
+    # Direct: a QThread object lives in the thread that made it, so a queued quit
+    # waits for that thread's events - and wait_for_loaders holds that thread,
+    # waiting for this one. quit() may be called from any thread.
     for signal in (worker.done, worker.failed):
-        signal.connect(thread.quit)
+        signal.connect(thread.quit, Qt.ConnectionType.DirectConnection)
     thread.finished.connect(relay.on_finished)
     def ended(held: _Worker = worker, kept: _Relay | None = None if owner else relay) -> None:
         _RUNNING.discard(thread)                   # held to the end; an owned
