@@ -140,7 +140,7 @@ def test_only_the_schedule_asks_what_is_left(workflow, name, output):
     # !cancelled(): without a status function a skipped `left` would skip it too
     assert re.sub(r"\s+", " ", mac["if"]) == (
         "${{ !cancelled() && (github.event_name != 'schedule' || "
-        f"needs.left.outputs.{output} != '[]') }}}}")
+        f"needs.left.result == 'success' && needs.left.outputs.{output} != '[]') }}}}")
     assert output in left["outputs"]
 
 
@@ -148,3 +148,12 @@ def test_reading_the_runs_is_the_one_permission_added(workflow):
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["jobs"]["left"]["permissions"] == {"contents": "read", "actions": "read"}
     assert not any("permissions" in workflow["jobs"][name] for name in ("test", "gui"))
+
+
+def test_a_test_of_the_wizard_that_hangs_says_where_before_the_job_is_stopped(workflow):
+    """The job stopped at its timeout on 2026-12-24 left no log."""
+    gui = workflow["jobs"]["gui"]
+    (run,) = [step["run"] for step in gui["steps"] if "pytest" in step.get("run", "")]
+    held = int(re.search(r"-o faulthandler_timeout=(\d+)", run)[1])
+    assert "-o faulthandler_exit_on_timeout=true" in run
+    assert held * 2 < gui["timeout-minutes"] * 60

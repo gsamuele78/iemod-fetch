@@ -67,8 +67,11 @@ jobs:
 
   test:
     name: tests on ${{ matrix.label }} (informational)
-    needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.tests != '[]') }}
+    # `left` is skipped but on the schedule, which must not skip this; on the
+    # schedule it must have answered: without an answer nothing is run
+    needs: [left]
+    if: ${{ !cancelled() && (github.event_name != 'schedule'
+      || needs.left.result == 'success' && needs.left.outputs.tests != '[]') }}
     runs-on: ${{ matrix.label }}
     strategy:
       fail-fast: false
@@ -97,8 +100,11 @@ jobs:
     # The wizard's tests on macOS (GUI-AUDIT M3: offscreen on Windows, Linux
     # and macOS), informational like the rest of this file.
     name: GUI (PySide6, offscreen) on ${{ matrix.label }} (informational)
-    needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.gui != '[]') }}
+    # `left` is skipped but on the schedule, which must not skip this; on the
+    # schedule it must have answered: without an answer nothing is run
+    needs: [left]
+    if: ${{ !cancelled() && (github.event_name != 'schedule'
+      || needs.left.result == 'success' && needs.left.outputs.gui != '[]') }}
     runs-on: ${{ matrix.label }}
     strategy:
       fail-fast: false
@@ -106,7 +112,7 @@ jobs:
         label: ${{ fromJSON(github.event_name == 'schedule' && needs.left.outputs.gui
           || github.event_name == 'pull_request' && '["macos-26-intel"]'
           || '["macos-26-intel", "macos-latest"]') }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       QT_QPA_PLATFORM: offscreen
       IEMOD_REQUIRE_GUI: "1"
@@ -124,4 +130,10 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[guitest]"
       - name: The wizard's tests, and the api it calls
-        run: python -m pytest -q -rs tests/gui tests/test_project.py
+        # A test held for two minutes ends the run and prints every thread's stack.
+        # A job stopped by its timeout may leave no log at all: this one did, on
+        # Intel, on 2026-12-24.
+        run: >-
+          python -m pytest -q -rs --durations=10
+          -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
+          tests/gui tests/test_project.py

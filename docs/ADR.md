@@ -5849,16 +5849,26 @@ for private repositories only, since a fork's pull request can run its code ther
   hardly ever tested before either. Its bundle is still built and started at each
   release.
 - Intel is slower: 365 to 533 seconds for both, against 218 to 237.
-- **A bridge, with an end.** GitHub drops Intel on macOS when it retires the macOS 15
-  image, "in Fall 2027"
-  (<https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/>);
-  no date of its own was found for `macos-26-intel`. **To be looked at again by the
-  middle of 2027.**
+- **A bridge, with an end.** GitHub said it drops Intel on macOS when it retires the
+  macOS 15 image, "in Fall 2027"
+  (<https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/>).
+  That image is deprecated from 2 August 2027 and gone on 29 November 2027
+  (<https://github.com/actions/runner-images/issues/15456>). That `macos-26-intel` ends
+  with it is **inferred from the two, not announced**: neither names it. **To be looked
+  at again by the middle of 2027.**
+- The wizard's tests held their first Intel job for this change until its 30 minutes ran
+  out, and it left no log. A test held for two minutes now ends the run with every
+  thread's stack, and the job has 20 minutes.
+- When the schedule's look at what is left fails, no macOS job is asked for: the next
+  look, two hours later, asks again.
 
 *To be checked a week after the merge:* at least 80% of main's commits have both jobs
-run on Intel within 24 hours. The schedule takes only the newest commit, so one that
-another follows at once has its own push's try alone. If it is less, this is weighed
-again.
+run on Intel within 24 hours. Measured so: for each push to main, the first job of each
+kind on Intel that had a runner and an answer (success or failure), in any run of
+`macos.yml` for that commit but a pull request's; its `completed_at` against the
+`created_at` of the push's own run. Both within 24 hours, or the commit does not count.
+The schedule takes only the newest commit, so one that another follows at once has its
+own push's try alone. If it is less, this is weighed again.
 
 ---
 
