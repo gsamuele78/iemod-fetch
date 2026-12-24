@@ -18,6 +18,8 @@ Python API, which is internal.
   each install's output and record in `install-plan/` (bounded).
 
 ### Fixed
+- **Two tests of Cancel no longer race a clock**: they cancel once the install
+  has begun, not after half a second or one, which a slow machine outlasts.
 - **The release's SBOM is in SHA256SUMS and attested** like the other files;
   up to and including 4.3.0, `iemod-fetch.sbom.json` was published with
   neither. The notes say what is measured of the Flatpak's portal: an install
