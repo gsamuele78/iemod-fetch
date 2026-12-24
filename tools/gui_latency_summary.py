@@ -127,6 +127,16 @@ def main(argv: list[str] | None = None) -> int:
     over = sum(1 for w in worst if w * 1000 >= args.limit)
     print(f"\n{len(worst)} runs; longest gap median {statistics.median(worst) * 1000:.1f} ms, "
           f"max {max(worst) * 1000:.1f} ms; {over} over {args.limit:.0f} ms")
+    for name, what in (("gaps", "downloading"), ("idle", "with nothing to do")):
+        gaps = []
+        for path in args.traces:
+            with open(path, encoding="utf-8") as fh:
+                gaps += [gap for _end, gap in json.load(fh).get(name, [])]
+        if gaps:
+            print(f"the loop {what}, {sum(gaps):.0f} s in all: "
+                  f"{sum(1 for g in gaps if g * 1000 >= args.over)} gaps over {args.over:.0f} ms, "
+                  f"{sum(1 for g in gaps if g * 1000 >= args.limit)} over {args.limit:.0f} ms, "
+                  f"median {statistics.median(gaps) * 1000:.1f} ms, max {max(gaps) * 1000:.0f} ms")
     if witness is not None:
         late = [e - b for b, e in witness]
         print(f"the witness, the tests' start and end included: late {len(late)} times, "

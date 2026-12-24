@@ -426,8 +426,14 @@ def test_the_wizard_goes_from_the_game_folders_to_every_mod_downloaded(
     assert first_run and second_run          # the loop was measured in both runs
     worst = max(gaps)
     if trace:
+        idle = Latency()                    # the same loop, with nothing to do
+        idle.start()
+        qtbot.wait(3000)
+        idle.stop()
         with open(trace, "w", encoding="utf-8") as fh:
             json.dump({"gaps": [[end, gap] for end, gap in zip(latency.ends, gaps,
+                                                               strict=True)],
+                       "idle": [[end, gap] for end, gap in zip(idle.ends, idle.gaps,
                                                                strict=True)],
                        "collections": collections, "events": sent, "handled": handled}, fh)
     print(f"\nM3: {len(first_run)} + {len(second_run)} event-loop ticks during the "
