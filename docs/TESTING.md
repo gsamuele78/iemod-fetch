@@ -652,7 +652,7 @@ to do is green even where the commit's tests were red: read the run whose macOS
 jobs did run. On a schedule what has not run
 on main's newest commit is run again (every two hours is asked for; expect a few
 times a day); `tools/macos_ran.py OWNER/REPO SHA` (with
-`gh`) says what that is, for each of the two, for any commit of main. `tests/test_macos_workflow.py`
+`gh`) says what that is for any commit of main. `tests/test_macos_workflow.py`
 holds the workflow to it.
 
 ## What is deliberately not done
