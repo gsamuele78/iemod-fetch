@@ -5864,7 +5864,8 @@ for private repositories only, since a fork's pull request can run its code ther
 - So a test held too long (two minutes in the wizard's tests, five in the suite) ends
   its run as a failure, with every thread's stack, and the jobs have 20 minutes. One
   that is stopped all the same is the runner's, and `tools/macos_ran.py` no longer
-  takes it for an answer: the schedule asks again.
+  takes it for an answer: the schedule asks again, until three runners have stopped on
+  that job of that commit. One that got no runner costs nothing and is not counted.
 - When the schedule's look at what is left fails, no macOS job is asked for: the next
   look, two hours later, asks again.
 

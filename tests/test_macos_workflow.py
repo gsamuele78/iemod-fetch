@@ -55,6 +55,15 @@ def test_each_architecture_is_counted_by_itself(jobs, tests, gui):
     assert macos_ran.missing(jobs) == {"tests": tests, "gui": gui}
 
 
+def test_a_runner_that_always_stops_is_let_go_after_three():
+    stopped = job(TESTS, "cancelled")
+    assert INTEL in macos_ran.missing([stopped] * 2)["tests"]
+    left = macos_ran.missing([stopped] * 3)
+    assert left == {"tests": [ARM], "gui": [INTEL, ARM]}        # that job, that label only
+    # one that never had a runner cost nothing, and is asked for as before
+    assert INTEL in macos_ran.missing([job(TESTS, "cancelled", 0)] * 9)["tests"]
+
+
 def test_it_asks_for_every_run_of_the_commit_but_a_pull_requests(monkeypatch, capsys):
     asked = []
 

@@ -8,7 +8,8 @@ runner (ADR-0067).
 Prints `tests=` and `gui=`, each with the runner labels on which no runner ever
 took that job to its end on that commit, as JSON: `tests=["macos-latest"]`, or
 `[]`. One that did is an answer whatever it found: a red test asked again would
-not change. A job stopped before its end is not one. The two labels are counted apart: Intel's answer says nothing of
+not change. A job stopped before its end is not one, until
+three were. The two labels are counted apart: Intel's answer says nothing of
 arm64's.
 
 Read from the jobs, not from the run: GitHub calls a run "failure" also when it
@@ -21,6 +22,7 @@ import json
 import subprocess
 import sys
 import time
+from collections import Counter
 
 # The runner that is had, Intel, and the one that is what players have, arm64:
 # macos.yml's matrix, in its order
@@ -31,13 +33,16 @@ JOBS = {"tests": "tests on {label} (informational)",
 # as a failure (macos.yml's faulthandler), so a job over its timeout-minutes is a
 # runner that stopped, as two of the first twelve on Intel did (ADR-0067)
 ANSWERS = ("success", "failure", "timed_out")
+STOPPED = 3                     # runners that stopped on one job: it is let go
 PAGES = 20                      # of 100: far more than one commit can have
 
 
 def missing(jobs: list[dict]) -> dict[str, list[str]]:
     """{output: the labels that job is still to be run on}."""
-    ran = {job["name"] for job in jobs
-           if job.get("runner_id") and job.get("conclusion") in ANSWERS}
+    had = [job for job in jobs if job.get("runner_id")]
+    ran = {job["name"] for job in had if job.get("conclusion") in ANSWERS}
+    stopped = Counter(job["name"] for job in had if job.get("conclusion") == "cancelled")
+    ran |= {name for name, times in stopped.items() if times >= STOPPED}
     return {key: [label for label in LABELS if name.format(label=label) not in ran]
             for key, name in JOBS.items()}
 
