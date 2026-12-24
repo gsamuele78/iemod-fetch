@@ -17,6 +17,11 @@ Python API, which is internal.
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
 
+### Changed
+- **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
+  against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
+  too. The macOS bundle is still built and started on arm64.
+
 ### Fixed
 - **Two tests of Cancel no longer race a clock**: they cancel once the install
   has begun, not after half a second or one, which a slow machine outlasts.

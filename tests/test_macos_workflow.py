@@ -13,7 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import macos_ran  # noqa: E402
 
-TESTS, GUI = macos_ran.JOBS["tests"], macos_ran.JOBS["gui"]
+INTEL, ARM = macos_ran.LABELS
+TESTS, GUI = (macos_ran.JOBS[key].format(label=INTEL) for key in ("tests", "gui"))
+ARM_TESTS, ARM_GUI = (macos_ran.JOBS[key].format(label=ARM) for key in ("tests", "gui"))
 
 
 @pytest.fixture(scope="module")
@@ -37,6 +39,18 @@ def job(name, conclusion="success", runner=7):
     ([job(TESTS, "cancelled"), job(GUI, None)], False, True),
     ([job(TESTS, "cancelled", 0), job(TESTS), job(GUI, "skipped", 0)], False, True)])
 def test_a_job_is_run_until_a_runner_took_it_to_its_end(jobs, tests, gui):
+    left = macos_ran.missing(jobs)
+    assert (INTEL in left["tests"], INTEL in left["gui"]) == (tests, gui)
+    assert ARM in left["tests"] and ARM in left["gui"]          # Intel's answer is not arm64's
+
+
+@pytest.mark.parametrize(("jobs", "tests", "gui"), [
+    ([], [INTEL, ARM], [INTEL, ARM]),
+    ([job(TESTS), job(GUI), job(ARM_TESTS, "cancelled", 0), job(ARM_GUI, "cancelled", 0)],
+     [ARM], [ARM]),
+    ([job(TESTS, "cancelled", 0), job(ARM_TESTS), job(GUI), job(ARM_GUI, "failure")], [INTEL], []),
+    ([job(TESTS), job(GUI), job(ARM_TESTS), job(ARM_GUI)], [], [])])
+def test_each_architecture_is_counted_by_itself(jobs, tests, gui):
     assert macos_ran.missing(jobs) == {"tests": tests, "gui": gui}
 
 
@@ -54,7 +68,9 @@ def test_it_asks_for_every_run_of_the_commit_but_a_pull_requests(monkeypatch, ca
         return subprocess.CompletedProcess(command, 0, json.dumps(said), "")
     monkeypatch.setattr(macos_ran.subprocess, "run", gh)
     assert macos_ran.main(["o/r", "abc"]) == 0
-    assert capsys.readouterr().out == "tests=false\ngui=true\n"
+    tests, gui = capsys.readouterr().out.splitlines()
+    assert json.loads(tests.removeprefix("tests=")) == [ARM]
+    assert json.loads(gui.removeprefix("gui=")) == [INTEL, ARM]
     assert "head_sha=abc&branch=main" in asked[0] and len(asked) == 3
 
 
@@ -67,7 +83,7 @@ def test_every_page_is_read_and_too_many_is_said(monkeypatch):
             return {"workflow_runs": pages.get(page, [])}
         return {"jobs": [job("another")] * 100 if page == 1 else [job(TESTS)]}
     monkeypatch.setattr(macos_ran, "api", api)
-    assert macos_ran.missing(macos_ran.jobs_of("o/r", "abc")) == {"tests": False, "gui": True}
+    assert macos_ran.missing(macos_ran.jobs_of("o/r", "abc")) == {"tests": [ARM], "gui": [INTEL, ARM]}
     monkeypatch.setattr(macos_ran, "api", lambda _path: {"jobs": [job(TESTS)] * 100})
     with pytest.raises(SystemExit, match="more than 20 pages"):
         macos_ran.listed("runs?x=y", "jobs")
@@ -82,7 +98,25 @@ def test_no_answer_from_github_is_not_taken_for_nothing_left(monkeypatch):
 
 
 def test_the_jobs_are_called_as_the_tool_looks_for_them(workflow):
-    assert {workflow["jobs"]["test"]["name"], workflow["jobs"]["gui"]["name"]} == {TESTS, GUI}
+    for name, key in (("test", "tests"), ("gui", "gui")):
+        mac = workflow["jobs"][name]
+        assert mac["name"].replace("${{ matrix.label }}", "{label}") == macos_ran.JOBS[key]
+        assert mac["runs-on"] == "${{ matrix.label }}"
+
+
+@pytest.mark.parametrize(("name", "output"), [("test", "tests"), ("gui", "gui")])
+def test_intel_for_all_and_arm64_on_main_only(workflow, name, output):
+    strategy = workflow["jobs"][name]["strategy"]
+    assert strategy["fail-fast"] is False       # no runner on one does not stop the other
+    said = re.fullmatch(
+        r"\$\{\{ fromJSON\(github.event_name == 'schedule' && needs.left.outputs.(\w+) "
+        r"\|\| github.event_name == 'pull_request' && '(.+?)' \|\| '(.+?)'\) \}\}",
+        re.sub(r"\s+", " ", strategy["matrix"]["label"]))
+    assert said
+    left, pull_request, main = said.groups()
+    assert left == output
+    assert json.loads(pull_request) == [INTEL]
+    assert json.loads(main) == list(macos_ran.LABELS)
 
 
 def test_only_a_pull_requests_run_is_cancelled_by_the_next(workflow):
@@ -106,7 +140,7 @@ def test_only_the_schedule_asks_what_is_left(workflow, name, output):
     # !cancelled(): without a status function a skipped `left` would skip it too
     assert re.sub(r"\s+", " ", mac["if"]) == (
         "${{ !cancelled() && (github.event_name != 'schedule' || "
-        f"needs.left.outputs.{output} == 'true') }}}}")
+        f"needs.left.outputs.{output} != '[]') }}}}")
     assert output in left["outputs"]
 
 

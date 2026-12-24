@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
-Which of macos.yml's jobs still have to run on a commit of main (ADR-0067).
+Which of macos.yml's jobs still have to run on a commit of main, and on which
+runner (ADR-0067).
 
     macos_ran.py OWNER/REPO SHA        needs gh, and GH_TOKEN with actions: read
 
-Prints `tests=true` and `gui=true` for a job no runner ever took to its end on
-that commit, `=false` for one that did, whatever it found: a red test is an
-answer, and asking again would not change it.
+Prints `tests=` and `gui=`, each with the runner labels on which no runner ever
+took that job to its end on that commit, as JSON: `tests=["macos-latest"]`, or
+`[]`. One that did is an answer whatever it found: a red test asked again would
+not change. The two labels are counted apart: Intel's answer says nothing of
+arm64's.
 
 Read from the jobs, not from the run: GitHub calls a run "failure" also when it
 gave none of its jobs a runner (31 of 400 runs, measured), and a run may have
@@ -19,19 +22,23 @@ import subprocess
 import sys
 import time
 
-JOBS = {"tests": "tests on macos-latest (informational)",
-        "gui": "GUI (PySide6, offscreen) on macos-latest (informational)"}
+# The runner that is had, Intel, and the one that is what players have, arm64:
+# macos.yml's matrix, in its order
+LABELS = ("macos-26-intel", "macos-latest")
+JOBS = {"tests": "tests on {label} (informational)",
+        "gui": "GUI (PySide6, offscreen) on {label} (informational)"}
 # "cancelled" on a runner is a job over its timeout-minutes, or stopped by hand:
 # on main nothing else cancels one. Run again it would only hang again
 ANSWERS = ("success", "failure", "timed_out", "cancelled")
 PAGES = 20                      # of 100: far more than one commit can have
 
 
-def missing(jobs: list[dict]) -> dict[str, bool]:
-    """{output: whether that job is still to be run}."""
+def missing(jobs: list[dict]) -> dict[str, list[str]]:
+    """{output: the labels that job is still to be run on}."""
     ran = {job["name"] for job in jobs
            if job.get("runner_id") and job.get("conclusion") in ANSWERS}
-    return {key: name not in ran for key, name in JOBS.items()}
+    return {key: [label for label in LABELS if name.format(label=label) not in ran]
+            for key, name in JOBS.items()}
 
 
 def api(path: str, pause: float = 10) -> dict:
@@ -70,7 +77,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     for key, still in missing(jobs_of(*argv)).items():
-        print(f"{key}={'true' if still else 'false'}")
+        print(f"{key}={json.dumps(still)}")
     return 0
 
 

@@ -7,6 +7,12 @@
 # release. It still runs on every pull request and on main, so a macOS
 # regression is still seen - it just does not stop anything.
 #
+# On Intel, macos-26-intel: the runner GitHub gives here, 8 times of 11 when it
+# was measured, where arm64's macos-latest had 2. arm64 is what players have and
+# what is shipped, so main asks for it too, for when there is one (ADR-0067). The
+# bundle is built and started on arm64 by release-macos.yml. GitHub drops Intel in
+# autumn 2027: to look at again by the middle of that year.
+#
 # A job that gets no runner is cancelled by GitHub after 15 to 30 minutes and
 # never tried again. So main's newest commit is looked at on a schedule, and what
 # has not run there yet is run. Twelve times a day are asked for; GitHub started
@@ -60,10 +66,16 @@ jobs:
           python3 tools/macos_ran.py "$REPO" "$SHA" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   test:
-    name: tests on macos-latest (informational)
+    name: tests on ${{ matrix.label }} (informational)
     needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.tests == 'true') }}
-    runs-on: macos-latest
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.tests != '[]') }}
+    runs-on: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(github.event_name == 'schedule' && needs.left.outputs.tests
+          || github.event_name == 'pull_request' && '["macos-26-intel"]'
+          || '["macos-26-intel", "macos-latest"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,10 +96,16 @@ jobs:
   gui:
     # The wizard's tests on macOS (GUI-AUDIT M3: offscreen on Windows, Linux
     # and macOS), informational like the rest of this file.
-    name: GUI (PySide6, offscreen) on macos-latest (informational)
+    name: GUI (PySide6, offscreen) on ${{ matrix.label }} (informational)
     needs: [left]           # skipped but on the schedule, which must not skip this
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.gui == 'true') }}
-    runs-on: macos-latest
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.left.outputs.gui != '[]') }}
+    runs-on: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        label: ${{ fromJSON(github.event_name == 'schedule' && needs.left.outputs.gui
+          || github.event_name == 'pull_request' && '["macos-26-intel"]'
+          || '["macos-26-intel", "macos-latest"]') }}
     timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
