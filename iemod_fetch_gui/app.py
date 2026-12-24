@@ -1,7 +1,11 @@
 """The application: arguments, the QApplication and the main window."""
 import argparse
+import contextlib
 import os
+import signal
 import sys
+import time
+from typing import cast
 
 from iemod_fetch import api
 
@@ -54,13 +58,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
-    from .pages.mods import wait_for_loaders
     from .window import MainWindow
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    # instance() is typed as the core application, which has no session signals
+    app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
     window = MainWindow(os.path.abspath(args.project))
-    # A download still running is cancelled first, so the wait below is short.
-    app.aboutToQuit.connect(window.download.stop)
-    app.aboutToQuit.connect(wait_for_loaders)
+    ended = [True]
+    app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))
+    app.commitDataRequest.connect(lambda manager: _end_session(window, manager))
     window.show()
     if args.check:
         from PySide6.QtCore import QTimer
@@ -68,4 +72,71 @@ def main(argv: list[str] | None = None) -> int:
         code = int(app.exec())
         sys.stdout.write("ok\n" if code == 0 else f"exit {code}\n")
         return code
-    return int(app.exec())
+    with _signals_quit(app, window):
+        code = int(app.exec())
+    if not ended[0]:            # a thread that will not end: leave without Qt's abort
+        _say_left(window.project_dir)
+        os._exit(1)
+    return code
+
+
+def _end(window) -> bool:
+    """aboutToQuit: everything cancelled and waited for, the install first
+    (its mod_installer and WeiDU stopped, as by Cancel)."""
+    from .pages.mods import wait_for_loaders
+    from .window import STOP_LIMIT_S
+    until = time.monotonic() + STOP_LIMIT_S     # one limit, for all of it
+    window.download.stop()                  # cancelled first: the wait is short
+    installed = window.install.shutdown(STOP_LIMIT_S)
+    return wait_for_loaders(int(max(0.0, until - time.monotonic()) * 1000)) and installed
+
+
+def _say_left(project_dir: str) -> None:
+    """A thread that would not end is left: said where a report will find it."""
+    line = "iemod-fetch-gui: something is still running; ending all the same\n"
+    sys.stderr.write(line)
+    sys.stderr.flush()
+    path = os.path.join(project_dir, api.INSTALL_PLAN_DIR, "output.log")
+    with contextlib.suppress(OSError), open(path, "a", encoding="utf-8") as fh:
+        fh.write(line)
+
+
+def _end_session(window, manager) -> None:
+    """commitDataRequest: a logout, but also a checkpoint of the session, or a
+    logout another program then calls off. Asked when the session lets us;
+    "Keep installing" calls it off. Nothing is marked as quitting: it may not."""
+    from .window import STOP_LIMIT_S
+    if not window.install.installing():
+        return
+    if manager.allowsInteraction():
+        keep = not window.confirm_close()
+        manager.release()
+        if keep:
+            manager.cancel()
+            return
+    window.install.shutdown(STOP_LIMIT_S)
+
+
+@contextlib.contextmanager
+def _signals_quit(app, window):
+    """SIGTERM, Ctrl-C and a closed terminal end the program as quitting does,
+    the install stopped: by default they kill it and leave WeiDU writing."""
+    from PySide6.QtCore import QTimer
+
+    def quit_(number, _frame) -> None:
+        window.quitting = True
+        app.exit(128 + number)            # as a shell says a signal's end
+    before = {}
+    for name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            number = getattr(signal, name)
+            before[number] = signal.signal(number, quit_)
+    awake = QTimer()            # Python runs a signal's handler only between its
+    awake.timeout.connect(lambda: None)        # own instructions: give it some
+    awake.start(200)
+    try:
+        yield
+    finally:
+        awake.stop()
+        for number, handler in before.items():
+            signal.signal(number, handler)

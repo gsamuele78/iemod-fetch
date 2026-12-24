@@ -458,6 +458,7 @@ class InstallRun:
         self.raw_texts = raw_texts or {}
         self.parser_phrases: list[str] = []
         self._cancel = threading.Event()
+        self._why = ""                       # said in the run's record when cancelled
         self._process: subprocess.Popen | None = None
         self._job = _Job()
 
@@ -466,8 +467,9 @@ class InstallRun:
         its spaces collapsed, whose phrase may match no line (review of #120)."""
         return [raw for raw in self.raw_texts.values() if raw]
 
-    def cancel(self) -> None:
-        """Stop the install, from any thread."""
+    def cancel(self, why: str = "") -> None:
+        """Stop the install, from any thread; `why` ("at closing") is recorded."""
+        self._why = why
         self._cancel.set()
 
     def run(self) -> Outcome:
@@ -528,6 +530,9 @@ class InstallRun:
             self._job.close()
             outcome.results = [r for phase in self._phases for r in phase.results()]
             save_results(self.results_file, outcome.results, outcome.silences)
+            if outcome.cancelled and self._why:
+                state = f"cancelled {self._why}"
+                self.journal.line(f"-- the install was {state}")
             self.journal.end(state, returncode=outcome.returncode)
         return outcome
 

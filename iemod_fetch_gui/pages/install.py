@@ -138,6 +138,8 @@ class InstallPage(QWidget):
         self._running_batch: str | None = None
         self._thread: QThread | None = None
         self._cancel = threading.Event()
+        self._why = ""                   # why the install is cancelled, for its record
+        self._in_install = False         # the thread running is mod_installer's
         self._install: Any = None
         self._asking: _Question | None = None
         self._plan_written: dict | None = None
@@ -621,11 +623,12 @@ class InstallPage(QWidget):
                                      **services.timing)
             self._install = install
             if cancel.is_set():                 # Cancel while it was being set up
-                install.cancel()
+                install.cancel(self._why)
             bridge.status.emit("Installing...")
             return install.run()
 
         self._say("Resuming..." if resuming else "Installing...")
+        self._why, self._in_install = "", True
         self._run(run, self._installed)
 
     def _lowercased(self, plan: dict) -> bool | None:
@@ -702,11 +705,17 @@ class InstallPage(QWidget):
     def _from_install(self, question: str, _batch: tuple) -> str | None:
         """Called on the install's thread: ask on the page's, wait for the answer."""
         asked = _Question(question)
+        cancel = self._cancel
         self._bridge.question.emit(asked)
-        asked.ready.wait()
+        while not asked.ready.wait(0.1):
+            if cancel.is_set():          # closing: the page's thread waits for this one
+                return None
         return asked.answer
 
     def _ask(self, asked: _Question) -> None:
+        if self._cancel.is_set():       # cancelled since it was asked: no dialog
+            asked.give(None)
+            return
         self._asking = asked
         self._append(asked.text)
         answer = self.ask_player(asked.text)
@@ -725,12 +734,37 @@ class InstallPage(QWidget):
         """Cancel what runs: the install and everything it started."""
         self._cancel.set()
         if self._install is not None:
-            self._install.cancel()
+            self._install.cancel(self._why)
         if self._asking is not None:
             asked, self._asking = self._asking, None
             asked.give(None)
         if self.running():
             self._say("Stopping...")
+
+    def installing(self) -> bool:
+        """mod_installer is at work, or about to be: closing would cut it off."""
+        return (self._thread is not None and self._in_install
+                and not self._thread.isFinished())
+
+    def cancelling(self) -> bool:
+        """Cancel was asked for already: there is nothing left to confirm."""
+        return self._cancel.is_set()
+
+    def stop_to_close(self) -> None:
+        """Cancel, as the button does, the run's record saying why - unless
+        the button was pressed first."""
+        if self.installing() and not self.cancelling():
+            self._why = "at closing"
+        self.stop()
+
+    def shutdown(self, limit_s: float) -> bool:
+        """The program is ending: cancel what runs and wait for its thread,
+        `limit_s` at most. False when it is still running after that."""
+        thread = self._thread
+        if thread is None:
+            return True
+        self.stop_to_close()
+        return bool(thread.wait(int(limit_s * 1000)))
 
     # ------------------------------------------------------------ the report
     def save_report(self) -> None:
@@ -862,6 +896,7 @@ class InstallPage(QWidget):
 
     def _finished(self) -> None:
         self._reporting = False
+        self._in_install = False
         self.report_busy.hide()
         self._thread = None
         self._install = None

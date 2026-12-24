@@ -24,10 +24,16 @@ Python API, which is internal.
   own server no longer looks its name up as it starts, 35 s each time on Intel.
 
 ### Fixed
+- **Closing the wizard during an install asks first, and never leaves WeiDU
+  writing on its own** (ADR-0074). *Cancel the install and close* stops
+  mod_installer and WeiDU as *Cancel* does and waits for them; *Keep
+  installing* keeps the window. A logout, SIGTERM, Ctrl-C or a closed terminal
+  stops them too. Before, closing waited a minute and aborted, and SIGTERM
+  killed only the wizard: in both cases WeiDU went on writing into the game.
 - **Closing the wizard while it works in the background no longer hangs.** With
   the mod list loading, a check or a plan running, the window went but the
-  program stayed for up to a minute after that work had ended, then crashed. It
-  now ends when the work does.
+  program stayed for a minute for each thread still running after that work had
+  ended, then ended with an error. It now ends when the work does.
 - **Two tests of Cancel no longer race a clock**: they cancel once the install
   has begun, not after half a second or one, which a slow machine outlasts.
   So does the test of Cancel during a rate limit's wait: once the wait has begun.

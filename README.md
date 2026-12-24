@@ -476,7 +476,9 @@ steps that are each yours.
    next install does not ask again, and written into the planned logs as
    `// @wlb-inputs:`; the confirmation lists the components that may still stop
    to ask. Its output shows as it comes; a question no recorded answer covers
-   is asked in a dialog; *Cancel* stops it and everything it started. At the
+   is asked in a dialog; *Cancel* stops it and everything it started. Closing
+   the window during an install asks first, then cancels it the same way and
+   closes once mod_installer and WeiDU have stopped (ADR-0074). At the
    end, the components that need a look (warnings, errors, not reached) are
    listed and all are counted, and if EEex is in the game played, how to start
    it (InfinityLoader.exe) is said. Ten minutes without output and no

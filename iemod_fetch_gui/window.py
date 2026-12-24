@@ -4,9 +4,10 @@ on the right, Back and Next below. A phase is entered only when the one
 before it is complete; leaving it saves what it decided.
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QPushButton, QStackedWidget,
+                               QMainWindow, QMessageBox, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from iemod_fetch import api
@@ -23,6 +24,14 @@ from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_
 # in the engine, so one page here (ADR-0039); installing is M4's (ADR-0045).
 PHASES = ["Game and folders", "Mod selection", "Install order",
           "Download and extraction", "Installation"]
+# mod_installer has its grace (10 s) before it is killed; after this long it is said
+STOP_LIMIT_S = 60
+CLOSE_TITLE = "Close during the installation?"
+CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer and WeiDU "
+              "now (a few seconds to end, then they are killed): the component being "
+              "installed may be left half done in the game folder. To get the game back "
+              "as it was, restore the backup made before installing.\n\nThe window "
+              "closes once they have stopped.")
 
 
 class MainWindow(QMainWindow):
@@ -39,6 +48,8 @@ class MainWindow(QMainWindow):
         self.project_dir = project_dir
         self.setWindowTitle(f"iemod-fetch {api.__version__} - {project_dir}")
         self.resize(960, 640)
+        self.quitting = False       # the system ends the program: nothing is asked
+        self._closing = False       # the player said yes: waiting for the install
 
         self.phases = QListWidget()
         self.phases.setFixedWidth(200)
@@ -139,6 +150,44 @@ class MainWindow(QMainWindow):
         if self.current > 0 and not self.busy():
             self.stack.setCurrentIndex(self.current - 1)
         self._refresh()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Closing during an install is asked first; the window goes only once
+        mod_installer and WeiDU have ended (ADR-0074)."""
+        if self.quitting or not self.install.installing():
+            event.accept()
+            return
+        event.ignore()
+        if self._closing:
+            return
+        if not self.install.cancelling() and not self.confirm_close():
+            return
+        if not self.install.installing():      # it ended while the question was up
+            QTimer.singleShot(0, self.close)
+            return
+        self._closing = True
+        self.status.setText("Stopping the installation: the window closes when "
+                            "mod_installer and WeiDU have stopped...")
+        self.install.finished.connect(self.close)
+        self.install.stop_to_close()
+        QTimer.singleShot(STOP_LIMIT_S * 1000, self._still_stopping)
+
+    def confirm_close(self) -> bool:
+        """True to cancel the install and close (a test answers instead)."""
+        box = QMessageBox(QMessageBox.Icon.Warning, CLOSE_TITLE, CLOSE_TEXT, parent=self)
+        cancel = box.addButton("Cancel the install and close",
+                               QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton("Keep installing", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        return box.clickedButton() is cancel
+
+    def _still_stopping(self) -> None:
+        if self.install.installing():
+            self.status.setText(f"mod_installer or WeiDU has not stopped after "
+                                f"{STOP_LIMIT_S} s. The window closes as soon as they "
+                                "have: do not turn the computer off.")
 
     def _refresh(self) -> None:
         page = self.pages[self.current]

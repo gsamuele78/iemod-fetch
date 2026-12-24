@@ -31,6 +31,11 @@ PIN = Pin("weidu", "25100", "https://github.com/WeiDUorg/weidu/releases/download
 @pytest.fixture
 def world(tmp_path):
     """A BG2:EE game, its mods, a stand-in mod_installer and the page's services."""
+    return make_world(tmp_path)
+
+
+def make_world(tmp_path):
+    """The same, for a test that runs the wizard in a process of its own."""
     game = tmp_path / "bg2ee"
     game.mkdir()
     (game / "chitin.key").write_text("")

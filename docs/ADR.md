@@ -6167,3 +6167,59 @@ duration was recorded. The command line runs no install (ADR-0022).
 guide's script collects holds all three and the zip holds none.
 `tests/test_redact.py`: each form and encoding. `tests/test_real_weidu.py`: the
 same on a WSETUP.DEBUG written by the real WeiDU.
+
+---
+
+## ADR-0074 — Closing the wizard during an install: asked, cancelled, waited for
+
+**Status:** accepted (the owner's decision)
+**Date:** 2026-12-24
+
+### Context
+
+The wizard ran mod_installer in a thread and nothing tied closing the program
+to it. Measured with a stand-in mod_installer and WeiDU: closing the window,
+the program waited 60 s and Qt aborted it (SIGABRT), WeiDU still running;
+SIGTERM ended the program at once and left WeiDU running. Either way WeiDU
+went on writing into the game folder with nothing to answer or stop it.
+
+### Decision
+
+- **Closing the window during an install asks first.** *Keep installing* is the
+  default, and Escape. The text says what cancelling does.
+- **A yes is the *Cancel* button**: mod_installer's process group (Windows: its
+  job) is terminated, and killed after 10 s. The window closes when the
+  install's thread has ended; after 60 s it says so and goes on waiting.
+- **A session's end** (`commitDataRequest`: a logout, but also a checkpoint, or
+  a logout another program calls off) asks when the session allows it, and
+  *Keep installing* calls it off; where it does not, the install is stopped.
+- **What cannot be asked, stops**: `aboutToQuit`, SIGTERM, SIGINT, SIGHUP and
+  SIGBREAK cancel the same way. A signal ends the program with 128 plus its
+  number. On quitting everything is waited for 60 s at most, in all.
+- **Never Qt's abort**: a thread still running after that ends the program with
+  `os._exit(1)`, a line on standard error and in `output.log`.
+- **Cancel pressed first**: closing does not ask again, and the record stays
+  `cancelled`.
+- The run's record says `cancelled at closing` (`run.json`, `output.log`).
+
+**Alternatives**: hiding the window and letting the install finish alone - its
+questions would have nowhere to be asked, and a player who closed it would not
+know it is writing. Stopping after the component in progress - mod_installer
+takes no such request; only its process can be stopped.
+
+### Consequences
+
+- A cancelled component may be half done in the game folder, as with *Cancel*:
+  the backup is the way back (ADR-0045).
+- A Windows logout, and SIGBREAK, are not measured on a real Windows. A system
+  that kills the program outright (SIGKILL, power) cannot be helped on Linux;
+  on Windows the job ends WeiDU with the program.
+- A signal is seen within 200 ms (a timer lets Python run its handler).
+- A GUI killed outright on Linux still leaves WeiDU running. Possible follow-up:
+  `PR_SET_PDEATHSIG` on mod_installer (it would not reach WeiDU by itself).
+
+### Validation
+
+`tests/gui/test_close.py`: the question, both answers, a question of WeiDU's
+waiting at the end, and on Linux the whole program closed and signalled, with a
+stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
