@@ -231,6 +231,9 @@ class Latency:
     def __init__(self, stacks=None):
         self.gaps, self._last = [], None
         self.ends: list[float] = []
+        # processor time in each gap: this thread's, the whole process's
+        self.cpu: list[tuple[float, float]] = []
+        self._used = (0.0, 0.0)
         # faulthandler's watchdog is a C thread that needs no GIL: re-armed at
         # every tick, it fires only while the loop is held, and writes what
         # each thread was running at that moment
@@ -242,10 +245,12 @@ class Latency:
 
     def _tick(self):
         now = time.perf_counter()
+        used = (time.thread_time(), time.process_time())
         if self._last is not None:
             self.gaps.append(now - self._last)
             self.ends.append(now)
-        self._last = now
+            self.cpu.append((used[0] - self._used[0], used[1] - self._used[1]))
+        self._last, self._used = now, used
         if self.stacks is not None:
             faulthandler.dump_traceback_later(self.STALL_S, file=self.stacks)
 
@@ -433,6 +438,7 @@ def test_the_wizard_goes_from_the_game_folders_to_every_mod_downloaded(
         with open(trace, "w", encoding="utf-8") as fh:
             json.dump({"gaps": [[end, gap] for end, gap in zip(latency.ends, gaps,
                                                                strict=True)],
+                       "cpu": latency.cpu, "idle_cpu": idle.cpu,
                        "idle": [[end, gap] for end, gap in zip(idle.ends, idle.gaps,
                                                                strict=True)],
                        "collections": collections, "events": sent, "handled": handled}, fh)

@@ -72,7 +72,7 @@ def explain(path: str, over_s: float,
     if not gaps:
         return 0.0, [f"{path}: no gap measured"]
     lines = []
-    for end, gap in gaps:
+    for (end, gap), cpu in zip(gaps, trace.get("cpu") or [None] * len(gaps), strict=True):
         if gap < over_s:
             continue
         start = end - gap
@@ -81,6 +81,9 @@ def explain(path: str, over_s: float,
         inside = [ev for ev in trace["events"] if start < ev[0] <= end]
         taken = sum(1 for t in trace.get("handled", []) if start < t <= end)
         lines.append(f"  gap {gap * 1000:.0f} ms")
+        if cpu:
+            lines.append(f"    processor time in it: the window's thread {cpu[0] * 1000:.0f} ms, "
+                         f"the whole process {cpu[1] * 1000:.0f} ms, {cpu[1] / gap:.0%} of the gap")
         if held:
             for b, e, g in held:
                 lines.append(f"    gc gen {g}: {(e - b) * 1000:.0f} ms, "
