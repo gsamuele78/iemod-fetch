@@ -162,13 +162,37 @@ def test_a_question_the_player_cancels_stops_the_install(setup, monkeypatch):
     assert "SETUP-UB" not in read(setup["games"]["EET"], "WeiDU.log")       # never reached
 
 
+def cancelled_once_begun(install, ready=lambda: True):
+    """The outcome of an install cancelled from another thread, once its first
+    batch has been heard of and `ready()`: not after a time, which a slow
+    machine outlasts before mod_installer has said anything (macOS on Intel,
+    2 of 8 runs). A minute without either cancels too, and the test fails."""
+    import time
+    begun, heard = threading.Event(), install.on_event
+
+    def on_event(event):
+        heard(event)
+        if event.kind == "batch":
+            begun.set()
+
+    def cancel():
+        deadline = time.monotonic() + 60
+        begun.wait(60)
+        while not ready() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        install.cancel()
+    install.on_event = on_event
+    canceller = threading.Thread(target=cancel, daemon=True)
+    canceller.start()
+    outcome = install.run()
+    canceller.join(65)
+    return outcome
+
+
 def test_cancel_from_another_thread_stops_it(setup, monkeypatch):
     monkeypatch.setenv("FAKE_SLOW", "30")
     install, events = run(setup, monkeypatch, {}, grace_s=2.0)
-    timer = threading.Timer(0.5, install.cancel)
-    timer.start()
-    outcome = install.run()
-    timer.cancel()
+    outcome = cancelled_once_begun(install)
     assert outcome.cancelled and outcome.returncode is not None
     assert any(e.kind == "batch" for e in events)
 
@@ -248,10 +272,8 @@ def test_cancel_stops_what_mod_installer_started_too(setup, monkeypatch, tmp_pat
     monkeypatch.setenv("FAKE_SLOW", "30")
     monkeypatch.setenv("FAKE_GRANDCHILD", str(pidfile))
     install, _events = run(setup, monkeypatch, {}, grace_s=1.0)
-    timer = threading.Timer(1.0, install.cancel)
-    timer.start()
-    outcome = install.run()
-    timer.cancel()
+    # its pid is written after the batch is said
+    outcome = cancelled_once_begun(install, lambda: pidfile.exists() and pidfile.read_text())
     assert outcome.cancelled
     pid = int(pidfile.read_text())
     deadline = time.monotonic() + 5
