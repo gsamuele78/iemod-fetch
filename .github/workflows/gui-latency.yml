@@ -19,7 +19,7 @@ jobs:
   measure:
     name: Event-loop gaps on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 25          # 60 runs take 10; Intel runners sometimes stop for good
     strategy:
       fail-fast: false
       matrix:
