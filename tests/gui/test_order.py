@@ -213,8 +213,11 @@ def test_an_order_that_cannot_be_saved_is_said(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(api, "save_install_order",
                         lambda *a: (_ for _ in ()).throw(OSError("read-only")))
     calls = planner.calls
-    widget.tabs.widget(1).model().moveRow(QModelIndex(), 2, QModelIndex(), 1)
-    assert shown == ["Cannot save the install order"] and planner.calls == calls
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.tabs.widget(1).model().moveRow(QModelIndex(), 2, QModelIndex(), 1)
+    # planned again all the same: the list must show what is saved, not the drag.
+    # Counted once that plan has come back - before, it raced its thread.
+    assert shown == ["Cannot save the install order"] and planner.calls == calls + 1
 
 
 def test_a_plan_for_a_previous_selection_never_lands(qtbot, tmp_path):
