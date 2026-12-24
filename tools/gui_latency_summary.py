@@ -16,7 +16,8 @@ stack at that moment to <trace>.stacks.txt, shown after the run: what the
 download, the test's own HTTP server (in the same process) and the window
 were each running while the window waited. With --witness, what
 tools/stall_witness.py wrote meanwhile: how much of the gap a process that does
-nothing was held as well - the machine's share.
+nothing was held as well, at one stretch. Not the sum of its late wakes: macOS wakes
+a 10 ms sleep 20 ms late as a rule, and those alone would add up to most of a gap.
 
     python tools/gui_latency_summary.py trace-*.json --over 50 --witness FILE
 """
@@ -63,8 +64,9 @@ def explain(path: str, over_s: float,
         else:
             lines.append("    no garbage collection overlapped it")
         if witness is not None:
-            share = sum(max(0.0, min(e, end) - max(b, start)) for b, e in witness) / gap
-            lines.append(f"    the witness was held for {share:.0%} of the gap")
+            both = max((max(0.0, min(e, end) - max(b, start)) for b, e in witness), default=0.0)
+            lines.append(f"    the witness was held for {both * 1000:.0f} ms of it at a stretch, "
+                         f"{both / gap:.0%} of the gap")
         for when, what in (("sent before", before), ("sent during", inside)):
             for t, kind, folder in what:
                 lines.append(f"    {when}: {kind} {folder} at {(t - start) * 1000:+.0f} ms")
@@ -101,8 +103,10 @@ def main(argv: list[str] | None = None) -> int:
           f"max {max(worst) * 1000:.1f} ms; {over} over {args.limit:.0f} ms")
     if witness is not None:
         late = [e - b for b, e in witness]
-        print(f"the witness, the tests' start and end included: held {len(late)} times, "
-              f"{sum(1 for s in late if s >= args.limit / 1000)} for {args.limit:.0f} ms or more, "
+        print(f"the witness, the tests' start and end included: late {len(late)} times, "
+              f"median {statistics.median(late or [0.0]) * 1000:.0f} ms; "
+              f"{sum(1 for s in late if s * 1000 >= args.over)} for {args.over:.0f} ms or more, "
+              f"{sum(1 for s in late if s * 1000 >= args.limit)} for {args.limit:.0f} ms or more, "
               f"at most {max(late, default=0) * 1000:.0f} ms")
     return 0
 

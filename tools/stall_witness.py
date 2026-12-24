@@ -1,8 +1,9 @@
 """
 A witness for the event loop's gaps: a process with nothing to do but sleep
 10 ms at a time, which writes when it woke late. A gap of the window during
-which the witness was held too was the machine's; one it slept through on time
-was the program's, or a wait for a processor of the window's thread alone.
+most of which the witness was held too, at one stretch, was the machine's; one
+it slept through on time was the program's, or a wait for a processor of the
+window's thread alone. Wakes 10 or 20 ms late are macOS's habit, not a stop.
 
     python tools/stall_witness.py OUT     until it is stopped
 

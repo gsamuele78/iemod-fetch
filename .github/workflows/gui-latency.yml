@@ -59,7 +59,7 @@ jobs:
       - name: What held the long gaps
         shell: bash
         run: |
-          python tools/gui_latency_summary.py traces/trace-*.json --over 50 \
+          python tools/gui_latency_summary.py traces/trace-*.json --over 30 \
             --witness traces/witness.txt | tee summary.txt
           { echo '```'; tail -n 200 summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

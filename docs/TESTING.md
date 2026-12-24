@@ -479,7 +479,8 @@ moment beside the trace, and the summary shows it. The `GUI
 latency` workflow runs the test 30 times on ubuntu-latest, windows-latest and
 macos-26-intel and publishes that summary. Beside it runs `tools/stall_witness.py`, a
 process that only sleeps 10 ms at a time and writes when it woke late: a gap during
-which it was held too was the machine's.
+most of which it was held too, at one stretch, was the machine's. Its short late wakes
+say nothing: on macOS a 10 ms sleep often takes 20 or more.
 
 First measurement (#96, 30 runs each, 2026-10-31): ubuntu-latest median
 11.1 ms, worst 13.8 ms; windows-latest median 15.5 ms, worst 63.9 ms, none
@@ -494,15 +495,9 @@ built by the wizard before its window is drawn; the limit stays 100 ms.
 With it, windows-latest measured median 10.9 ms, worst 11.8 ms over 30 runs
 (before: 15.5 and 63.9 ms) - what ubuntu-latest measures.
 
-On macos-26-intel (2026-12-24, 30 runs) it is the machine. The M3 test had failed
-there twice in a row, at 117 and 122 ms, after passing 9 times out of 9. Median 16.9
-ms, worst 270 ms, two runs over 100 ms; ubuntu-latest had 12.8 ms at worst that day
-and windows-latest 13.2 ms. In each of the eight gaps over 50 ms the witness, which
-has nothing to do with the program, was held as well, for 72 to 100% of the gap, and
-no collection overlapped one. The one dump the summary had room for shows the
-window's thread idle in Qt's own loop.
-The limit stays 100 ms, so the informational job on Intel may be red for this now and
-then: read the `GUI latency` summary before looking for a fault of the program.
+On macos-26-intel some runs of the M3 test are over 100 ms (270 ms at worst in 60 runs
+on 2026-12-24, two over 100; 13.8 ms at worst on the other two). Whether the program or
+the machine holds the loop there is being measured.
 
 ### The packages, used as a player uses them (ADR-0066)
 

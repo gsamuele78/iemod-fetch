@@ -15,12 +15,15 @@ def test_a_gap_is_laid_beside_what_held_the_witness(tmp_path, capsys):
     trace.write_text(json.dumps({"gaps": [[10.0, 0.01], [10.2, 0.1], [11.0, 0.1]],
                                  "collections": [], "events": [], "handled": []}))
     witness = tmp_path / "witness.txt"
-    witness.write_text("10.175000 0.050000\n12.000000 0.500000\n13.0")   # stopped mid-line
+    witness.write_text("10.130000 0.020000\n10.150000 0.020000\n10.200000 0.050000\n"
+                       "12.000000 0.500000\n13.0")                    # stopped mid-line
     assert summary.main([str(trace), "--over", "50", "--witness", str(witness)]) == 0
     said = capsys.readouterr().out
     assert [line.split("for ")[1] for line in said.splitlines() if "of the gap" in line] == [
-        "50% of the gap", "0% of the gap"]
-    assert "held 2 times, 1 for 100 ms or more, at most 500 ms" in said
+        "50 ms of it at a stretch, 50% of the gap",      # not its three late wakes, 90%
+        "0 ms of it at a stretch, 0% of the gap"]
+    assert "late 4 times, median 35 ms; 2 for 50 ms or more, 1 for 100 ms or more" in said
+    assert "at most 500 ms" in said
 
 
 def test_without_a_witness_nothing_is_said_of_one(tmp_path, capsys):
