@@ -35,6 +35,24 @@ def test_a_failure_arrives_in_the_starting_thread(qtbot):
     assert seen == [("unreadable", here), "finished"]
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_waiting_for_a_worker_ends_when_its_work_does(qtbot, fails):
+    """The application waits for its workers on quit with its own events stopped.
+    The worker's quit was queued behind them: the wait ran out (60 s in the
+    application) and Qt aborted, "QThread: Destroyed while thread is running"."""
+    from iemod_fetch_gui.pages.mods import wait_for_loaders
+    release = threading.Event()
+
+    def work():
+        release.wait(20)
+        if fails:
+            raise ValueError("unreadable")
+    thread = _in_thread(work, lambda result: None, lambda message: None, lambda: None)
+    release.set()
+    wait_for_loaders(20000)                 # no event is handled here
+    assert thread.isFinished()
+
+
 def test_a_result_for_a_page_closed_meanwhile_is_dropped(qtbot):
     from PySide6.QtWidgets import QLabel
 

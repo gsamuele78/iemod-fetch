@@ -18,6 +18,10 @@ Python API, which is internal.
   each install's output and record in `install-plan/` (bounded).
 
 ### Fixed
+- **Closing the wizard while it works in the background no longer hangs.** With
+  the mod list loading, a check or a plan running, the window went but the
+  program stayed for up to a minute after that work had ended, then crashed. It
+  now ends when the work does.
 - **Two tests of Cancel no longer race a clock**: they cancel once the install
   has begun, not after half a second or one, which a slow machine outlasts.
   So does the test of Cancel during a rate limit's wait: once the wait has begun.
