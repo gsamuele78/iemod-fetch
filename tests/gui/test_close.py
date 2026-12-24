@@ -1,0 +1,150 @@
+"""
+The wizard closed while it installs (ADR-0074): asked first; then the install
+is cancelled, waited for, and only then does the program end - never Qt's
+abort, never WeiDU left writing into the game on its own.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+
+from iemod_fetch_gui.window import MainWindow  # noqa: E402
+
+from .test_install import CHOSEN, backed_up, settled, world  # noqa: E402, F401
+
+CHILD = os.path.join(os.path.dirname(__file__), "close_child.py")
+
+
+@pytest.fixture
+def installing(qtbot, world, monkeypatch):  # noqa: F811
+    """The window in the middle of an install."""
+    backed_up(world)
+    monkeypatch.setenv("FAKE_SLOW", "30")
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      install=world["services"])
+
+    def end(window) -> None:          # before pytest-qt closes and deletes it
+        window.install.stop()
+        qtbot.waitUntil(lambda: not window.install.running(), timeout=30000)
+    qtbot.addWidget(main, before_close_func=end)
+    main.install.confirm = lambda title, text: True
+    main.install.prepare("BG2EE", CHOSEN, {})
+    settled(qtbot, main.install)
+    main.stack.setCurrentIndex(4)
+    main.show()
+    main.install.install()
+    qtbot.waitUntil(lambda: "Beginning normal" in main.install.output.toPlainText(),
+                    timeout=10000)
+    return main
+
+
+def test_closing_asks_and_keep_installing_keeps_the_window(qtbot, installing):
+    asked = []
+    installing.confirm_close = lambda: asked.append(True) and False
+    installing.close()
+    assert asked and installing.isVisible() and installing.install.installing()
+    assert installing.install.outcome is None
+
+
+def test_closing_cancels_the_install_and_waits_for_it(qtbot, installing, world):  # noqa: F811
+    installing.confirm_close = lambda: True
+    installing.close()
+    assert installing.isVisible()                    # not before the install has ended
+    assert "closes when" in installing.status.text()
+    qtbot.waitUntil(lambda: not installing.isVisible(), timeout=30000)
+    assert installing.install.outcome.cancelled
+    plan = world["tmp"] / "install-plan"
+    assert json.loads((plan / "run.json").read_text())["state"] == "cancelled at closing"
+    assert "cancelled at closing" in (plan / "output.log").read_text()
+
+
+def test_a_window_with_nothing_installing_closes_at_once(qtbot, world):  # noqa: F811
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      install=world["services"])
+    qtbot.addWidget(main)
+    main.confirm_close = lambda: pytest.fail("asked with nothing installing")
+    main.show()
+    main.close()
+    assert not main.isVisible()
+
+
+def alive(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="signals and /proc: Linux's")
+@pytest.mark.parametrize("how, sent", [("close", None), ("signal", signal.SIGTERM),
+                                       ("signal", signal.SIGINT), ("signal", signal.SIGHUP)])
+def test_the_program_ends_cleanly_and_takes_weidu_with_it(tmp_path, how, sent):
+    """The whole program: before, closing aborted after a minute (Qt, "Destroyed
+    while thread is still running") and SIGTERM left WeiDU running."""
+    pidfile = tmp_path / "weidu.pid"
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", FAKE_SLOW="120",
+               FAKE_GRANDCHILD=str(pidfile))
+    program = subprocess.Popen([sys.executable, CHILD, str(tmp_path), how], env=env,
+                               stderr=subprocess.PIPE, text=True)
+    weidu = 0
+    try:
+        deadline = time.monotonic() + 60
+        while not (tmp_path / "ready").exists() and program.poll() is None:
+            assert time.monotonic() < deadline, "the install never started"
+            time.sleep(0.05)
+        if sent is not None:
+            program.send_signal(sent)
+        _out, errors = program.communicate(timeout=45)
+        weidu = int(pidfile.read_text())
+        assert program.returncode == 0, errors[-2000:]
+        assert "Destroyed while thread" not in errors
+        time.sleep(0.5)
+        assert not alive(weidu), "WeiDU left running"
+    finally:
+        if program.poll() is None:
+            program.kill()
+            program.communicate()
+        if weidu and alive(weidu):
+            os.kill(weidu, signal.SIGKILL)
+
+
+def test_a_question_waiting_when_the_program_ends_does_not_hold_it(qtbot, world,  # noqa: F811
+                                                                  monkeypatch):
+    """The install's thread asks and the window's thread is waiting for it to
+    end: neither may wait for the other."""
+    backed_up(world)
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"setup-ub.tp2#0": ["Which?"]}))
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      install=world["services"])
+    qtbot.addWidget(main)
+    main.install.confirm = lambda title, text: True
+    shown = []
+    main.install.ask_player = lambda question: shown.append(question)
+    main.install.prepare("BG2EE", CHOSEN, {})
+    settled(qtbot, main.install)
+    main.install.install()
+    qtbot.waitUntil(lambda: main.install.installing(), timeout=10000)
+    time.sleep(2)               # asked, and nothing runs the window's events
+    start = time.monotonic()
+    assert main.install.shutdown(30) and time.monotonic() - start < 20
+    qtbot.waitUntil(lambda: not main.install.running(), timeout=30000)
+    assert not shown                 # the question it was waiting on is never put up
+
+
+def test_a_thread_that_will_not_end_is_said_not_waited_for_forever(qtbot):
+    from iemod_fetch_gui.pages.mods import _in_thread, wait_for_loaders
+    release = threading.Event()
+    thread = _in_thread(release.wait, lambda _r: None, lambda _m: None, lambda: None)
+    assert wait_for_loaders(100) is False
+    release.set()
+    assert thread.wait(10000) and wait_for_loaders(100) is True

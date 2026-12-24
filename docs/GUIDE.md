@@ -428,6 +428,16 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 ---
 
+## Stopping an install in the wizard
+
+*Cancel*, or closing the window and answering *Cancel the install and close*,
+stops mod_installer and WeiDU at once: the component being installed may be left
+half done. Restore the backup to get the game back as it was, or use *Resume*
+when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
+*Keep installing* leaves everything running (ADR-0074).
+
+---
+
 ## Reporting a problem
 
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save

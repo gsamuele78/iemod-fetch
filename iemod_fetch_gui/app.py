@@ -1,6 +1,8 @@
 """The application: arguments, the QApplication and the main window."""
 import argparse
+import contextlib
 import os
+import signal
 import sys
 
 from iemod_fetch import api
@@ -54,13 +56,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
-    from .pages.mods import wait_for_loaders
     from .window import MainWindow
     app = QApplication.instance() or QApplication(sys.argv[:1])
     window = MainWindow(os.path.abspath(args.project))
-    # A download still running is cancelled first, so the wait below is short.
-    app.aboutToQuit.connect(window.download.stop)
-    app.aboutToQuit.connect(wait_for_loaders)
+    ended = [True]
+    app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))
+    # the session ending (a logout): no question, the install stopped now
+    app.commitDataRequest.connect(lambda _manager: _end_session(window))
     window.show()
     if args.check:
         from PySide6.QtCore import QTimer
@@ -68,4 +70,52 @@ def main(argv: list[str] | None = None) -> int:
         code = int(app.exec())
         sys.stdout.write("ok\n" if code == 0 else f"exit {code}\n")
         return code
-    return int(app.exec())
+    with _signals_quit(app, window):
+        code = int(app.exec())
+    if not ended[0]:            # a thread that will not end: leave without Qt's abort
+        sys.stderr.write("iemod-fetch-gui: something is still running; ending all the "
+                         "same\n")
+        sys.stderr.flush()
+        os._exit(1)
+    return code
+
+
+def _end(window) -> bool:
+    """aboutToQuit: everything cancelled and waited for, the install first
+    (its mod_installer and WeiDU stopped, as by Cancel)."""
+    from .pages.mods import wait_for_loaders
+    from .window import STOP_LIMIT_S
+    window.download.stop()                  # cancelled first: the wait is short
+    installed = window.install.shutdown(STOP_LIMIT_S)
+    return wait_for_loaders(STOP_LIMIT_S * 1000) and installed
+
+
+def _end_session(window) -> None:
+    from .window import STOP_LIMIT_S
+    window.quitting = True
+    window.install.shutdown(STOP_LIMIT_S)
+
+
+@contextlib.contextmanager
+def _signals_quit(app, window):
+    """SIGTERM, Ctrl-C and a closed terminal end the program as quitting does,
+    the install stopped: by default they kill it and leave WeiDU writing."""
+    from PySide6.QtCore import QTimer
+
+    def quit_(_number, _frame) -> None:
+        window.quitting = True
+        app.exit(0)
+    before = {}
+    for name in ("SIGTERM", "SIGINT", "SIGHUP", "SIGBREAK"):
+        if hasattr(signal, name):
+            number = getattr(signal, name)
+            before[number] = signal.signal(number, quit_)
+    awake = QTimer()            # Python runs a signal's handler only between its
+    awake.timeout.connect(lambda: None)        # own instructions: give it some
+    awake.start(200)
+    try:
+        yield
+    finally:
+        awake.stop()
+        for number, handler in before.items():
+            signal.signal(number, handler)

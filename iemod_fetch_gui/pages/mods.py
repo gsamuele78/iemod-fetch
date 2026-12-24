@@ -194,10 +194,13 @@ def load_choices(game: str, project: dict) -> list[dict]:
 _RUNNING: set[QThread] = set()
 
 
-def wait_for_loaders(timeout_ms: int = 60000) -> None:
-    """Let every catalogue load still running end (QApplication.aboutToQuit)."""
-    for thread in list(_RUNNING):
-        thread.wait(timeout_ms)
+def wait_for_loaders(timeout_ms: int = 60000) -> bool:
+    """Let every job still running in a thread of its own end - a catalogue's
+    load, a check, a plan, a download, an install - each waited for at most
+    `timeout_ms` (QApplication.aboutToQuit). False when one is still running:
+    ending then would make Qt abort."""
+    ended = [bool(thread.wait(timeout_ms)) for thread in list(_RUNNING)]
+    return all(ended)
 
 
 class _Worker(QObject):
