@@ -99,6 +99,11 @@ def main(argv: list[str] | None = None) -> int:
     over = sum(1 for w in worst if w * 1000 >= args.limit)
     print(f"\n{len(worst)} runs; longest gap median {statistics.median(worst) * 1000:.1f} ms, "
           f"max {max(worst) * 1000:.1f} ms; {over} over {args.limit:.0f} ms")
+    if witness is not None:
+        late = [e - b for b, e in witness]
+        print(f"the witness, the tests' start and end included: held {len(late)} times, "
+              f"{sum(1 for s in late if s >= args.limit / 1000)} for {args.limit:.0f} ms or more, "
+              f"at most {max(late, default=0) * 1000:.0f} ms")
     return 0
 
 

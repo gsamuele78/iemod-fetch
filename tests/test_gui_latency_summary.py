@@ -18,9 +18,9 @@ def test_a_gap_is_laid_beside_what_held_the_witness(tmp_path, capsys):
     witness.write_text("10.175000 0.050000\n12.000000 0.500000\n13.0")   # stopped mid-line
     assert summary.main([str(trace), "--over", "50", "--witness", str(witness)]) == 0
     said = capsys.readouterr().out
-    assert [line.split("for ")[1] for line in said.splitlines() if "witness" in line] == [
+    assert [line.split("for ")[1] for line in said.splitlines() if "of the gap" in line] == [
         "50% of the gap", "0% of the gap"]
-    assert "2 over 100 ms" not in said and "max 100.0 ms" in said
+    assert "held 2 times, 1 for 100 ms or more, at most 500 ms" in said
 
 
 def test_without_a_witness_nothing_is_said_of_one(tmp_path, capsys):

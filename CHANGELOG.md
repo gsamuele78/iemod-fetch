@@ -21,6 +21,9 @@ Python API, which is internal.
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64.
+- **The wizard's event loop is measured on Intel macOS too**, beside a process that
+  only sleeps, which tells the machine's stops from the program's. There, the gaps
+  over 50 ms were the machine's. The limit of 100 ms is unchanged.
 
 ### Fixed
 - **Closing the wizard while it works in the background no longer hangs.** With

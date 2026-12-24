@@ -494,6 +494,16 @@ built by the wizard before its window is drawn; the limit stays 100 ms.
 With it, windows-latest measured median 10.9 ms, worst 11.8 ms over 30 runs
 (before: 15.5 and 63.9 ms) - what ubuntu-latest measures.
 
+On macos-26-intel (2026-12-24, 30 runs) it is the machine. The M3 test had failed
+there twice in a row, at 117 and 122 ms, after passing 9 times out of 9. Median 16.9
+ms, worst 270 ms, two runs over 100 ms; ubuntu-latest had 12.8 ms at worst that day
+and windows-latest 13.2 ms. In each of the eight gaps over 50 ms the witness, which
+has nothing to do with the program, was held as well, for 72 to 100% of the gap, and
+no collection overlapped one. The one dump the summary had room for shows the
+window's thread idle in Qt's own loop.
+The limit stays 100 ms, so the informational job on Intel may be red for this now and
+then: read the `GUI latency` summary before looking for a fault of the program.
+
 ### The packages, used as a player uses them (ADR-0066)
 
 `tests/packages/` drives the packaged wizard from outside, by the names it gives
