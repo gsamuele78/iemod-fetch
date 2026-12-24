@@ -20,10 +20,29 @@ def test_a_gap_is_laid_beside_what_held_the_witness(tmp_path, capsys):
     assert summary.main([str(trace), "--over", "50", "--witness", str(witness)]) == 0
     said = capsys.readouterr().out
     assert [line.split("for ")[1] for line in said.splitlines() if "of the gap" in line] == [
-        "50 ms of it at a stretch, 50% of the gap",      # not its three late wakes, 90%
-        "0 ms of it at a stretch, 0% of the gap"]
+        "50 ms of it at a stretch, 50% of the gap: program (by chance 23.03%)",
+        "0 ms of it at a stretch, 0% of the gap: program (by chance 23.03%)"]
+    assert "90%" not in said                        # the sum of its three late wakes
     assert "late 4 times, median 35 ms; 2 for 50 ms or more, 1 for 100 ms or more" in said
     assert "at most 500 ms" in said
+
+
+def test_a_gap_the_witness_shares_at_one_stretch_is_the_machines(tmp_path, capsys):
+    trace = tmp_path / "trace.json"
+    trace.write_text(json.dumps({"gaps": [[10.2, 0.1]], "collections": [], "events": []}))
+    witness = tmp_path / "witness.txt"
+    witness.write_text("10.190000 0.080000\n")
+    assert summary.main([str(trace), "--witness", str(witness)]) == 0
+    assert "80 ms of it at a stretch, 80% of the gap: machine" in capsys.readouterr().out
+
+
+def test_how_often_it_would_be_so_by_chance():
+    # one second watched from 0 to 10.1; a 100 ms moment has 80 ms of it held when it
+    # starts between 4.98 and 5.92: 95 of 1000 starts
+    spans = [(0.0, 0.02), (5.0, 6.0), (10.08, 10.1)]
+    assert abs(summary.by_chance(spans, 0.1) - 0.095) < 0.002
+    assert summary.by_chance([(0.0, 0.02), (10.0, 10.02)], 0.1) == 0
+    assert summary.by_chance([], 0.1) == 0
 
 
 def test_without_a_witness_nothing_is_said_of_one(tmp_path, capsys):

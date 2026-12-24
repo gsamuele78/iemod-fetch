@@ -1,7 +1,9 @@
 """Shared test doubles: an offline urllib opener so no test ever touches the network."""
+import http.server
 import io
 import json
 import os
+import socketserver
 import sys
 import urllib.error
 import urllib.request
@@ -89,6 +91,15 @@ def fake_opener(monkeypatch):
 
     install.get = lambda: holder.get("opener")
     return install
+
+
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    """HTTPServer looks its own address up by name as it starts: on GitHub's Intel
+    Macs the first one of a process took 35 s to come up."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def json_response(payload, status=200):

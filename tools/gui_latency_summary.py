@@ -25,8 +25,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import sys
+
+MACHINE = 0.8                   # of a gap, at one stretch, and it was the machine's
 
 
 def held_too(path: str) -> list[tuple[float, float]]:
@@ -38,6 +41,27 @@ def held_too(path: str) -> list[tuple[float, float]]:
                 end, late = map(float, line.split())
                 spans.append((end - late, end))
     return spans
+
+
+def stretch(witness: list[tuple[float, float]], start: float, end: float) -> float:
+    """The longest single time the witness was held between the two."""
+    return max((max(0.0, min(e, end) - max(b, start)) for b, e in witness), default=0.0)
+
+
+def by_chance(witness: list[tuple[float, float]], length: float) -> float:
+    """How often a moment as long as `length`, taken anywhere (every 10 ms), has the
+    witness held for MACHINE of it at a stretch: what a coincidence is worth."""
+    if not witness:
+        return 0.0
+    first, last = witness[0][0], witness[-1][1] - length
+    long = [span for span in witness if span[1] - span[0] >= MACHINE * length]
+    moments = max(1, int((last - first) / 0.01))
+    hit: set[int] = set()
+    for b, e in long:               # the starts from which this span covers enough
+        low, high = b + MACHINE * length - length, e - MACHINE * length
+        hit.update(range(max(0, math.ceil((low - first) / 0.01)),
+                         min(moments, math.floor((high - first) / 0.01) + 1)))
+    return len(hit) / moments
 
 
 def explain(path: str, over_s: float,
@@ -64,9 +88,11 @@ def explain(path: str, over_s: float,
         else:
             lines.append("    no garbage collection overlapped it")
         if witness is not None:
-            both = max((max(0.0, min(e, end) - max(b, start)) for b, e in witness), default=0.0)
+            both = stretch(witness, start, end)
             lines.append(f"    the witness was held for {both * 1000:.0f} ms of it at a stretch, "
-                         f"{both / gap:.0%} of the gap")
+                         f"{both / gap:.0%} of the gap: "
+                         f"{'machine' if both >= MACHINE * gap else 'program'} "
+                         f"(by chance {by_chance(witness, gap):.2%})")
         for when, what in (("sent before", before), ("sent during", inside)):
             for t, kind, folder in what:
                 lines.append(f"    {when}: {kind} {folder} at {(t - start) * 1000:+.0f} ms")

@@ -19,7 +19,7 @@ jobs:
   measure:
     name: Event-loop gaps on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       IEMOD_REQUIRE_GUI: "1"
-      RUNS: "30"
+      RUNS: ${{ matrix.os == 'macos-26-intel' && '60' || '30' }}      # Intel: rare gaps
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
