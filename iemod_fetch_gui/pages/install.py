@@ -743,11 +743,17 @@ class InstallPage(QWidget):
 
     def installing(self) -> bool:
         """mod_installer is at work, or about to be: closing would cut it off."""
-        return self.running() and self._in_install
+        return (self._thread is not None and self._in_install
+                and not self._thread.isFinished())
+
+    def cancelling(self) -> bool:
+        """Cancel was asked for already: there is nothing left to confirm."""
+        return self._cancel.is_set()
 
     def stop_to_close(self) -> None:
-        """Cancel, as the button does, the run's record saying why."""
-        if self.installing():
+        """Cancel, as the button does, the run's record saying why - unless
+        the button was pressed first."""
+        if self.installing() and not self.cancelling():
             self._why = "at closing"
         self.stop()
 

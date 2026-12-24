@@ -39,6 +39,7 @@ again when nothing it reads has changed (api.selection_digest).
 """
 import html
 import os
+import time
 from typing import Any
 from collections.abc import Callable
 
@@ -196,10 +197,12 @@ _RUNNING: set[QThread] = set()
 
 def wait_for_loaders(timeout_ms: int = 60000) -> bool:
     """Let every job still running in a thread of its own end - a catalogue's
-    load, a check, a plan, a download, an install - each waited for at most
-    `timeout_ms` (QApplication.aboutToQuit). False when one is still running:
+    load, a check, a plan, a download, an install - `timeout_ms` for all of
+    them together (QApplication.aboutToQuit). False when one is still running:
     ending then would make Qt abort."""
-    ended = [bool(thread.wait(timeout_ms)) for thread in list(_RUNNING)]
+    until = time.monotonic() + timeout_ms / 1000
+    ended = [bool(thread.wait(max(0, int((until - time.monotonic()) * 1000))))
+             for thread in list(_RUNNING)]
     return all(ended)
 
 

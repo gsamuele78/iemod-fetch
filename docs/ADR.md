@@ -6113,11 +6113,16 @@ went on writing into the game folder with nothing to answer or stop it.
 - **A yes is the *Cancel* button**: mod_installer's process group (Windows: its
   job) is terminated, and killed after 10 s. The window closes when the
   install's thread has ended; after 60 s it says so and goes on waiting.
-- **What cannot be asked, stops**: `aboutToQuit`, a session's end
-  (`commitDataRequest`), SIGTERM, SIGINT, SIGHUP and SIGBREAK cancel the same
-  way and wait, 60 s at most.
+- **A session's end** (`commitDataRequest`: a logout, but also a checkpoint, or
+  a logout another program calls off) asks when the session allows it, and
+  *Keep installing* calls it off; where it does not, the install is stopped.
+- **What cannot be asked, stops**: `aboutToQuit`, SIGTERM, SIGINT, SIGHUP and
+  SIGBREAK cancel the same way. A signal ends the program with 128 plus its
+  number. On quitting everything is waited for 60 s at most, in all.
 - **Never Qt's abort**: a thread still running after that ends the program with
-  `os._exit(1)` and a line on standard error.
+  `os._exit(1)`, a line on standard error and in `output.log`.
+- **Cancel pressed first**: closing does not ask again, and the record stays
+  `cancelled`.
 - The run's record says `cancelled at closing` (`run.json`, `output.log`).
 
 **Alternatives**: hiding the window and letting the install finish alone - its
@@ -6133,6 +6138,8 @@ takes no such request; only its process can be stopped.
   that kills the program outright (SIGKILL, power) cannot be helped on Linux;
   on Windows the job ends WeiDU with the program.
 - A signal is seen within 200 ms (a timer lets Python run its handler).
+- A GUI killed outright on Linux still leaves WeiDU running. Possible follow-up:
+  `PR_SET_PDEATHSIG` on mod_installer (it would not reach WeiDU by itself).
 
 ### Validation
 

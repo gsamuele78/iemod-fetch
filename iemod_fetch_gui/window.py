@@ -158,7 +158,9 @@ class MainWindow(QMainWindow):
             event.accept()
             return
         event.ignore()
-        if self._closing or not self.confirm_close():
+        if self._closing:
+            return
+        if not self.install.cancelling() and not self.confirm_close():
             return
         if not self.install.installing():      # it ended while the question was up
             QTimer.singleShot(0, self.close)

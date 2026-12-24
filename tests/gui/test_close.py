@@ -16,6 +16,8 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+from iemod_fetch_gui import app  # noqa: E402
+from iemod_fetch_gui.pages.mods import _in_thread, wait_for_loaders  # noqa: E402
 from iemod_fetch_gui.window import MainWindow  # noqa: E402
 
 from .test_install import CHOSEN, backed_up, settled, world  # noqa: E402, F401
@@ -106,7 +108,9 @@ def test_the_program_ends_cleanly_and_takes_weidu_with_it(tmp_path, how, sent):
             program.send_signal(getattr(signal, sent))       # Windows has no SIGHUP
         _out, errors = program.communicate(timeout=45)
         weidu = int(pidfile.read_text())
-        assert program.returncode == 0, errors[-2000:]
+        # a signal is said in the exit code, as a shell reads it
+        assert program.returncode == (128 + getattr(signal, sent) if sent else 0), \
+            errors[-2000:]
         assert "Destroyed while thread" not in errors
         time.sleep(0.5)
         assert not alive(weidu), "WeiDU left running"
@@ -142,9 +146,85 @@ def test_a_question_waiting_when_the_program_ends_does_not_hold_it(qtbot, world,
 
 
 def test_a_thread_that_will_not_end_is_said_not_waited_for_forever(qtbot):
-    from iemod_fetch_gui.pages.mods import _in_thread, wait_for_loaders
     release = threading.Event()
     thread = _in_thread(release.wait, lambda _r: None, lambda _m: None, lambda: None)
     assert wait_for_loaders(100) is False
     release.set()
     assert thread.wait(10000) and wait_for_loaders(100) is True
+
+
+# ------------------------------------------------ the independent review of #178
+class Session:
+    """A QSessionManager as commitDataRequest hands it over: at a logout, and
+    at a checkpoint or a logout another program then calls off."""
+
+    def __init__(self, interaction: bool) -> None:
+        self.interaction, self.cancelled, self.released = interaction, False, False
+
+    def allowsInteraction(self) -> bool:
+        return self.interaction
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+    def release(self) -> None:
+        self.released = True
+
+
+def test_a_session_that_lets_us_ask_is_called_off_by_keep_installing(installing):
+    session = Session(True)
+    installing.confirm_close = lambda: False
+    app._end_session(installing, session)
+    assert session.cancelled and session.released
+    assert installing.install.installing() and not installing.quitting
+    asked = []
+    installing.confirm_close = lambda: asked.append(True) and False
+    installing.close()
+    assert asked and installing.isVisible()              # and it still asks later
+
+
+def test_a_session_that_lets_us_ask_ends_the_install_on_a_yes(qtbot, installing):
+    session = Session(True)
+    installing.confirm_close = lambda: True
+    app._end_session(installing, session)
+    assert not session.cancelled and session.released and not installing.quitting
+    qtbot.waitUntil(lambda: not installing.install.running(), timeout=30000)
+    assert installing.install.outcome.cancelled
+
+
+def test_a_session_that_cannot_ask_stops_the_install(qtbot, installing):
+    installing.confirm_close = lambda: pytest.fail("no interaction was allowed")
+    app._end_session(installing, Session(False))
+    assert not installing.quitting
+    qtbot.waitUntil(lambda: not installing.install.running(), timeout=30000)
+    assert installing.install.outcome.cancelled
+
+
+def test_closing_after_cancel_does_not_ask_again_and_the_record_says_cancel(
+        qtbot, installing, world):  # noqa: F811
+    installing.confirm_close = lambda: pytest.fail("Cancel was already pressed")
+    installing.install.stop()
+    installing.close()
+    qtbot.waitUntil(lambda: not installing.isVisible(), timeout=30000)
+    run = json.loads((world["tmp"] / "install-plan" / "run.json").read_text())
+    assert run["state"] == "cancelled"
+
+
+def test_leaving_with_a_thread_still_running_is_said_in_the_output(tmp_path, capsys):
+    (tmp_path / "install-plan").mkdir()
+    (tmp_path / "install-plan" / "output.log").write_text("so far\n")
+    app._say_left(str(tmp_path))
+    assert "still running" in capsys.readouterr().err
+    text = (tmp_path / "install-plan" / "output.log").read_text()
+    assert text.startswith("so far\n") and "still running" in text
+    app._say_left(str(tmp_path / "none"))                # no plan: said, no crash
+
+
+def test_the_wait_on_quitting_is_one_limit_for_all_threads(qtbot):
+    release = threading.Event()
+    threads = [_in_thread(release.wait, lambda _r: None, lambda _m: None, lambda: None)
+               for _ in range(3)]
+    start = time.monotonic()
+    assert wait_for_loaders(600) is False and time.monotonic() - start < 1.5
+    release.set()
+    assert all(thread.wait(10000) for thread in threads)
