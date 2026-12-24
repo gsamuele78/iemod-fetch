@@ -744,23 +744,36 @@ def test_recorded_answers_of_another_tool_are_handed_out_in_order(tmp_path):
     assert run._by_question("Please enter the third value:", (("a.tp2", 0),)) == ("a3", "recorded")
 
 
-def test_a_long_silence_is_said_never_acted_on_and_measured(setup, monkeypatch):
+def test_a_long_silence_is_said_never_acted_on_and_measured(setup, monkeypatch, tmp_path):
     """ADR-0049 point 4: no output for longer than the threshold is said once,
     with the last lines; the install goes on to its end; each batch's longest
     silence is recorded."""
     import json
-    monkeypatch.setenv("FAKE_SLOW", "1.5")
+    # each batch is silent until its silence is said, however late that is on a
+    # slow machine, and half a second more: time for it to be said again
+    until = tmp_path / "said"
+    monkeypatch.setenv("FAKE_UNTIL", str(until))
     install, events = run(setup, monkeypatch, {}, silent_s=0.7)
+    keep = install.on_event
+
+    def on_event(event):
+        keep(event)
+        if event.kind == "watchdog" and event.batch:
+            until.touch()
+    install.on_event = on_event
     outcome = install.run()
     assert outcome.ok                                           # never stopped
-    said = [e.text for e in events if e.kind == "watchdog"]
+    warned = [e for e in events if e.kind == "watchdog" and e.batch]
+    said = [e.text for e in warned]
     assert said and all(text.startswith("No output for") for text in said)
     assert "Nothing is stopped" in said[0] and "The last lines:" in said[0]
-    assert len(said) == len(outcome.silences)                   # once per silence
-    assert all(seconds >= 1.4 for _batch, seconds in outcome.silences)
+    assert {e.batch for e in warned} == {batch for batch, _seconds in outcome.silences}
+    kinds = [e.kind for e in events]                            # once per silence
+    assert ("watchdog", "watchdog") not in zip(kinds, kinds[1:], strict=False)
+    assert all(seconds >= 1.2 for _batch, seconds in outcome.silences)
     with open(os.path.join(setup["plan"], "results.json"), encoding="utf-8") as fh:
         kept = json.load(fh)
-    assert len(kept["silences"]) == 3 and kept["silences"][0]["seconds"] >= 1.4
+    assert len(kept["silences"]) == 3 and kept["silences"][0]["seconds"] >= 1.2
 
 
 def test_a_silence_after_a_question_mod_installer_does_not_ask_says_so(tmp_path):
