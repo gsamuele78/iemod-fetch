@@ -86,8 +86,8 @@ def alive(pid: int) -> bool:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
                     reason="signals and /proc: Linux's")
-@pytest.mark.parametrize("how, sent", [("close", None), ("signal", signal.SIGTERM),
-                                       ("signal", signal.SIGINT), ("signal", signal.SIGHUP)])
+@pytest.mark.parametrize("how, sent", [("close", ""), ("signal", "SIGTERM"),
+                                       ("signal", "SIGINT"), ("signal", "SIGHUP")])
 def test_the_program_ends_cleanly_and_takes_weidu_with_it(tmp_path, how, sent):
     """The whole program: before, closing aborted after a minute (Qt, "Destroyed
     while thread is still running") and SIGTERM left WeiDU running."""
@@ -102,8 +102,8 @@ def test_the_program_ends_cleanly_and_takes_weidu_with_it(tmp_path, how, sent):
         while not (tmp_path / "ready").exists() and program.poll() is None:
             assert time.monotonic() < deadline, "the install never started"
             time.sleep(0.05)
-        if sent is not None:
-            program.send_signal(sent)
+        if sent:
+            program.send_signal(getattr(signal, sent))       # Windows has no SIGHUP
         _out, errors = program.communicate(timeout=45)
         weidu = int(pidfile.read_text())
         assert program.returncode == 0, errors[-2000:]
