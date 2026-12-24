@@ -5856,9 +5856,15 @@ for private repositories only, since a fork's pull request can run its code ther
   (<https://github.com/actions/runner-images/issues/15456>). That `macos-26-intel` ends
   with it is **inferred from the two, not announced**: neither names it. **To be looked
   at again by the middle of 2027.**
-- The wizard's tests held their first Intel job for this change until its 30 minutes ran
-  out, and it left no log. A test held for two minutes now ends the run with every
-  thread's stack, and the job has 20 minutes.
+- **Two of the first twelve jobs that had an Intel runner stopped for good**, both on
+  2026-12-24: the wizard's tests on one commit, the suite on the next, each green on
+  the other. Neither closed its step when GitHub ended the job at 30 minutes, nor left
+  a log; none of the 321 jobs on arm64 ever did that. It looks like the runner, and is
+  not proven. In both, two Intel jobs ran at once; in #166's eight, one alone.
+- So a test held too long (two minutes in the wizard's tests, five in the suite) ends
+  its run as a failure, with every thread's stack, and the jobs have 20 minutes. One
+  that is stopped all the same is the runner's, and `tools/macos_ran.py` no longer
+  takes it for an answer: the schedule asks again.
 - When the schedule's look at what is left fails, no macOS job is asked for: the next
   look, two hours later, asks again.
 

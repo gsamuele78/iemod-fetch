@@ -8,7 +8,7 @@ runner (ADR-0067).
 Prints `tests=` and `gui=`, each with the runner labels on which no runner ever
 took that job to its end on that commit, as JSON: `tests=["macos-latest"]`, or
 `[]`. One that did is an answer whatever it found: a red test asked again would
-not change. The two labels are counted apart: Intel's answer says nothing of
+not change. A job stopped before its end is not one. The two labels are counted apart: Intel's answer says nothing of
 arm64's.
 
 Read from the jobs, not from the run: GitHub calls a run "failure" also when it
@@ -27,9 +27,10 @@ import time
 LABELS = ("macos-26-intel", "macos-latest")
 JOBS = {"tests": "tests on {label} (informational)",
         "gui": "GUI (PySide6, offscreen) on {label} (informational)"}
-# "cancelled" on a runner is a job over its timeout-minutes, or stopped by hand:
-# on main nothing else cancels one. Run again it would only hang again
-ANSWERS = ("success", "failure", "timed_out", "cancelled")
+# "cancelled" is no answer, on a runner either: a test that hangs ends its own run
+# as a failure (macos.yml's faulthandler), so a job over its timeout-minutes is a
+# runner that stopped, as two of the first twelve on Intel did (ADR-0067)
+ANSWERS = ("success", "failure", "timed_out")
 PAGES = 20                      # of 100: far more than one commit can have
 
 

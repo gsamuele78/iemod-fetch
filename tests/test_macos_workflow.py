@@ -35,8 +35,9 @@ def job(name, conclusion="success", runner=7):
     # run 51248174257, "failure" with no runner for either
     ([job(TESTS, "cancelled", 0), job(GUI, "cancelled", 0)], True, True),
     ([job(TESTS), job(GUI, "cancelled", 0)], False, True),              # one out of two
-    # over its timeout-minutes, which GitHub calls "cancelled"; and still going
-    ([job(TESTS, "cancelled"), job(GUI, None)], False, True),
+    # over its timeout-minutes, which GitHub calls "cancelled": the runner stopped,
+    # since a test that hangs ends as a failure; and still going
+    ([job(TESTS, "cancelled"), job(GUI, None)], True, True),
     ([job(TESTS, "cancelled", 0), job(TESTS), job(GUI, "skipped", 0)], False, True)])
 def test_a_job_is_run_until_a_runner_took_it_to_its_end(jobs, tests, gui):
     left = macos_ran.missing(jobs)
@@ -150,10 +151,11 @@ def test_reading_the_runs_is_the_one_permission_added(workflow):
     assert not any("permissions" in workflow["jobs"][name] for name in ("test", "gui"))
 
 
-def test_a_test_of_the_wizard_that_hangs_says_where_before_the_job_is_stopped(workflow):
-    """The job stopped at its timeout on 2026-12-24 left no log."""
-    gui = workflow["jobs"]["gui"]
-    (run,) = [step["run"] for step in gui["steps"] if "pytest" in step.get("run", "")]
+@pytest.mark.parametrize("name", ["test", "gui"])
+def test_a_test_that_hangs_says_where_before_the_job_is_stopped(workflow, name):
+    """Two jobs stopped at their timeout on 2026-12-24 left no log."""
+    mac = workflow["jobs"][name]
+    (run,) = [step["run"] for step in mac["steps"] if "pytest" in step.get("run", "")]
     held = int(re.search(r"-o faulthandler_timeout=(\d+)", run)[1])
     assert "-o faulthandler_exit_on_timeout=true" in run
-    assert held * 2 < gui["timeout-minutes"] * 60
+    assert held * 2 < mac["timeout-minutes"] * 60

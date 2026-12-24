@@ -79,7 +79,7 @@ jobs:
         label: ${{ fromJSON(github.event_name == 'schedule' && needs.left.outputs.tests
           || github.event_name == 'pull_request' && '["macos-26-intel"]'
           || '["macos-26-intel", "macos-latest"]') }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -94,7 +94,12 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[test]"
       - name: Test suite
-        run: python -m pytest -q
+        # A test held for five minutes ends the run and prints every thread's stack,
+        # so a job that still runs into its timeout, with no log, is a runner that
+        # stopped: two of the first twelve on Intel did.
+        run: >-
+          python -m pytest -q --durations=10
+          -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
   gui:
     # The wizard's tests on macOS (GUI-AUDIT M3: offscreen on Windows, Linux
@@ -130,9 +135,7 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[guitest]"
       - name: The wizard's tests, and the api it calls
-        # A test held for two minutes ends the run and prints every thread's stack.
-        # A job stopped by its timeout may leave no log at all: this one did, on
-        # Intel, on 2026-12-24.
+        # as above, after two minutes: none of these takes longer
         run: >-
           python -m pytest -q -rs --durations=10
           -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
