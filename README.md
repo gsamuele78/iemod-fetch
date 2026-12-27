@@ -346,7 +346,10 @@ version, ADR-0044 - and kinds disagree) above a
 mod -> component tree, details on
 the right - with krion64's notes on the mod and, from its daily scan, the
 repository's last push, whether it was archived and the release notes, as
-plain text with the day of krion64's data (ADR-0059). The list loads in a background thread and works offline from the
+plain text with the day of krion64's data (ADR-0059). With a language
+preference set on the first page, a mod offering none of its languages is
+hidden - counted, with a toggle to show them; a mod whose languages no source
+knows stays, marked so, and a chosen mod is never hidden (ADR-0024). The list loads in a background thread and works offline from the
 last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
 components WeiDU lists for 105 real mods (ADR-0035) - and each mod says which.

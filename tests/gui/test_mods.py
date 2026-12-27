@@ -679,3 +679,71 @@ def test_a_scan_with_no_day_of_its_own_says_so(qtbot, tmp_path):
     widget._show(widget.tree.topLevelItem(0))
     assert ("Last push to a/b (krion64, data of 2026-10-22, day of its scan not known)"
             in widget.details.toPlainText())
+
+
+# ---------------------- the project's languages (the player's request) ----
+def lang_mod(key, languages, name=None, text_free=False, languages_from=("lcc",)):
+    return {"key": key, "name": name or key, "games": ["EET"], "categories": [],
+            "status": [], "advisories": [], "languages": list(languages),
+            "languages_from": list(languages_from) if languages else [],
+            "text_free": text_free,
+            "tp2s": [{"tp2": f"{key}/{key}.tp2", "origin": "krion64",
+                      "components": [component(0, "Main")]}]}
+
+
+LANG_MODS = [
+    lang_mod("italiano", ["it_IT", "fr_FR"]),
+    lang_mod("english", ["en_US"]),
+    lang_mod("russian", ["ru_RU", "pl_PL"]),
+    lang_mod("chinese", ["zh_CN"]),
+    lang_mod("nobody", []),                                  # lcc-docs lists none
+    lang_mod("quiet", [], text_free=True, languages_from=("tp2",)),
+    lang_mod("eefixpack", ["ru_RU"]),                        # a core tool
+]
+
+
+def shown(widget):
+    return sorted(widget.tree.topLevelItem(i).data(0, ROLE)[1]
+                  for i in range(widget.tree.topLevelItemCount())
+                  if not widget.tree.topLevelItem(i).isHidden())
+
+
+def test_mods_in_none_of_the_projects_languages_are_hidden_and_counted(qtbot, tmp_path):
+    """The player: "if I choose only Italian and English, do not propose mods
+    that have none of them"."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert shown(widget) == ["eefixpack", "english", "italiano", "nobody", "quiet"]
+    note = widget.languages_note.text()
+    assert "Italian, English" in note and "2 mods" in note
+    assert widget.show_all_languages.text().endswith("(2)")
+    widget.show_all_languages.setChecked(True)
+    assert shown(widget) == sorted(m["key"] for m in LANG_MODS)
+
+
+def test_unknown_and_text_free_are_said_in_their_row(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    rows = {widget.tree.topLevelItem(i).data(0, ROLE)[1]: widget.tree.topLevelItem(i)
+            for i in range(widget.tree.topLevelItemCount())}
+    column = widget.LANGUAGES_COLUMN
+    assert rows["nobody"].text(column) == "languages unknown"
+    assert rows["quiet"].text(column) == "no text"
+    assert rows["italiano"].text(column) == "Italian, French"
+
+
+def test_a_chosen_mod_is_never_dropped_silently(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [("russian/russian.tp2", 0)])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "russian" in shown(widget)
+    assert widget.chosen() == [("russian/russian.tp2", 0)]
+    assert "russian" in widget.languages_note.text()       # said: kept although chosen
+
+
+def test_without_a_preference_nothing_is_hidden_and_that_is_said(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET")
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert shown(widget) == sorted(m["key"] for m in LANG_MODS)
+    assert "No language preference" in widget.languages_note.text()
+    assert not widget.show_all_languages.isEnabled()

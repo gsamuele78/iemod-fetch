@@ -216,3 +216,29 @@ def test_krion64s_day_comes_from_the_cache_record(tmp_path):
     other = api.mod_choices("BGEE", catalogues=[LCC], data_dir=str(data),
                             releases=str(tmp_path / "elsewhere.json"))
     assert {m["krion_date"] for m in other} == {None}     # not the cache's: no day
+
+
+def test_a_staged_mods_own_tp2_says_its_languages_and_wins(tmp_path):
+    """The catalogue may be out of date; the tp2 is exact (and a tp2 with no
+    LANGUAGE has no text to translate)."""
+    root = tmp_path / "Mods"
+    (root / "bg1ub").mkdir(parents=True)
+    (root / "bg1ub" / "setup-bg1ub.tp2").write_text(
+        'BACKUP ~x~\nAUTHOR ~y~\nLANGUAGE ~Italiano~ ~italian~ ~bg1ub/tra/italian/setup.tra~\n'
+        'LANGUAGE ~Polski~ ~polish~ ~bg1ub/tra/polish/setup.tra~\n'
+        'BEGIN ~A~\n')
+    (root / "quiet").mkdir()
+    (root / "quiet" / "quiet.tp2").write_text("BACKUP ~x~\nAUTHOR ~y~\nBEGIN ~Only~\n")
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps([
+        {"tp2": "bg1ub", "name": "BG1UB", "games": ["BGEE"], "languages": ["en"]},
+        {"tp2": "quiet", "name": "Quiet", "games": ["BGEE"], "languages": ["ru"]},
+        {"tp2": "other", "name": "Other", "games": ["BGEE"], "languages": ["ru"]}]))
+    mods = {m["key"]: m for m in api.mod_choices(
+        "BGEE", target=str(root), catalogues=[str(lcc)], data_dir=str(tmp_path / "x"))}
+    assert mods["bg1ub"]["languages"] == ["it_IT", "pl_PL"]
+    assert mods["bg1ub"]["languages_from"] == ["tp2"] and not mods["bg1ub"]["text_free"]
+    assert mods["quiet"]["languages"] == [] and mods["quiet"]["text_free"]
+    assert mods["other"]["languages"] == ["ru_RU"] and not mods["other"]["text_free"]
+    assert api.language_verdict(mods["quiet"]["languages"], ["it_IT"],
+                                text_free=mods["quiet"]["text_free"]) == "no text"

@@ -55,6 +55,10 @@
           "install_category": {"type": ["string", "null"],
                                "description": "krion64's install category, beside the kinds, never mapped into one"},
           "tags": {"type": "array", "items": {"type": "string"}, "description": "krion64's tags"},
+          "languages": {"type": "array", "items": {"type": "string"},
+                        "description": "the languages the mod offers, as codes (en_US, zh_CN), from lcc-docs and krion64; empty is unknown, not none"},
+          "languages_from": {"type": "array", "items": {"type": "string"},
+                             "description": "the sources that named its languages"},
           "installed": {"type": ["string", "null"],
                         "description": "the version the given WeiDU.log records; null without one"},
           "latest": {

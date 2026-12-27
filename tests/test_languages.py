@@ -17,6 +17,7 @@ import os
 import pytest
 
 from iemod_fetch.errors import ConfigError
+from iemod_fetch.languages import ALWAYS_OFFERED, language_verdict, mod_languages
 from iemod_fetch.languages import (apply_language_preference, canonical,
                                    choose_language, parse_preferences)
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
@@ -143,3 +144,55 @@ def test_cli_rewrites_the_plan_and_tells_the_installer(tmp_path, plan_and_mods):
     assert "LANGUAGE PREFERENCE" in stream.getvalue()
     script = next(p for p in out.iterdir() if p.suffix == ".sh").read_text()
     assert 'LANGUAGE="${LANGUAGE:-it_IT}"' in script     # the game's language too
+
+
+# ---- which mods a language preference offers (the mods page's filter) ----
+
+
+@pytest.mark.parametrize("given, code", [
+    # lcc-docs writes a country, not a language, for these: measured on its
+    # db/mods.json (2,273 mods), and the same mods in krion64's records say
+    # zh-cn, ko, cs, pt, ja, sv, uk (Ascension, bg2fixpack, cdtweaks)
+    ("cn", "zh_CN"), ("kr", "ko_KR"), ("cz", "cs_CZ"), ("br", "pt_BR"),
+    ("jp", "ja_JP"), ("se", "sv_SE"), ("ua", "uk_UA"),
+    ("zh-cn", "zh_CN"), ("pt-br", "pt_BR")])
+def test_the_codes_the_catalogues_write_are_known(given, code):
+    assert canonical(given) == code
+
+
+def test_a_mods_languages_are_canonical_and_once_each():
+    assert mod_languages(["en", "English", "cn", "zh-cn", "xx", ""]) == ("en_US", "zh_CN")
+
+
+def test_a_mod_offering_a_preferred_language_is_shown():
+    assert language_verdict(("en_US", "fr_FR"), ["it_IT", "en_US"]) == "shown"
+
+
+def test_a_mod_offering_none_of_them_is_hidden():
+    assert language_verdict(("ru_RU", "pl_PL"), ["it_IT", "en_US"]) == "hidden"
+
+
+def test_unknown_is_not_does_not_have_it():
+    """lcc-docs lists no language for 426 of 2,273 mods, and some only in a
+    code no alias knows (`hr`, `fo`): they stay."""
+    assert language_verdict((), ["it_IT"]) == "unknown"
+    assert language_verdict(mod_languages(["hr", "fo"]), ["it_IT"]) == "unknown"
+
+
+def test_a_text_free_mod_is_not_hidden():
+    """Its own tp2 declares no LANGUAGE: there is nothing to translate."""
+    assert language_verdict((), ["it_IT"], text_free=True) == "no text"
+
+
+def test_a_chosen_mod_is_kept_and_said():
+    assert language_verdict(("ru_RU",), ["it_IT"], chosen=True) == "kept"
+
+
+@pytest.mark.parametrize("key", ["eet", "eetend", "dlcmerger", "eefixpack"])
+def test_the_core_tools_are_never_hidden(key):
+    assert key in ALWAYS_OFFERED
+    assert language_verdict(("ru_RU",), ["it_IT"], key=key) == "shown"
+
+
+def test_no_preference_hides_nothing():
+    assert language_verdict(("ru_RU",), []) == "shown"

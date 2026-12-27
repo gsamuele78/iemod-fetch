@@ -291,3 +291,10 @@ def test_links_of_a_mod_marked_missing_are_not_offered():
         "tp2": "gone", "name": "Gone", "status": ["missing"],
         "urls": ["https://dead.example/mod.zip"]}]).lookup("gone")
     assert entry.urls and entry.http_urls == () and entry.direct_urls == ()
+
+
+def test_lcc_docs_languages_are_kept_on_the_entry():
+    catalogue = SupplementaryCatalogue.from_entries(
+        [{"tp2": "bg2fixpack", "name": "BG2 Fixpack", "languages": ["en", "kr", 3]}],
+        name="lcc")
+    assert catalogue.by_key["bg2fixpack"][0].languages == ("en", "kr")
