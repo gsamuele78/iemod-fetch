@@ -1035,7 +1035,7 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             if (key, lang) not in scans:
                 scans[(key, lang)] = readln.scan(key, files, language_index=lang)
             found = scans[(key, lang)]
-            asked = found.of(number)
+            asked = [q for q in found.of(number) if not _told(q.file, files)]
             unread = found.unread_of(number) if key in files else list(found.unread)
             recorded = prompts.wlb_inputs(line) or []
             read = key in files and not unread and all(q.keyed for q in asked)
@@ -1053,6 +1053,14 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
     _one_batch_at_a_time(components)
     _by_question(components)
     return _coverage(components)
+
+
+def _told(path: str | None, files: Mapping[str, str]) -> bool:
+    """The question is EET v15's for the BG:EE folder: not asked, since the
+    install writes the answer where EET looks first (install_run.tell_eet)."""
+    if not (path or "").lower().endswith("eet/lib/bgee_dir.tph"):
+        return False
+    return "/bgee_dir.txt" in files.get(path or "", "")
 
 
 def _status(read: bool, asked: Sequence[Any], recorded: Sequence[str]) -> str:

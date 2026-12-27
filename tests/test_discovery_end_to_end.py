@@ -713,7 +713,15 @@ def test_every_link_is_named_when_the_reasons_differ(tmp_path, monkeypatch, last
     assert record["url"] == A                     # the page to look for the file on
 
 
-def test_a_pinned_tag_that_holds_another_mod_does_not_move_on(tmp_path, monkeypatch):
+def test_the_last_link_is_named_when_its_error_does_not(tmp_path, monkeypatch):
+    """Review of #182: an archive that cannot be unpacked names only its file."""
+    code, _stub, record, _warnings = links(tmp_path, monkeypatch, {
+        A: NetworkError("timed out"), B: b"PK\x03\x04 cut short"})
+    assert code == 1
+    assert record["detail"].startswith(f"{B}: ") and f"{A}: timed out" in record["detail"]
+
+
+def test_a_pinned_file_that_holds_another_mod_does_not_move_on(tmp_path, monkeypatch):
     code, stub, _record, _warnings = links(
         tmp_path, monkeypatch, {A: zip_bytes("SomeOtherMod"), B: zip_bytes("EndlessBG1")},
         {"mods": [{"name": "Endless BG1", "tp2": "EndlessBG1", "url": A,

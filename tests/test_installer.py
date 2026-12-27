@@ -93,9 +93,11 @@ def test_the_script_gives_eets_data_folder_both_names(tmp_path, index):
     assert sh.index("set -- eet") > sh.index('data="$BG2EE_DIR')
     for dry, there in (("1", False), ("0", True), ("0", True)):       # twice: no error
         subprocess.run(["sh", "-eu", "-c", part], check=True, timeout=20,
-                       env={**os.environ, "BG2EE_DIR": str(tmp_path / "g"), "DRY_RUN": dry})
+                       env={**os.environ, "BG2EE_DIR": str(tmp_path / "g"),
+                            "BGEE_DIR": "/g/BG 1", "DRY_RUN": dry})
         assert (tmp_path / "g").exists() is there
     data = tmp_path / "g" / "weidu_external" / "data"
+    assert (data / "EET" / "bgee_dir.txt").read_text() == "/g/BG 1"     # so it does not ask
     (data / "EET" / "x").write_text("x")
     assert (data / "eet" / "x").exists()
     if not (data / "eet").is_symlink():
@@ -106,7 +108,8 @@ def test_the_script_gives_eets_data_folder_both_names(tmp_path, index):
     def again():
         return subprocess.run(["sh", "-eu", "-c", part], timeout=20, capture_output=True,
                               text=True, check=False,
-                              env={**os.environ, "BG2EE_DIR": str(tmp_path / "g")})
+                              env={**os.environ, "BGEE_DIR": "/g/BG 1",
+                                   "BG2EE_DIR": str(tmp_path / "g")})
     assert again().returncode == 0 and (data / "eet" / "x").exists()
     (data / "eet").unlink()
     (data / "eet").mkdir()

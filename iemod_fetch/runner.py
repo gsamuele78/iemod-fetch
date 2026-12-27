@@ -340,9 +340,9 @@ class Runner:
                     if alternate is None and not _pinned(source):
                         alternate = self._catalogue_alternate(source, folder, entry, skip)
                     if alternate is None:
-                        if len(left) > 1:
+                        if sum(not link.hop for link in left) > 1:
                             raise VerificationFailed(
-                                f"none of the {len(left)} sources tried contained this "
+                                f"none of the {len(left)} links tried contained this "
                                 f"mod: {', '.join(link.url for link in left)}"
                                 f"{_reasons(left)}{branch_tried}") from exc
                         raise
@@ -386,7 +386,10 @@ class Runner:
                      "; tried before it: " + "; ".join(
                          f"{link.url}: {link.why}" for link in left[:-1]))
             # the first link's page is where the player looks for the file
-            return Record(folder, Status.FAILED, f"{exc}{tried}", source_key=source.key,
+            said = str(exc)
+            if tried and left[-1].url not in said:      # an unpacker's names no link
+                said = f"{left[-1].url}: {said}"
+            return Record(folder, Status.FAILED, f"{said}{tried}", source_key=source.key,
                           url=left[0].url if left else candidate.url, error_code=exc.code)
         except OSError as exc:
             return Record(folder, Status.FAILED, f"filesystem error: {exc}",
@@ -449,6 +452,8 @@ class Runner:
         if probe.candidate is None:
             note = f"; it leads to {repo} on GitHub, whose release could not be had: "
             exc.args = (f"{exc}{note}{probe.reason}",)
+            return None
+        if probe.candidate.url in skip:           # tried already
             return None
         resolution.warnings.append(
             f"{folder}: {exc.url} leads to {repo} on GitHub; its release is used instead")

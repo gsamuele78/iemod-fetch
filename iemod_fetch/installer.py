@@ -272,6 +272,8 @@ if [ "${DRY_RUN:-0}" != 1 ]; then
         echo "error: $data has both EET and eet, each with its own files: keep one" >&2
         exit 1
     }
+    # where EET v15 looks before it asks for the BG:EE folder
+    printf %s "$BGEE_DIR" > "$data/EET/bgee_dir.txt"
 fi
 
 set -- eet --bg1-game-directory "$BGEE_DIR" --bg1-log-file "$HERE/WeiDU-BGEE.log" \\

@@ -6277,6 +6277,13 @@ The first EET install on the owner's real games failed twice over.
 hands WeiDU. A lower-case `data/eet` alone - EET_end names `data/EET`. Correcting
 EET's files - they are the author's, and a pinned sha256 would no longer say so.
 
+- **EET is told the BG:EE folder**: EET v15 reads `data/EET/bgee_dir.txt` before it
+  looks for the game or asks. The install writes it, `install-eet.sh` too, and the
+  questionnaire leaves the question out. The owner's install, in Italian, had asked
+  for it in both places: `mod_installer` and this program knew the question in
+  English only. With the file, EET does not run its `homepath.sh` either, whose
+  Windows line ends a Linux shell refuses (`/bin/sh^M`).
+
 ### Consequences
 
 - The archive holds EET and EET_end and is downloaded once for each (205 MB).

@@ -158,6 +158,67 @@ def test_a_link_that_cannot_be_made_stops_it_before_the_install(eet, monkeypatch
         install_run.prepare_eet(str(game), str(mods))
 
 
+# ------------------------------------------------- the BG:EE folder EET asks for
+ASKS = """ACTION_IF (FILE_EXISTS ~weidu_external/data/EET/bgee_dir.txt~) BEGIN
+  COPY ~weidu_external/data/EET/bgee_dir.txt~ ~weidu_external/data/EET/bgee_dir.txt~
+    READ_ASCII 0x0 bgee_dir (%SOURCE_SIZE%)
+  PRINT ~got=[%bgee_dir%]~
+END ELSE BEGIN
+  PRINT ~Inserisci il percorso~
+  ACTION_READLN bgee_dir
+END
+"""
+
+
+def test_eet_is_told_the_folder_it_would_ask_for(eet):
+    """The user's install asked, in Italian, for a folder the project had."""
+    game, mods = eet
+    install_run.prepare_eet(str(game), str(mods))
+    told = game / "weidu_external" / "data" / "EET" / "bgee_dir.txt"
+    for folder in ("Baldur's Gate - Enhanced Edition", "another"):
+        install_run.tell_eet(str(game), str(game / folder))
+        assert told.read_bytes() == str(game / folder).encode()       # and no line end
+
+
+def test_a_folder_that_cannot_be_written_only_leaves_eet_asking(eet):
+    game, _mods = eet
+    (game / "weidu_external").write_text("a file")
+    install_run.tell_eet(str(game), str(game))
+
+
+@pytest.mark.parametrize("lib,asked", [(ASKS, []), ("ACTION_READLN bgee_dir\n", ["bgee_dir"])])
+def test_the_questionnaire_leaves_out_what_eet_is_told(tmp_path, lib, asked):
+    from iemod_fetch import api
+    (tmp_path / "mods" / "eet" / "lib").mkdir(parents=True)
+    (tmp_path / "mods" / "eet" / "lib" / "bgee_dir.tph").write_text(lib)
+    (tmp_path / "mods" / "eet" / "eet.tp2").write_text(
+        "BACKUP ~b~\nAUTHOR ~a~\nBEGIN ~core~\nINCLUDE ~%MOD_FOLDER%/lib/bgee_dir.tph~\n")
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "WeiDU.log").write_text("~eet\\eet.tp2~ #0 #0 // core\n")
+    (one,) = api.install_questions(str(tmp_path / "plan"), str(tmp_path / "mods"))["components"]
+    assert len(one["questions"]) == len(asked)
+
+
+@pytest.mark.skipif(not os.path.isfile(WEIDU) or os.name == "nt",
+                    reason="real WeiDU not given (IEMOD_WEIDU)")
+def test_the_real_weidu_reads_the_folder_and_does_not_ask(eet):
+    from test_real_weidu import make_game
+    game, _mods = eet
+    game.rmdir()
+    make_game(str(game), "BG2EE")
+    (game / "eet").mkdir()
+    (game / "eet" / "eet.tp2").write_text(
+        "BACKUP ~weidu_external/backup/EET~\nAUTHOR ~a~\nBEGIN ~core~\n" + ASKS)
+    first = game.parent / "Baldur's Gate - Ed\u00eczione"
+    install_run.tell_eet(str(game), str(first))
+    said = subprocess.run([WEIDU, "eet/eet.tp2", "--game", ".", "--no-exit-pause",
+                           "--noautoupdate", "--language", "0", "--use-lang", "en_US",
+                           "--force-install-list", "0"], cwd=game, capture_output=True,
+                          encoding="utf-8", timeout=60, check=False,
+                          stdin=subprocess.DEVNULL).stdout
+    assert f"got=[{first}]" in said and "Inserisci" not in said
+
+
 TP2 = """BACKUP ~weidu_external/backup/EET~
 AUTHOR ~iemod-fetch test~
 BEGIN ~core~

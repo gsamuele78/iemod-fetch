@@ -997,6 +997,27 @@ def _eet_core_in(folder: str) -> bool:
 _EET_WEIDU_COPY = "weidu_external/data/%tp2_base_name%"
 
 
+def tell_eet(game: str, bgee_dir: str) -> None:
+    """
+    Write the BG:EE folder where EET v15 looks before it asks for it
+    (lib/bgee_dir.tph: `weidu_external/data/EET/bgee_dir.txt`), so that it does
+    not: the project knows it, and mod_installer answers in English only
+    (ADR-0075). An earlier EET asks as before. Nothing here stops the install.
+    """
+    folder = os.path.join(game, "weidu_external", "data", "EET")
+    try:
+        # as WeiDU reads a path: the system's bytes, no line end
+        data = os.path.abspath(bgee_dir).encode("mbcs" if sys.platform == "win32"
+                                                else sys.getfilesystemencoding(),
+                                                "strict" if sys.platform == "win32"
+                                                else "surrogateescape")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "bgee_dir.txt"), "wb") as fh:
+            fh.write(data)
+    except (OSError, UnicodeError):
+        return                                # EET asks
+
+
 def prepare_eet(game: str, mods_dir: str) -> str | None:
     """
     Give EET's data folder both its names, where a file system tells `EET`
@@ -1170,6 +1191,8 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
         raise ConfigError("; ".join(problems))
     if "EET" in games:
         prepare_eet(games["EET"], mods_dir)
+        if bgee_dir:
+            tell_eet(games["EET"], bgee_dir)
     argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
     installed = phases(plan_dir, games)

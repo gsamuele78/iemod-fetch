@@ -38,6 +38,10 @@ Python API, which is internal.
   the list, or could not be found. A log or preset with that path is read as the
   real one. Choosing EET's core chooses EET_end too, and a plan without it says so.
   EET's tools for authors are no longer listed as components to install.
+- **EET no longer asks for the BG:EE folder** (ADR-0075), neither in the questions
+  before the install nor in a window during it: the project knows it, and EET v15
+  is told where it looks first. It was answered only when EET asked in English.
+- BWS-NG's new `item` category is read as "spells and items".
 - **On Linux and macOS the package made for the system is taken, however it is
   named** (ADR-0076): `Mod_linux.zip` and `WeiDU-Linux-251.zip` were not
   recognised, and any `.zip` beat a `lin-....tar.gz`. Of the 201 mods with a
