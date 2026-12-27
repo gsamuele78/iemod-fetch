@@ -1023,8 +1023,16 @@ def prepare_eet(game: str, mods_dir: str) -> str | None:
         if not any(os.path.isdir(path) for path in names):
             os.mkdir(names[0])
         missing = [path for path in names if not os.path.isdir(path)]
-        if not missing:                    # both there, or one name for both
-            return None
+        if not missing:
+            if os.path.samefile(*names):   # linked, or one name for both
+                return None
+            # two folders - one made by hand after EET's message: an empty one
+            # gives way; two with files are not this program's to merge
+            empty = [path for path in names if not os.listdir(path)]
+            if not empty:
+                raise OSError("both are there, each with its own files: keep one")
+            os.rmdir(empty[-1])
+            missing = empty[-1:]
         there = next(path for path in names if path not in missing)
         os.symlink(os.path.basename(there), missing[0], target_is_directory=True)
     except OSError as exc:

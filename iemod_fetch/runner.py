@@ -54,6 +54,26 @@ _NO_FILE = (NetworkError, NotAnArchive, ExtractionError, InsecureURL, TooLarge,
             UnsafeArchive)
 
 
+_WRONG = "it is not this mod"
+
+
+@dataclass(frozen=True)
+class _Left:
+    """A link given up during a mod's download, and why."""
+    url: str
+    why: str
+    unread: bool = False        # it gave no file to look into
+    hop: bool = False           # it led to GitHub, whose release was taken
+
+
+def _reasons(left: list[_Left]) -> str:
+    """`; <link>: <why>` for each - but not when all of them only held another
+    mod, which the sentence before says already."""
+    every = any(link.unread for link in left)
+    return "".join(f"; {link.url}: {link.why}" for link in left
+                   if every or link.why != _WRONG)
+
+
 def _pinned(source) -> str:
     """What pins a source to one file, if anything: a sha256, a tag, an asset."""
     return ", ".join(f"{name} {value}" for name, value in (
@@ -271,14 +291,11 @@ class Runner:
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 
-        earlier = ""                    # what the links tried before the last one said
+        left: list[_Left] = []          # each link given up, in order, and why
         try:
-            refused = [candidate.url]
-            other = []                  # refusals for another reason than "not this mod"
             skip = {candidate.url}      # what was refused, and each source used
             branch_tried = ""           # said when a branch had nothing either
             from_branch: dict[str, str] = {}      # a fallback's URL -> its branch
-            unread = False              # a source gave no file to look into
             while True:
                 try:
                     result, outcome = self._attempt(source, folder, candidate, expect_tp2)
@@ -293,8 +310,8 @@ class Runner:
                     # forever - and the same strict check gates every one.
                     if self.cancel.is_set():
                         raise Cancelled("cancelled") from exc
-                    if not isinstance(exc, NotThisMod):
-                        other.append(f"{candidate.url}: {exc}")
+                    left.append(_Left(candidate.url, _WRONG if isinstance(exc, NotThisMod)
+                                      else str(exc)))
                     # A release with nothing to install, whose tag's source
                     # does not hold the mod either: the tag may predate the
                     # files (Improved-Asylum, GUI-AUDIT M7 item 60). The same
@@ -320,18 +337,16 @@ class Runner:
                             if unpinnable_branch(alternate):
                                 resolution.warnings.append(
                                     f"{folder}: {unpinnable_branch(alternate)}")
-                    if alternate is None:
+                    if alternate is None and not _pinned(source):
                         alternate = self._catalogue_alternate(source, folder, entry, skip)
                     if alternate is None:
-                        if len(refused) > 1:
+                        if len(left) > 1:
                             raise VerificationFailed(
-                                f"none of the {len(refused)} sources tried contained this "
-                                f"mod: {', '.join(refused)}"
-                                + "".join(f"; {why}" for why in other)
-                                + branch_tried) from exc
+                                f"none of the {len(left)} sources tried contained this "
+                                f"mod: {', '.join(link.url for link in left)}"
+                                f"{_reasons(left)}{branch_tried}") from exc
                         raise
                     candidate = alternate
-                    refused.append(candidate.url)
                 except _NO_FILE as exc:
                     # The link answered 404, timed out, gave a page or a broken
                     # archive: the catalogue's next source gets its turn, as
@@ -339,29 +354,27 @@ class Runner:
                     led = (self._github_behind(source, folder, exc, skip, resolution)
                            if isinstance(exc, NotAnArchive) else None)
                     if led is not None:
+                        left.append(_Left(candidate.url, "it leads to GitHub", hop=True))
+                        skip.add(led.url)
                         candidate = led
                         continue
+                    left.append(_Left(candidate.url, str(exc), unread=True))
                     if self.cancel.is_set():
                         raise Cancelled("cancelled") from exc
                     alternate = (None if _pinned(source) else
                                  self._catalogue_alternate(source, folder, entry, skip))
                     if alternate is None:
-                        if len(refused) > 1:
-                            earlier = "; ".join(other) or ", ".join(refused[:-1])
                         raise
-                    unread = True
-                    other.append(f"{candidate.url}: {exc}")
                     candidate = alternate
-                    refused.append(candidate.url)
-            if len(refused) > 1:
+            if any(not link.hop for link in left):
+                unread = any(link.unread for link in left)
                 used = from_branch.get(candidate.url)
                 where = (f"the default branch '{used}'" if used
                          else entry.origin if entry else "another source")
                 resolution.warnings.append(
-                    f"{folder}: {', '.join(refused[:-1])} "
+                    f"{folder}: {', '.join(link.url for link in left)} "
                     f"{'could not be used' if unread else 'did not contain this mod'}; "
-                    f"installed from {where} instead ({candidate.url})"
-                    + "".join(f"; {why}" for why in other))
+                    f"installed from {where} instead ({candidate.url}){_reasons(left)}")
         except Cancelled as exc:
             return Record(folder, Status.CANCELLED, "stopped during the download",
                           source_key=source.key, url=candidate.url, error_code=exc.code)
@@ -369,9 +382,12 @@ class Runner:
             return Record(folder, Status.CONFLICT, str(exc), source_key=source.key,
                           url=candidate.url, error_code=exc.code)
         except ModFetchError as exc:
-            tried = f"; tried before it: {earlier}" if earlier else ""
+            tried = ("" if len(left) < 2 or isinstance(exc, VerificationFailed) else
+                     "; tried before it: " + "; ".join(
+                         f"{link.url}: {link.why}" for link in left[:-1]))
+            # the first link's page is where the player looks for the file
             return Record(folder, Status.FAILED, f"{exc}{tried}", source_key=source.key,
-                          url=candidate.url, error_code=exc.code)
+                          url=left[0].url if left else candidate.url, error_code=exc.code)
         except OSError as exc:
             return Record(folder, Status.FAILED, f"filesystem error: {exc}",
                           source_key=source.key, url=candidate.url,

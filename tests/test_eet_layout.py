@@ -110,6 +110,34 @@ def test_both_names_lead_to_one_folder(eet, before):
     assert install_run.prepare_eet(str(game), str(mods)) is None       # again: nothing to do
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not tell EET from eet")
+@pytest.mark.parametrize("full", ["EET", "eet"])
+def test_a_second_folder_made_by_hand_gives_way_when_empty(eet, full):
+    """Review of #182: `mkdir .../eet` after EET's message left two folders,
+    and the core failed again."""
+    game, mods = eet
+    if (game.parent / "GAME").exists():
+        pytest.skip("this file system does not tell EET from eet")
+    data = game / "weidu_external" / "data"
+    for name in ("EET", "eet"):
+        (data / name).mkdir(parents=True)
+    (data / full / "kept").write_text("x")
+    install_run.prepare_eet(str(game), str(mods))
+    assert (data / "EET" / "kept").exists() and (data / "eet" / "kept").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not tell EET from eet")
+def test_two_folders_with_files_stop_the_install(eet):
+    game, mods = eet
+    if (game.parent / "GAME").exists():
+        pytest.skip("this file system does not tell EET from eet")
+    for name in ("EET", "eet"):
+        (game / "weidu_external" / "data" / name).mkdir(parents=True)
+        (game / "weidu_external" / "data" / name / name).write_text("x")
+    with pytest.raises(ConfigError, match="keep one"):
+        install_run.prepare_eet(str(game), str(mods))
+
+
 def test_an_eet_that_keeps_no_copy_there_is_left_alone(eet):
     game, mods = eet
     (mods / "eet" / "lib" / "macros.tph").write_text("nothing\n")

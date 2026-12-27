@@ -694,7 +694,8 @@ no ambiguity about which release asset is meant. A forum attachment comes last.
 times out, gives a page or a broken archive, or holds another mod, the entry's
 next one is tried, each once. The report names every link that was left and why.
 More than half of the catalogue's mods have a second one (1,190 of 2,273,
-2026-12-27). A manifest entry pinned to a sha256, tag or asset never moves on.
+2026-12-27). The download of a
+manifest entry pinned to a sha256, tag or asset never moves on.
 
 **Which file of a release**: a `.iemod` first (the mod alone, for every system),
 then the package made for this system (`lin-...`, `..._linux.zip`), then one that

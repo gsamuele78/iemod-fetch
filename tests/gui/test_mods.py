@@ -710,3 +710,20 @@ def test_eets_other_components_and_a_chosen_end_change_nothing(qtbot, tmp_path):
     check(widget, (END, 1))
     check(widget, (CORE, 0))
     assert sorted(widget.chosen()) == [(END, 1), (CORE, 0), (CORE, 1)]
+
+
+def test_without_the_core_eet_end_is_not_said_to_be_needed(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, EET_MODS)
+    check(widget, (CORE, 0))
+    widget.ask_dependents = lambda removed, needing: "only"
+    check(widget, (CORE, 0), False)
+    assert "EET needs it" not in widget.status.text()
+
+
+def test_a_choice_saved_before_the_mods_were_lower_cased_is_kept(qtbot, tmp_path):
+    """Review of #182: EET_end was unticked, silently, at the next start."""
+    api.save_selection(str(tmp_path), "EET", [(CORE, 0), (END, 0)])
+    lowered = json.loads(json.dumps(EET_MODS).replace(CORE, CORE.lower())
+                         .replace(END, END.lower()))
+    widget = page(qtbot, tmp_path, lowered)
+    assert widget.chosen() == [(CORE.lower(), 0), (END.lower(), 0)]

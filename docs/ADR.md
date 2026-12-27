@@ -6263,7 +6263,9 @@ The first EET install on the owner's real games failed twice over.
   `data/eet`, one a link to the other. Only on a system other than Windows, only
   when the staged EET keeps its copy there, and only where the file system tells
   the names apart. If it cannot be made, the install stops there and says why.
-  `install-eet.sh` does the same.
+  Two folders there - one made by hand after EET's message - are one again when
+  either is empty; with files in both, the install stops. `install-eet.sh` does
+  the same, whatever the EET version.
 - **The path is corrected where it is read** (`naming.where_shipped`): krion64's
   records, WeiDU logs, Project Infinity labels, selections. One entry, exact.
 - **EET's core brings EET_end**, as EET's readme requires. It may be unticked;
@@ -6320,7 +6322,8 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
   the release has packages for several (`Classic-gameplay-windows` is a name).
 - **No mod is hidden or preferred for having a Linux package**: mods are data and
   WeiDU scripts, and the WeiDU that runs is this program's.
-- **Not** for a manifest entry pinned to a sha256, tag or asset, a checksum that
+- **Not** for the download of a manifest entry pinned to a sha256, tag or asset
+  (before, a pinned tag that held another mod did move on), a checksum that
   differs, a folder already there, or a cancel.
 
 ### Consequences

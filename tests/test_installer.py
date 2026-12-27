@@ -98,6 +98,21 @@ def test_the_script_gives_eets_data_folder_both_names(tmp_path, index):
     data = tmp_path / "g" / "weidu_external" / "data"
     (data / "EET" / "x").write_text("x")
     assert (data / "eet" / "x").exists()
+    if not (data / "eet").is_symlink():
+        return                                    # one name for both here
+    (data / "eet").unlink()
+    (data / "eet").mkdir()                        # by hand, after EET's message
+
+    def again():
+        return subprocess.run(["sh", "-eu", "-c", part], timeout=20, capture_output=True,
+                              text=True, check=False,
+                              env={**os.environ, "BG2EE_DIR": str(tmp_path / "g")})
+    assert again().returncode == 0 and (data / "eet" / "x").exists()
+    (data / "eet").unlink()
+    (data / "eet").mkdir()
+    (data / "eet" / "y").write_text("y")
+    stopped = again()
+    assert stopped.returncode == 1 and "keep one" in stopped.stderr
 
 
 def test_an_eet_plan_with_no_bgee_mods_still_gets_a_bgee_log(tmp_path, index):

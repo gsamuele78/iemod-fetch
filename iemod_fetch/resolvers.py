@@ -283,8 +283,8 @@ class GitHubResolver:
 
         # A .iemod is the mod alone, for every platform. Then what is built for
         # this one, whatever its archive format - some mods bring a
-        # native library or program (randomrolls, drunkshaders) - then a neutral package, and another platform's
-        # only when there is nothing else.
+        # native library or program (randomrolls, drunkshaders) - then a neutral
+        # package, and another platform's only when there is nothing else.
         platforms = _asset_platforms(names)
         archives = _ASSET_TIERS[1:]
         here: set[str | None] = {self.platform}

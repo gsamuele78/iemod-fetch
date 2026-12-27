@@ -262,9 +262,16 @@ BG2EE_DIR=$(CDPATH= cd -- "$BG2EE_DIR" && pwd)
 # where the two are different names, the core fails. One is made a link.
 data="$BG2EE_DIR/weidu_external/data"
 if [ "${DRY_RUN:-0}" != 1 ]; then
+    # two folders, one made by hand: an empty one gives way
+    [ -L "$data/EET" ] || [ -L "$data/eet" ] ||
+        rmdir "$data/eet" "$data/EET" 2>/dev/null || :
     [ -d "$data/EET" ] || [ -d "$data/eet" ] || mkdir -p "$data/EET"
     [ -d "$data/eet" ] || ln -s EET "$data/eet"
     [ -d "$data/EET" ] || ln -s eet "$data/EET"
+    [ "$data/EET" -ef "$data/eet" ] || {
+        echo "error: $data has both EET and eet, each with its own files: keep one" >&2
+        exit 1
+    }
 fi
 
 set -- eet --bg1-game-directory "$BGEE_DIR" --bg1-log-file "$HERE/WeiDU-BGEE.log" \\

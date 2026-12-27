@@ -676,3 +676,46 @@ def test_a_pinned_download_never_moves_to_another_link(tmp_path, monkeypatch):
 
     code, _out = run(["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json", "--no-discovery"])
     assert code == 1 and stub.downloaded == [first]
+
+
+def links(tmp_path, monkeypatch, blobs, manifest=CATALOGUE):
+    """A run over a catalogue entry that lists `blobs`' URLs, in order."""
+    stub = DiscoveryStub(owners={}, releases={}, blobs=blobs)
+    make(tmp_path, monkeypatch, stub, WEIDU, manifest)
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1", "urls": list(blobs)}]}))
+    code, _out = run(["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json",
+                      "--no-discovery", "--json-report", "r.json"])
+    report = json.loads((tmp_path / "r.json").read_text())
+    return code, stub, report["records"][0], report["warnings"]
+
+
+A, B, C = (f"https://{name}.example/m.zip" for name in "abc")
+
+
+def test_a_wrong_mod_and_a_dead_link_each_keep_their_own_reason(tmp_path, monkeypatch):
+    """Review of #182: the wrong mod was said to be unusable, with no reason."""
+    code, _stub, _record, warnings = links(tmp_path, monkeypatch, {
+        A: zip_bytes("SomeOtherMod"), B: NetworkError("timed out"),
+        C: zip_bytes("EndlessBG1")})
+    assert code == 0
+    (said,) = [w for w in warnings if "instead" in w]
+    assert f"{A}: it is not this mod" in said and f"{B}: timed out" in said
+
+
+@pytest.mark.parametrize("last", [NetworkError("no answer"), zip_bytes("StillWrong")])
+def test_every_link_is_named_when_the_reasons_differ(tmp_path, monkeypatch, last):
+    code, _stub, record, _warnings = links(tmp_path, monkeypatch, {
+        A: zip_bytes("SomeOtherMod"), B: NetworkError("timed out"), C: last})
+    assert code == 1
+    assert f"{A}: it is not this mod" in record["detail"]
+    assert f"{B}: timed out" in record["detail"]
+    assert record["url"] == A                     # the page to look for the file on
+
+
+def test_a_pinned_tag_that_holds_another_mod_does_not_move_on(tmp_path, monkeypatch):
+    code, stub, _record, _warnings = links(
+        tmp_path, monkeypatch, {A: zip_bytes("SomeOtherMod"), B: zip_bytes("EndlessBG1")},
+        {"mods": [{"name": "Endless BG1", "tp2": "EndlessBG1", "url": A,
+                   "sha256": hashlib.sha256(zip_bytes("SomeOtherMod")).hexdigest()}]})
+    assert code == 1 and stub.downloaded == [A]
