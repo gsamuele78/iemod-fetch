@@ -23,3 +23,10 @@ if wait_for_loaders is not None:
         the application waits for them on quit, and so does each test."""
         yield
         wait_for_loaders(10000)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """The event loop's figures, a passed run's too: pytest keeps what a passed
+    test prints to itself."""
+    import loop_limit
+    loop_limit.report(terminalreporter.write_line)

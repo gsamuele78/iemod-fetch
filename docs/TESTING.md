@@ -136,7 +136,9 @@ says so and the target holds only the mods that finished; Download again
 fetches only the rest. A 10 ms timer measures the event loop during both
 downloads and the test fails on a gap of 100 ms or more (11-16 ms on Linux,
 32 ms with every core busy; once 240 ms on windows-latest, see "The event
-loop on Windows" below). The catalogue, the conflict check and the planner
+loop on Windows" below). On macOS in CI it is tried up to three times and fails
+if all are over, see "The event loop on GitHub's Intel Macs"; the figure of every
+attempt is at the end of pytest's report and in the job's summary. The catalogue, the conflict check and the planner
 are injected (the real ones fetch community data), and a socket guard fails
 the test on any connection but to 127.0.0.1.
 
@@ -476,8 +478,20 @@ during it, and how many events the window handled during it. When the loop
 is held past 40 ms, `faulthandler.dump_traceback_later` - a C watchdog that
 needs no GIL, re-armed at every tick - writes every thread's stack at that
 moment beside the trace, and the summary shows it. The `GUI
-latency` workflow runs the test 30 times on ubuntu-latest and windows-latest
-and publishes that summary.
+latency` workflow runs the test 30 times on ubuntu-latest and windows-latest, 60
+on macos-26-intel, and publishes that summary. It also has, for each gap:
+
+- **the witness**: `tools/stall_witness.py`, a process that only sleeps 10 ms at a
+  time, runs beside the tests and writes when it woke late. A gap of which it was
+  held for 80% or more at one stretch is put down to one stop of the machine, with
+  how often that would be so by chance. Not the sum of its late wakes: macOS wakes a
+  10 ms sleep 20 ms late as a rule, and those alone fill most of a gap (a first
+  reading of ours was wrong for that);
+- **the processor time** the window's thread and the whole process had in it. Little
+  of it: the process was waiting or was not run. A virtual machine may count as used
+  what the host took from it, so a lot of it does not tell the program from a slow
+  machine;
+- the same loop for 3 s **with nothing to do**, after the downloads.
 
 First measurement (#96, 30 runs each, 2026-10-31): ubuntu-latest median
 11.1 ms, worst 13.8 ms; windows-latest median 15.5 ms, worst 63.9 ms, none
@@ -490,7 +504,37 @@ TLS context for a new `HttpClient` - Windows' certificate store read and
 parsed with the GIL held. The fix is ADR-0048: one context per process,
 built by the wizard before its window is drawn; the limit stays 100 ms.
 With it, windows-latest measured median 10.9 ms, worst 11.8 ms over 30 runs
-(before: 15.5 and 63.9 ms) - what ubuntu-latest measures.
+(before: 15.5 and 63.9 ms) - what ubuntu-latest measures. In the 19 rounds on
+windows-latest from then to 2026-12-24, 570 runs, one was over 100 ms: 208 ms, and one
+other gap was over 50, 58 ms, both in the last round. No processor time in either and
+the witness not held: not the machine. One stack, of the 58 ms: the download's thread
+in `os.path.realpath`, unpacking. The cause is not known, and nothing was changed for it.
+
+### The event loop on GitHub's Intel Macs (GUI-AUDIT M3)
+
+Measured on 2026-12-24 (#179, closed unmerged: the figures are in it), after the M3
+test had failed there at 117 and 122 ms. 210 runs on macos-26-intel, in four rounds:
+
+| | |
+|---|---|
+| runs over 100 ms | 18, with 32 gaps, in bursts |
+| of the 32, one stop of the machine for 80% or more | 7 |
+| downloading, two rounds | 16 gaps over 100 ms in 61 s |
+| the same loop with nothing to do, same rounds | 8 in 358 s, the worst 389 ms |
+| processor time of the process, the last 7 gaps | 82 to 202% of six, 21% of one |
+
+ubuntu-latest had 14.7 ms at worst in the rounds read that evening. So **that runner goes
+over the limit by itself**, and more often while the wizard downloads. No defect of the
+program was found; one that shows only there is not ruled out.
+
+One run there says little, then, and the limit is not raised for it (the owner's choice,
+2026-12-27): on macOS in CI (`CI=true`) the test makes up to three attempts, each a whole
+run in a new project, and is red only if **all** are over 100 ms. Linux and Windows, the
+gate, keep a single run, and so do a Mac outside CI and a traced run. Only the limit is
+tried again: anything else that fails is red at once. A pass at the second or third
+attempt says so, with the figures of those before, in pytest's report, in the job's
+summary and as a warning on the run's page: `tests/loop_limit.py`. What it may miss is a
+rare stall that only a Mac has: read those warnings, and run `GUI latency` by hand.
 
 ### The packages, used as a player uses them (ADR-0066)
 
