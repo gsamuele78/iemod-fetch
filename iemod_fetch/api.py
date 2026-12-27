@@ -720,10 +720,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
         # that declares no LANGUAGE has no text to translate
         entry["text_free"] = False
         own = staged_languages.get(choices.folder_key(mod.tp2))
-        if own is not None:
-            codes, declared = own
-            entry.update(languages=list(codes), languages_from=["tp2"],
-                         text_free=not declared)
+        if own is not None and (own[0] or own[1]):
+            codes, free = own
+            entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -736,9 +735,10 @@ def mod_choices(game: str | None = None, target: str | None = None,
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:
-    """{folder key: (language codes, whether any LANGUAGE is declared)} from
+    """{folder key: (language codes, whether it is text-free)} from
     describe_mods: each declaration by its directory, else its name; the
-    tp2s of one folder (EET's) together."""
+    tp2s of one folder (EET's) together. Text-free is a tp2 with components
+    and no LANGUAGE: an empty one says nothing (review of #183)."""
     out: dict[str, tuple[tuple[str, ...], bool]] = {}
     for mod in described:
         if not isinstance(mod, dict) or not isinstance(mod.get("tp2"), str):
@@ -747,17 +747,20 @@ def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, .
         codes = mod_languages(canonical(d.get("directory") or "") or d.get("name") or ""
                               for d in decls)
         key = choices.folder_key(mod["tp2"])
-        before, declared = out.get(key, ((), False))
-        out[key] = (tuple(dict.fromkeys(before + codes)), declared or bool(decls))
+        before, free = out.get(key, ((), None))
+        this_free = not decls and bool(mod.get("components"))
+        out[key] = (tuple(dict.fromkeys(before + codes)),
+                    this_free if free is None else free and this_free)
     return out
 
 
 def language_verdict(languages: Sequence[str], preference: Sequence[str], *,
-                     text_free: bool = False, chosen: bool = False, key: str = "") -> str:
+                     text_free: bool = False, any_language: bool = False,
+                     chosen: bool = False, key: str = "") -> str:
     """What the mods page does with a mod for a language preference
     (languages.language_verdict): shown, hidden, kept, unknown or no text."""
     return _language_verdict(languages, preference, text_free=text_free,
-                             chosen=chosen, key=key)
+                             any_language=any_language, chosen=chosen, key=key)
 
 
 def _source_day(data_dir: str, name: str) -> str | None:

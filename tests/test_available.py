@@ -160,3 +160,11 @@ def test_a_mods_languages_come_from_lcc_docs_and_krion64_together():
     entry = mods["bg2fixpack"].as_dict()
     assert entry["languages"] == ["en_US", "ko_KR", "zh_CN", "pl_PL"]
     assert entry["languages_from"] == ["lcc", "krion64"]
+
+
+def test_bws_ngs_all_means_every_language():
+    bws = ModDatabase(records={"anymod": ModRecord(key="anymod", languages=["all"])},
+                      origin="bws-ng")
+    (mod,) = available_mods(database=bws)
+    assert mod.any_language and mod.languages == ()
+    assert mod.as_dict()["any_language"] is True

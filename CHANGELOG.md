@@ -16,9 +16,10 @@ Python API, which is internal.
   stays, marked "languages unknown"; a mod with no text to translate is not
   hidden; a chosen mod is never hidden, and is named; EET, EET_end, DLC
   Merger and EE Fixpack are never hidden. Languages come from the mod's own
-  tp2 once downloaded, else from lcc-docs and krion64; lcc-docs' `cn`, `kr`,
-  `cz`, `br`, `jp`, `se` and `ua` are now read (92 of its mods had no known
-  language). `--list-mods` gains `languages` and `languages_from`.
+  tp2 once downloaded, else from lcc-docs, krion64 and BWS-NG (whose `all`
+  is every language); lcc-docs' `cn`, `kr`, `cz`, `br`, `jp`, `se` and `ua`
+  are now read (92 of its mods had no known language). `--list-mods` gains
+  `languages`, `languages_from` and `any_language`.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,

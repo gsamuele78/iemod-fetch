@@ -73,6 +73,7 @@ class AvailableMod:
     # known is unknown, never "has none" (languages.language_verdict)
     languages: tuple[str, ...] = ()
     languages_from: list[str] = field(default_factory=list)
+    any_language: bool = False            # a source says every language (BWS-NG's `all`)
 
     def _repo(self, url: str | None) -> None:
         repo = github_repo(url)
@@ -80,6 +81,9 @@ class AvailableMod:
             self.repos.append(repo)
 
     def _languages(self, origin: str, names) -> None:
+        names = list(names or ())
+        if any(isinstance(n, str) and n.lower() == "all" for n in names):
+            self.any_language = True
         codes = mod_languages(names)
         if codes:
             self.languages = tuple(dict.fromkeys(self.languages + codes))
@@ -127,7 +131,8 @@ class AvailableMod:
                 "kind_disagreement": self.kind_disagreement,
                 "install_category": self.install_category, "tags": list(self.tags),
                 "languages": list(self.languages),
-                "languages_from": list(self.languages_from)}
+                "languages_from": list(self.languages_from),
+                "any_language": self.any_language}
 
 
 _DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")

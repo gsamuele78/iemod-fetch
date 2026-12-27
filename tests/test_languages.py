@@ -196,3 +196,14 @@ def test_the_core_tools_are_never_hidden(key):
 
 def test_no_preference_hides_nothing():
     assert language_verdict(("ru_RU",), []) == "shown"
+
+
+@pytest.mark.parametrize("given, code", [("uk", "uk_UA"), ("it-IT", "it_IT"),
+                                         ("de-DE", "de_DE"), ("pt_PT", "pt_BR")])
+def test_a_dash_is_an_underscore_and_uk_is_ukrainian(given, code):
+    assert canonical(given) == code
+
+
+def test_a_mod_in_every_language_is_never_hidden():
+    """BWS-NG's `all` (181 records)."""
+    assert language_verdict((), ["it_IT"], any_language=True) == "shown"

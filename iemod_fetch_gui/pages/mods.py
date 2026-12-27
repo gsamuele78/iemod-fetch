@@ -66,6 +66,7 @@ FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
 LANGUAGES_COLUMN = 4
+KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
 # what a language verdict says in the row (api.language_verdict)
 _UNKNOWN_LANGUAGES = "languages unknown"
 _NO_TEXT = "no text"
@@ -381,6 +382,12 @@ class ModsPage(QWidget):
                                            "languages too")
         self.show_all_languages.setEnabled(False)
         self.show_all_languages.toggled.connect(lambda _on: self.apply_filter())
+        # a choice made by code (a preset, Resolve, a conflict's option) shows
+        # its mod and names it, once the burst of ticks is over (review of #183)
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(50)
+        self._filter_timer.timeout.connect(self.apply_filter)
 
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
@@ -434,7 +441,11 @@ class ModsPage(QWidget):
         self.wanted = game
         if self._thread is not None:          # loading: _finished loads again if needed
             return
-        if game == self.game and self.mods:
+        project = api.load_project(self.project_dir)
+        preference = list(project.get("language_preference") or [])
+        # the same game's list, unless the languages changed since (review of
+        # #183): they decide what is hidden, and the components' names
+        if game == self.game and self.mods and preference == self.preference:
             return
         # What was checked was the old list: no result for it may land on the new one.
         self.timer.stop()
@@ -444,8 +455,7 @@ class ModsPage(QWidget):
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
-        project = api.load_project(self.project_dir)
-        self.preference = list(project.get("language_preference") or [])
+        self.preference = preference
         load = self.load
         self._thread = _in_thread(lambda: load(game, project), self._fill, self._failed,
                                   self._finished)
@@ -463,6 +473,9 @@ class ModsPage(QWidget):
         # loads its list instead of finding one already there (review of #41).
         self.mods = []
         self.tree.clear()
+        self.languages_note.setText("")
+        self.languages_note.setToolTip("")
+        self.show_all_languages.setEnabled(False)
         self.status.setText(f"The mod list could not be loaded: {message}")
 
     def _fill(self, mods: list) -> None:
@@ -932,6 +945,7 @@ class ModsPage(QWidget):
         self.completeChanged.emit(self.is_complete())
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
+            self._filter_timer.start()
 
     def is_complete(self) -> bool:
         return bool(self.chosen())
@@ -1107,6 +1121,7 @@ class ModsPage(QWidget):
         by_key = {m["key"]: m for m in self.mods}
         in_conflict = self._in_conflict() if mode == "Conflicts only" else set()
         verdicts = self._language_verdicts()
+        found_hidden = 0                    # mods the search finds that a language hides
         for row in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(row)
             mod = by_key.get(item.data(0, ROLE)[1], {})
@@ -1125,21 +1140,25 @@ class ModsPage(QWidget):
             elif mode == "Kinds disagree":
                 visible = visible and bool(mod.get("kind_disagreement"))
             verdict = verdicts.get(str(mod.get("key")))
-            if verdict == "hidden" and not self.show_all_languages.isChecked():
+            if (verdict == "hidden" and str(mod.get("key")) not in self._kept_once
+                    and not self.show_all_languages.isChecked()):
+                found_hidden += visible and bool(words)
                 visible = False
             item.setHidden(not visible)
-        self._say_languages(verdicts)
+        self._say_languages(verdicts, found_hidden)
 
     def _language_verdicts(self) -> dict[str, str]:
-        """{mod key: api.language_verdict} for the list shown; a mod with a
-        component ticked, now or before in this list, is chosen."""
+        """{mod key: api.language_verdict} for the list shown, a mod with a
+        component ticked now being chosen. One chosen once in this list keeps
+        its row, unticked or not: rows do not vanish under the player."""
         chosen = {key for key, item in self._top_items().items()
                   if item.checkState(0) != Qt.CheckState.Unchecked}
         self._kept_once |= chosen
         return {mod["key"]: api.language_verdict(
                     mod.get("languages") or [], self.preference,
                     text_free=bool(mod.get("text_free")),
-                    chosen=mod["key"] in self._kept_once, key=mod["key"])
+                    any_language=bool(mod.get("any_language")),
+                    chosen=mod["key"] in chosen, key=mod["key"])
                 for mod in self.mods}
 
     def _top_items(self) -> dict[str, QTreeWidgetItem]:
@@ -1151,17 +1170,20 @@ class ModsPage(QWidget):
                 out[role[1]] = item
         return out
 
-    def _say_languages(self, verdicts: dict[str, str]) -> None:
+    def _say_languages(self, verdicts: dict[str, str], found_hidden: int = 0) -> None:
         """Which preference is applied, how many mods it hides, and the chosen
-        ones kept although they offer none of it."""
+        ones shown although they offer none of it - five named, the rest
+        counted and in the tooltip (review of #183)."""
         if not self.preference:
             self.languages_note.setText(
                 "No language preference: every mod is shown (the first page sets one).")
+            self.languages_note.setToolTip("")
             self.show_all_languages.setText("Show them")
             self.show_all_languages.setEnabled(False)
             return
         names = ", ".join(_language_name(code) for code in self.preference)
-        hidden = sum(1 for v in verdicts.values() if v == "hidden")
+        hidden = sum(1 for key, v in verdicts.items()
+                     if v == "hidden" and key not in self._kept_once)
         kept = [m.get("name") or m["key"] for m in self.mods
                 if verdicts.get(m["key"]) == "kept"]
         text = (f"Languages: {names} (the project's preference). "
@@ -1169,9 +1191,19 @@ class ModsPage(QWidget):
                 f"{'are' if hidden != 1 else 'is'} "
                 f"{'shown' if self.show_all_languages.isChecked() else 'hidden'}.")
         if kept:
-            text += (" Shown although they offer none of them, because they are chosen: "
-                     + ", ".join(kept) + ".")
+            named = ", ".join(kept[:KEPT_NAMED])
+            if len(kept) > KEPT_NAMED:
+                named += f" and {len(kept) - KEPT_NAMED} more"
+            text += (" Shown although they offer none of them, because they are "
+                     f"chosen: {named}.")
+        if found_hidden:
+            text += (f" {found_hidden} mod{' matching the search is' if found_hidden == 1 else 's matching the search are'}"
+                     " hidden for its languages.")
         self.languages_note.setText(text)
+        if kept:
+            self.languages_note.setToolTip(qtext.plain_tip("\n".join(kept)))
+        else:
+            self.languages_note.setToolTip("")
         self.show_all_languages.setText(f"Show them ({hidden})")
         self.show_all_languages.setEnabled(bool(hidden))
 

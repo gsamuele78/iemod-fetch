@@ -88,3 +88,12 @@ def test_krion64_langs_are_the_mods_languages(tmp_path):
 def test_a_krion64_record_without_langs_has_none(tmp_path):
     db = build(tmp_path, "x", {"t": "x", "ord": 1, "langs": "en"})
     assert db.get("x").languages == []
+
+
+def test_bws_ng_languages_are_the_mods_languages(tmp_path):
+    """BWS-NG records carry `languages` too (1,319 of them): {"it_IT": 4, ...},
+    and `all` for a mod in every language (181)."""
+    db = build(tmp_path, "isnf", {"name": "ISNF", "languages": {"en_US": 0, "it_IT": 4}})
+    assert db.get("isnf").languages == ["en_US", "it_IT"]
+    db = build(tmp_path, "bws-nwd-1167", {"name": "X", "languages": {"all": 0}})
+    assert db.get("bws-nwd-1167").languages == ["all"]

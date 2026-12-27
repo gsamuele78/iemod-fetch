@@ -747,3 +747,62 @@ def test_without_a_preference_nothing_is_hidden_and_that_is_said(qtbot, tmp_path
     assert shown(widget) == sorted(m["key"] for m in LANG_MODS)
     assert "No language preference" in widget.languages_note.text()
     assert not widget.show_all_languages.isEnabled()
+
+
+def test_a_preference_changed_since_is_applied_when_the_page_is_shown_again(qtbot, tmp_path):
+    """Review of #183: Next, Back, another language, Next kept the old one."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "english" not in shown(widget)
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert "english" in shown(widget) and "italiano" not in shown(widget)
+    assert "Languages: English" in widget.languages_note.text()
+
+
+def test_a_mod_chosen_by_a_preset_is_shown_and_named(qtbot, tmp_path):
+    """Review of #183: a choice made by code (preset, Resolve, a conflict's
+    option) left the mod hidden."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "russian" not in shown(widget)
+    widget.apply_preset([("russian/russian.tp2", 0)])
+    qtbot.waitUntil(lambda: "russian" in shown(widget), timeout=2000)
+    assert "russian" in widget.languages_note.text()
+
+
+def test_a_mod_unchosen_keeps_its_row_but_is_no_longer_named(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [("russian/russian.tp2", 0)])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("russian/russian.tp2", 0), on=False)
+    widget.apply_filter()
+    assert "russian" in shown(widget)
+    assert "russian" not in widget.languages_note.text()
+
+
+def test_many_chosen_mods_are_named_five_and_the_rest_counted(qtbot, tmp_path):
+    """Review of #183: 60 names pushed the tree from 584 to 239 px."""
+    many = [lang_mod(f"ru{n:02}", ["ru_RU"]) for n in range(12)]
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [(f"ru{n:02}/ru{n:02}.tp2", 0) for n in range(12)])
+    widget = page(qtbot, tmp_path, many)
+    note = widget.languages_note.text()
+    assert "ru04" in note and "ru05" not in note and "and 7 more" in note
+    assert "ru11" in widget.languages_note.toolTip()
+
+
+def test_a_search_that_finds_only_hidden_mods_says_so(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    widget.search.setText("chinese")
+    assert shown(widget) == []
+    assert "1 mod matching the search is hidden" in widget.languages_note.text()
+
+
+def test_a_list_that_fails_to_load_says_nothing_of_languages(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    widget._failed("no network")
+    assert widget.languages_note.text() == ""

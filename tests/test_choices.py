@@ -242,3 +242,16 @@ def test_a_staged_mods_own_tp2_says_its_languages_and_wins(tmp_path):
     assert mods["other"]["languages"] == ["ru_RU"] and not mods["other"]["text_free"]
     assert api.language_verdict(mods["quiet"]["languages"], ["it_IT"],
                                 text_free=mods["quiet"]["text_free"]) == "no text"
+
+
+def test_an_empty_tp2_is_not_a_mod_without_text(tmp_path):
+    """Review of #183: no LANGUAGE because there is nothing at all is not
+    "no text": its languages stay unknown."""
+    root = tmp_path / "Mods"
+    (root / "empty").mkdir(parents=True)
+    (root / "empty" / "empty.tp2").write_text("")
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps([{"tp2": "empty", "name": "Empty", "games": ["BGEE"]}]))
+    (mod,) = [m for m in api.mod_choices("BGEE", target=str(root), catalogues=[str(lcc)],
+                                         data_dir=str(tmp_path / "x")) if m["key"] == "empty"]
+    assert not mod["text_free"]

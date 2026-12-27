@@ -25,12 +25,12 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "pl_PL": ("polish", "polski", "pl", "pl_pl", "pol"),
     "ru_RU": ("russian", "russkiy", "ru", "ru_ru", "rus"),
     "pt_BR": ("portuguese", "portugues", "brazilian", "brasileiro", "pt",
-              "pt_br", "pt-br", "br", "por"),
+              "pt_br", "pt-br", "br", "pt_pt", "por"),
     "cs_CZ": ("czech", "cesky", "cestina", "cs", "cs_cz", "cze", "cz"),
     "zh_CN": ("chinese", "schinese", "zh", "zh_cn", "zh-cn", "chs", "cn"),
     "ja_JP": ("japanese", "ja", "ja_jp", "jpn", "jp"),
     "ko_KR": ("korean", "ko", "ko_kr", "kor", "kr"),
-    "uk_UA": ("ukrainian", "uk_ua", "ukr", "ua"),
+    "uk_UA": ("ukrainian", "uk", "uk_ua", "ukr", "ua"),
     "nl_NL": ("dutch", "nederlands", "nl", "nl_nl"),
     "hu_HU": ("hungarian", "magyar", "hu", "hu_hu"),
     "tr_TR": ("turkish", "turkce", "tr", "tr_tr"),
@@ -53,10 +53,10 @@ def canonical(text: str) -> str | None:
     if not folded:
         return None
     last = re.split(r"[\\/]", folded.rstrip("\\/"))[-1]
-    if last in _LOOKUP:
-        return _LOOKUP[last]
-    if folded in _LOOKUP:
-        return _LOOKUP[folded]
+    # a BCP 47 tag's dash is the codes' underscore (it-IT, zh-cn)
+    for whole in (last, folded, last.replace("-", "_"), folded.replace("-", "_")):
+        if whole in _LOOKUP:
+            return _LOOKUP[whole]
     # "American English", "Italiano (traduzione di ...)": the language is a
     # word of the name, but only the FIRST word that is a language counts -
     # later words are credits ("traduccion de X" must not read as German).
@@ -84,12 +84,14 @@ def mod_languages(names) -> tuple[str, ...]:
 
 
 def language_verdict(languages: Sequence[str], preference: Sequence[str], *,
-                     text_free: bool = False, chosen: bool = False, key: str = "") -> str:
+                     text_free: bool = False, any_language: bool = False,
+                     chosen: bool = False, key: str = "") -> str:
     """
     What the mods page does with a mod, for a language preference:
 
-    * "shown" - it offers a preferred language, or nothing is preferred, or
-      it is one of ALWAYS_OFFERED;
+    * "shown" - it offers a preferred language, or every language
+      (`any_language`: BWS-NG's `all`), or nothing is preferred, or it is
+      one of ALWAYS_OFFERED;
     * "hidden" - a language it offers is known and none is preferred;
     * "kept" - as "hidden", but the player chose it: shown, and said;
     * "unknown" - no language of it is known (no source lists one, or none
@@ -97,7 +99,7 @@ def language_verdict(languages: Sequence[str], preference: Sequence[str], *,
     * "no text" - its own tp2 declares no LANGUAGE (`text_free`): nothing to
       translate.
     """
-    if not preference or key in ALWAYS_OFFERED:
+    if not preference or any_language or key in ALWAYS_OFFERED:
         return "shown"
     if not languages:
         return "no text" if text_free else "unknown"

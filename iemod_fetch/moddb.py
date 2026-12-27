@@ -162,7 +162,10 @@ def _read(path: str, origin: str) -> ModRecord | None:
         files=files,
         games=[g for g in (raw.get("games") or []) if isinstance(g, str)],
         homepage=links.get("homepage") if isinstance(links, dict) else None,
-        origin=origin, categories=_strings(raw.get("categories")))
+        origin=origin, categories=_strings(raw.get("categories")),
+        # {"it_IT": 4}: a language and its tp2 index; {"all": 0}, every language
+        languages=([k for k in raw["languages"] if isinstance(k, str) and k]
+                   if isinstance(raw.get("languages"), dict) else []))
 
 
 # krion64's record fields shown as notes; `in` and `rec` are left out: 17
