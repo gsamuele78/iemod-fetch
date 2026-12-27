@@ -6279,7 +6279,7 @@ names from every starting point, a link refused, each source of the old path.
 
 ---
 
-## ADR-0076 — A link that fails gives way to the mod's next one
+## ADR-0076 — A link that fails gives way to the mod's next one; the system's own package first
 
 **Status:** accepted
 **Date:** 2026-12-27
@@ -6291,12 +6291,24 @@ more. The next one was tried when a link led to no file, or when the file was
 another mod's (ADR-0039). A download that failed - 404, no answer, a page, a
 broken archive - failed the mod at once.
 
+Within a release, a file was known to be for a system only by a first word
+(`lin-`), and a `.zip` beat every `.tar.gz`. Measured against BWS-NG's data,
+which says each file's system: on Linux 14 of the 201 mods with a Linux package
+got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
+`randomrolls` has its `rand.so` in the Linux package alone.
+
 ### Decision
 
 - Any answer that gives no file to look into moves to the entry's next source,
   each tried once, in the same order: archive, repository, page, forum.
 - The strict `.tp2` check holds for each. The report names every link left and
   its reason; when all fail, all are named.
+- **The file of a release**: `.iemod`, then this system's package whatever its
+  format, then one naming no system, then another system's, with a warning. The
+  system is a word at either end of the name; one in the middle counts only when
+  the release has packages for several (`Classic-gameplay-windows` is a name).
+- **No mod is hidden or preferred for having a Linux package**: mods are data and
+  WeiDU scripts, and the WeiDU that runs is this program's.
 - **Not** for a manifest entry pinned to a sha256, tag or asset, a checksum that
   differs, a folder already there, or a cancel.
 
@@ -6305,8 +6317,12 @@ broken archive - failed the mod at once.
 - With no network at all, a mod waits for each of its links before failing.
 - A link that is down may give an older copy from the next one: the warning says
   which was used, and a newer GitHub release is offered as before.
+- On that data: Linux 201 of 201, macOS 192 of 192. On Windows 54 of 208 releases
+  have only an `.exe` for Windows, never run here: another system's zip is used.
 
 ### Validation
+
+`tests/test_resolvers.py`: real releases' names, on Linux and Windows.
 
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.

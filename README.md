@@ -696,6 +696,12 @@ next one is tried, each once. The report names every link that was left and why.
 More than half of the catalogue's mods have a second one (1,190 of 2,273,
 2026-12-27). A manifest entry pinned to a sha256, tag or asset never moves on.
 
+**Which file of a release**: a `.iemod` first (the mod alone, for every system),
+then the package made for this system (`lin-...`, `..._linux.zip`), then one that
+names no system, and another system's only when there is nothing else - said in
+the report. Most mods are the same data whatever the package; a few bring a native
+library or program, and only the right one works.
+
 A catalogue hit is still only a candidate: it is installed only if the archive
 contains the right `.tp2`. The catalogue is never bundled: it comes from the
 data cache (or the path you pass).

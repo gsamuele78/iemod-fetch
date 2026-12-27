@@ -33,6 +33,10 @@ Python API, which is internal.
   the list, or could not be found. A log or preset with that path is read as the
   real one. Choosing EET's core chooses EET_end too, and a plan without it says so.
   EET's tools for authors are no longer listed as components to install.
+- **On Linux and macOS the package made for the system is taken, however it is
+  named** (ADR-0076): `Mod_linux.zip` and `WeiDU-Linux-251.zip` were not
+  recognised, and any `.zip` beat a `lin-....tar.gz`. Of the 201 mods with a
+  Linux package in BWS-NG's data, 14 got the Windows or Mac one; now none does.
 - **A mod's next link is tried when one fails** (ADR-0076): on a 404, a timeout,
   a page instead of a file or a broken archive, not only when the file was
   another mod. Every link left is named with its reason.
