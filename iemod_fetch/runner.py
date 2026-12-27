@@ -12,8 +12,9 @@ from dataclasses import replace as _replace
 from . import casing
 from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
-from .errors import (Cancelled, ChecksumMismatch, InstallConflict, ModFetchError,
-                     NotAnArchive, NotThisMod, TooLarge, Unresolved, VerificationFailed)
+from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
+                     InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
+                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
 from .install import State, install_from_archive, verify_mod_dir
 from .manifest import ModSource
 from .naming import archive_filename, normalize_key
@@ -45,6 +46,12 @@ def _from_github(url, origin) -> bool:
     if origin in _GITHUB_ORIGINS:
         return True
     return (urllib.parse.urlsplit(url or "").hostname or "").lower() in _GITHUB_HOSTS
+
+
+# A source that gave no file to look into: the next one is tried. Not here: a
+# pinned sha256 that differs, a folder already there, a stop.
+_NO_FILE = (NetworkError, NotAnArchive, ExtractionError, InsecureURL, TooLarge,
+            UnsafeArchive)
 
 
 def _pinned(source) -> str:
@@ -264,12 +271,14 @@ class Runner:
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 
+        earlier = ""                    # what the links tried before the last one said
         try:
             refused = [candidate.url]
             other = []                  # refusals for another reason than "not this mod"
             skip = {candidate.url}      # what was refused, and each source used
             branch_tried = ""           # said when a branch had nothing either
             from_branch: dict[str, str] = {}      # a fallback's URL -> its branch
+            unread = False              # a source gave no file to look into
             while True:
                 try:
                     result, outcome = self._attempt(source, folder, candidate, expect_tp2)
@@ -323,36 +332,34 @@ class Runner:
                         raise
                     candidate = alternate
                     refused.append(candidate.url)
-                except NotAnArchive as exc:
-                    # baldurs-gate.de's XenForo `/download` answers 301 to the
-                    # mod's GitHub releases page - HTML, not the file. That
-                    # page names the repository the author publishes from, so
-                    # its release is taken instead: once, and held to the same
-                    # .tp2 check (GUI-AUDIT M7 item 55).
-                    repo = repo_from_url(exc.final_url or "")
-                    if (not repo or _pinned(source)
-                            or ("github", repo.lower()) in {
-                                (k, str(v).lower()) for k, v in
-                                (s for s in skip if isinstance(s, tuple))}):
+                except _NO_FILE as exc:
+                    # The link answered 404, timed out, gave a page or a broken
+                    # archive: the catalogue's next source gets its turn, as
+                    # after a file that is another mod's (ADR-0076).
+                    led = (self._github_behind(source, folder, exc, skip, resolution)
+                           if isinstance(exc, NotAnArchive) else None)
+                    if led is not None:
+                        candidate = led
+                        continue
+                    if self.cancel.is_set():
+                        raise Cancelled("cancelled") from exc
+                    alternate = (None if _pinned(source) else
+                                 self._catalogue_alternate(source, folder, entry, skip))
+                    if alternate is None:
+                        if len(refused) > 1:
+                            earlier = "; ".join(other) or ", ".join(refused[:-1])
                         raise
-                    skip.update({("github", repo), ("github", repo.lower())})
-                    probe = self.github.resolve(_unpinned(source, repo))
-                    if probe.candidate is None:
-                        # the same code as the failure it stands for: the
-                        # report's error codes are a contract (ADR-0030)
-                        raise NotAnArchive(exc.url, exc.sniff, exc.final_url, note=(
-                            f"; it leads to {repo} on GitHub, whose release could "
-                            f"not be had: {probe.reason}")) from exc
-                    resolution.warnings.append(
-                        f"{folder}: {exc.url} leads to {repo} on GitHub; its release "
-                        f"is used instead")
-                    candidate = probe.candidate
+                    unread = True
+                    other.append(f"{candidate.url}: {exc}")
+                    candidate = alternate
+                    refused.append(candidate.url)
             if len(refused) > 1:
                 used = from_branch.get(candidate.url)
                 where = (f"the default branch '{used}'" if used
                          else entry.origin if entry else "another source")
                 resolution.warnings.append(
-                    f"{folder}: {', '.join(refused[:-1])} did not contain this mod; "
+                    f"{folder}: {', '.join(refused[:-1])} "
+                    f"{'could not be used' if unread else 'did not contain this mod'}; "
                     f"installed from {where} instead ({candidate.url})"
                     + "".join(f"; {why}" for why in other))
         except Cancelled as exc:
@@ -362,7 +369,8 @@ class Runner:
             return Record(folder, Status.CONFLICT, str(exc), source_key=source.key,
                           url=candidate.url, error_code=exc.code)
         except ModFetchError as exc:
-            return Record(folder, Status.FAILED, str(exc), source_key=source.key,
+            tried = f"; tried before it: {earlier}" if earlier else ""
+            return Record(folder, Status.FAILED, f"{exc}{tried}", source_key=source.key,
                           url=candidate.url, error_code=exc.code)
         except OSError as exc:
             return Record(folder, Status.FAILED, f"filesystem error: {exc}",
@@ -405,6 +413,30 @@ class Runner:
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
                       warnings=list(resolution.warnings), newer=newer)
+
+    def _github_behind(self, source, folder, exc, skip, resolution):
+        """
+        The release behind a link that answered with a GitHub page, or None.
+        baldurs-gate.de's XenForo `/download` answers 301 to the mod's GitHub
+        releases page - HTML, not the file. That page names the repository the
+        author publishes from, so its release is taken instead: once, and held
+        to the same .tp2 check (GUI-AUDIT M7 item 55).
+        """
+        repo = repo_from_url(exc.final_url or "")
+        if (not repo or _pinned(source)
+                or ("github", repo.lower()) in {
+                    (k, str(v).lower()) for k, v in
+                    (s for s in skip if isinstance(s, tuple))}):
+            return None
+        skip.update({("github", repo), ("github", repo.lower())})
+        probe = self.github.resolve(_unpinned(source, repo))
+        if probe.candidate is None:
+            note = f"; it leads to {repo} on GitHub, whose release could not be had: "
+            exc.args = (f"{exc}{note}{probe.reason}",)
+            return None
+        resolution.warnings.append(
+            f"{folder}: {exc.url} leads to {repo} on GitHub; its release is used instead")
+        return probe.candidate
 
     # ------------------------------------------------- a file supplied by hand
     def _supply(self, item, path, expect_tp2, advisories) -> Record:

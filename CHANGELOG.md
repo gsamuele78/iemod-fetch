@@ -24,6 +24,20 @@ Python API, which is internal.
   own server no longer looks its name up as it starts, 35 s each time on Intel.
 
 ### Fixed
+- **EET's core installs on Linux again** (ADR-0075). EET v15 keeps its copy of
+  WeiDU in `weidu_external/data/EET` and starts it from `.../eet`; where the two
+  are different names it failed, whatever the WeiDU version. The wizard and
+  `install-eet.sh` make one a link to the other first.
+- **EET_end can be chosen again once EET is downloaded** (ADR-0075). krion64
+  places it inside EET's folder, where no EET release has it: it vanished from
+  the list, or could not be found. A log or preset with that path is read as the
+  real one. Choosing EET's core chooses EET_end too, and a plan without it says so.
+  EET's tools for authors are no longer listed as components to install.
+- **A mod's next link is tried when one fails** (ADR-0076): on a 404, a timeout,
+  a page instead of a file or a broken archive, not only when the file was
+  another mod. Every link left is named with its reason.
+- **EET v15 asks for the games' patch v2.7.3.0**: the documents and the game
+  check still said v2.6.6.0.
 - **Closing the wizard during an install asks first, and never leaves WeiDU
   writing on its own** (ADR-0074). *Cancel the install and close* stops
   mod_installer and WeiDU as *Cancel* does and waits for them; *Keep

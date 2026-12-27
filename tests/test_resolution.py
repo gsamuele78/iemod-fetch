@@ -271,7 +271,7 @@ def test_bgee_mods_eet_cannot_import_are_dropped_and_the_merge_proceeds(tmp_path
     result = resolve_refusals(plan, CONSTRAINTS)
     removed = {(r.log, r.mod): r.because for r in result.removed}
     assert "compatibility.tbl" in removed[(PRE_EET_LOG, "bg1aerie")]
-    assert ("eet", 0) in components(plan) and ("eet/EET_end", 0) in components(plan)
+    assert ("eet", 0) in components(plan) and ("EET_end", 0) in components(plan)
 
 
 def test_a_component_weidu_would_refuse_is_dropped_with_its_reason(tmp_path, index):

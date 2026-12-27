@@ -96,7 +96,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
@@ -718,6 +718,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
             # A path selection.json would refuse cannot be chosen: say why.
             described["refused"] = tp2_problem(tp2.tp2)
             described["key"] = tp2_key(tp2.tp2)      # what rules and options name
+            for component in described["components"]:         # EET's core: EET_end
+                component["finished_by"] = choices.finishes(described["key"],
+                                                            component["number"])
             entry["tp2s"].append(described)
         out.append(entry)
     return out
@@ -1459,6 +1462,12 @@ def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[di
         except OSError:
             continue
     return launch.launch_advice(logs, platform or sys.platform)
+
+
+def install_unfinished(chosen: Sequence[tuple[str, int]]) -> str | None:
+    """What to say, before installing, of (tp2, component) choices that lack
+    the mod that must end them - EET's core without EET_end (ADR-0075)."""
+    return choices.unfinished((tp2_key(tp2), number) for tp2, number in chosen)
 
 
 def install_readiness(games: dict[str, str], mods_dir: str, weidu: str | None,

@@ -6223,3 +6223,90 @@ takes no such request; only its process can be stopped.
 `tests/gui/test_close.py`: the question, both answers, a question of WeiDU's
 waiting at the end, and on Linux the whole program closed and signalled, with a
 stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
+
+---
+
+## ADR-0075 — EET v15: its data folder's two names, and where EET_end is
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+The first EET install on the owner's real games failed twice over.
+
+1. **The core failed**: `weidu_external/data/eet/weidu: not found`. EET v15
+   writes `weidu_external/data/EET/bgee_dir.txt`, then copies WeiDU to
+   `weidu_external/data/%TP2_BASE_NAME%/weidu`. mod_installer hands WeiDU a
+   lower-cased tp2, so that name is `eet`. WeiDU finds the folder whatever its
+   case and copies into `EET`; the shell EET starts the copy with does not.
+   Reproduced with the real WeiDU 251 and 252, which behave the same.
+2. **EET_end could not be chosen** once EET was downloaded. krion64's record puts
+   it at `eet/EET_end/EET_end.tp2`; RC12 and v13.0 to v15.0 ship it at
+   `EET_end/EET_end.tp2`, beside EET. The staged `eet` replaced the record, and
+   EET_end with it.
+
+### Decision
+
+- **A link, before anything runs**: in the EET game folder, `data/EET` and
+  `data/eet`, one a link to the other. Only on a system other than Windows, only
+  when the staged EET keeps its copy there, and only where the file system tells
+  the names apart. If it cannot be made, the install stops there and says why.
+  `install-eet.sh` does the same.
+- **The path is corrected where it is read** (`naming.where_shipped`): krion64's
+  records, WeiDU logs, Project Infinity labels, selections. One entry, exact.
+- **EET's core brings EET_end**, as EET's readme requires. It may be unticked;
+  the confirmation and the generated installer then warn. Not a refusal: a
+  player may add mods and EET_end later.
+- **EET's author tools** (`eet/other/`) are not offered as components.
+
+**Alternatives**: staging EET in capitals - mod_installer lower-cases what it
+hands WeiDU. A lower-case `data/eet` alone - EET_end names `data/EET`. Correcting
+EET's files - they are the author's, and a pinned sha256 would no longer say so.
+
+### Consequences
+
+- The archive holds EET and EET_end and is downloaded once for each (205 MB).
+- The player's logs that name the old path count EET_end as a mod of its own.
+- A game folder on a file system without links (exFAT, FAT) does not tell
+  capitals, so none is needed there; a network share that does both stops.
+- Not run on real game data here: the claim is the reproduced failure and its end.
+
+### Validation
+
+`tests/test_eet_layout.py`: the failure and the fix with the real WeiDU, both
+names from every starting point, a link refused, each source of the old path.
+
+---
+
+## ADR-0076 — A link that fails gives way to the mod's next one
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+A catalogue entry lists several links: 1,190 of lcc-docs' 2,273 mods have two or
+more. The next one was tried when a link led to no file, or when the file was
+another mod's (ADR-0039). A download that failed - 404, no answer, a page, a
+broken archive - failed the mod at once.
+
+### Decision
+
+- Any answer that gives no file to look into moves to the entry's next source,
+  each tried once, in the same order: archive, repository, page, forum.
+- The strict `.tp2` check holds for each. The report names every link left and
+  its reason; when all fail, all are named.
+- **Not** for a manifest entry pinned to a sha256, tag or asset, a checksum that
+  differs, a folder already there, or a cancel.
+
+### Consequences
+
+- With no network at all, a mod waits for each of its links before failing.
+- A link that is down may give an older copy from the next one: the warning says
+  which was used, and a newer GitHub release is offered as before.
+
+### Validation
+
+`tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
+and a pin that never moves.

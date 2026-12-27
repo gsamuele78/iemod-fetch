@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable
 
 from .errors import ConfigError, UnsafeName
-from .naming import safe_component
+from .naming import safe_component, where_shipped
 from .weidu import KNOWN_GAMES, ParsedLog
 
 SCHEMA_VERSION = 1
@@ -143,7 +143,7 @@ def _choice(obj, where: str) -> Choice:
     label = obj.get("label", "")
     if not isinstance(label, str) or "~" in label or "\n" in label or "\r" in label:
         raise ConfigError(f"{where}: label must be one line of text without '~'")
-    return Choice(tp2=_tp2(obj["tp2"], where),
+    return Choice(tp2=where_shipped(_tp2(obj["tp2"], where)),
                   component=_int(obj["component"], where, "component"),
                   language=_int(obj.get("language", 0), where, "language"),
                   label=label.strip())

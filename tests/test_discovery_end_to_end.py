@@ -8,10 +8,11 @@ import io
 import json
 import zipfile
 
+import pytest
 
 from iemod_fetch import api, cli
 from iemod_fetch.archives import Kind
-from iemod_fetch.errors import NetworkError
+from iemod_fetch.errors import HttpStatusError, NetworkError, NotAnArchive
 from iemod_fetch.net import DownloadResult
 
 
@@ -43,6 +44,9 @@ class DiscoveryStub:
         if url not in self.blobs:
             raise NetworkError(f"404 {url}")
         data = self.blobs[url]
+        if isinstance(data, Exception):
+            self.downloaded.append(url)
+            raise data
         with open(dest_path, "wb") as fh:
             fh.write(data)
         self.downloaded.append(url)
@@ -609,3 +613,66 @@ def test_a_refusal_for_another_reason_keeps_that_reason(tmp_path, monkeypatch):
     [record] = [r for r in report["records"] if r["folder"] == "EndlessBG1"]
     assert f"{attachment}: EndlessBG1: destination escapes" in record["detail"]
     assert asset in record["detail"] and "expect_tp2" not in record["detail"]
+
+
+# ------------------------------------------ a link that gives no file (ADR-0076)
+@pytest.mark.parametrize("answer, said", [
+    (HttpStatusError("HTTP 404 for https://host.example/m.zip", 404), "HTTP 404"),
+    (NetworkError("host.example: timed out"), "timed out"),
+    (NotAnArchive("https://host.example/m.zip", b"<html>gone"), "did not return an archive"),
+    (b"PK\x03\x04 cut short", "m.zip"),
+])
+def test_a_link_that_gives_no_file_gives_way_to_the_next(tmp_path, monkeypatch, answer, said):
+    """The user's report: the first link of the catalogue failed to download
+    and the mod's other links were never tried."""
+    dead = "https://host.example/m.zip"
+    asset = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v1/m.zip"
+    stub = DiscoveryStub(
+        owners={},
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1", "assets": [
+            {"name": "m.zip", "browser_download_url": asset}]}},
+        blobs={dead: answer, asset: zip_bytes("EndlessBG1")})
+    make(tmp_path, monkeypatch, stub, WEIDU, CATALOGUE)
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1",
+         "urls": [dead, "https://github.com/Gibberlings3/EndlessBG1"]}]}))
+
+    code, out = run(["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json",
+                     "--no-discovery", "--json-report", "r.json"])
+
+    assert code == 0, out
+    assert (tmp_path / "Mods" / "EndlessBG1" / "EndlessBG1.tp2").exists()
+    assert stub.downloaded == [dead, asset]
+    warnings = json.loads((tmp_path / "r.json").read_text())["warnings"]
+    assert any(dead in w and "could not be used" in w and said in w for w in warnings)
+
+
+def test_when_no_link_gives_the_mod_each_one_is_named(tmp_path, monkeypatch):
+    first, second = "https://host.example/m.zip", "https://other.example/m.zip"
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        first: HttpStatusError("HTTP 404", 404), second: NetworkError("timed out")})
+    make(tmp_path, monkeypatch, stub, WEIDU, CATALOGUE)
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1", "urls": [first, second]}]}))
+
+    code, _out = run(["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json",
+                      "--no-discovery", "--json-report", "r.json"])
+
+    assert code == 1 and stub.downloaded == [first, second]
+    (record,) = json.loads((tmp_path / "r.json").read_text())["records"]
+    assert "timed out" in record["detail"]
+    assert f"tried before it: {first}: HTTP 404" in record["detail"]
+
+
+def test_a_pinned_download_never_moves_to_another_link(tmp_path, monkeypatch):
+    """A sha256 names one file: another link is not a second choice for it."""
+    first, second = "https://host.example/m.zip", "https://other.example/m.zip"
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        first: HttpStatusError("HTTP 404", 404), second: zip_bytes("EndlessBG1")})
+    make(tmp_path, monkeypatch, stub, WEIDU, {"mods": [
+        {"name": "Endless BG1", "tp2": "EndlessBG1", "url": first, "sha256": "0" * 64}]})
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1", "urls": [second]}]}))
+
+    code, _out = run(["-w", "WeiDU.log", "-t", "Mods", "-c", "lcc.json", "--no-discovery"])
+    assert code == 1 and stub.downloaded == [first]
