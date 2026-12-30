@@ -2166,12 +2166,18 @@ the order shown is the plan, and the plan is what `--plan-order` and the
 install use from the same file (the Consequences above), so showing the saved
 order instead would show an order nobody installs. After each move the page
 compares the plan that comes back with the order it has just saved, names the
-rules the saved order broke and the plan keeps ("mod05 must come after
-mod02", and how many more), and says that the order shown is the one the
-install uses and that `install-order.txt` keeps the player's. Nothing is
-rewritten in the file: the player's order stays theirs, on top of the rules
-as decided. Rows split into parts share a node and are not told apart, so for
-them nothing is said rather than something wrong.
+rules the saved order broke and the plan keeps ("2 rule(s) changed your
+order: mod05 must come after mod02 (and 1 more)" - rules counted, not moves),
+and says that the order shown is the one the install uses and that
+`install-order.txt` keeps the player's until their next move. That next move
+saves the order shown, the plan's, with the move: the file keeps the player's
+order only while nothing else is moved. A plan that differs from the saved
+order with no rule to name (a row placed by its kind, a rule set aside) says
+it did not keep the order, in one generic line, rather than nothing (19 plans
+of 284 in the second review). Nothing is said once the order saved by hand is
+gone or replaced before the plan comes back ("Use the computed order", a fix,
+a new selection). Rows split into parts share a node and are not told apart,
+so for them nothing is said rather than something wrong.
 
 ---
 

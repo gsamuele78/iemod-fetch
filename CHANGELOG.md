@@ -31,7 +31,7 @@ Python API, which is internal.
   offers the matches) and waits while none matches. Where the plan puts a
   move back because a rule wins, the page says which rule, and that the
   order shown is the one the install uses while `install-order.txt` keeps
-  yours (ADR-0038). At the window's default 960x640 the list shows 15 rows
+  yours until your next move, which saves the order shown (ADR-0038). At the window's default 960x640 the list shows 15 rows
   with cdtweaks selected (9 before this change); the rules panel takes at
   most a fifth of the page. *Move to...* on 850 rows took 0.5 s here; it
   now takes 0.01 s.

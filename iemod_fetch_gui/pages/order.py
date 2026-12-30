@@ -43,7 +43,7 @@ scroll and focus, with the current row in view; a move, however made, has
 its rules checked at once and one it breaks is said in one line. Where the
 plan puts a move back because a rule wins, that is said too, with the rule
 (ADR-0038): the order shown is the one the install uses, install-order.txt
-keeps the player's. The buttons have rows of their own and the list at least
+keeps the player's until their next move. The buttons have rows of their own and the list at least
 LIST_ROWS rows (the review of #190: at 960x640 it was left 4). Coming back to
 the page with nothing changed - selection, project files, community data - keeps the
 plan shown rather than planning again.
@@ -53,8 +53,9 @@ import os
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QObject, QThread, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QShortcut
+from PySide6.QtCore import (QEvent, QItemSelectionModel, QModelIndex, QObject, QThread, Qt,
+                            QTimer, Signal)
+from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog,
                                QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
@@ -266,6 +267,9 @@ class MoveDialog(QDialog):
     def _named(self) -> object:
         """The node of the row whose name is the text typed, or None."""
         text = self.row.currentText().strip()
+        index = self.row.currentIndex()
+        if index >= 0 and self.row.itemText(index).lower() == text.lower():
+            return self.row.itemData(index)      # the row chosen, among two of one name
         found = self.row.findText(text, Qt.MatchFlag.MatchFixedString) if text else -1
         return self.row.itemData(found) if found >= 0 else None
 
@@ -423,6 +427,10 @@ class OrderPage(QWidget):
         self._planning_digest = ""
         # each list's rules, for the check right after a move: (before, followers)
         self._checks: dict[QListWidget, tuple[dict, dict]] = {}
+        self._move_timer = QTimer(self)
+        self._move_timer.setSingleShot(True)
+        self._move_timer.setInterval(0)
+        self._move_timer.timeout.connect(self._can_move)
         # the order just saved, per tab: what the plan coming back is compared to
         self._asked: list[list[str]] | None = None
 
@@ -437,6 +445,7 @@ class OrderPage(QWidget):
             self.planned.emit()
             return
         self.wanted = (game, list(chosen), dict(labels))
+        self._asked = None                      # no move of the player's is answered
         self._generation += 1
         self.result = {}
         self.completeChanged.emit(False)
@@ -574,7 +583,9 @@ class OrderPage(QWidget):
                 self._reordered()
         widget.model().rowsMoved.connect(dropped)
         widget.currentItemChanged.connect(lambda *_args: self._can_split())
-        widget.itemSelectionChanged.connect(self._can_move)
+        # once per change of selection, not once per row selected (Find
+        # selects them one by one: 326 ms against 78, the second review)
+        widget.itemSelectionChanged.connect(self._move_timer.start)
         return widget
 
     def _moved(self, widget: QListWidget, rows) -> None:
@@ -589,11 +600,20 @@ class OrderPage(QWidget):
                 self._unignore(unit["node"])  # a row moved is shown again (item 33)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if isinstance(watched, QListWidget) and event.type() == QEvent.Type.Resize:
-            current = watched.currentItem()
-            if current is not None:
-                watched.scrollToItem(current)
+        # a list's first size is its restore's (_restore_view), not a resize
+        if (isinstance(watched, QListWidget) and event.type() == QEvent.Type.Resize
+                and isinstance(event, QResizeEvent) and event.oldSize().isValid()):
+            # Once Qt has laid the list out at its new size, not during the
+            # event: scrolled at once, a click that opened the panel selected
+            # the row below the one clicked (the second review of #190).
+            QTimer.singleShot(0, watched, lambda: self._into_view(watched))
         return bool(super().eventFilter(watched, event))
+
+    @staticmethod
+    def _into_view(widget: QListWidget) -> None:
+        current = widget.currentItem()
+        if current is not None:
+            widget.scrollToItem(current)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -705,11 +725,12 @@ class OrderPage(QWidget):
         asked, self._asked = self._asked, None
         if not asked or len(asked) != len(phases):
             return ""
-        pairs = []
+        pairs, changed = [], False
         for saved, phase in zip(asked, phases, strict=True):
             planned = [unit["node"] for unit in phase["units"]]
             if len(set(saved)) < len(saved) or saved == planned:
                 continue                          # split parts share a node: not told
+            changed = True
             was = {node: n for n, node in enumerate(saved)}
             now = {node: n for n, node in enumerate(planned)}
             names = {unit["node"]: unit["name"] for unit in phase["units"]}
@@ -720,12 +741,14 @@ class OrderPage(QWidget):
                             and was[later] < was[first] and now[later] > now[first]):
                         pairs.append(f"{names.get(later, later)} must come after "
                                      f"{names.get(first, first)}")
-        if not pairs:
-            return ""
-        more = f" (and {len(pairs) - 1} more)" if len(pairs) > 1 else ""
-        return (f"The rules put back {len(pairs)} of your move(s): {pairs[0]}{more}. "
-                "The order shown is the one the install uses; "
-                f"{api.INSTALL_ORDER_FILE} keeps yours.")
+        kept = (f"The order shown is the one the install uses; {api.INSTALL_ORDER_FILE} "
+                "keeps yours until your next move, which saves the order shown.")
+        if pairs:
+            more = f" (and {len(pairs) - 1} more)" if len(pairs) > 1 else ""
+            return f"{len(pairs)} rule(s) changed your order: {pairs[0]}{more}. {kept}"
+        if changed:                               # placed by kind, or a rule set aside
+            return f"The plan did not keep the order you just saved. {kept}"
+        return ""
 
     def _reordered(self) -> None:
         phases = self.phases()
@@ -865,6 +888,7 @@ class OrderPage(QWidget):
     def _apply_fix(self, widget: QListWidget, fix: dict | None) -> None:
         if fix is None or not fix["ok"]:
             return
+        self._asked = None                      # the fix's order, not a move, is planned
         if fix["kind"] in ("after", "before"):
             items = {widget.item(r).data(NODE): widget.item(r) for r in range(widget.count())}
             while widget.count():
@@ -984,9 +1008,12 @@ class OrderPage(QWidget):
                 continue
             title = self.tabs.tabText(index).rsplit(" (", 1)[0]
             current = widget.currentItem()
+            seen = (current is not None and widget.viewport().rect().intersects(
+                widget.visualItemRect(current)))
             state["tabs"][title] = {
                 "selected": [item.data(NODE) for item in widget.selectedItems()],
                 "current": current.data(NODE) if current is not None else None,
+                "seen": seen,           # in view: kept in view; else the player scrolled away
                 "scroll": widget.verticalScrollBar().value()}
             state["focus"] = state["focus"] or widget.hasFocus()
         return state
@@ -1008,8 +1035,8 @@ class OrderPage(QWidget):
                     rows[node].setSelected(True)
             widget.doItemsLayout()
             widget.verticalScrollBar().setValue(kept["scroll"])
-            if widget.currentItem() is not None:      # moved out of view: brought back
-                widget.scrollToItem(widget.currentItem())
+            if kept.get("seen") and widget.currentItem() is not None:
+                widget.scrollToItem(widget.currentItem())   # moved out of view: brought back
             if state["focus"] and widget is self.tabs.currentWidget():
                 widget.setFocus()
         self._can_split()
@@ -1158,6 +1185,7 @@ class OrderPage(QWidget):
             widget.scrollToItem(found[0])
 
     def _reset(self) -> None:
+        self._asked = None                      # the order saved by hand is gone
         try:
             api.reset_install_order(self.project_dir)
         except Exception as exc:
