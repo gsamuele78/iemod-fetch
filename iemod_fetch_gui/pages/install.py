@@ -30,7 +30,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
@@ -38,11 +38,15 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
 from iemod_fetch import api
 from iemod_fetch_gui import text as qtext
 
+from .conflicts import refused_text
 from .mods import _in_thread
+from .order import RED
 
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
 PROGRESS_EVERY_S = 0.1
 RESTORE = "Restore a backup..."                 # the button the messages name
+WARNED_HEIGHT = 230                             # pixels, of what WeiDU will leave out
+LEFT_OUT_SHOWN = 5                              # above all the rest: the button lists all
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
 
 _LOG = logging.getLogger("iemod_fetch.page")
@@ -81,9 +85,12 @@ class Services:
     readiness: Callable[..., list] = api.install_readiness
     start: Callable[..., Any] = api.start_install
     # the phase-5 questionnaire (ADR-0049)
+    # what WeiDU will leave out, by the mods' own files (ADR-0092)
+    refusals: Callable[..., dict] = api.selection_refusals
     questions: Callable[[str, str], dict] = api.install_questions
     load_answers: Callable[[str], dict] = api.load_install_answers
-    save_answers: Callable[[str, dict], Any] = api.save_install_answers
+    save_answers: Callable[..., Any] = api.save_install_answers
+    outdated_answers: Callable[[str, list], dict] = api.outdated_answers
     write_answers: Callable[..., dict] = api.write_install_answers
     # the diagnostic zip (ADR-0073)
     diagnostics: Callable[..., dict] = api.write_diagnostics
@@ -126,6 +133,7 @@ class InstallPage(QWidget):
     finished = Signal()                         # a backup, download or install ended
     restoreWanted = Signal()                    # "Restore a backup...": the window's
     overWanted = Signal()                       # "Start over...": the window's too
+    removeWanted = Signal(list)                 # [[tp2, number]] to untick: the window's
 
     def __init__(self, project_dir: str, services: Services | None = None) -> None:
         super().__init__()
@@ -162,6 +170,18 @@ class InstallPage(QWidget):
         self._bridge.line.connect(self._append)
         self._bridge.status.connect(self._say)
         self._bridge.question.connect(self._ask)
+
+        # 0. what WeiDU will leave out, above all the rest
+        self._judging: QThread | None = None
+        self._judge_round = 0
+        self.refusals: dict = {}
+        self.refused_note = _plain("")
+        self.refused_box, self.refused_text, self.remove_refused = self._warning_box(
+            "WeiDU will leave these out", "refused")
+        self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
+            "Not meant for this install", "advised")
+        self.unknown_box, self.unknown_text, self.list_unknown = self._warning_box(
+            "WeiDU decides when it gets there", "not_known")
 
         # 1. the programs
         self.tool_state: dict[str, QLabel] = {}
@@ -245,6 +265,22 @@ class InstallPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
+        # scrolled, or a long list would make the window taller than the screen
+        warned = QWidget()
+        inside = QVBoxLayout(warned)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addWidget(self.refused_box)
+        inside.addWidget(self.advised_box)
+        inside.addWidget(self.unknown_box)
+        self.warned = QScrollArea()
+        self.warned.setWidget(warned)
+        self.warned.setWidgetResizable(True)
+        self.warned.setFrameShape(QFrame.Shape.NoFrame)
+        self.warned.setAccessibleName("Components WeiDU will leave out")
+        self.warned.setMaximumHeight(WARNED_HEIGHT)
+        self.warned.hide()
+        layout.addWidget(self.warned, 1)
+        layout.addWidget(self.refused_note)
         layout.addWidget(_plain(
             "mod_installer installs the order planned on the order page, with WeiDU, "
             "into the game folders. It changes them: a backup of each comes first, "
@@ -254,6 +290,27 @@ class InstallPage(QWidget):
         layout.addWidget(installing, 1)
         self._buttons()
 
+    def _warning_box(self, title: str, which: str) -> tuple[QGroupBox, QLabel, QPushButton]:
+        """A box of components with the reason of each and a button to take
+        them out of the selection; hidden until there are any."""
+        text, button = _plain(""), QPushButton("")
+        warns = which != "not_known"             # those are no fault, only not known yet
+        head = _plain(f"Warning: {title}" if warns else title)
+        head.setStyleSheet((f"color: {RED.name()}; " if warns else "") + "font-weight: bold")
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        button.clicked.connect(lambda: self._remove(which) if warns else self._list(which))
+        box = QGroupBox()
+        box.setAccessibleName(title)
+        inside = QVBoxLayout(box)
+        inside.addWidget(head)
+        inside.addWidget(text)
+        row = QHBoxLayout()
+        row.addWidget(button)
+        row.addStretch(1)
+        inside.addLayout(row)
+        box.hide()
+        return box, text, button
+
     # ------------------------------------------------------------ entering
     def prepare(self, game: str, chosen: list, labels: dict) -> None:
         """Entered with the selection to install: what it needs, looked at again."""
@@ -261,6 +318,90 @@ class InstallPage(QWidget):
             return
         self.wanted = (game, list(chosen), dict(labels))
         self.refresh()
+        self._judge()
+
+    def _judge(self) -> None:
+        """Which of the components WeiDU will leave out: planned and read on a
+        thread, and shown above all when there are any (ADR-0092)."""
+        self._judge_round += 1
+        round_, services, folder = self._judge_round, self.services, self.project_dir
+        game, chosen, labels = self.wanted or ("", [], {})
+        self.refusals = {}
+        self.warned.hide()
+        self.refused_box.hide()
+        self.advised_box.hide()
+        self.unknown_box.hide()
+        self.refused_note.show()
+        self.refused_note.setText("Checking which components WeiDU will accept...")
+
+        def done(found: dict) -> None:
+            if round_ == self._judge_round:
+                self._judging = None
+                self._show_refusals(found)
+
+        def failed(message: str) -> None:
+            if round_ == self._judge_round:
+                self._judging = None
+                self.refused_note.setText("Which components WeiDU will accept could not be "
+                                          f"checked: {message}")
+        self._judging = _in_thread(lambda: services.refusals(game, chosen, labels, folder),
+                                   done, failed, lambda: None, owner=self)
+
+    def _show_refusals(self, found: dict) -> None:
+        self.refusals = found
+        refused, advised = found.get("refused") or [], found.get("advised") or []
+        unknown = found.get("not_known") or []
+        rest = []
+        if found.get("not_checked"):
+            mods = list(dict.fromkeys(tp2.split("/")[0] for tp2, _n in found["not_checked"]))
+            named = ", ".join(mods[:MAX_SHOWN]) + (f" and {len(mods) - MAX_SHOWN} more"
+                                                   if len(mods) > MAX_SHOWN else "")
+            rest.append(f"{len(found['not_checked'])} component(s) not checked, so WeiDU may "
+                        f"leave them out: the files of {named} are not in the mods folder "
+                        f"(download them, then come back here).")
+        for items, box, text, button, what, more in (
+                (refused, self.refused_box, self.refused_text, self.remove_refused,
+                 (f"WeiDU will leave out {len(refused)} of the components you chose. The install "
+                 "goes on without them, and does not stop for it:"), rest),
+                (advised, self.advised_box, self.advised_text, self.remove_advised,
+                 ("The mod's author does not offer these with what you chose. WeiDU tries them "
+                 "all the same: they may fail, and stop the install, or spoil something:"), []),
+                (unknown, self.unknown_box, self.unknown_text, self.list_unknown,
+                 (f"{len(unknown)} of the others ask for something this program cannot see from "
+                 "here. If it is not there, WeiDU leaves them out:"), [])):
+            lines = [f"  - {refused_text(item)}" for item in items[:LEFT_OUT_SHOWN]]
+            if len(items) > LEFT_OUT_SHOWN:
+                lines.append(f"  ... and {len(items) - LEFT_OUT_SHOWN} more (the button lists them)")
+            text.setText("\n".join([what, *lines, *more]))
+            button.setText(f"Remove these {len(items)} components..." if len(items) != 1
+                           else "Remove this component...")
+            box.setVisible(bool(items))
+        self.list_unknown.setText(f"List all {len(unknown)}...")
+        self.list_unknown.setVisible(len(unknown) > LEFT_OUT_SHOWN)
+        self.warned.setVisible(bool(refused or advised or unknown))
+        self.refused_note.setVisible(not refused)
+        self.refused_note.setText(" ".join(filter(None, [
+            f"None of the {found['checked']} components read here is refused: their "
+            "requirements, games and conditions, not what a mod does once it runs."
+            if found.get("checked") else "", *rest])))
+
+    def _list(self, which: str) -> None:
+        items = self.refusals.get(which) or []
+        qtext.information_with_details(
+            self, "WeiDU decides when it gets there",
+            f"{len(items)} component(s) ask for a file or a variable that this program cannot "
+            "see from here. Show Details... lists each.", "\n".join(map(refused_text, items)))
+
+    def _remove(self, which: str) -> None:
+        items = self.refusals.get(which) or []
+        pairs = [pair for item in items for pair in item["chosen"]]
+        if not pairs or self.running():
+            return
+        if self.confirm("Remove from the selection", (
+                f"Untick {len(pairs)} component(s) in the selection? Their mods stay "
+                "downloaded, and they can be chosen again on the mods page."),
+                "\n".join(map(refused_text, items))):
+            self.removeWanted.emit(pairs)
 
     def refresh(self) -> None:
         self._refresh_tools()
@@ -594,6 +735,21 @@ class InstallPage(QWidget):
             self._say("Nothing to install: every planned component is already in the games.")
             return
         resuming = state == "partial"
+        # asked of the plan just written, whatever the page showed before
+        refused = (plan.get("refusals") or {}).get("refused") or []
+        if refused and not self.confirm(
+                f"Install without {len(refused)} component{'s' if len(refused) > 1 else ''}", (
+                f"WeiDU will not install {len(refused)} of the {len(chosen)} components you "
+                f"chose. It leaves {'them' if len(refused) > 1 else 'it'} out, and the "
+                "install goes on and ends as if all were well. Show Details... has the "
+                "reasons; with No they can be removed from the selection first.\n\n"
+                f"Install without {'them' if len(refused) > 1 else 'it'}?"),
+                "\n".join(map(refused_text, refused))):
+            self._judge_round += 1             # an answer still to come is the older one
+            self._judging = None
+            self._show_refusals(plan["refusals"])
+            self._say("Not installed: WeiDU would leave out what is listed above.")
+            return
         lowercase = self._lowercased(plan)
         if lowercase is None:
             return
@@ -622,6 +778,7 @@ class InstallPage(QWidget):
                                                 plan["plan_dir"])
         except Exception:                 # a check that cannot run says nothing
             issues = []
+        issues = [*map(refused_text, (plan.get("refusals") or {}).get("advised") or []), *issues]
         # An issue's head goes in the question, the whole of it in its details
         # (a blank line parts them: the mods a game already has, each named,
         # install_run.said_in_game); with a known issue No is the default
@@ -752,8 +909,26 @@ class InstallPage(QWidget):
         if not coverage:                  # could not be read: nothing to say
             return {}
         kept = services.load_answers(folder)
+        # an answer to the question as it read then - in another language, in
+        # another version of the mod - is not one to the question as it is now
+        outdated = services.outdated_answers(folder, coverage["components"])
+        # the questions shown, by component: only their text goes with an answer
+        shown = [{**c, "questions": [q for q in c["questions"] if _offered(q)]}
+                 for c in coverage["components"]]
+        offered = {(api.answer_key(c), q["key"]) for c in shown for q in c["questions"]}
+        aside: dict[str, dict] = {}       # not used, not lost: shown when it can be
+        for name, given in outdated.items():
+            for key, was in given.items():
+                if was["text"] is not None:
+                    answer = kept[name].pop(key)
+                    if (name, key) not in offered:
+                        aside.setdefault(name, {})[key] = answer
+        for c in coverage["components"]:
+            for q in c["questions"]:
+                q["was"] = outdated.get(api.answer_key(c), {}).get(q["key"])
         open_ = [c for c in coverage["components"]
-                 if any(_offered(q) and q["key"] not in kept.get(api.answer_key(c), {})
+                 if any(_offered(q) and (q["was"] or
+                                         q["key"] not in kept.get(api.answer_key(c), {}))
                         for q in c["questions"])]
         if open_:
             given = self.answer_questions(
@@ -765,7 +940,9 @@ class InstallPage(QWidget):
                 return None
             kept = given
             try:
-                services.save_answers(folder, kept)
+                services.save_answers(
+                    folder, {name: {**aside.get(name, {}), **kept.get(name, {})}
+                             for name in [*kept, *(n for n in aside if n not in kept)]}, shown)
             except OSError as exc:
                 _LOG.exception("shown to the player")
                 self._append(f"The answers could not be kept in the project: {exc}")
@@ -895,7 +1072,13 @@ class InstallPage(QWidget):
         shown = self._show_results(getattr(outcome, "results", []) or [])
         if outcome.ok:
             start = self._launch_advice(getattr(outcome, "results", []) or [])
-            self._say("Installed. Each game's WeiDU.log lists what went in"
+            left_out = [r for r in getattr(outcome, "results", []) or [] if r.status == "skipped"]
+            names = [f"{r.key[0]} #{r.key[1]}" + (f" ({r.note})" if r.note else "")
+                     for r in left_out]
+            if len(names) > MAX_SHOWN:
+                names[MAX_SHOWN:] = [f"and {len(names) - MAX_SHOWN} more"]
+            self._say((f"Installed without {len(left_out)} component(s), which WeiDU left "
+                       f"out: {'; '.join(names)}" if left_out else "Installed") + ". Each game's WeiDU.log lists what went in"
                       + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else ""))
             return
         # where it stopped decides what is said: a component stopped inside
@@ -1038,7 +1221,7 @@ class InstallPage(QWidget):
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
-                       self.over_button):
+                       self.over_button, self.remove_refused, self.remove_advised):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
                            "Before installing:\n" + "\n".join(f"- {m}" for m in missing))
@@ -1166,6 +1349,11 @@ class _Questionnaire(QDialog):
                 # that says what 1 and 2 mean (item 64)
                 said = question.get("context") or ""
                 label = f"{said}\n{question['text']}" if said else question["text"]
+                was = question.get("was") or {}
+                if was.get("text"):
+                    label += f"\n(you answered \"{was['answer']}\" when it read: {was['text']})"
+                elif was:
+                    label += "\n(answered with an earlier version: check that it still fits)"
                 edit.setAccessibleName(label)
                 form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))

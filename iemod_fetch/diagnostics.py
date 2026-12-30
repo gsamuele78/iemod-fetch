@@ -335,6 +335,12 @@ def _report(run: dict, components: list[dict], source: str, error: str | None) -
         for item in components:
             tally[str(item.get("status"))] = tally.get(str(item.get("status")), 0) + 1
         lines.append(", ".join(f"{count} {status}" for status, count in sorted(tally.items())))
+        left_out = [item for item in components if item.get("status") == verdicts.SKIPPED]
+        if left_out:
+            lines += ["", (f"**WeiDU left out {len(left_out)} planned component(s)**; an exit "
+                      "code of 0 does not say it:"), ""]
+            lines += [f"- {item.get('tp2')} #{item.get('component')} {item.get('name', '')}: "
+                      f"{item.get('note') or 'no reason given'}" for item in left_out]
         lines += ["", "| Component | Outcome |", "|---|---|"]
         lines += [f"| {item.get('tp2')} #{item.get('number')} {item.get('name', '')} "
                   f"| {item.get('status')} |" for item in components]

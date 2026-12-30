@@ -997,6 +997,58 @@ def test_an_unrecognised_question_shows_the_output_open(qtbot):
     assert not dialog.details.isHidden() and dialog.toggle.isChecked()
 
 
+TWO_LANGUAGES = ("BACKUP ~ub/backup~\nLANGUAGE ~English~ ~english~ ~ub/en.tra~\n"
+                 "BEGIN ~Portraits~ DESIGNATED 0\n  PRINT @1\n  ACTION_READLN portraits\n")
+
+
+def test_an_answer_given_to_the_question_in_another_language_is_asked_again(
+        qtbot, world, monkeypatch):
+    """`s` for an Italian [s]i/[n]o is no answer to [y]es or [n]o."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    backed_up(world)
+    text = "Do you want portraits? yes or no?"
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text(f"@1 = ~{text}~\n")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"setup-ub.tp2#0": [text]}))
+    monkeypatch.setenv("FAKE_TRANSCRIPT", str(world["tmp"] / "answers.txt"))
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "s"}}, [
+        {"tp2": "UB/SETUP-UB.TP2", "number": 0,
+         "questions": [{"key": "@1", "text": "Vuoi i ritratti?", "context": ""}]}])
+    page = page_of(qtbot, world)
+    shown = []
+
+    def answer(components, kept):
+        dialog = _Questionnaire(page, components, kept)
+        qtbot.addWidget(dialog)
+        shown.append((dialog.fields[0][2].text(), dialog.fields[0][2].accessibleName()))
+        dialog.fields[0][2].setText("y")
+        return dialog.answers()
+    page.answer_questions = answer
+    run_to_end(qtbot, page)
+    (field, label), = shown
+    assert field == "" and "\"s\"" in label and "Vuoi i ritratti?" in label
+    assert (world["tmp"] / "answers.txt").read_text().split() == ["y"]
+    (world["game"] / "WeiDU.log").unlink()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(shown) == 1                                     # answered to this one now
+
+
+def test_an_answer_of_an_earlier_version_is_shown_once_to_confirm(qtbot, world, monkeypatch):
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text("@1 = ~Which portraits do you want?~\n")
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "2"}})
+    page = page_of(qtbot, world, answers=(False, False))
+    shown = []
+    page.answer_questions = lambda components, kept: shown.append(kept) or kept
+    run_to_end(qtbot, page)
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert shown == [{"setup-ub.tp2#0": {"@1": "2"}}]
+
 
 @pytest.mark.parametrize("count", [1, 10, 200])
 def test_the_game_already_has_is_one_warning_and_the_box_fits(qtbot, world, count):
@@ -1039,3 +1091,228 @@ def test_two_hundred_known_issues_fit_the_confirmation(qtbot, world):
     assert text.count("already has") <= 10 and "and 190 more" in text
     assert all(f"mod{n:03}" in page.details[-1] for n in range(200))
     assert plans[-1]                              # the plan's own folder: its mods only
+
+
+# ---------------------------------------------------- the review of #194
+SAME_TWICE = ("BACKUP ~ub/backup~\nLANGUAGE ~English~ ~english~ ~ub/en.tra~\n"
+              "BEGIN ~A~ DESIGNATED 0\n  PRINT @1\n  ACTION_READLN a\n"
+              "BEGIN ~B~ DESIGNATED 10\n  ACTION_IF FILE_EXISTS ~x~ BEGIN\n    PRINT @1\n"
+              "    ACTION_READLN b\n  END\n")
+
+
+def test_an_answer_never_shown_does_not_pass_for_one_to_todays_question(
+        qtbot, world, monkeypatch):
+    """#0 and #10 ask the same; only #0's can be offered. Answering it says
+    nothing of #10's `s`, given to it in Italian."""
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(SAME_TWICE)
+    (folder / "en.tra").write_text("@1 = ~Do you want portraits? yes or no?~\n")
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // A", "~UB/SETUP-UB.TP2~ #0 #10 // B"]
+    kept = {"setup-ub.tp2#0": {"@1": "s"}, "setup-ub.tp2#10": {"@1": "s"}}
+    api.save_install_answers(str(world["tmp"]), kept)                # as 4.4.0 wrote it
+    page = page_of(qtbot, world, answers=(False,))
+    page.answer_questions = lambda components, kept: {
+        **kept, "setup-ub.tp2#0": {"@1": "y"}}
+    run_to_end(qtbot, page)
+    components = api.install_questions(str(world["tmp"] / "install-plan"),
+                                       str(world["tmp"] / "mods"))["components"]
+    left = api.outdated_answers(str(world["tmp"]), components)
+    assert "setup-ub.tp2#0" not in left
+    assert left["setup-ub.tp2#10"]["@1"] == {"answer": "s", "text": None}
+
+
+def test_an_outdated_answer_that_cannot_be_offered_is_not_used_and_not_lost(
+        qtbot, world, monkeypatch):
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(SAME_TWICE)
+    (folder / "en.tra").write_text("@1 = ~Do you want portraits? yes or no?~\n")
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // A", "~UB/SETUP-UB.TP2~ #0 #10 // B"]
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#10": {"@1": "s"}}, [
+        {"tp2": "UB/SETUP-UB.TP2", "number": 10,
+         "questions": [{"key": "@1", "text": "Vuoi i ritratti?", "context": ""}]}])
+    page = page_of(qtbot, world, answers=(False,))
+    page.answer_questions = lambda components, kept: {**kept, "setup-ub.tp2#0": {"@1": "y"}}
+    run_to_end(qtbot, page)
+    assert "setup-ub.tp2#10" not in {k for k, v in page._kept.items() if v}        # not used
+    assert api.load_install_answers(str(world["tmp"])) == {
+        "setup-ub.tp2#0": {"@1": "y"}, "setup-ub.tp2#10": {"@1": "s"}}
+    components = api.install_questions(str(world["tmp"] / "install-plan"),
+                                       str(world["tmp"] / "mods"))["components"]
+    assert api.outdated_answers(str(world["tmp"]), components) == {
+        "setup-ub.tp2#10": {"@1": {"answer": "s", "text": "Vuoi i ritratti?"}}}
+
+
+# ------------------------------------------- what WeiDU will leave out (ADR-0092)
+UI = "eeuitweaks/eeuitweaks.tp2"
+
+
+def unknown(count):
+    return [{"mod": "BGGO", "component": n, "name": "", "chosen": [["bggo/bggo.tp2", n]],
+             "log": "WeiDU.log", "reason": "it asks for the folder BGGO-Android"}
+            for n in range(1, count + 1)]
+
+
+def refusals(*numbers, not_checked=(), not_known=()):
+    return {"refused": [{"mod": "EEUITweaks", "component": n, "name": f"Tweak {n}",
+                         "chosen": [[UI, n]], "log": "WeiDU.log",
+                         "reason": "needs game BGEE, but the game is EET"} for n in numbers],
+            "not_checked": [list(p) for p in not_checked], "not_known": list(not_known),
+            "checked": len(numbers) + 3}
+
+
+def refusing(world, found, then=None):
+    """The services with `found` said of every selection (`then`: of the next)."""
+    answers = [found, *([then] if then is not None else [])]
+    services = world["services"]
+    services.refusals = lambda *_args: answers.pop(0) if len(answers) > 1 else answers[0]
+    plan = services.plan
+    services.plan = lambda *args: {**plan(*args), "refusals": found}
+
+
+def shown(page):
+    return page.refused_box.isVisibleTo(page), page.refused_text.text()
+
+
+def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
+    refusing(world, refusals(1060, 2080, not_checked=[("absent/absent.tp2", 0)], not_known=unknown(2)))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    text = shown(page)[1]
+    assert "WeiDU will leave out 2 of the components you chose" in text
+    assert "EEUITweaks: Tweak 2080 (#2080) - needs game BGEE, but the game is EET" in text
+    assert "1 component(s) not checked" in text and "the files of absent are not in" in text
+    assert page.unknown_box.isVisibleTo(page) and not page.list_unknown.isVisibleTo(page)
+    said = page.unknown_text.text()
+    assert "2 of the others ask for something" in said
+    assert "BGGO: #1 - it asks for the folder BGGO-Android" in said
+    assert page.remove_refused.text() == "Remove these 2 components..."
+    assert page.layout().indexOf(page.warned) == 1                 # under the title
+    many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
+    page._show_refusals(many)
+    assert "and 55 more" in page.refused_text.text()
+    page.show()
+    assert page.minimumSizeHint().height() < 640                # the window's height
+
+
+def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "None of the 3" in page.refused_note.text(), timeout=5000)
+    assert not page.warned.isVisibleTo(page)
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_removing_them_asks_and_hands_them_to_the_window(qtbot, world):
+    refusing(world, refusals(1060, 2080))
+    page = page_of(qtbot, world, answers=(False, True))
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_refused.click()
+    assert asked == [] and "Tweak 1060" in page.details[0]
+    page.remove_refused.click()
+    assert asked == [[[UI, 1060], [UI, 2080]]]
+
+
+def test_installing_without_them_is_asked_first_and_no_is_the_default(qtbot, world):
+    refusing(world, refusals(1060))
+    page = page_of(qtbot, world, answers=(False,))
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[0]
+    assert title == "Install without 1 component" and "leaves it out" in text
+    assert "Tweak 1060" in page.details[0]                 # with details, No is the default
+    assert "Not installed" in page.summary.text() and page.outcome is None
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(page.confirmed) == 3 and page.outcome.ok        # the usual question follows
+
+
+def test_a_check_that_fails_is_said_and_stops_nothing(qtbot, world):
+    def broken(*_args):
+        raise OSError("unreadable")
+    world["services"].refusals = broken
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "could not be checked" in page.refused_note.text(), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_what_its_author_does_not_offer_is_a_warning_of_its_own(qtbot, world):
+    found = {**refusals(), "advised": [{
+        "mod": "EEUITweaks", "component": 4030, "name": "Spellbooks", "chosen": [[UI, 4030]],
+        "log": "WeiDU.log", "reason": "its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something (SUBCOMPONENT)"}]}
+    refusing(world, found)
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(True, False))
+    qtbot.waitUntil(lambda: page.advised_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page) and "None of the 3" in page.refused_note.text()
+    assert page.advised_text.text().splitlines()[-1].strip(" -") == \
+        "EEUITweaks: Spellbooks (#4030) - its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something"
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_advised.click()
+    assert asked == [[[UI, 4030]]]
+    run_to_end(qtbot, page)                       # and before installing, among the known issues
+    title, text = page.confirmed[1]
+    assert "despite a known issue" in title and "leui #0" in text and page.details[1]
+
+
+def test_an_install_that_left_components_out_is_not_said_to_be_whole(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    page._installed(SimpleNamespace(ok=True, cancelled=False, returncode=0, results=[
+        SimpleNamespace(key=("a.tp2", 0), name="A", status="installed", note="", errors=[]),
+        SimpleNamespace(key=("b.tp2", 7), name="B", status="skipped", note="needs a gui",
+                        errors=[])]))
+    assert page.summary.text().startswith(
+        "Installed without 1 component(s), which WeiDU left out: b.tp2 #7 (needs a gui). Each")
+
+
+def test_the_page_looks_again_each_time_it_is_entered(qtbot, world):
+    """After the download, the mods are here: what was not checked is refused."""
+    refusing(world, refusals(not_checked=[("hgo/hgo.tp2", 15)]), then=refusals(2080))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "the files of hgo are not" in page.refused_note.text(), timeout=5000)
+    page.prepare("BG2EE", CHOSEN, {})
+    qtbot.waitUntil(lambda: page.refused_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_note.isVisibleTo(page)
+
+
+def test_what_weidu_decides_later_asks_nothing_and_can_be_listed(qtbot, world, monkeypatch):
+    """No fault of the choice: said, not red, no question before installing."""
+    refusing(world, refusals(not_known=unknown(70)))
+    backed_up(world)
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.unknown_box.isVisibleTo(page), timeout=5000)
+    assert "and 65 more" in page.unknown_text.text()
+    listed = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information_with_details",
+                        lambda _parent, _title, _text, details: listed.append(details))
+    assert page.list_unknown.text() == "List all 70..."
+    page.list_unknown.click()
+    assert len(listed[0].splitlines()) == 70
+    run_to_end(qtbot, page)
+    assert [title for title, _text in page.confirmed] == ["Install"]
+
+
+def test_install_pressed_while_the_page_still_looks_asks_all_the_same(qtbot, world):
+    """The question is asked of the plan the install writes, never of what the
+    page has, or has not yet, on show."""
+    refusing(world, refusals(1060))
+    release = threading.Event()
+    world["services"].refusals = lambda *_args: release.wait(20) and refusals()
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    try:
+        assert page._judging is not None and page.install_button.isEnabled()
+        run_to_end(qtbot, page)
+        assert [title for title, _text in page.confirmed] == ["Install without 1 component"]
+        assert page.outcome is None
+    finally:
+        release.set()
+    qtbot.wait(300)                                 # the older answer comes, and is dropped
+    assert page.refused_box.isVisibleTo(page) and "Tweak 1060" in page.refused_text.text()

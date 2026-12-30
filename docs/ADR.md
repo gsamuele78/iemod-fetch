@@ -1268,7 +1268,7 @@ component first. Neither simulates the install.
   against a stand-in mod_installer.
 - Only what WeiDU's flags express is checked. A mod that fails inside its own
   body for a reason no flag states is not caught; compound predicates are
-  counted, not evaluated. Mods not staged are reported as unchecked.
+  counted, not evaluated (they are since ADR-0082). Mods not staged are reported as unchecked.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
@@ -1345,6 +1345,25 @@ allowed on the BG:EE side.
 - Still not covered: real game data (patch level, the merge itself, mods whose
   bodies fail on content). That needs a self-hosted runner with owned copies
   (ROADMAP F5).
+
+### Amendment (2026-12-30): the patch level is read, and two different ones are warned of
+
+`gamedir.patch_level`: the highest `nn` of the `data/PATCHnn.bif` chitin.key lists, 26
+for 2.6 and 27 for 2.7; anything else is unknown, not guessed. The rule is Infinity
+Orchestrator's (the idea; no code of it was taken).
+
+- The two games of an EET at different levels are **warned of, not refused**. The rule is
+  **confirmed on the file names** of two real 2.7 games, on Linux: 27 is the highest in
+  both `data` folders, which also hold 20, 25, 26 (BG:EE) and 2, 13, 24, 25, 26 (BG2:EE),
+  in mixed case. **Not confirmed yet: that their `chitin.key` lists them** - the folder was
+  looked at, not the file this reads. A wrong refusal would stop a good install.
+- It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
+  and is said with what is known.
+- A level is said of BG:EE or BG2:EE only when the folder is that game: with the two
+  folders swapped, the swap is what is said.
+- A name longer than 260 characters in `chitin.key` is not read: a key made badly, 16 MB
+  with 20,000 entries on the same 64 KB, took 1.3 GB.
+- `check_game_folders` gains `patches` and `warnings`.
 
 ---
 
@@ -3940,6 +3959,26 @@ Warlock 0's two game-specific ones), one stored answer would serve both: such
 a key is neither offered nor answered from stored answers, and the question is
 asked during the install.
 
+### Amendment (2026-12-30): an answer belongs to the question as it read
+
+A question's key, its .tra reference, is the same in every language and version of a
+mod; what may be answered is not. Measured: `s`, given to an Italian `[s]ì o [n]o`, was
+written into the log of the same component installed in English, `[y]es or [n]o`, and
+was not asked again. This also closes "the mod's version beside the answers" above.
+
+- `install-answers.json` keeps, beside each answer, the question as it read (with what
+  led to it): `questions`, {component: {key: text}}. Not the language or the version:
+  a mod updated with the same question keeps its answer.
+- Only the questions the window shows get today's text with their answer. Two components
+  may ask the same, and then only one's can be offered: the other's answer was given to
+  whatever it read then.
+- When it reads otherwise now, the answer is not used and the question is asked again,
+  with the old answer and the old text shown. If it cannot be offered before the install,
+  the answer is still not used and stays in the file, to be shown when it can.
+- An answer kept by an earlier version has no text: it is filled in and shown once, to
+  confirm. A question keyed by its own text is outdated only by the line that led to it.
+- A corrected typo in a mod's question asks it again too: the safe side.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -5802,10 +5841,24 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
    - `nightly.yml` starts 7.5 hours after its time (median).
 
    This one first asked for 4 a day, and its first, at 07:23 UTC on 2026-12-23, had
-   not started by 08:11. Whether asking for 12 gets more than 2 is not known. **To
-   be measured after a week (from 2026-12-30): how many scheduled runs of `macos.yml`
-   really start in a day.** If still about 2, asking for more is no use: back to
-   4, and the other sources below are weighed again. A run with nothing left to do
+   not started by 08:11. 
+   **Measured from 24 to 29 December 2026** (it was to be, after a week):
+   - `macos.yml`, 12 a day asked: 20 runs, **3.3 a day** (3 or 4 each day), 7.2 hours
+     between one and the next (median), 12.2 at most. In the same days
+     `release-macos.yml`, 4 asked, had 15: 2.5 a day. Three times the asking gave a
+     third more.
+   - How late one is cannot be told: GitHub does not say which time a run is for.
+   - Of the 20, 9 had nothing left to do; 4 brought at least one job to its end; 7
+     found no arm64 runner.
+   - Of main's 8 commits, 4 were left without at least one of the jobs asked for: 3
+     with no macOS test at all, from before Intel, and 1 without arm64's two. The
+     next commit took the place of each within 75 minutes, and the schedule looks at
+     the newest alone. Intel's job, asked for on the last 4, answered on all 4.
+
+   **It stays at 12**: the test set for going back to 4 was "still about 2". The
+   bottleneck is the arm64 runners, not the times asked for: one commit waited 44
+   hours for its last arm64 job, through 7 runs. These are six days of holidays, too
+   few to say it of other weeks. A run with nothing left to do
    costs one Linux job of some seconds.
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
@@ -6382,6 +6435,21 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
 
+### Amendment (2026-12-30): a package of sources gives way
+
+An archive named as the mod's source code (`m-source.zip`, `m-src-v2.zip`, `Source
+code.zip`) was taken before the mod's own `m.rar`, for its format. It is now taken only
+when the release has no other package of the mod, with a warning - after another system's
+too. What is clearly not the mod (a manual, a translation, extras, by the first or last
+word of the name) comes after the sources. Sources passed over are always named in a
+warning: the rule reads names, and may be wrong.
+
+The word counts only at the end of the name, versions and systems aside, and not when it
+is the mod's own name, folder or repository, compared without what parts the words
+(`dark-source`, `The-Source` of `TheSource`). A name that has it elsewhere
+(`Source-of-Magic`) is a name. The rule comes from names seen, not counted: how many real
+releases it changes was not measured.
+
 ---
 
 ## ADR-0077 — What an install says when it fails
@@ -6754,3 +6822,197 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0082 — What a mod's REQUIRE_PREDICATE asks for, in three values
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0025 read one test per `REQUIRE_PREDICATE` and counted the rest: with AND, OR
+or two parentheses it was "not evaluated" (ROADMAP F8). On the reference EET build's
+107 mods read from their repositories, 530 predicates on 459 of 1,555 components.
+`MOD_IS_INSTALLED ~Alora.tp2~ ~0~ OR MOD_IS_INSTALLED ~Alora.tp2~ ~1~` without
+Alora was said to install.
+
+### Decision
+
+- **`predicates.py` reads WeiDU's whole expression grammar** but `STATE_WHICH_SAYS`,
+  and gives a value that is a number or *not known*. Behaviour from WeiDU's sources
+  (GPL: read, no code taken), then checked against its program.
+- **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
+  installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file):
+  alone or beside other tests, it stays a condition and never one of the games refused.
+- **Not known is never a refusal.** It decides nothing unless the rest does alone:
+  `file AND 0` is 0, `file OR 1` is 1.
+- **A choice, `test ? A : B`**, is read as "(test and A) or (not test and B)": what is
+  missing is named. A sum of tests is worked out but not taken apart: the refusal names
+  the components it asks about, not which would do.
+- **Not read, and counted**: an expression nested more than 100 deep, a number of more
+  than 100 digits. A row of ANDs or ORs is one level, however long.
+- **Parts that must each hold** become the flags they would be alone, so
+  `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
+  others stay conditions, evaluated by the simulation at the component's turn.
+- **A name of a game WeiDU does not know is false**, `SOD` among them (`GAME_IS ~bgee
+  sod~` is BG:EE alone), as WeiDU 251 and 252 have it.
+- **"A or B"** is a dependency with alternatives, an error, and an order rule "after any
+  one of them" (`Rule.any_of`): of those installed, it is broken only when all come later.
+  The plan puts the component after one of them, the first by its own place that no other
+  rule puts after it. When a variable may stand for it (SCS's `|| IS_AN_INT
+  stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
+  counted among the conflicts, never a reason to remove a component, and no order rule.
+  When a game or a file may, it is no rule: a rule does not know the game.
+- **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
+  names and a button to choose each. No choice is made among them, *Resolve for this
+  component* included; with one of them chosen, only its order is left to say.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a refused component
+  goes where it is accepted, nothing else becomes refused and no pair of components is
+  newly on the wrong side of an order rule. After what it needs, before what it refuses,
+  after the EET core if it needs EET; never from after the core to before it, across it
+  only when no place on its side does, never past EET_end unless what it needs is there.
+  One refused itself does not hold another back: it follows in its turn, and if it cannot,
+  all is done again without passing any.
+- **It removes only what no place would accept and nothing in the plan could meet.**
+  Another refused one may have a place if others moved too, which is not looked for: it
+  stays in the plan and is listed for the player. A warning is better than a loss.
+
+What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
+keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
+installed; `ENGINE_IS ~eet~` is false on EET.
+
+**Alternatives**: running WeiDU itself on a synthetic folder for each plan - right by
+definition, but it needs the program before anything is downloaded and an install per
+component. Community rules alone - they restate these by hand, for some mods.
+
+### Consequences
+
+- Where a component may go is read in one walk of the log and one of the order rules; at
+  most 40 of those places are then simulated in full, half the best and half spread over
+  the rest, and it is said when some were not. 850 components, one with no place: 6.4 s
+  trying each, 0.03 now; five, 25.8 and 0.04; with 4,000 order rules more, 9.8 and 0.05,
+  41.9 and 0.1. A chain of 50, each needing the next, takes one pass.
+- **WeiDU leaves a refused component out and goes on**: measured with mod_installer 16.0.0
+  and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
+  first of these" was wrong, for the wizard's command and the scripts' alike.
+- **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
+  mods have one, on 11 components. ADR-0092 reads it for a warning.
+  One after `GROUP` does refuse, and is not read either: none of the 107 has it.
+  `REQUIRE_FILE` is still not read.
+- `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
+  reads it: a component that asks it may be refused in the game and not here.
+- A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
+- Two mods whose names differ only in signs are one to the rules, not to WeiDU
+  (ADR-0025's identity, unchanged).
+
+### Validation
+
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
+and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
+could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
+in 100 found a place, the rest was listed.
+A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
+ones WeiDU 251 passes over; before, none was said.
+`tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
+five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
+known, none different; each of five rules above broken on purpose, the test fails. The
+485 different real predicates of the corpus that can run without the games, on BGEE,
+BG2EE and EET with nothing, half and all of what they name installed: 4,365
+comparisons, 2,955 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+
+Measured on the reference EET build (796 components), before and after:
+
+| | before | after |
+|---|---|---|
+| predicates not understood | 530 | 0 |
+| conditions that ask for a file or a variable | (among them) | 490 |
+| refused on the reference plan | 9 | the same 9 |
+| warnings on it | 25 | the same 25 |
+| put on purpose before what they need of another mod | | 6 of 6 moved, none removed |
+| the plan `--resolve-conflicts` writes | | identical |
+| refused alone on a clean EET, of 1,555 | 329 | 399 |
+
+Not tried in an install on a real game.
+
+## ADR-0092 — The wizard says what WeiDU will leave out, before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The simulation of ADR-0025 and ADR-0082 ran only on the command line, with `--simulate`:
+no file of the wizard named it. Measured on a made-up EET plan with five components that
+can never go onto EET, the mods in place: the wizard asked "Install 10 component(s)?" and
+said nothing of them. mod_installer 16.0.0 with WeiDU 251 leaves such a component out in
+one line of output, goes on and ends with 0; the wizard then said "Installed".
+
+A second case is silent too. A condition written after `SUBCOMPONENT` is looked at only in
+WeiDU's own menu: under `--force-install-list`, which is how mod_installer runs it, WeiDU
+251 tries the component whatever the condition says (measured). EEUITweaks 4030 is
+excluded that way by its author with LeUI; tried with LeUI 4.9.1 in, it fails on a file
+LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the install.
+
+### Decision
+
+- **The installation page looks as soon as it is entered**, on a thread, at the order that
+  would be planned (`api.selection_refusals`; nothing is written), and shows above all the
+  rest what WeiDU will leave out: mod, component, reason.
+- **A button takes them out of the selection**, after a confirmation that lists them all.
+  Nothing is taken out by itself.
+- **Installing without them asks first**, on the plan just written, with *No* as the
+  default. The install is never refused for it.
+- **What cannot be checked is said apart**: the mods whose files are not here, by name -
+  the page is entered after the download, where none is expected, and looks again each
+  time - and the components that ask for a file or a variable, by name, with what they ask
+  for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
+  warning and no question for them; five are shown and a button lists all. On the
+  reference EET plan they are 70 of 796 components, of 22 mods.
+- **What was read is said, not promised**: "None of the 669 components read here is refused:
+  their requirements, games and conditions, not what a mod does once it runs". The
+  simulation's "0 unchecked" sounded like a promise that all goes in.
+- **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
+  exit status stays `--simulate`'s to change, so that no script breaks.
+- **What its author does not offer there is a warning of its own**: "WeiDU tries it all
+  the same, and it may fail or spoil something", with its own button. Whether it fails is
+  not known from here. It is not a refusal, and `--resolve-conflicts` leaves it. It is
+  judged with all the log installs, not only what comes before: the author's word does not
+  depend on the order. Before installing it is among the known issues.
+- **The Conflicts tab shows both** above its findings, when the mods are already here,
+  each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
+  an error finding names already - a requirement missing - is not said twice.
+- **An install that left components out is not said to be whole**: "Installed without 2
+  component(s), which WeiDU left out:", with each and why. The page only counted them
+  ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
+  and in `results.json` (ADR-0077). The diagnostic report lists them above its table.
+
+**Alternatives**: refusing to install - the player may want the rest, and the check does
+not see files. Taking them out by itself - the selection is the player's.
+
+### Consequences
+
+- Entering the page plans once more, on a thread, with "Checking which components WeiDU
+  will accept..." in its place. Measured on the reference EET selection (793 components,
+  107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
+  gap is 0.19 s, once. No Cancel: leaving the page, or entering it again, drops the
+  answer. A slow disk makes it longer, not the window slower.
+- **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
+  fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
+  (ADR-0077), and what was not reached.
+- The plan shown may differ from the one written at *Install*, which also fetches the
+  mods' own order files: the question before installing is asked of that one.
+- A condition after `SUBCOMPONENT` that is not read is not said.
+
+### Validation
+
+`tests/test_install_refusals.py`, with tp2s written for it in the shape of EEUITweaks
+4.0.7's; `tests/gui/test_install.py`, `test_conflicts.py` and `test_wizard.py`, on fakes.
+On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
+said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
+WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
+out, the other two in. The page itself was run once with both programs on a made-up
+BG:EE. Not tried in an install on a real game.

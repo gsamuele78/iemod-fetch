@@ -446,6 +446,23 @@ half done. *Restore a backup...* gets the game back as it was, or use *Resume*
 when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
 
+## When an install stops by itself, or ends with less than you chose
+
+Measured with mod_installer 16.0.0 and WeiDU 251:
+
+- **A component fails with an error**: mod_installer stops there and ends with exit status
+  1. Nothing after it is tried; what went in before it stays. The page names the component,
+  WeiDU's own error and the likely cause. Mend it - most often, download the mod again -
+  and press *Install*: it resumes from there. If it cannot be mended, take the component
+  out of the selection: when the page then says it cannot resume, *Restore a backup...*
+  and install again.
+- **WeiDU refuses a component**, because it is for another game or something it needs is
+  not in: it is left out, the install goes on and ends with 0. The page says "Installed
+  without N component(s)" and names each; they were listed before installing too
+  (ADR-0092). Nothing is broken by it.
+- **A component its author does not offer with what you chose** is tried, and may do either.
+  Better to take it out before installing: if it fails, it stops all the rest.
+
 ## Going back to the game without mods, in the wizard
 
 1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on
@@ -766,15 +783,28 @@ every component WeiDU would refuse and the flag that refuses it:
 
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
-  14 component(s) would install, 1 would be refused, 0 unchecked (no tp2 read)
-  WOULD REFUSE - mod_installer stops at the first of these:
+  14 component(s) would install, 1 would be refused
+  read: the requirements, games and conditions in the tp2s of 15 of them - not what a mod does once it runs
+  WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
     [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
 ```
 
-(That is the test suite's mock EET install, `tests/data/eetmock`, as handed
+`--plan-order` alone says it too when there is anything to say; `--simulate` always
+prints it, and makes the exit status 1. Mods whose files are not here are named: what
+WeiDU makes of them is not known. Components listed as *against their author's word* are
+tried all the same, and may fail or spoil something (ADR-0092).
+
+A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
+is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+accepted, when nothing else breaks there; removes it when no place would do; else leaves
+it in the plan and says so. What depends on a file or a variable of the mod is not known
+here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
+there*, each with what it asks for.
+
+(The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed
 over. While the EET core is refused the game stays BG2EE in the simulation, so
 the traps that only exist on EET show up once the merge is fixed;
-`--resolve-conflicts` re-simulates until nothing is refused, and on the mock
+`--resolve-conflicts` re-simulates until nothing more can be done, and on the mock
 ends at `12 component(s) would install, 0 would be refused`.)
 
 The usual EET traps it catches: a BGEE-only mod (DlcMerger) in the EET log; a
@@ -782,9 +812,9 @@ mod that refuses EET (EEFixPack's `!GAME_IS ~eet~`) after the core; a BG2EE-only
 component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
-already in. With `--resolve-conflicts` those components are removed from the
-plan, each with WeiDU's reason, until nothing is refused; the EET core itself
-is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
+already in. With `--resolve-conflicts` those components are moved, or removed from the
+plan where no place would do, each with WeiDU's reason; one that might have a place if
+others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 
 `--language-preference` is optional: each mod is set to the first listed
@@ -911,8 +941,10 @@ EET) - and held to what EET's readme asks for:
 | BG:EE without Siege of Dragonspear | EET needs BG:EE + SoD (`movies/sodcin05.wbm`) |
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
-Not checked, and printed as such: the patch level (EET v15 wants v2.7.3.0 of
-both games, v14.1 v2.6.6.0) and whether the game data is intact.
+Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned of, not
+refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
+the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
+whether the game data is intact.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls

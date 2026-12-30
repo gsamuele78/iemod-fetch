@@ -137,3 +137,34 @@ def test_the_window_builds_the_tls_context_before_it_is_shown(qtbot, tmp_path, m
     monkeypatch.setattr(net, "_HTTPS_CONTEXT", None)
     window(qtbot, tmp_path)                     # constructed, never shown
     assert net._HTTPS_CONTEXT is not None
+
+
+def test_a_warning_on_the_folders_is_shown_and_does_not_stop_the_wizard(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "check_game_folders", lambda *_a: {
+        "ok": True, "problems": [], "warnings": ["BG:EE is <2.6>"], "notes": []})
+    window = MainWindow(str(tmp_path / "project"))
+    qtbot.addWidget(window)
+    window.game.check()
+    assert "<b>Warning:</b> BG:EE is &lt;2.6&gt;" in window.game.findings.text()
+    assert window.game.is_complete()
+
+
+def test_what_weidu_would_leave_out_is_unticked_from_the_install_page(qtbot, tmp_path):
+    """The button's answer reaches the mods page, the saved selection and the
+    install page, which looks again (ADR-0092)."""
+    from gui.test_m3_end_to_end import EET, TW, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    seen = []
+    main.install.services.refusals = lambda _game, chosen, *_args: seen.append(chosen) or {}
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0), (TW, 100)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    with qtbot.waitSignal(main.order.planned, timeout=5000):
+        main.install.removeWanted.emit([[TW, 100]])
+    assert main.mods.chosen() == [(UB, 0), (EET, 0)]
+    assert TW not in (tmp_path / api.SELECTION_FILE).read_text()
+    qtbot.waitUntil(lambda: seen == [[(UB, 0), (EET, 0)]], timeout=5000)
+    assert main.install.wanted[1] == [(UB, 0), (EET, 0)]
