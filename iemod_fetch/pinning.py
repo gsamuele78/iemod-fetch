@@ -84,7 +84,12 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             # one copy's digest, tag and name together
             stored = state[key]
             sha, tag = stored.get("sha256", sha), stored.get("version", tag)
-            asset = stored.get("asset") or asset
+            # a state from before the name was kept: the copy's address has it,
+            # and the manifest's name is for the manifest's tag only
+            from_url = (posixpath.basename(urllib.parse.urlparse(stored.get("url") or "").path)
+                        if stored.get("origin") == "release-asset" else "")
+            asset = (stored.get("asset") or from_url
+                     or (asset if tag == source.release_tag else None))
             if stored.get("origin") in ("supplied", "direct", "page-link"):
                 tag = source.release_tag
 

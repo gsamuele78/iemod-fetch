@@ -84,7 +84,8 @@ def _own_words(name: str) -> list[str]:
 def _own_names(source: ModSource) -> list[str]:
     """The mod's names, without what parts their words: a repository
     `TheSource` publishes `The-Source-v1.zip`."""
-    repo = (source.github or repo_from_url(source.url or "") or "").split("/")[-1]
+    repo = (source.github or repo_from_url(source.url or "")
+            or gitlab_project(source.url or "") or "").split("/")[-1]
     return [name for name in ("".join(_own_words(n or ""))
                               for n in (source.key, source.name, source.folder, repo)) if name]
 
@@ -462,6 +463,7 @@ class GitLabResolver(GitHubResolver):
     def _latest(self, project: str, source: ModSource) -> Resolution:
         api = f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
         pin = source.release_tag
+        missed = ""                       # said when something else is taken
         try:
             if pin:
                 quoted = urllib.parse.quote(pin, safe="")
@@ -472,8 +474,11 @@ class GitLabResolver(GitHubResolver):
                     if getattr(exc, "status", None) not in (403, 404) or source.asset:
                         raise
                     tag = self.client.get_json(f"{api}/repository/tags/{quoted}")
-                    return self._source(project, source, str(tag["commit"]["id"]), pin,
-                                        "source-snapshot")
+                    found = self._source(project, source, str(tag["commit"]["id"]), pin,
+                                         "source-snapshot")
+                    found.warnings.append(f"{source.key}: {project} has no release {pin} to "
+                                          f"be had ({exc}); taking that tag's source")
+                    return found
             else:
                 try:
                     listed = self.client.get_json(f"{api}/releases?per_page=20")
@@ -482,24 +487,14 @@ class GitLabResolver(GitHubResolver):
                     if getattr(exc, "status", None) not in (403, 404):
                         raise
                     listed = []
+                    missed = (f"{source.key}: {project}'s releases could not be had ({exc}); "
+                              f"its tags and branch are looked at instead")
                 release = next((r for r in listed if not r.get("upcoming_release")), None)
             if release:
                 return self._release(project, source, release)
-            tags = self.client.get_json(f"{api}/repository/tags?per_page=1")
-            if tags:
-                return self._source(project, source, str(tags[0]["commit"]["id"]),
-                                    str(tags[0]["name"]), "source-snapshot")
-            branch = str(self.client.get_json(api).get("default_branch") or "")
-            if not branch:
-                return Resolution(reason=f"GitLab: {project} has nothing to download")
-            head = self.client.get_json(
-                f"{api}/repository/commits/{urllib.parse.quote(branch, safe='')}")
-            found = self._source(project, source, str(head.get("id")), branch,
-                                 "branch-snapshot")
-            found.warnings.append(
-                f"{source.key}: {project} publishes no releases and no tags; using its "
-                f"'{branch}' branch as it is today. Once you have a working copy, pin it "
-                f"with --emit-pinned-manifest.")
+            found = self._without_release(project, source, api)
+            if missed and found.candidate:
+                found.warnings.insert(0, missed)
             return found
         except ModFetchError as exc:
             hint = ""
@@ -509,6 +504,24 @@ class GitLabResolver(GitHubResolver):
                 elif self._gone(api):
                     hint = f" - {project} is removed or private"
             return Resolution(reason=f"GitLab API: {exc}{hint}")
+
+    def _without_release(self, project: str, source: ModSource, api: str) -> Resolution:
+        """The newest tag's source, else the default branch's."""
+        tags = self.client.get_json(f"{api}/repository/tags?per_page=1")
+        if tags:
+            return self._source(project, source, str(tags[0]["commit"]["id"]),
+                                str(tags[0]["name"]), "source-snapshot")
+        branch = str(self.client.get_json(api).get("default_branch") or "")
+        if not branch:
+            return Resolution(reason=f"GitLab: {project} has nothing to download")
+        head = self.client.get_json(
+            f"{api}/repository/commits/{urllib.parse.quote(branch, safe='')}")
+        found = self._source(project, source, str(head.get("id")), branch, "branch-snapshot")
+        found.warnings.append(
+            f"{source.key}: {project} publishes no releases and no tags; using its "
+            f"'{branch}' branch as it is today. Once you have a working copy, pin it "
+            f"with --emit-pinned-manifest.")
+        return found
 
     def _gone(self, api: str) -> bool:
         try:
@@ -536,7 +549,10 @@ class GitLabResolver(GitHubResolver):
         names = [a["name"] for a in assets]
         for asset in assets:
             if names.count(asset["name"]) > 1:
-                asset["name"] = f"{asset['label']}-{asset['name']}"
+                # the label last but for the extension: "fa-Source code.zip" still
+                # reads as source code, "mod-Windows.zip" as Windows'
+                stem = re.sub(r"(\.tar)?\.\w+$", "", asset["name"])
+                asset["name"] = f"{stem}-{asset['label']}{asset['name'][len(stem):]}"
         unused = ""
         if assets:
             res = self._pick_asset(source, assets, version)

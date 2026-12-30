@@ -6872,6 +6872,10 @@ the real catalogues on 2026-12-30:
   by name.
 - **Releases switched off** (403) leave the tags and the branch; "removed or
   private" is said only when the project itself answers 404.
+- **A source passed over is said**: releases that answer 403 or 404 before a
+  tag is taken, a pinned release taken from its tag, and a GitLab link that
+  answered 404, 403 or its limit when another source is used. A limit alone is
+  waited for (the mod is left to try again) only when nothing else gives it.
 - **What GitLab does not say**: a release has no pre-release mark, so only an
   upcoming one is skipped; "the newest tag" is the API's default order, by
   update date; a release's link may point to another site, and then it is said.

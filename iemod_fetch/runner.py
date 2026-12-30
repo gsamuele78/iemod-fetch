@@ -27,7 +27,7 @@ from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
                         repo_from_url,
                         unpinnable_branch)
-from .urls import is_forum_post
+from .urls import gitlab_project, is_forum_post
 from .freshness import from_github, release_offer, repo_of
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
@@ -787,6 +787,13 @@ class Runner:
             tried: list = []
             probe = self._probe_catalogue(source, folder, entry, tried)
             if probe:
+                # a GitLab source that answered 404, 403 or its limit is named
+                # when another is taken (ADR-0081)
+                skipped = [] if empty or not gitlab_project(source.url or "") else [
+                    f"{source.url}: {resolution.reason}"]
+                skipped += [line for line in tried if "gitlab" in line.lower()]
+                if skipped:
+                    probe[0].warnings.append(f"{folder}: passed over " + "; ".join(skipped))
                 return probe
             if tried:
                 # what the catalogue's sources answered, not only that the

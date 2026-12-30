@@ -108,6 +108,14 @@ def resolve(client, url="https://gitlab.com/morpheus562/Forgotten-Armament",
     ("https://gitlab.com/o/r/builds/artifacts/main/download", None),
     ("https://gitlab.com/search/projects", None),
     ("https://gitlab.com/o/r/-/releases/permalink/latest", "o/r"),
+    # the addresses from before "/-/": GitLab reserves `tree`, `raw`, `blob`
+    ("https://gitlab.com/o/r/tree/master", "o/r"),
+    ("https://gitlab.com/g/sub/proj/tree/dev", "g/sub/proj"),
+    ("https://gitlab.com/o/r/tags/v1", "o/r"),
+    ("https://gitlab.com/o/r/releases/v11.0", "o/r"),
+    ("https://gitlab.com/o/r/raw/master/README", None),
+    ("https://gitlab.com/o/r/repository/v1/archive.zip", None),
+    ("https://gitlab.com/o/r/commits/master", None),
     ("https://evil.example/gitlab.com/o/r", None),
 ])
 def test_what_is_a_project_on_gitlab(url, project):
@@ -603,3 +611,70 @@ def test_a_second_pin_keeps_the_projects_address_in_the_notes():
     entry = build_pinned_manifest(Manifest(sources={"fa": source}, order=["fa"]),
                                   [record])["mods"][0]
     assert entry["notes"] == "source page: https://gitlab.com/morpheus562/Forgotten-Armament"
+
+
+# ---------------------------------------- review of the second delta of #197
+def test_an_older_state_without_the_assets_name_is_not_given_the_manifests():
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="m", name="m", github="o/m", release_tag="v2", asset="m2.zip")
+    kept = {"m": {"version": "v1", "sha256": "1" * 64, "origin": "release-asset",
+                  "url": "https://github.com/o/m/releases/download/v1/m1.zip"}}
+    entry = build_pinned_manifest(Manifest(sources={"m": source}, order=["m"]),
+                                  [Record("m", Status.SKIPPED, "", source_key="m")],
+                                  kept)["mods"][0]
+    assert (entry["release_tag"], entry["asset"], entry["sha256"]) == ("v1", "m1.zip", "1" * 64)
+
+
+def test_a_project_name_that_has_source_in_it_is_the_mods_own():
+    from iemod_fetch.resolvers import _is_sources
+    here = ModSource(key="x", name="x", url="https://gitlab.com/o/dark-source")
+    assert not _is_sources("dark-source-v2.zip", here)
+
+
+def test_two_source_code_links_of_one_name_are_still_source_code():
+    got = linked({"name": "Source code", "url": f"{UP}/1/fa.zip"},
+                 {"name": "Windows", "url": f"{UP}/2/fa.zip"}, platform="linux")
+    assert got.candidate.url == f"{UP}/2/fa.zip", got.candidate.url
+
+
+def test_a_pinned_asset_is_not_looked_for_in_a_tags_source():
+    client = Client({f"{API}{ARMAMENT}/releases/v2": 404,
+                     f"{API}{ARMAMENT}/repository/tags/v2": {"name": "v2", "commit": {"id": SHA}}})
+    assert not resolve(client, release_tag="v2", asset="mine.zip").ok
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_releases_that_cannot_be_had_are_said_when_a_tag_is_taken(status):
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": status, **TAG_ONLY})
+    got = resolve(client)
+    assert any("releases" in w and str(status) in w for w in got.warnings), got.warnings
+
+
+def test_a_gitlab_source_passed_over_is_named_with_why(fake_opener, tmp_path, monkeypatch):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("m/m.tp2", "BACKUP ~x~")
+    data = buf.getvalue()
+
+    def answer(request):
+        if urllib.parse.urlsplit(request.full_url).hostname == "gitlab.com":
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests",
+                                         {"Retry-After": "600"}, None)
+        return FakeResponse(data, headers={"Content-Type": "application/zip"},
+                            url=request.full_url)
+    fake_opener(default=answer)
+    (tmp_path / "m.json").write_text(json.dumps({"mods": [
+        {"tp2": "m", "name": "m", "url": "https://gitlab.com/o/m"}]}))
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "m", "name": "m", "urls": ["https://x.example/m.zip"]}]}))
+    monkeypatch.chdir(tmp_path)
+    out = io.StringIO()
+    code = cli.main(["--manifest", "m.json", "--all-manifest-entries", "--target", "Mods",
+                     "-c", "lcc.json", "--no-discovery", "--json-report", "r.json"],
+                    stream=out)
+    report = json.loads((tmp_path / "r.json").read_text())
+    assert code == 0, out.getvalue()
+    assert any("gitlab.com/o/m" in w and "request limit" in w
+               for w in report["records"][0]["warnings"]), report["records"][0]["warnings"]

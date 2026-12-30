@@ -93,20 +93,22 @@ _NOT_PROJECTS = frozenset({"api", "groups", "users", "explore", "dashboard", "he
 # a project's pages that name no file
 _PROJECT_PAGES = ("releases", "tags", "tree")
 # pages of a project that are not the project
-_OTHER_PAGES = frozenset({"issues", "merge_requests", "wikis", "snippets", "search",
-                          "builds", "pipelines", "commits"})
+_OTHER_PAGES = frozenset({"issues", "merge_requests", "snippets", "search", "pipelines"})
+# names GitLab lets no project or subgroup take (docs.gitlab.com/user/reserved_names),
+# so at any depth they are a page or a file's way
+_RESERVED = frozenset({"tree", "raw", "blob", "blame", "builds", "commits", "wikis"})
+_A_VERSION = re.compile(r"v?\d")
 
 
 def _old_file(parts: list[str]) -> bool:
-    """A file's address from before "/-/": by the shape of each way, so that a
-    group or project called `archive` or `repository` stays one."""
+    """A file's archive from before "/-/": `archive` and `repository` are free
+    names, so by the shape of each way."""
     for i in range(2, len(parts) - 1):
         word, after = parts[i], parts[i + 1:]
-        if word in ("raw", "blob") and len(after) >= 2 and "." in after[-1]:
-            return True
         if word == "archive" and has_archive_ext(after[-1]):
             return True
-        if word == "repository" and after[0].startswith("archive"):
+        if word == "repository" and (after[0].startswith("archive")
+                                     or after[-1].startswith("archive.")):
             return True
     return False
 
@@ -128,10 +130,16 @@ def _gitlab_page(url: str) -> tuple[str, str] | None:
     else:
         if _old_file(parts) or (len(parts) > 2 and parts[2] in _OTHER_PAGES):
             return None
-        # "owner/project/releases" or ".../releases/<tag>/downloads/..." -
-        # followed by anything else, such a word is a group's name
-        if (len(parts) > 2 and parts[2] in _PROJECT_PAGES
-                and (len(parts) == 3 or "downloads" in parts[3:])):
+        at = next((i for i in range(2, len(parts)) if parts[i] in _RESERVED), None)
+        if at is not None:
+            if parts[at] != "tree":
+                return None
+            parts, rest = parts[:at], parts[at:]
+        # `releases` and `tags` are free names: a page only as "owner/project/
+        # releases", with a version, or with a file after it
+        elif (len(parts) > 2 and parts[2] in ("releases", "tags")
+                and (len(parts) == 3 or "downloads" in parts[3:]
+                     or (len(parts) == 4 and _A_VERSION.match(parts[3])))):
             parts, rest = parts[:2], parts[2:]
     if rest[:1] == ["releases"] and "downloads" in rest[1:]:         # its file
         return None
