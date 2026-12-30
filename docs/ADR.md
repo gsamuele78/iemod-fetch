@@ -7043,12 +7043,16 @@ job gets only what it needs:
    the mod, or setup- and its name, or in a folder of the mod's name, else
    the shallowest: the folder above it when it is in a folder of its own
    (<mod>/<mod>.tp2, questpack/aaa.tp2), its own when a folder of its name is
-   beside it (setup-<mod>.tp2 beside <mod>/) or it is on top. GitHub's source archives put
-   everything under `owner-repo-sha/`, a release often under <mod>/ alone;
+   beside it (setup-<mod>.tp2 beside <mod>/) or it is on top. GitHub's and
+   GitLab's own archives of a commit or tag put everything under
+   `owner-repo-sha/`, which is never the mod's: the download, knowing the
+   address, goes into that one folder first (a release's asset is the
+   author's zip, kept as is); a release often has its mod under <mod>/ alone;
    the BACKUP folder is no guide (weidu_external/ is in no archive, and
    EET's own checker has a tp2 deeper down, with its own). A mod with no
-   component read, or whose folder could not be put back, is "not tried",
-   with why, and never kept.
+   component read, whose folder could not be put back, or with nothing
+   compared - every verdict WeiDU's, or none had - is "not tried", with why,
+   and never kept.
 5. **The box.** Each mod, and each plan, runs in a container thrown away after
    it: `docker run --rm --network none --read-only --cap-drop ALL
    --security-opt no-new-privileges --user 65534:65534`, limits on processes
@@ -7068,7 +7072,12 @@ job gets only what it needs:
    ignored. The mod runs as the box's own user, so the box's python first
    makes itself not dumpable (prctl): /proc/<it>/mem, environ and fd are then
    root's, and a mod can neither read the secret there nor write the box's
-   standard output (measured in the box: each open refused, EACCES). A user
+   standard output. Measured with the real box and a mod's own code
+   (tests/test_real_mods.py, where Docker runs): /proc/1/mem, environ and
+   fd/1 refused (EACCES); ptrace attach refused (EPERM); SIGSTOP, SIGTERM,
+   SIGINT and SIGKILL sent to the box's python - the container's first
+   process, which the kernel keeps from its own namespace's signals it has
+   no handler for - and the box alive, giving its answer with its secret. A user
    of its own for the mod would need a capability the box does not have. Then it is taken as untrusted: its fields and types checked, every
    string cut and made writable, and escaped where the summary shows it.
 6. A mod is downloaded by the program's own client with manners in it - every
@@ -7175,7 +7184,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (79 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (85 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7188,7 +7197,7 @@ with nothing read or not put back neither tried nor kept; an archive's outer
 folder, and the game's folder from the main tp2 in each form an archive
 comes in; what WeiDU decides - a stop that hangs on the game and fires
 with none of its files, a SUBCOMPONENT group's predicate, and cdtweaks's
-ALWAYS no reason, a predicate on the game's scripts, a value not known here; the box not dumpable; the census resolving tonight's
+ALWAYS no reason, a predicate on the game's scripts, a value not known here; a forge's outer folder lost, a release's kept; nothing compared neither tried nor kept; the box not dumpable, and probed from a mod with ptrace, signals and /proc; the census resolving tonight's
 groups only, and GitHub's hour waited for; LANGUAGE over lines, and seven
 .tra in one; names as bytes; a condition on the game's files;
 robots.txt without its redirects; a mod bigger than the box; the workflow's

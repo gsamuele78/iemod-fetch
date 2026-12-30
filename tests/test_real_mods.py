@@ -483,7 +483,8 @@ def test_a_group_goes_on_after_our_own_error_and_writes_after_each_mod(tmp_path,
     results = rm.test_group(lines, group=0, of=1, weidu="w", scratch=str(tmp_path), client=None,
                             cache={}, deadline=time.monotonic() + 60, out_path=str(out),
                             cache_path=str(cache),
-                            box=lambda name, mods: {"calls": 2, "components": 1})
+                            box=lambda name, mods: {"calls": 2, "components": 1,
+                                                       "compared": 1})
     assert [r["status"] for r in results] == ["not tried", "tried"]
     assert results[0]["why"] == "our error: RuntimeError"
     assert json.loads(out.read_text())[1]["mod"] == "b" and "b" in json.loads(cache.read_text())
@@ -1012,3 +1013,131 @@ def test_a_tp2_named_for_neither_its_folder_nor_the_mod_is_in_its_folder(tmp_pat
     top = tmp_path / "w"                                    # a tp2 alone on top
     _tp2(top / "aaa.tp2")
     assert rm.game_root(str(top)) == str(top)
+
+
+# ------------------------------------------- the last look (3150180..86544bc)
+def _zip(path, files):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+
+
+class _Got:
+    sha256 = "0" * 64
+
+
+def _client(archive):
+    class Client:
+        def download(self, url, dest):
+            shutil.copy(archive, dest)
+            return _Got()
+    return Client()
+
+
+@pytest.mark.parametrize("files", [
+    {"setup-mymod.tp2": "BEGIN ~a~\n", "mm_data/x.itm": "x"},
+    {"setup-mymod.tp2": "BEGIN ~a~\n", "lang/english/setup.tra": "@1=~x~", "README.md": "x"},
+    {"aaa.tp2": "BEGIN ~a~\n", "README.md": "x"},
+])
+def test_githubs_outer_folder_is_never_taken_for_the_mods(tmp_path, files):
+    """86544bc took GitHub's o-r-sha/ for the mod's folder when no folder of
+    the tp2's name was beside it: the game's folder came out a level too
+    high, 0 of 6 compared, and the mod "tried" and kept. download() knows the
+    address: a forge's archive loses its one outer folder before the search."""
+    wrapped, plain = tmp_path / "w.zip", tmp_path / "p.zip"
+    _zip(wrapped, {f"o-r-0123abc/{k}": v for k, v in files.items()})
+    _zip(plain, files)
+    for archive, url in ((wrapped, "https://github.com/o/r/archive/0123abc.zip"),
+                         (wrapped, "https://codeload.github.com/o/r/zip/0123abc"),
+                         (wrapped, "https://gitlab.com/o/r/-/archive/v1/r-v1.zip"),
+                         (plain, "https://github.com/o/r/releases/download/v1/r.zip")):
+        dest = tmp_path / f"d{abs(hash(url)) % 1000}-{archive.stem}"
+        folder, _sha, why = rm.download(_client(archive), {"mod": "mymod", "url": url}, str(dest))
+        top = os.path.join(str(dest), "mod", "o-r-0123abc") if archive == wrapped \
+            else os.path.join(str(dest), "mod")
+        assert why == "" and folder == top, (url, folder)
+
+
+def test_a_release_with_its_mod_in_one_folder_is_not_unwrapped(tmp_path):
+    """A release's zip with questpack/aaa.tp2 alone keeps its folder: only a
+    forge's archive has an outer folder to lose."""
+    archive = tmp_path / "r.zip"
+    _zip(archive, {"questpack/aaa.tp2": "BEGIN ~a~\n"})
+    folder, _sha, _why = rm.download(_client(archive), {
+        "mod": "questpack", "url": "https://example.org/questpack.zip"}, str(tmp_path / "d"))
+    assert folder == os.path.join(str(tmp_path / "d"), "mod")
+
+
+def test_a_mod_with_nothing_compared_is_neither_tried_nor_kept(tmp_path):
+    """b: 0 compared is no result: "not tried", with why, and not cached."""
+    cache: dict = {}
+    line = {"mod": "m", "url": "https://example.org/m.zip", "group": 0}
+    archive = tmp_path / "m.zip"
+    _zip(archive, {"m/m.tp2": "BEGIN ~a~\n"})
+    box = lambda name, mods: {"components": 3, "calls": 10, "compared": 0,  # noqa: E731
+                              "verdicts": {"BGEE: refused": 3}, "differ": [], "not_tried": []}
+    out = rm.test_group([line], group=0, of=14, weidu="w", scratch=str(tmp_path / "s"),
+                        client=_client(archive), cache=cache, deadline=time.monotonic() + 60,
+                        out_path=str(tmp_path / "o.json"), cache_path=str(tmp_path / "c.json"),
+                        box=box)
+    assert out[0]["status"] == "not tried" and "nothing" in out[0]["why"]
+    assert cache == {}
+
+
+PROBE = r'''#!/usr/local/bin/python
+import ctypes, json, os, signal, sys
+out = {}
+if "--list-components" in sys.argv and not os.path.exists("/probe/out.json"):
+    libc = ctypes.CDLL(None, use_errno=True)
+    box = 1                                              # the box's python, the container's first
+    out["box_is_pid_1"] = os.path.exists("/proc/1/cmdline") and b"real_mods.py" in open(
+        "/proc/1/cmdline", "rb").read()
+    for name, flags in (("mem", os.O_RDONLY), ("environ", os.O_RDONLY), ("fd/1", os.O_WRONLY)):
+        try:
+            os.close(os.open(f"/proc/{box}/{name}", flags))
+            out[name] = "opened"
+        except OSError as exc:
+            out[name] = exc.errno
+    got = libc.ptrace(16, box, 0, 0)                     # PTRACE_ATTACH
+    out["ptrace"] = "attached" if got == 0 else ctypes.get_errno()
+    for sig in ("SIGSTOP", "SIGTERM", "SIGINT", "SIGKILL"):
+        try:
+            os.kill(box, getattr(signal, sig))
+            out[sig] = "sent"
+        except OSError as exc:
+            out[sig] = exc.errno
+    out["box_alive"] = os.path.exists(f"/proc/{box}/status") and "T (stopped)" not in open(
+        f"/proc/{box}/status").read()
+    with open("/probe/out.json", "w") as fh:
+        json.dump(out, fh)
+print("~MYMOD/MYMOD.TP2~ #0 #0 // x")
+'''
+
+
+@pytest.mark.skipif(not _docker(), reason="needs Docker")
+def test_the_mod_cannot_trace_signal_or_read_the_real_box(tmp_path):
+    """4, measured with the real box_main: from the mod's own code, ptrace
+    attach, SIGSTOP, SIGTERM, SIGINT and SIGKILL on the box's python, and
+    /proc/<box>/mem, environ and fd/1 - each fails or does nothing, and the
+    box still gives its answer, with its secret."""
+    mods = tmp_path / "mods"
+    mod_tree(mods, TP2)
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    probe.chmod(0o777)
+    weidu = tmp_path / "weidu"
+    weidu.write_text(PROBE)
+    for path in (tmp_path, mods, mods / "mymod", weidu):
+        path.chmod(0o755)
+    name = f"real-mods-probe-{os.getpid()}"
+    command = rm.box_command(name, str(weidu), str(mods), minutes=2)
+    at = command.index("--tmpfs")
+    command[at:at] = ["-v", f"{probe}:/probe:rw"]          # the test's only way out
+    answer = rm.run_box(command, name, 180)
+    seen = json.loads((probe / "out.json").read_text())
+    assert seen["box_is_pid_1"]
+    assert all(seen[k] != "opened" for k in ("mem", "environ", "fd/1")), seen
+    assert seen["ptrace"] != "attached", seen
+    assert seen["box_alive"], seen
+    assert "error" not in answer, (answer, seen)                # it answered, with its secret

@@ -1239,7 +1239,24 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
     finally:
         if os.path.exists(archive):
             os.remove(archive)
-    return game_root(os.path.join(dest, "mod"), line.get("mod", "")), got.sha256, ""
+    return (game_root(unwrapped(os.path.join(dest, "mod"), line["url"]), line.get("mod", "")),
+            got.sha256, "")
+
+
+_FORGE_ARCHIVE = re.compile(r"^https://(?:github\.com/[^/]+/[^/]+/(?:archive|zipball)/|"
+                            r"codeload\.github\.com/[^/]+/[^/]+/(?:zip|legacy\.zip)/|"
+                            r"gitlab\.com/.+/-/archive/)", re.IGNORECASE)
+
+
+def unwrapped(folder: str, url: str) -> str:
+    """A forge's own archive of a commit or tag (GitHub, GitLab) puts it all
+    under one outer folder, `owner-repo-sha/`, which is never the mod's: its
+    one folder, gone into. A release's asset is the author's zip, kept as is."""
+    if not _FORGE_ARCHIVE.match(url):
+        return folder
+    names = os.listdir(folder)
+    only = os.path.join(folder, names[0]) if len(names) == 1 else ""
+    return only if only and os.path.isdir(only) and not os.path.islink(only) else folder
 
 
 def _tp2_only(line: dict, dest: str) -> str | None:
@@ -1338,6 +1355,10 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                     elif stuck:
                         record.update(status="not tried",
                                       why=f"{stuck[0]['why']} ({stuck[0].get('game', '?')})")
+                    elif not answer.get("compared"):
+                        record.update(status="not tried",
+                                      why="nothing compared: every verdict was WeiDU's, or none "
+                                          "was had")
                     else:
                         record.update(status="tp2 only" if why == "tp2 only" else "tried",
                                       key=cache_key(line, judge), judge=judge)
