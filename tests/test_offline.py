@@ -45,7 +45,7 @@ def test_a_python_program_a_test_starts_is_held_too(_no_test_goes_out):
     assert "192.0.2.1" in taken(_no_test_goes_out)
 
 
-def test_this_computer_is_reached(_no_test_goes_out, tmp_path):
+def test_this_computer_is_reached(_no_test_goes_out, tmp_path, monkeypatch):
     for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
         with contextlib.suppress(OSError), socket.socket(family) as server:   # no IPv6 here
             server.bind((host, 0))
@@ -54,11 +54,11 @@ def test_this_computer_is_reached(_no_test_goes_out, tmp_path):
                 with socket.create_connection((name, server.getsockname()[1]), 5) as client:
                     assert client.getpeername()[1] == server.getsockname()[1]
     if hasattr(socket, "AF_UNIX") and os.name != "nt":
-        path = os.path.relpath(tmp_path / "s")          # short enough for any system
+        monkeypatch.chdir(tmp_path)         # macOS takes 104 bytes, its tmp_path alone has more
         with socket.socket(socket.AF_UNIX) as server, socket.socket(socket.AF_UNIX) as client:
-            server.bind(path)
+            server.bind("s")
             server.listen()
-            client.connect(path)
+            client.connect("s")
     one, other = socket.socketpair()
     one.sendall(b"x")
     assert other.recv(1) == b"x"
