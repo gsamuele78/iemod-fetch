@@ -9,6 +9,8 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Decided: snapshots of the game, installations side by side, a mod taken out by
+  rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
