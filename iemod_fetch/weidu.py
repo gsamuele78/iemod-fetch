@@ -8,6 +8,8 @@ a catalogue of where to obtain them.
 import re
 from dataclasses import dataclass, field
 
+from .naming import where_shipped
+
 # Game identifiers as used by the LCC catalogue's `games` field.
 KNOWN_GAMES = ("BG", "Tutu", "BG2", "BGT", "BGEE", "SoD", "BG2EE", "EET",
                "IWD", "IWDEE", "IWD2", "PST", "PSTEE")
@@ -46,7 +48,7 @@ class Component:
     index: int
     comment: str = ""
     version: str | None = None     # a suffix shaped like a version (log_version)
-    path: str = ""       # tp2 path exactly as the log spelled it, for round-tripping
+    path: str = ""       # tp2 path as the log spelled it (naming.where_shipped)
     line: int = 0        # 1-based line in the log: the true install order
 
 
@@ -132,7 +134,8 @@ def parse_weidu_log(text: str, source: str = "<weidu.log>") -> ParsedLog:
             out.warnings.append(f"{source}:{lineno}: unparseable line: {line[:90]!r}")
             continue
 
-        parts = [p for p in m.group("path").replace("\\", "/").split("/") if p]
+        written = where_shipped(m.group("path").strip())
+        parts = [p for p in written.replace("\\", "/").split("/") if p]
         if len(parts) == 1:
             # An older mod whose tp2 sits in the game directory. WeiDU itself
             # names the mod after the tp2: setup-<mod>.tp2 or <mod>.tp2.
@@ -148,7 +151,7 @@ def parse_weidu_log(text: str, source: str = "<weidu.log>") -> ParsedLog:
 
         comp = Component(folder, tp2_file, int(m.group("lang")),
                          int(m.group("comp")), comment, version,
-                         path=m.group("path").strip(), line=lineno)
+                         path=written, line=lineno)
         out.component_count += 1
 
         key = folder.lower()

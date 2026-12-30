@@ -19,11 +19,11 @@ def catalogue():
 
 
 # ------------------------------------------------------------- the real join
-def test_real_data_join_is_exactly_138_of_148():
+def test_real_data_join_is_exactly_139_of_149():
     plan = build_plan(logs(), catalogue())
-    assert len(plan.items) == 138
+    assert len(plan.items) == 139
     assert len(plan.unresolved) == 10
-    assert len(plan.unused_sources) == 10
+    assert len(plan.unused_sources) == 9       # EET_end is used
 
 
 def test_case_only_differences_still_join():
@@ -125,5 +125,5 @@ def test_the_shipped_alias_file_resolves_nine_of_the_ten_gaps():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     aliases = load_aliases(os.path.join(repo_root, "aliases.json"))
     plan = build_plan(logs(), catalogue(), aliases=aliases)
-    assert len(plan.items) == 147
+    assert len(plan.items) == 148
     assert [i.folder for i in plan.unresolved] == ["HPS_PORTRAITS_PROJECT"]

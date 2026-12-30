@@ -1012,6 +1012,9 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                              if games else [])
     except Exception:
         plan["readiness"] = []
+    missing = api.install_unfinished([(tp2, number) for tp2, number in chosen])
+    if missing:
+        plan["readiness"] = [missing, *plan["readiness"]]
     return plan
 
 

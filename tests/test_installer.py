@@ -74,6 +74,50 @@ def test_an_eet_plan_is_one_eet_call_over_both_games(tmp_path, index):
     assert "install-eet.cmd" in installer.scripts
 
 
+def test_an_eet_plan_without_eet_end_is_warned_about(tmp_path, index):
+    """The merge is not finished without it; it may still be meant, for more
+    mods later, so the script is written (ADR-0075)."""
+    installer = build_installer(eet_plan(tmp_path, index, EET_LINES[:2]),
+                                mods_relpath="../Mods")
+    assert installer.problems == []
+    assert any("EET_end is not" in w for w in installer.warnings)
+    whole = build_installer(eet_plan(tmp_path, index), mods_relpath="../Mods")
+    assert whole.warnings == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX shell script")
+def test_the_script_gives_eets_data_folder_both_names(tmp_path, index):
+    sh = build_installer(eet_plan(tmp_path, index), mods_relpath="../Mods"
+                         ).scripts["install-eet.sh"]
+    part = sh[sh.index('data="$BG2EE_DIR'):sh.index("set -- eet")]
+    assert sh.index("set -- eet") > sh.index('data="$BG2EE_DIR')
+    for dry, there in (("1", False), ("0", True), ("0", True)):       # twice: no error
+        subprocess.run(["sh", "-eu", "-c", part], check=True, timeout=20,
+                       env={**os.environ, "BG2EE_DIR": str(tmp_path / "g"),
+                            "BGEE_DIR": "/g/BG 1", "DRY_RUN": dry})
+        assert (tmp_path / "g").exists() is there
+    data = tmp_path / "g" / "weidu_external" / "data"
+    assert (data / "EET" / "bgee_dir.txt").read_text() == "/g/BG 1"     # so it does not ask
+    (data / "EET" / "x").write_text("x")
+    assert (data / "eet" / "x").exists()
+    if not (data / "eet").is_symlink():
+        return                                    # one name for both here
+    (data / "eet").unlink()
+    (data / "eet").mkdir()                        # by hand, after EET's message
+
+    def again():
+        return subprocess.run(["sh", "-eu", "-c", part], timeout=20, capture_output=True,
+                              text=True, check=False,
+                              env={**os.environ, "BGEE_DIR": "/g/BG 1",
+                                   "BG2EE_DIR": str(tmp_path / "g")})
+    assert again().returncode == 0 and (data / "eet" / "x").exists()
+    (data / "eet").unlink()
+    (data / "eet").mkdir()
+    (data / "eet" / "y").write_text("y")
+    stopped = again()
+    assert stopped.returncode == 1 and "keep one" in stopped.stderr
+
+
 def test_an_eet_plan_with_no_bgee_mods_still_gets_a_bgee_log(tmp_path, index):
     """mod_installer's eet mode requires both logs; EET itself needs the BGEE game."""
     installer = build_installer(eet_plan(tmp_path, index, bgee_lines=None),
