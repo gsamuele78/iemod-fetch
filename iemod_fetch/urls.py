@@ -87,6 +87,43 @@ def repo_from_url(url: str) -> str | None:
     return f"{owner}/{repo}"
 
 
+# a project may sit under groups: group/subgroup/project
+def gitlab_project(url: str) -> str | None:
+    """The project of a gitlab.com page (ADR-0081): its address, or a page
+    under its `/-/`. None for a person's page, and for a file (an upload, an
+    archive, the API), which is downloaded as it is."""
+    parsed = urllib.parse.urlparse(url or "")
+    if parsed.hostname not in ("gitlab.com", "www.gitlab.com"):
+        return None
+    path, mark, under = parsed.path.partition("/-/")
+    if mark and not under.startswith(("releases", "tags", "tree")):
+        return None
+    parts = [p for p in path.split("/") if p]
+    if len(parts) < 2 or parts[0] == "api" or "uploads" in parts:
+        return None
+    parts[-1] = parts[-1].removesuffix(".git")
+    if not all(_REPO_PART.fullmatch(part) for part in parts):
+        return None
+    return "/".join(parts)
+
+
+def gitlab_archive_url(project: str, commit: str) -> str:
+    """GitLab's source archive of a commit, by its public API."""
+    return (f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
+            f"/repository/archive.zip?sha={commit}")
+
+
+_GITLAB_ARCHIVE = re.compile(
+    r"https://gitlab\.com/api/v4/projects/([\w.%-]+)/repository/archive\.zip\?sha=([0-9a-f]{40})")
+
+
+def gitlab_archive(url: str) -> tuple[str, str] | None:
+    """(project, commit) when `url` is GitLab's source archive of a commit,
+    else None."""
+    match = _GITLAB_ARCHIVE.fullmatch(url or "")
+    return (urllib.parse.unquote(match.group(1)), match.group(2)) if match else None
+
+
 def normalize_dropbox(url: str) -> str:
     """Force dl=1 without destroying the rest of the query (rlkey, st, ...)."""
     parsed = urllib.parse.urlsplit(url)

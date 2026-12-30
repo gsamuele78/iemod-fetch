@@ -6620,3 +6620,60 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0081 — Mods published on gitlab.com
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Only github.com was known as a place with releases: a GitLab project's page
+went to the landing-page reader, which found "no download link". Measured on
+the real catalogues on 2026-12-30:
+
+- lcc-docs names 9 mods whose only link is a gitlab.com project; krion64 one
+  more (PathfinderHitDice); BWS-NG none. None of the ten has a GitHub
+  repository.
+- 9 answer; PathfinderHitDice is a 404 (removed or private), and only krion64,
+  which is no download source, names it.
+- Of the 9, six have releases and none uploads a file; three have no release
+  and no tag.
+- gitlab.com limits requests per address: the web's `/-/archive/` answered 429
+  where the API's archive answered 200.
+
+### Decision
+
+- **A `GitLabResolver`, reached from the landing-page resolver**: a manifest or
+  catalogue link to a project, or a page that redirects to one. The runner does
+  not change, so ADR-0076's next link and the strict `.tp2` check apply.
+- **Order:** the latest release that is not upcoming; else the newest tag; else
+  the default branch. A pinned `release_tag` is that release or nothing.
+- **Files:** a release's uploaded links are chosen as GitHub assets are (same
+  system choice, `asset` pin). Else the API's source archive **of the commit**,
+  whose address names the commit: a pinned manifest keeps that address and its
+  sha256.
+- **State as for GitHub:** origin `release-asset`, `source-snapshot` or
+  `branch-snapshot`, the URL and the version.
+- **No account, no token**, and the GitHub token is never sent to GitLab.
+
+**Alternatives**: the web archive URL - it is limited harder. A GitLab token -
+nothing measured needs one.
+
+### Consequences
+
+- A source archive is the whole repository: `crucible`'s is 262 MB.
+- No update notice for a GitLab copy: ADR-0079's notices come from krion64's
+  scan of GitHub releases, which does not list these projects.
+- A project's default branch is whatever is committed that day; the pin holds it.
+- Only gitlab.com, not other GitLab servers.
+- Over the request limit the download fails with GitLab's 429 after the usual
+  retries; a later run gets it.
+
+### Validation
+
+`tests/test_gitlab.py`, with gitlab.com's answers cut down; the ten projects
+resolved by hand against gitlab.com.
+

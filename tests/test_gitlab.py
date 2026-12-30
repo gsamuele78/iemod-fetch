@@ -1,0 +1,168 @@
+"""
+Mods published on gitlab.com (ADR-0081). The answers are gitlab.com's own,
+measured on 2026-12-30 for the mods lcc-docs names there, cut to what is read.
+"""
+import pytest
+
+from iemod_fetch.errors import HttpStatusError
+from iemod_fetch.manifest import ModSource
+from iemod_fetch.resolvers import GitHubResolver, LandingPageResolver
+from iemod_fetch.urls import gitlab_archive, gitlab_project
+
+API = "https://gitlab.com/api/v4/projects/"
+SHA = "aa983df35e8cbe499f45848b24816b9f7f511879"
+ARMAMENT = "morpheus562%2FForgotten-Armament"
+
+
+def archive(project, sha=SHA):
+    return f"{API}{project}/repository/archive.zip?sha={sha}"
+
+
+def release(tag="v8.0", sha=SHA, links=(), upcoming=False):
+    return {"tag_name": tag, "upcoming_release": upcoming, "commit": {"id": sha},
+            "assets": {"links": list(links), "sources": [{"format": "zip", "url": "x"}]}}
+
+
+class Client:
+    """Answers by exact address; anything else is GitLab's 404."""
+
+    def __init__(self, answers, page=None):
+        self.answers, self.asked, self.page = answers, [], page
+
+    def get_json(self, url):
+        self.asked.append(url)
+        if url not in self.answers:
+            raise HttpStatusError(url, 404, "Not Found")
+        return self.answers[url]
+
+    def open(self, url):
+        self.asked.append(url)
+        final = self.page
+
+        class Response:
+            headers = {"Content-Type": "text/html"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+            def geturl(self):
+                return final or url
+
+            def read(self, _n):
+                return b"<html></html>"
+        return Response()
+
+
+def resolve(client, url="https://gitlab.com/morpheus562/Forgotten-Armament",
+            platform="linux", **source):
+    return LandingPageResolver(client, platform=platform).resolve(
+        ModSource(key="fa", name="fa", url=url, **source))
+
+
+@pytest.mark.parametrize("url, project", [
+    ("https://gitlab.com/morpheus562/crucible", "morpheus562/crucible"),
+    ("https://gitlab.com/moebiusproject/all-the-things-revised/",
+     "moebiusproject/all-the-things-revised"),
+    ("https://gitlab.com/A/B/C/PathfinderHitDice.git", "A/B/C/PathfinderHitDice"),
+    ("https://gitlab.com/morpheus562/Tactics-Remix/-/releases/v11.0",
+     "morpheus562/Tactics-Remix"),
+    ("https://gitlab.com/morpheus562", None),
+    ("https://gitlab.com/o/r/uploads/abc/mod.zip", None),
+    ("https://gitlab.com/o/r/-/archive/v1/r-v1.zip", None),
+    ("https://gitlab.com/api/v4/projects/1/repository/archive.zip", None),
+    ("https://github.com/o/r", None),
+    ("https://evil.example/gitlab.com/o/r", None),
+])
+def test_what_is_a_project_on_gitlab(url, project):
+    assert gitlab_project(url) == project
+
+
+def test_the_latest_release_is_taken_as_its_commits_source():
+    """None of the eight with releases uploads a file: the source at the
+    release's commit, by the API (the web's /-/archive/ answered 429)."""
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [
+        release("v9.0-rc", "b" * 40, upcoming=True), release()]})
+    got = resolve(client)
+    assert got.candidate.url == archive(ARMAMENT)
+    assert (got.candidate.origin, got.candidate.version) == ("source-snapshot", "v8.0")
+    assert got.candidate.filename == f"Forgotten-Armament-{SHA}.zip"
+    assert got.candidate.tag_of is None
+
+
+@pytest.mark.parametrize("platform, taken", [("linux", "lin-fa.zip"), ("win32", "win-fa.zip")])
+def test_an_uploaded_package_is_chosen_for_this_system_as_on_github(platform, taken):
+    links = [{"name": n, "url": f"https://gitlab.com/o/r/uploads/x/{n}"}
+             for n in ("lin-fa.zip", "win-fa.zip", "notes.txt")]
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release(links=links)]})
+    got = resolve(client, platform=platform).candidate
+    assert (got.filename, got.origin) == (taken, "release-asset")
+    assert got.url == f"https://gitlab.com/o/r/uploads/x/{taken}"
+
+
+def test_with_no_release_the_newest_tag_then_the_default_branch():
+    tags = {f"{API}{ARMAMENT}/releases?per_page=20": [],
+            f"{API}{ARMAMENT}/repository/tags?per_page=1": [
+                {"name": "v2", "commit": {"id": SHA}}]}
+    got = resolve(Client(tags)).candidate
+    assert (got.url, got.origin, got.version) == (archive(ARMAMENT), "source-snapshot", "v2")
+
+    branch = {f"{API}{ARMAMENT}/releases?per_page=20": [],
+              f"{API}{ARMAMENT}/repository/tags?per_page=1": [],
+              f"{API}{ARMAMENT}": {"default_branch": "main"},
+              f"{API}{ARMAMENT}/repository/commits/main": {"id": SHA}}
+    found = resolve(Client(branch))
+    assert (found.candidate.url, found.candidate.origin, found.candidate.version) == (
+        archive(ARMAMENT), "branch-snapshot", "main")
+    assert any("no releases" in w for w in found.warnings)
+
+
+def test_a_pinned_tag_is_that_tag_and_no_other():
+    client = Client({f"{API}{ARMAMENT}/releases/v7.10": release("v7.10", "c" * 40)})
+    got = resolve(client, release_tag="v7.10").candidate
+    assert got.url == archive(ARMAMENT, "c" * 40)
+    missing = resolve(Client({}), release_tag="v1")
+    assert not missing.ok and "v1" in missing.reason
+
+
+def test_a_project_that_is_not_there_says_so():
+    """PathfinderHitDice, which krion64 names: 404."""
+    got = resolve(Client({}), url="https://gitlab.com/A/B/PathfinderHitDice")
+    assert not got.ok and "A/B/PathfinderHitDice" in got.reason
+    assert "removed or private" in got.reason
+
+
+def test_a_page_that_leads_to_gitlab_is_followed_there():
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release()]},
+                    page="https://gitlab.com/morpheus562/Forgotten-Armament/-/releases")
+    got = resolve(client, url="https://morpheus-mart.example/kitpack")
+    assert got.ok and got.candidate.url == archive(ARMAMENT)
+
+
+def test_a_commits_archive_is_fetched_again_as_named():
+    assert gitlab_archive(archive(ARMAMENT)) == ("morpheus562/Forgotten-Armament", SHA)
+    assert gitlab_archive(archive(ARMAMENT, "main")) is None
+    client = Client({})
+    for resolver in (LandingPageResolver(client), GitHubResolver(client)):
+        got = resolver.resolve(ModSource(key="fa", name="fa", url=archive(ARMAMENT)))
+        assert got.candidate.origin == "branch-snapshot"
+        assert got.candidate.filename == f"Forgotten-Armament-{SHA}.zip"
+    assert client.asked == []
+
+
+@pytest.mark.parametrize("origin", ["source-snapshot", "branch-snapshot"])
+def test_a_pinned_manifest_names_the_commits_address(origin):
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="fa", name="fa",
+                       url="https://gitlab.com/morpheus562/Forgotten-Armament")
+    manifest = Manifest(sources={"fa": source}, order=["fa"])
+    record = Record("fa", Status.OK, "", source_key="fa", url=archive(ARMAMENT),
+                    origin=origin, version="8.0", sha256="d" * 64)
+    entry = build_pinned_manifest(manifest, [record])["mods"][0]
+    assert entry["url"] == archive(ARMAMENT) and entry["sha256"] == "d" * 64
+    assert "release_tag" not in entry and "asset" not in entry
+    assert "Forgotten-Armament" in entry["notes"]

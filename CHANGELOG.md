@@ -9,6 +9,10 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 9 mods of lcc-docs that had no download now have one.
 - **The program keeps a log of what it did** (ADR-0080), for the wizard and the
   command line: every window shown and what was answered, every link tried and
   why it was refused, the files a release offers and the one chosen, every

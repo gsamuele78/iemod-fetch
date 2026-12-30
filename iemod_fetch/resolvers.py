@@ -22,7 +22,8 @@ from .net import same_site
 # Re-exported: these are URL facts, not networking, and live in `urls` so the
 # catalogue layer can use them without importing anything that opens a socket.
 from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F401
-                   commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect)
+                   commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect,
+                   gitlab_archive, gitlab_archive_url, gitlab_project)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
@@ -134,13 +135,18 @@ class Resolution:
 
 def _pinned_commit(source: ModSource) -> Resolution | None:
     """A branch pin: the commit's archive, taken as named, no question asked."""
-    found = None if source.release_tag else commit_zipball(source.url or "")
-    if not found:
+    named = commit_zipball(source.url or "")
+    on_gitlab = gitlab_archive(source.url or "")
+    if source.release_tag or not (named or on_gitlab):
         return None
-    repo, commit = found
+    if named:
+        repo, commit = named
+        filename = f"{repo.replace('/', '-')}-{commit}.zip"
+    else:
+        repo, commit = on_gitlab  # type: ignore[misc]
+        filename = f"{repo.rsplit('/', 1)[-1]}-{commit}.zip"
     return Resolution(candidate=Candidate(
-        source.url or "", f"{repo.replace('/', '-')}-{commit}.zip",
-        origin="branch-snapshot", sha256=source.sha256))
+        source.url or "", filename, origin="branch-snapshot", sha256=source.sha256))
 
 
 def unpinnable_branch(candidate: Candidate) -> str:
@@ -333,6 +339,85 @@ class GitHubResolver:
                          origin="release-asset", version=version, sha256=source.sha256)
 
 
+class GitLabResolver(GitHubResolver):
+    """
+    A project on gitlab.com, by its public API, with no account (ADR-0081):
+    its latest release, else its newest tag, else its default branch. A
+    package uploaded to the release is chosen as a GitHub asset is; else the
+    source at the commit, whose address names the commit.
+    """
+
+    def resolve_project(self, project: str, source: ModSource) -> Resolution:
+        api = f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
+        pin = source.release_tag
+        try:
+            if pin:
+                release = self.client.get_json(f"{api}/releases/{urllib.parse.quote(pin, safe='')}")
+            else:
+                release = next((r for r in self.client.get_json(f"{api}/releases?per_page=20")
+                                if not r.get("upcoming_release")), None)
+            if release:
+                return self._release(project, source, release)
+            tags = self.client.get_json(f"{api}/repository/tags?per_page=1")
+            if tags:
+                return self._source(project, source, str(tags[0]["commit"]["id"]),
+                                    str(tags[0]["name"]), "source-snapshot")
+            branch = str(self.client.get_json(api).get("default_branch") or "")
+            if not branch:
+                return Resolution(reason=f"GitLab: {project} has nothing to download")
+            head = self.client.get_json(
+                f"{api}/repository/commits/{urllib.parse.quote(branch, safe='')}")
+            found = self._source(project, source, str(head.get("id")), branch,
+                                 "branch-snapshot")
+            found.warnings.append(
+                f"{source.key}: {project} publishes no releases and no tags; using its "
+                f"'{branch}' branch as it is today. Once you have a working copy, pin it "
+                f"with --emit-pinned-manifest.")
+            return found
+        except ModFetchError as exc:
+            hint = ""
+            if getattr(exc, "status", None) == 404:
+                hint = (f" - {project} has no release tagged {pin}" if pin else
+                        f" - {project} is removed or private")
+            return Resolution(reason=f"GitLab API: {exc}{hint}")
+
+    def _release(self, project: str, source: ModSource, release: dict) -> Resolution:
+        version = str(release.get("tag_name"))
+        links = (release.get("assets") or {}).get("links") or []
+        assets = []
+        for link in links:
+            url = str(link.get("direct_asset_url") or link.get("url") or "")
+            if not url.startswith("https://"):
+                continue
+            name = posixpath.basename(urllib.parse.urlparse(url).path)
+            if not _has_archive_ext(name):
+                name = str(link.get("name") or name)
+            assets.append({"name": name, "browser_download_url": url})
+        if assets:
+            res = self._pick_asset(source, assets, version)
+            _LOG.info("%s: %s release %s offers %s; chosen %s", source.key, project, version,
+                      [a["name"] for a in assets],
+                      res.candidate.filename if res.candidate else res.reason)
+            if res.ok or source.asset:
+                return res
+        elif source.asset:
+            return Resolution(reason=f"pinned asset {source.asset!r}: release {version} of "
+                                     f"{project} has no uploaded file")
+        commit = str((release.get("commit") or {}).get("id") or "")
+        return self._source(project, source, commit, version, "source-snapshot")
+
+    @staticmethod
+    def _source(project: str, source: ModSource, commit: str, version: str,
+                origin: str) -> Resolution:
+        if not _COMMIT.fullmatch(commit):
+            return Resolution(reason=f"GitLab: no commit for {version} of {project}")
+        _LOG.info("%s: %s %s at commit %s", source.key, project, version, commit)
+        return Resolution(candidate=Candidate(
+            gitlab_archive_url(project, commit),
+            f"{project.rsplit('/', 1)[-1]}-{commit}.zip", origin=origin, version=version,
+            sha256=source.sha256))
+
+
 class _LinkExtractor(HTMLParser):
     def __init__(self, base_url):
         super().__init__(convert_charrefs=True)
@@ -383,10 +468,12 @@ class LandingPageResolver:
         an advert or a hijacked CDN link is surfaced for review, not fetched.
     """
 
-    def __init__(self, client, accept_offsite: bool = False, allow_exe: bool = False):
+    def __init__(self, client, accept_offsite: bool = False, allow_exe: bool = False,
+                 platform: str | None = None):
         self.client = client
         self.accept_offsite = accept_offsite
         self.allow_exe = allow_exe
+        self.gitlab = GitLabResolver(client, allow_exe=allow_exe, platform=platform)
 
     def resolve(self, source: ModSource) -> Resolution:
         url = source.url
@@ -403,6 +490,10 @@ class LandingPageResolver:
         if pinned:
             return pinned
 
+        project = gitlab_project(url)
+        if project:
+            return self.gitlab.resolve_project(project, source)
+
         if _has_archive_ext(urllib.parse.urlparse(url).path):
             return Resolution(candidate=Candidate(
                 url, posixpath.basename(urllib.parse.urlparse(url).path),
@@ -417,6 +508,10 @@ class LandingPageResolver:
                     name = self._filename(resp, final_url, source)
                     return Resolution(candidate=Candidate(final_url, name, "direct",
                                                           sha256=source.sha256))
+                # the same for a page that sends to the mod's project on GitLab
+                moved = gitlab_project(final_url) if final_url != url else None
+                if moved:
+                    return self.gitlab.resolve_project(moved, source)
                 led = repo_from_url(final_url) if final_url != url else None
                 if led:
                     # baldurs-gate.de's `/download` answers 301 to the mod's

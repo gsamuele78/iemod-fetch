@@ -21,7 +21,7 @@ from .atomic import write_text
 from .errors import ManifestError
 from .manifest import KNOWN_FIELDS, Manifest
 from .report import Record, Status
-from .urls import commit_zipball, repo_from_url
+from .urls import commit_zipball, gitlab_archive, repo_from_url
 
 # api.github.com/repos/O/R/zipball/v1 (or tarball, refs/tags/ or not)
 _SNAPSHOT_TAG = re.compile(r"/(?:zip|tar)ball/(?:refs/tags/)?([^?#]+)$")
@@ -88,6 +88,14 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             # a moving branch: its sha256 would refuse it at the next push
             tag, sha, asset = source.release_tag, source.sha256, source.asset
             moving = unquote(url.partition("/zipball/")[2])
+        elif origin in ("branch-snapshot", "source-snapshot") and url and gitlab_archive(url):
+            # GitLab (ADR-0081): the commit's address says all a pin needs
+            project = gitlab_archive(url)[0]  # type: ignore[index]
+            where = source.url or f"https://gitlab.com/{project}"
+            entry["notes"] = " | ".join(filter(None, [entry.get("notes"),
+                                                      f"source page: {where}"]))
+            entry["url"] = url
+            tag = asset = None
         elif origin == "branch-snapshot" and url:
             # no release to name: the commit's own address, beside what was there
             found = commit_zipball(url)
