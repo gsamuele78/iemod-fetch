@@ -101,6 +101,7 @@ def test_what_is_missing_is_said_once_in_both_languages(github):
     post, label = github["written"]
     assert "POST" in post and "**The version**" in post[-1] and "**La versione**" in post[-1]
     assert label[-1] == f"labels[]={check.NEEDS}"
+    assert "**Edit the issue" in post[-1] and "**Modifica la segnalazione" in post[-1]
     github["comments"] = [{"id": 9, "user": {"id": 2, "login": check.BOT},
                            "body": post[-1].removeprefix("body=")}]
     github["issue"]["labels"].append({"name": check.NEEDS})

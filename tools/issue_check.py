@@ -98,10 +98,10 @@ def words(lacks: list[str]) -> str:
     english = "\n".join(f"- {pair[0]}" for pair in pairs)
     italian = "\n".join(f"- {pair[1]}" for pair in pairs)
     return (f"{MARK}\nThank you for trying it. To look into this, something is still "
-            f"needed:\n\n{english}\n\nEdit the issue to add it (its ... menu, Edit): it is then "
-            f"checked again by itself. How: {HOW}\n\n---\n\nGrazie per averlo provato. Per guardarci serve "
-            f"ancora:\n\n{italian}\n\nAggiungilo modificando la segnalazione (menu ..., Edit): il "
-            f"controllo si ripete da solo.\n\n_An automatic check: it reads only whether these are there._\n")
+            f"needed:\n\n{english}\n\n**Edit the issue (its ... menu, Edit) and drop the zip "
+            f"there**: it is then checked again by itself. An answer below is not seen by it. How: {HOW}\n\n---\n\nGrazie per averlo provato. Per guardarci serve "
+            f"ancora:\n\n{italian}\n\n**Modifica la segnalazione (menu ..., Edit) e trascina lì "
+            f"lo zip**: il controllo si ripete da solo. Una risposta qui sotto non la vede.\n\n_An automatic check: it reads only whether these are there._\n")
 
 
 def api(*args: str) -> object:
