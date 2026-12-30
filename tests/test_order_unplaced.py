@@ -438,3 +438,28 @@ def test_a_choice_another_rule_already_meets_adds_nothing(tmp_path, index):
                                   severity="error", any_of=len(rights) > 1))
     plan, order = planned(tmp_path, index, ["mystery", "scs", "eet", "third"], ruleset)
     assert plan.residual == [] and order == ["mystery", "eet", "scs", "third"]
+
+
+def test_why_txt_names_each_mod_no_rule_placed_though_it_did_not_move(tmp_path, index):
+    """ADR-0086: by its readme, by its ini, nobody knowing, or left where it was."""
+    from iemod_fetch import why
+    log = tmp_path / EET_LOG
+
+    def said(*mods, ruleset=None):
+        log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #{n} // {m}\n" for m, n in mods))
+        plan = plan_order([(str(log), EET_LOG)], index, ruleset)
+        text = why.render(plan, ruleset or RuleSet(), None, when="now", simulation=None)
+        return text.split("PLACED WITHOUT A RULE")[1].split("RULES NOT USED")[0]
+    core, end = ("eet", 0), ("eetend", 0)
+    hps = "hpsportraitsproject"
+    split = RuleSet()                              # planned in two parts, said once
+    split.rules.append(Rule(ORDER, ModSpec(hps, hps, frozenset({1})),
+                            (ModSpec("scs", "scs", None),), direction="after"))
+    assert said(core, ("scs", 0), end, (hps, 0), (hps, 1), ruleset=split).count(
+        f"  {hps}: its readme (v1.3.2)") == 1
+    assert "  mystery: its own ini: Type = Portraits\n" in said(
+        core, ("mystery", 0), end, ruleset=authored("mystery", "Portraits"))
+    assert "  mystery: position not known (" in said(("mystery", 0), core, end)
+    left = said(core, ("scs", 0), ("mystery", 0), end)
+    assert left.count("  mystery: no source places it: where the rules on it allow, near where it was\n") == 1
+    assert "scs" not in left
