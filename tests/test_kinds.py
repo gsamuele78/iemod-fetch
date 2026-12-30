@@ -51,7 +51,7 @@ def test_every_label_both_sources_use_maps_onto_a_kind():
     lcc = [kind for label, kind in LCC_DOCS.items() if label not in ("Sort", "Objet")]
     assert len(set(lcc)) == len(lcc)
     assert LCC_DOCS["Sort"] == LCC_DOCS["Objet"] == LCC_DOCS["Sort et objet"]
-    assert len(set(BWS_NG.values())) == len(BWS_NG)
+    assert len(set(BWS_NG.values())) == len(BWS_NG) - 1        # `spell` and `item`
 
 
 def test_labels_become_kinds_in_order_and_an_unknown_one_is_kept():

@@ -65,7 +65,7 @@ def test_real_logs_parse_completely():
                              os.path.join(DATA, "WeiDUBGEE.log")])
     assert log.warnings == []
     assert log.component_count == 796
-    assert len(log.mods) == 148
+    assert len(log.mods) == 149            # EET_end is one of its own
 
 
 def test_supplied_logs_record_one_version():
