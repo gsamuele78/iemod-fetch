@@ -26,7 +26,7 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QGroupBox, QLabel,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -75,6 +75,11 @@ def describe(backup: dict, checked: str = "not checked yet") -> str:
                    if backup.get("interrupted") else "")
 
 
+# below the question's text, always in sight, by the button that says yes
+WARNINGS = {"Restore": "Every mod installed since that backup will be gone from the game.",
+            "Forget it": "Forgetting repairs nothing: the game may be incomplete."}
+
+
 class RestoreDialog(QDialog):
     restored = Signal(dict)              # {game folder: the backup it was brought back to}
 
@@ -121,14 +126,10 @@ class RestoreDialog(QDialog):
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName("What the restore changes")
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.plan_button)
-        buttons.addWidget(self.restore_button)
-        buttons.addWidget(self.forget_button)
-        buttons.addWidget(self.cancel_button)
-        buttons.addStretch(1)
-        buttons.addWidget(self.close_button)
-        layout = QVBoxLayout(self)
+        self.details.setMinimumHeight(6 * self.fontMetrics().lineSpacing())
+        self.inside = inside = QWidget()    # all but the buttons scrolls
+        layout = QVBoxLayout(inside)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_plain(
             "Brings a game folder back to how it was when it was backed up. Nothing is "
             "deleted: what was added or changed since is moved into the backup's folder. "
@@ -137,8 +138,11 @@ class RestoreDialog(QDialog):
         layout.addWidget(self.status)
         layout.addWidget(self.bar)
         layout.addWidget(self.details, 1)
-        layout.addLayout(buttons)
-        room.fit(self, 720, 520)
+        whole = QVBoxLayout(self)
+        whole.addWidget(room.scrolled(inside), 1)
+        whole.addWidget(room.Buttons([self.plan_button, self.restore_button, self.forget_button,
+                                      self.cancel_button, self.close_button]))
+        room.fit(self, 720, 520, self.inside)
 
         self.project_dir = project_dir
         self.damaged: set[str] = set()   # the backups a check found to be
@@ -164,7 +168,7 @@ class RestoreDialog(QDialog):
             if not offered["backups"]:
                 self.rows.addWidget(_plain("no backup of this folder"), row * 2 + 1, 1)
                 continue
-            box = room.short(QComboBox())
+            box = room.short(room.Choice())
             box.setAccessibleName(f"Backup of {name} to restore")
             for backup in offered["backups"]:
                 box.addItem(describe(backup), backup["path"])
@@ -186,6 +190,7 @@ class RestoreDialog(QDialog):
                    "(--restore-backup with --restore-to)." if one["of"] else
                    "cannot be read any more.") for name, one in stuck)
                 + "\nRestore another one, or forget it.")
+        room.fit(self, 720, 520, self.inside)          # what there is has come
 
     def _changed(self, _index: int) -> None:
         self.planned = None                       # it was of another choice
@@ -257,6 +262,7 @@ class RestoreDialog(QDialog):
             self.planned = plan
             self._say("Nothing was changed yet. \"Restore...\" does this:")
         self.details.setPlainText("\n".join(lines))
+        room.fit(self, 720, 520, self.inside)
 
     # ------------------------------------------------------------ 3. the restore
     def confirm(self, text: str, yes_text: str = "Restore") -> bool:
@@ -267,7 +273,7 @@ class RestoreDialog(QDialog):
         no = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(no)
         box.setEscapeButton(no)
-        room.fit_box(box).exec()
+        room.hold(box, WARNINGS.get(yes_text, "")).exec()
         return box.clickedButton() is yes
 
     def restore(self) -> None:
@@ -456,7 +462,8 @@ class RestoreDialog(QDialog):
         keep = box.addButton("Keep restoring", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.setEscapeButton(keep)
-        box.exec()
+        room.hold(box, "Stopped, the game is half restored: not to be played or installed "
+                       "into.").exec()
         return box.clickedButton() is stop
 
     def reject(self) -> None:

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QT
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 
@@ -76,6 +77,7 @@ def _open_url(url: str) -> bool:
         return bool(QDesktopServices.openUrl(QUrl(url)))
 
 
+LEAST_ROWS = 6      # of the table, in the smallest window: the page scrolls instead
 SHOWN = 10          # mods named in the question itself; all of them in its details
 
 
@@ -173,6 +175,7 @@ class DownloadPage(QWidget):
         # Space on a row with an offer ticks it
         self.table.installEventFilter(self)
         self.table.setAccessibleName("Mods of the selection")
+        room.least_rows(self.table, LEAST_ROWS)
         self.newer_button.setAccessibleName("Install the ticked newer releases")
         self.newer_button.setToolTip(
             "Replace each ticked mod with its newer GitHub release or tag; the copy there "
@@ -204,6 +207,11 @@ class DownloadPage(QWidget):
         layout.addLayout(newer)
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            room.least_rows(self.table, LEAST_ROWS)
 
     # ------------------------------------------------------------ running
     def prepare(self, selection: object) -> None:

@@ -6,10 +6,11 @@ before it is complete; leaving it saves what it decided.
 
 import contextlib
 import os
+from typing import cast
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -78,6 +79,9 @@ class MainWindow(QMainWindow):
         self.stack = room.Stack()
         self._make_pages()
         self.page_area = room.scrolled(self.stack)
+        self.page_area.no_tab_stop()
+        self.install.view = self.page_area
+        cast(QApplication, QApplication.instance()).focusChanged.connect(self._focus_moved)
 
         self.back = QPushButton("< Back")
         self.next = QPushButton("Next >")
@@ -107,6 +111,7 @@ class MainWindow(QMainWindow):
         right.addLayout(buttons)        # outside what scrolls: always in sight
         self.body = room.Body(self.phases, side, self._widths)
         self.stack.currentChanged.connect(self._page_changed)
+        self.stack.grown.connect(self.body.share)
         central = QWidget()
         QHBoxLayout(central).addWidget(self.body)
         self.setCentralWidget(central)
@@ -123,9 +128,14 @@ class MainWindow(QMainWindow):
                 self.stack.minimumSizeHint().width() + room.bar_width(self))
 
     def _page_changed(self, _index: int) -> None:
-        self.page_area.verticalScrollBar().setValue(0)
+        self.page_area.to_top()
         self.page_area.horizontalScrollBar().setValue(0)
-        self.body.share()
+
+    def _focus_moved(self, _old: QWidget | None, new: QWidget | None) -> None:
+        """Tab from Back, Next or the log's button enters the page anywhere. A
+        click is where the player looks already: nothing moves under it."""
+        if QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            room.show_focus(self.page_area, new)
 
     def open_log_folder(self) -> None:
         where = api.log_folder()
@@ -147,6 +157,8 @@ class MainWindow(QMainWindow):
         self.install = InstallPage(folder, install)
         self.pages: list[QWidget] = [self.game, self.mods, self.order, self.download,
                                      self.install]
+        if hasattr(self, "page_area"):          # started over: the area is there already
+            self.install.view = self.page_area
         for page in self.pages:
             self.stack.addWidget(page)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
@@ -156,6 +168,7 @@ class MainWindow(QMainWindow):
         self.order.turn_off.connect(self._turn_off)
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
+        self.install.removeWanted.connect(self._leave_out)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
@@ -225,7 +238,14 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
 
-    def _turn_off(self, keys: list) -> None:
+    def _leave_out(self, keys: list) -> None:
+        """The components WeiDU would leave out, unticked from the install
+        page: the selection saved, planned and looked at again."""
+        if self._turn_off(keys):
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self._refresh()
+
+    def _turn_off(self, keys: list) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
@@ -233,9 +253,10 @@ class MainWindow(QMainWindow):
             path = self.mods.save()
         except Exception as exc:     # refused by selection.json's own checks
             qtext.critical(self, "Cannot save the selection", str(exc))
-            return
+            return False
         self.status.setText(f"saved {path}")
         self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+        return True
 
     def busy(self) -> bool:
         """A download, backup or install is running: the selection must not change."""
@@ -305,7 +326,8 @@ class MainWindow(QMainWindow):
         keep = box.addButton("Keep installing", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.setEscapeButton(keep)
-        room.fit_box(box).exec()
+        room.hold(box, "The component being installed may be left half done in the "
+                       "game folder.").exec()
         return box.clickedButton() is cancel
 
     def _still_stopping(self) -> None:

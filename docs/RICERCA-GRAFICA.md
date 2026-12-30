@@ -369,8 +369,9 @@ avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
    nel codice di SCS e suggerito da krion64, non provato.
 2. Il preset va caricato dopo il download dei mod. Prima, la pagina dei mod aggiunge
    da sola il componente 4217 di SCS e lascia fuori HPS, che non è nei cataloghi.
-3. La pagina dei mod salva EE Fixpack solo per BG:EE. Per averlo anche su BG2:EE
-   serve la riga di comando, con `--selection`.
+3. La pagina dei mod mette EE Fixpack solo su BG:EE, se non si spunta «EE Fixpack
+   on BG2:EE too, before EET» (ADR-0091). Un preset che lo chiede su entrambi i
+   giochi la spunta da solo.
 
 **Variante con le mappe.** La stessa selezione con BGGO 3.6, componente 0, subito
 prima delle missioni: 37 componenti su 37 nella simulazione, 0 rifiutati, 0 non

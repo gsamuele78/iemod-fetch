@@ -166,10 +166,33 @@ def test_what_cannot_be_told_is_said_in_the_report():
     result = simulate_install({"WeiDU.log": [("x", 0)]}, constraints,
                               games={"WeiDU.log": "BGEE"})
     assert result.refused == [] and result.not_known == [
-        ("WeiDU.log", "x", 0, "not GAME_INCLUDES sod")]
+        ("WeiDU.log", "x", 0, "no Siege of Dragonspear in campaign.2da")]
     said = result.render()
-    assert "1 component(s) ask for what a plan does not know" in said
-    assert "[WeiDU.log] x #0: not GAME_INCLUDES sod (WeiDU reads it in campaign.2da)" in said
+    assert "WEIDU DECIDES WHEN IT GETS THERE - 1 of those that would install" in said
+    assert "[WeiDU.log] x #0: it asks for no Siege of Dragonspear in campaign.2da" in said
+
+
+@pytest.mark.parametrize("asked,said", [
+    ("DIRECTORY_EXISTS ~BGGO-Android~", "the folder BGGO-Android"),       # BGGO #1
+    ("NOT FILE_EXISTS ~override/x.mrk~", "no file override/x.mrk"),
+    ("FILE_EXISTS_IN_GAME ~a.itm~ OR FILE_EXISTS_IN_GAME ~b.itm~",
+     "the game's file a.itm or the game's file b.itm"),
+    ("MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_in", "a #0 or `IS_AN_INT a_in`"),
+    ("NOT VARIABLE_IS_SET ~x~", "not `VARIABLE_IS_SET ~x~`"),
+    ("FILE_SIZE ~a~ 3 + 1 = 2", "what this program cannot work out")])
+def test_what_weidu_will_decide_is_said_in_words(asked, said):
+    constraints = {"x": {0: parse_components(NEEDS.format(asked))[0]}}
+    result = simulate_install({"WeiDU.log": [("x", 0)]}, constraints)
+    assert [item[3] for item in result.not_known] == [said]
+
+
+def test_a_long_list_of_them_is_cut_and_counted():
+    component = parse_components(NEEDS.format("FILE_EXISTS ~f~"))[0]
+    result = simulate_install({"WeiDU.log": [("x", n) for n in range(45)]},
+                              {"x": dict.fromkeys(range(45), component)})
+    said = result.render()
+    assert said.count("it asks for the file f") == 40 and "... and 5 more" in said
+    assert "in the tp2s of 45 of them" in said and "unchecked" not in said
 
 
 # the shape of the predicates of EEUITweaks 4.0.7's components the owner's EET

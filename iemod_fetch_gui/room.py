@@ -1,7 +1,7 @@
 """
 The room the wizard's windows take on the screen.
 
-- `Stack` in a `QScrollArea` shows a page that needs more room than the window
+- `Stack` in a scroll area shows a page that needs more room than the window
   has with scroll bars: a page never sets how small the window can be.
 - `Body` holds the steps and the page: the steps give up their names first when
   the page needs the width.
@@ -10,26 +10,39 @@ The room the wizard's windows take on the screen.
   and holds sizes only.
 - `fit` opens a dialog at the size it asks, never larger than the screen, and
   `scrolled` puts in a scroll area what may be longer than it.
+- `hold` keeps a message on the screen without cutting it: a long one scrolls,
+  its warning and its question below, always in sight.
 """
+import base64
+import binascii
+import configparser
+import io
 import logging
 import os
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QByteArray, QRect, QSettings, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QResizeEvent, QWheelEvent
-from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QMessageBox, QScrollArea, QSplitter,
-                               QStackedWidget, QStyle, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFrame, QGridLayout, QLabel,
+                               QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
+                               QStackedWidget, QStyle, QTreeView, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
 
+from .scroll import SteadyScrollArea
+
 _LOG = logging.getLogger("iemod_fetch.window")
-WINDOW_FILE = "window.ini"
-GEOMETRY = "geometry"
+WINDOW_FILE, SECTION = "window.ini", "window"
 # the first time: this part of the screen, between these sizes
 PART, LEAST, MOST = 0.8, QSize(960, 640), QSize(1600, 1000)
-# a message's text is at least this wide, and this much of the box is not text
-BOX_WIDTH, BOX_REST = 300, 260
+SANE = QSize(300, 200)              # a kept size below this is not one a player chose
+DIALOG_SIDES, DIALOG_BELOW = 40, 70     # around what scrolls in a dialog: the buttons below
 FRAME = QSize(16, 40)               # a window's borders and title, not known before it shows
+# a message: the width Qt gives a long one, what of the box is not text, and
+# what the button of its details adds
+MORE = "There is more above: scroll to read all of it."
+BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 120, 130
 
 
 def available(widget: QWidget | None = None) -> QRect:
@@ -48,34 +61,89 @@ def first_size(room: QRect) -> QSize:
     return bounded((room.size() * PART).boundedTo(MOST).expandedTo(LEAST), room)
 
 
-def _settings() -> QSettings:
-    return QSettings(os.path.join(api.log_folder(), WINDOW_FILE), QSettings.Format.IniFormat)
+# --------------------------------------------------------------- the window's place
+def _kept() -> dict[str, str]:
+    """What the file says; {} when there is none, or it cannot be read. Not
+    QSettings: a lock another computer left beside it (a home on the network)
+    held the start for 32 s."""
+    ini = configparser.ConfigParser(interpolation=None)
+    try:
+        with open(os.path.join(api.log_folder(), WINDOW_FILE), encoding="utf-8") as fh:
+            ini.read_file(fh)
+        return dict(ini[SECTION])
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, configparser.Error) as exc:
+        _LOG.info("the window's kept place cannot be read: %s", type(exc).__name__)
+        return {}
 
 
 def open_at(window: QWidget) -> None:
-    """Where and how large the window was when last closed; the first time, a
+    """
+    Where and how large the window was when last closed; the first time, a
     part of the screen. Qt brings back a window whose screen is gone, no larger
-    than the screen it comes to."""
-    window.resize(first_size(available(window)))
-    kept = _settings().value(GEOMETRY)
-    if isinstance(kept, QByteArray) and not window.restoreGeometry(kept):
-        _LOG.info("the window's kept place cannot be read: opened at the usual size")
+    than the screen it comes to - but none kept on a screen a quarter wider or
+    narrower: its size and whether it was maximized are kept apart for that.
+    """
+    screen = available(window)
+    window.resize(first_size(screen))
+    kept = _kept()
+    try:
+        size = QSize(int(kept["width"]), int(kept["height"]))
+        geometry = base64.b64decode(kept["geometry"], validate=True)
+    except (KeyError, ValueError, binascii.Error, OverflowError):
+        if kept:
+            _LOG.info("the window's kept place is not whole: opened at the usual size")
+        return
+    if size.width() < SANE.width() or size.height() < SANE.height():
+        _LOG.info("the window's kept size is too small: opened at the usual size")
+        return
+    if window.restoreGeometry(QByteArray(geometry)) and window.isMaximized() == (
+            kept.get("maximized") == "yes") and _sane(window):
+        return
+    _LOG.info("the window was on another screen: its size is kept, not its place")
+    window.setWindowState(Qt.WindowState.WindowNoState)
+    window.resize(bounded(size, screen))
+    if kept.get("maximized") == "yes":
+        window.setWindowState(Qt.WindowState.WindowMaximized)
+
+
+def _sane(window: QWidget) -> bool:
+    size = window.normalGeometry().size() if window.isMaximized() else window.size()
+    return bool(size.width() >= SANE.width() and size.height() >= SANE.height())
 
 
 def keep_place(window: QWidget) -> None:
-    settings = _settings()
-    settings.setValue(GEOMETRY, window.saveGeometry())
-    settings.sync()
-    if settings.status() != QSettings.Status.NoError:       # a full or read-only disk
-        _LOG.warning("the window's place could not be kept in %s", settings.fileName())
+    size = window.normalGeometry().size() if window.isMaximized() else window.size()
+    if not size.isValid():
+        size = window.size()
+    ini = configparser.ConfigParser(interpolation=None)
+    ini[SECTION] = {
+        "geometry": base64.b64encode(window.saveGeometry().data()).decode("ascii"),
+        "width": str(size.width()), "height": str(size.height()),
+        "maximized": "yes" if window.isMaximized() else "no"}
+    text = io.StringIO()
+    ini.write(text)
+    try:
+        api.write_beside_log(WINDOW_FILE, text.getvalue())
+    except OSError as exc:              # a full or read-only disk
+        _LOG.warning("the window's place could not be kept: %s", exc)
 
 
+# --------------------------------------------------------------------- the pages
 class Stack(QStackedWidget):
     """The pages, asking the room the one shown needs and not the largest's."""
+    grown = Signal()                    # what it needs may have changed
 
     def __init__(self) -> None:
         super().__init__()
         self.currentChanged.connect(lambda _index: self.updateGeometry())
+
+    def event(self, event: QEvent) -> bool:
+        done = bool(super().event(event))
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.grown.emit()
+        return done
 
     def minimumSizeHint(self) -> QSize:
         page = self.currentWidget()
@@ -92,16 +160,16 @@ class Stack(QStackedWidget):
         return layout.totalMinimumHeightForWidth(width) if layout is not None else -1
 
 
-def scrolled(widget: QWidget) -> QScrollArea:
-    area = QScrollArea()
-    area.setWidgetResizable(True)
+def scrolled(widget: QWidget) -> SteadyScrollArea:
+    area = SteadyScrollArea()
     area.setFrameShape(QFrame.Shape.NoFrame)
     area.setWidget(widget)
     return area
 
 
 class Body(QSplitter):
-    """The steps on the left, the page on the right."""
+    """The steps on the left, the page on the right; `share` is asked again
+    whenever the page is laid out: another one, a list that came, a larger font."""
 
     def __init__(self, steps: QWidget, right: QWidget,
                  widths: Callable[[], tuple[int, int, int]]) -> None:
@@ -112,6 +180,7 @@ class Body(QSplitter):
         self.setStretchFactor(1, 1)
         self.setCollapsible(1, False)
         self._widths = widths
+        self._sharing = False
         self._dragged: int | None = None        # the player's width, from then on
         self.splitterMoved.connect(lambda at, _handle: self._moved(at))
 
@@ -120,17 +189,44 @@ class Body(QSplitter):
 
     def share(self) -> None:
         """The steps as wide as their names, less when the page needs it."""
+        if self._sharing:
+            return
         least, full, page = self._widths()
         room = self.width() - self.handleWidth()
         steps = (self._dragged if self._dragged is not None
                  else max(least, min(full, room - page)))
-        self.setSizes([steps, max(0, room - steps)])
+        wanted = [steps, max(0, room - steps)]
+        if self.sizes() == wanted:
+            return
+        self._sharing = True
+        try:
+            self.setSizes(wanted)
+        finally:
+            self._sharing = False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self.share()
 
 
+def show_focus(area: SteadyScrollArea, widget: QWidget | None) -> None:
+    """The widget the keyboard came to, in sight; of a list, its current row."""
+    inside = area.widget()
+    if widget is None or inside is None or not inside.isAncestorOf(widget):
+        return
+    area.ensure_whole(widget)           # of a list taller than the area, Qt shows the row
+
+
+def least_rows(view: QAbstractItemView, rows: int) -> None:
+    """`view` never shorter than this many rows, its header counted."""
+    high = view.sizeHintForRow(0)
+    if high <= 0:                       # no row yet: as high as its text
+        high = view.fontMetrics().height() + 2
+    header = view.header().sizeHint().height() if isinstance(view, QTreeView) else 0
+    view.setMinimumHeight(rows * high + header + 2 * view.frameWidth())
+
+
+# --------------------------------------------------------------------- choices
 def short(box: QComboBox) -> QComboBox:
     """A list whose longest entry does not set its window's width."""
     box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -139,8 +235,8 @@ def short(box: QComboBox) -> QComboBox:
 
 
 class Choice(QComboBox):
-    """A choice on a page that scrolls: the wheel passing over it scrolls the
-    page, and changes the choice only once it was clicked or reached by Tab."""
+    """A choice where the wheel scrolls: passing over it scrolls what is
+    around, and changes the choice only once it was clicked or reached by Tab."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -154,35 +250,131 @@ class Choice(QComboBox):
 
 
 def bar_width(widget: QWidget) -> int:
-    return widget.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+    return int(widget.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent))
 
 
-def fit(dialog: QDialog, width: int, height: int) -> None:
-    """Open `dialog` at this size, or what it needs, within the screen."""
+# --------------------------------------------------------------------- dialogs
+class Buttons(QWidget):
+    """A dialog's buttons, on as many rows as its width asks."""
+
+    def __init__(self, buttons: Sequence[QPushButton], last: int = 1) -> None:
+        super().__init__()
+        self._all, self._last = list(buttons), last     # the last ones go to the right
+        for button in self._all:
+            button.setParent(self)
+            button.installEventFilter(self)
+        self._place()
+
+    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:
+        if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent,
+                            QEvent.Type.FontChange):
+            self._place()
+        return False
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(max(b.sizeHint().width() for b in self._all), self.minimumHeight())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place()
+
+    def _place(self) -> None:
+        gap, x, y, high = 6, 0, 0, 0
+        shown = [b for b in self._all if not b.isHidden()]
+        right = [b for b in shown if b in self._all[-self._last:]]
+        need = sum(b.sizeHint().width() + gap for b in right) - gap
+        for button in shown:
+            size = button.sizeHint()
+            high = max(high, size.height())
+            if right and button is right[0] and x + need <= self.width():
+                x = self.width() - need
+            if x and x + size.width() > self.width():
+                x, y = 0, y + high + gap
+                if right and button is right[0]:
+                    x = max(0, self.width() - need)
+            button.setGeometry(x, y, size.width(), size.height())
+            x += size.width() + gap
+        if self.minimumHeight() != y + high:
+            self.setFixedHeight(y + high)
+
+
+def fit(dialog: QDialog, width: int, height: int, inside: QWidget | None = None) -> None:
+    """Open `dialog` at this size, or what it needs, within the screen. Asked
+    again when what it shows has come, it only grows. `inside` is what of it
+    scrolls: a scroll area asks no more than a part of it."""
     asked = QSize(width, height).expandedTo(dialog.sizeHint())
-    dialog.resize(bounded(asked, available(dialog.parentWidget())))
+    layout = inside.layout() if inside is not None else None
+    if layout is not None:
+        layout.activate()
+        need = max(layout.totalHeightForWidth(asked.width() - DIALOG_SIDES),
+                   layout.totalSizeHint().height() if not layout.hasHeightForWidth() else 0)
+        asked.setHeight(max(asked.height(), need + DIALOG_BELOW))
+    if dialog.isVisible():
+        asked = asked.expandedTo(dialog.size())
+    dialog.resize(bounded(asked, available(dialog if dialog.isVisible()
+                                           else dialog.parentWidget())))
     dialog.setSizeGripEnabled(True)
 
 
-def fit_box(box: QMessageBox) -> QMessageBox:
-    """A message too long for the screen shows its beginning, and all of it in
-    its scrolling details. Measured on the text: the box is not laid out yet."""
-    budget = max(100, available(box.parentWidget()).height() - BOX_REST)
+def _question(box: QMessageBox) -> tuple[str, str]:
+    """The box's text and the question it ends with, else the title's."""
+    text = box.text().rstrip()
+    found = re.search(r"(?:^|(?<=[.:!?)\n]))\s*([^.:!?\n]+\?)$", text)
+    if found:
+        return text[:found.start()].rstrip(), found.group(1).strip()
+    title = box.windowTitle()
+    return text, title if title.endswith("?") else ""
 
-    def tall(text: str) -> bool:
-        return box.fontMetrics().boundingRect(
-            QRect(0, 0, BOX_WIDTH, 1 << 24), int(Qt.TextFlag.TextWordWrap), text
-        ).height() > budget
 
-    text, details = box.text(), box.detailedText()
-    if not tall(text):
+def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
+    """
+    `box` as it is when the screen holds it. Otherwise its text scrolls, all of
+    it, and below, always in sight, are `warning` - what must not be missed -
+    and the question. Called when the box has all it will have: Qt lays it out
+    again for each thing added.
+    """
+    room = available(box.parentWidget()).size() - FRAME
+    width = min(BOX_WIDTH, room.width() - BOX_SIDES)
+    metrics = box.fontMetrics()
+
+    def tall(text: str) -> int:
+        # half the screen where that is less: Qt's own width, when it lays it out
+        return int(metrics.boundingRect(QRect(0, 0, width, 1 << 24),
+                                        int(Qt.TextFlag.TextWordWrap), text).height())
+    rest = BOX_REST + metrics.height() * 2 + (BOX_DETAILS if box.detailedText() else 0)
+    narrow = min(width, room.width() // 2)
+    needed = metrics.boundingRect(QRect(0, 0, narrow, 1 << 24),
+                                  int(Qt.TextFlag.TextWordWrap), box.text()).height()
+    if needed + rest <= room.height():
         return box
-    lines = text.splitlines()
-    while len(lines) > 1 and tall("\n".join([*lines, "..."])):
-        lines = lines[:len(lines) * 3 // 4]
-    shown = "\n".join(lines)
-    while tall(shown + "\n..."):            # one line, of many screens
-        shown = shown[:len(shown) * 3 // 4]
-    box.setText(shown + "\n...")
-    box.setDetailedText(text + (f"\n\n{details}" if details else ""))
+    label, grid = box.findChild(QLabel, "qt_msgbox_label"), box.layout()
+    if label is None or not isinstance(grid, QGridLayout):      # another Qt's box: as it is
+        _LOG.warning("a message could not be made to scroll")
+        return box
+    body, question = _question(box)
+    below = [line for line in (MORE, warning, question) if line]
+    area = QPlainTextEdit(body)
+    area.setReadOnly(True)
+    area.setTabChangesFocus(True)
+    area.setAccessibleName("The whole message")
+    inside = QWidget()
+    inside.setFixedWidth(width)
+    column = QVBoxLayout(inside)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.addWidget(area)
+    taken = 0
+    for line in below:
+        said = QLabel(line)
+        said.setObjectName("always_seen")
+        said.setTextFormat(Qt.TextFormat.PlainText)
+        said.setWordWrap(True)
+        font = said.font()
+        font.setBold(True)
+        said.setFont(font)
+        said.setFixedWidth(width)
+        taken += max(tall(line), said.heightForWidth(width)) + column.spacing()
+        column.addWidget(said)
+    area.setFixedHeight(max(2 * metrics.lineSpacing() + 12, room.height() - rest - taken))
+    grid.replaceWidget(label, inside)
+    label.hide()
     return box

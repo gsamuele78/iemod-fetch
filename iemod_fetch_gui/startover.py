@@ -71,25 +71,26 @@ class StartOverDialog(QDialog):
         self.start_button = QPushButton("Start over")
         self.cancel_button = QPushButton("Cancel")
         self.start_button.setAutoDefault(False)
-        self.cancel_button.setDefault(True)             # Enter changes nothing
         self.start_button.clicked.connect(self.begin)
         self.cancel_button.clicked.connect(self.close)
         game = QHBoxLayout()
         game.addWidget(self.modded, 1)
         game.addWidget(self.restore_button)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(self.start_button)
-        buttons.addWidget(self.cancel_button)
-        layout = QVBoxLayout(self)
+        self.text.setMinimumHeight(6 * self.fontMetrics().lineSpacing())
+        self.inside = inside = QWidget()    # all but the buttons scrolls
+        layout = QVBoxLayout(inside)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_plain("Begins a new installation in this project: you choose the mods "
                                 "again from the first page. Nothing is deleted."))
         layout.addWidget(self.text, 1)
         layout.addWidget(self.mods_too)
         layout.addLayout(game)
         layout.addWidget(self.status)
-        layout.addLayout(buttons)
-        room.fit(self, 680, 480)
+        whole = QVBoxLayout(self)
+        whole.addWidget(room.scrolled(inside), 1)
+        whole.addWidget(room.Buttons([self.start_button, self.cancel_button], last=2))
+        self.cancel_button.setDefault(True)             # Enter changes nothing
+        room.fit(self, 680, 480, self.inside)
         self.look()
 
     def look(self) -> None:
@@ -147,6 +148,7 @@ class StartOverDialog(QDialog):
         self.modded.setVisible(bool(installed))
         self.restore_button.setVisible(bool(installed))
         self._buttons()
+        room.fit(self, 680, 480, self.inside)          # what there is has come
 
     def begin(self) -> None:
         if self.working() or not self.start_button.isEnabled():

@@ -8,6 +8,39 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question always in sight below. *Start
+  over* and *Restore a backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
+
+### Fixed
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- When an install starts, the page scrolls all the way to mod_installer's output.
+
+## [4.5.0] - 2026-12-30
+
+A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
+once), and an EET install with nothing for BG:EE runs. What a mod needs is read in
+full, "A or B" included; before installing, the wizard says what would stop the
+whole install, which components WeiDU would leave out and why, and what the games'
+patch 2.7 breaks in the interface mods of your plan; at the end, which were left
+out. The EE Fixpack can go on BG2:EE as well. The wizard no longer closes by itself
+with a screen reader running, and a crash leaves a trace for the diagnostic report.
+Mods that krion64's scan does not cover are checked by their repository's tags, and
+a file downloaded off GitHub that changed on its site is said. IEX is recognised.
+No complete EET install on a real game at patch 2.7 has been done with this release
+yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
+
 ### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
@@ -20,6 +53,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -57,8 +93,27 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no place would do; when others would have to move too, it stays in
-  the plan and is listed for you.
+  removed only when no order on its side of the EET core would do; when others would
+  have to move too, it stays in the plan and is listed for you.
+- **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
+  installation page and the *Conflicts* tab name each component and the reason, with a
+  button to take them out; installing without them asks first, *No* being the default.
+  Until now it said nothing: WeiDU leaves them out and the install ends as if all
+  were well. Mods whose files are not here are named, and so is what each component asks
+  for that only the game can tell, a file or a variable (BGGO 1).
+- **A component its author does not offer with what you chose is warned of**: WeiDU does
+  not look at that condition when mod_installer runs it, and tries it all the same - it
+  may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.
+  `--simulate` lists them too.
+- **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
+  does not import - its core ends with an error there, and nothing after it is installed -
+  and a component number the mod's files do not have, or offer no more. The simulation
+  called the first a refusal of the EET core and of all that needs it. Taking components
+  out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
+- **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
@@ -69,10 +124,21 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
@@ -86,13 +152,6 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
-- **The wizard's window fits the screen, and remembers its place.** It could not be
-  made smaller than 910x612. Now a page that needs more room scrolls, with *Back*
-  and *Next* always in sight; the steps' names give up their width first. The window
-  opens where it was closed, maximized too, and comes back onto a screen that is
-  there; the first time it takes a part of the screen. Its size is kept beside the
-  log (`window.ini`), not in the project. No window of the wizard opens larger than
-  the screen: a message that would be has its whole text in its details.
 - **The mods page can be read at the size the wizard opens at.** At 960x640 the
   search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
   the page forced the window wider than it asked for. The preset buttons and

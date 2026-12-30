@@ -16,6 +16,7 @@ from PySide6.QtCore import QModelIndex, Qt  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
+from iemod_fetch_gui.pages import order  # noqa: E402
 from iemod_fetch_gui.pages.order import GREY, RED, ROLE, OrderPage  # noqa: E402
 
 PHASES = {"BG:EE before the conversion": ["bg1ub"],
@@ -1367,3 +1368,35 @@ def test_selecting_many_rows_checks_the_buttons_once(qtbot, tmp_path, monkeypatc
     assert len(calls) <= 3
     assert widget.up.isEnabled()                     # mod00 is under cdtweaks: row 1
     assert not widget.down.isEnabled()               # the last row is selected
+
+
+class _Fixes:
+    """FixDialog's place: what it was given, no window and no planner thread."""
+
+    def __init__(self, _parent, _unit, fixes):
+        self.fixes = fixes
+        self.accepted = self
+        self.planner_done = self.planner_failed = self.planner_finished = None
+
+    def connect(self, _slot):
+        pass
+
+    def open(self):
+        pass
+
+
+@pytest.mark.parametrize("tab, marked", [(1, True), (0, False)])
+def test_turning_off_a_mod_on_both_games_takes_the_tabs_game_only(
+        qtbot, tmp_path, monkeypatch, tab, marked):
+    widget, _view = fixing(qtbot, tmp_path, Preview())
+    monkeypatch.setattr(order, "FixDialog", _Fixes)
+    monkeypatch.setattr(order, "_in_thread", lambda *_args: None)
+    view = widget.tabs.widget(tab)
+    widget.tabs.setCurrentIndex(tab)
+    view.setCurrentRow(0)
+    path, number, _label = view.item(0).data(ROLE)["components"][0]
+    game, chosen, labels = widget.wanted
+    widget.wanted = (game, [*chosen, ("bg2ee:" + path, number), (path, number)], labels)
+    widget._fix()
+    keys = next(f["keys"] for f in widget.fixing.fixes if f["kind"] == "off")
+    assert keys and {tp2.startswith("bg2ee:") for tp2, _n in keys} == {marked}

@@ -3,10 +3,13 @@ The wizard's windows and the screen: how small they get, what they remember,
 and that none is larger than the screen. Real screens are played by Qt's
 offscreen platform in a program of its own (room_child.py).
 """
+import configparser
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -14,15 +17,20 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import QRect, QSize, Qt  # noqa: E402
-from PySide6.QtWidgets import QMessageBox  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPlainTextEdit  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import room  # noqa: E402
+from iemod_fetch_gui import text as qtext  # noqa: E402
 from iemod_fetch_gui.pages.install import _Ask, _Questionnaire  # noqa: E402
+from iemod_fetch_gui.pages.mods import wait_for_loaders  # noqa: E402
 from iemod_fetch_gui.pages.order import FixDialog, MoveDialog  # noqa: E402
-from iemod_fetch_gui.restore import RestoreDialog  # noqa: E402
-from iemod_fetch_gui.startover import StartOverDialog  # noqa: E402
+from iemod_fetch_gui.restore import RestoreDialog, RestoreServices  # noqa: E402
+from iemod_fetch_gui.startover import StartOverDialog, StartOverServices  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
+from .test_mods import no_check  # noqa: E402
+from .test_mods_room import MANY_MODS  # noqa: E402
 
 CHILD = os.path.join(os.path.dirname(__file__), "room_child.py")
 
@@ -68,7 +76,7 @@ def test_no_page_scrolls_at_the_usual_size_nor_sideways_at_800(qtbot, tmp_path):
             main.stack.setCurrentIndex(page)
             qtbot.wait(20)
             assert main.page_area.horizontalScrollBar().maximum() == 0, (size, PHASES[page])
-            if size == (960, 640):          # the least a page needs, not what it would like
+            if size == (960, 640) and page != 4:    # five boxes of text; the least a page needs, not what it would like
                 assert main.page_area.verticalScrollBar().maximum() == 0, PHASES[page]
 
 
@@ -192,18 +200,196 @@ def test_a_scaled_screen_holds_the_window_and_every_dialog(tmp_path, scale):
         assert width <= wide and height <= high, name
 
 
+def place(tmp_path, **changed):
+    """window.ini as the program wrote it, with something changed."""
+    ini = configparser.ConfigParser(interpolation=None)
+    path = tmp_path / "state" / room.WINDOW_FILE
+    ini.read(path, encoding="utf-8")
+    ini[room.SECTION].update(changed)
+    with open(path, "w", encoding="utf-8") as fh:
+        ini.write(fh)
+    return dict(ini[room.SECTION])
+
+
+def test_a_much_narrower_screen_keeps_the_size_and_maximized(tmp_path):
+    """Qt keeps nothing of a place on a screen a quarter wider: a laptop
+    taken off its dock opened at the usual size, and no longer maximized."""
+    wide, laptop = ((0, 0, 2560, 1400),), ((0, 0, 1366, 728),)
+    child(tmp_path, "resize:1100,600", screens=wide)
+    there = child(tmp_path, screens=laptop)
+    assert there["size"] == [1100, 600] and there["maximized"] is False
+    child(tmp_path, "resize:1100,600", "maximize", screens=wide)
+    assert child(tmp_path, screens=laptop)["maximized"] is True
+    assert child(tmp_path, "normal", screens=laptop)["size"] == [1100, 600]
+
+
+@pytest.mark.parametrize("broken", [
+    {"geometry": "AdnQ"}, {"geometry": "not base64!"}, {"geometry": ""}, {"width": "3"},
+    {"height": "-700"}, {"width": "9" * 40}, {"width": "wide"}])
+def test_a_kept_place_that_is_not_whole_opens_a_usable_window(tmp_path, broken):
+    child(tmp_path, "resize:1100,700")
+    place(tmp_path, **broken)
+    assert child(tmp_path)["size"] in ([1100, 700], [1280, 720])
+
+
+def test_a_size_too_small_to_use_is_not_taken_to_another_screen(tmp_path):
+    child(tmp_path, "resize:1100,600", screens=((0, 0, 2560, 1400),))
+    place(tmp_path, width="3", height="4")
+    assert child(tmp_path, screens=((0, 0, 1366, 728),))["size"] == [1093, 640]
+
+
 def test_a_place_that_cannot_be_read_or_kept_is_no_error(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
-    (state / room.WINDOW_FILE).write_bytes(b"[General]\ngeometry=@ByteArray(nonsense)\n")
+    (state / room.WINDOW_FILE).write_bytes(b"\xff\xfe no section")
     assert child(tmp_path)["size"] == [1280, 720]
     (state / room.WINDOW_FILE).unlink()
     (state / room.WINDOW_FILE).mkdir()
     assert child(tmp_path)["size"] == [1280, 720]
+    assert set(os.listdir(state)) <= {room.WINDOW_FILE, "iemod-fetch.log", "iemod-fetch-gui-crash.log"}
+
+
+def test_a_lock_another_computer_left_does_not_hold_the_start(tmp_path):
+    child(tmp_path, "resize:1100,700")
+    (tmp_path / "state" / f"{room.WINDOW_FILE}.lock").write_text("1\nx\nanother-host\n")
+    began = time.monotonic()
+    assert child(tmp_path)["size"] == [1100, 700]
+    assert time.monotonic() - began < 20                       # it was 32 s with QSettings
+
+
+def test_checking_a_build_keeps_no_place(tmp_path):
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen",
+           "IEMOD_FETCH_LOG_DIR": str(tmp_path / "state")}
+    done = subprocess.run([sys.executable, "-m", "iemod_fetch_gui", "--check", "--project",
+                           str(tmp_path)], env=env, capture_output=True, text=True, timeout=60,
+                          check=False, cwd=os.path.dirname(os.path.dirname(os.path.dirname(CHILD))))
+    assert done.returncode == 0 and not (tmp_path / "state" / room.WINDOW_FILE).exists()
+
+
+# -------------------------------------------- pages with something in them, small
+def loaded(qtbot, folder, size=(800, 600), bigger=1.0):
+    """The wizard shown first, as a player has it, and its list after."""
+    mods = [dict(MANY_MODS[n % len(MANY_MODS)], key=f"k{n}", kinds=["party customisation"])
+            for n in range(80)]
+    main = MainWindow(str(folder), load=lambda game, project: json.loads(json.dumps(mods)),
+                      check=no_check)
+    qtbot.addWidget(main)
+    if bigger != 1.0:
+        font = main.font()
+        font.setPointSizeF(font.pointSizeF() * bigger)
+        main.setFont(font)
+    main.show()
+    main.stack.setCurrentIndex(1)
+    main.resize(*size)
+    qtbot.wait(20)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    qtbot.wait(20)
+    return main
+
+
+def test_a_list_that_comes_takes_its_room_from_the_steps(qtbot, tmp_path):
+    """The page grew while it was shown: 88 pixels were out of sight."""
+    main = loaded(qtbot, tmp_path)
+    assert main.page_area.horizontalScrollBar().maximum() == 0
+    main.install.report_button.setText("Save")
+    main.mods.resolve.setText("Resolve for this component...")
+    qtbot.wait(20)
+    assert main.page_area.horizontalScrollBar().maximum() == 0
+
+
+def test_a_bigger_font_gives_the_steps_their_names(qtbot, tmp_path):
+    main = window(qtbot, tmp_path, (1500, 800))
+    font = main.font()
+    font.setPointSizeF(font.pointSizeF() * 1.5)
+    main.setFont(font)
+    qtbot.wait(20)
+    assert main.phases.viewport().width() >= main.phases.sizeHintForColumn(0)
+
+
+@pytest.mark.parametrize("bigger", [1.0, 2.0])
+def test_the_lists_keep_some_rows_in_a_low_window(qtbot, tmp_path, bigger):
+    main = loaded(qtbot, tmp_path, (800, 420), bigger)
+    tree = main.mods.tree
+    bar = tree.horizontalScrollBar()
+    high = tree.viewport().height() + (bar.height() if bar.isVisible() else 0)
+    assert high >= 6 * tree.sizeHintForRow(0)
+    main.stack.setCurrentIndex(3)
+    qtbot.wait(20)
+    table = main.download.table
+    assert table.viewport().height() >= 6 * table.fontMetrics().height()
+
+
+def shown_part(main, widget):
+    """How much of `widget` the page's area shows."""
+    view = main.page_area.viewport()
+    at = QRect(widget.mapTo(view, widget.rect().topLeft()), widget.size())
+    seen = at.intersected(view.rect())
+    return seen.width() * seen.height() / (at.width() * at.height())
+
+
+@pytest.mark.parametrize("page", range(len(PHASES)))
+def test_tab_from_the_buttons_below_goes_to_what_is_in_sight(qtbot, tmp_path, page):
+    main = loaded(qtbot, tmp_path, (640, 420))
+    main.stack.setCurrentIndex(page)
+    qtbot.wait(20)
+    for start, back in ((main.log_button, True), (main.next, False), (main.back, False),
+                        (main.next, True)):
+        # from the end the page is not showing
+        bar = main.page_area.verticalScrollBar()
+        bar.setValue(0 if back else bar.maximum())
+        start.setEnabled(True)
+        start.setFocus()
+        for _step in range(12):
+            QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier
+                           if back else Qt.KeyboardModifier.NoModifier)
+            now = QApplication.focusWidget()
+            assert now is not main.page_area._area             # a stop with nothing to see
+            if main.stack.isAncestorOf(now) and not now.size().isEmpty():     # one tab: no tab bar
+                assert shown_part(main, now) > 0.3, (type(now).__name__, now.accessibleName())
+
+
+def test_the_current_row_of_a_list_is_in_sight_when_tab_comes_to_it(qtbot, tmp_path):
+    main = loaded(qtbot, tmp_path, (800, 200))          # less than the list's six rows
+    tree = main.mods.tree
+    assert tree.height() > main.page_area.viewport().height()
+    tree.setCurrentItem(tree.topLevelItem(5))
+    main.page_area.to_top()
+    main.log_button.setFocus()
+    tree.setFocus()
+    row = tree.visualRect(tree.currentIndex())
+    at = tree.viewport().mapTo(main.page_area.viewport(), row.center())
+    assert main.page_area.viewport().rect().contains(at)
+
+
+def test_a_click_moves_nothing(qtbot, tmp_path, monkeypatch):
+    main = loaded(qtbot, tmp_path, (800, 330))
+    main.page_area.to_top()
+    monkeypatch.setattr(QApplication, "mouseButtons", lambda: Qt.MouseButton.LeftButton)
+    main.mods.tree.setFocus()
+    assert main.page_area.verticalScrollBar().value() == 0
+
+
+def test_the_area_shows_what_was_asked_once_it_is_laid_out(qtbot, tmp_path):
+    """What the install's start changes on the page was not laid out yet when
+    the output was asked for: the area stopped short of it."""
+    main = window(qtbot, tmp_path, (800, 420))
+    main.stack.setCurrentIndex(4)
+    qtbot.wait(20)
+    page = main.install
+    page.needs.setText("\n".join(["a line"] * 60))
+    page.view.ensure_later(page.cancel_button, page.output)
+    qtbot.wait(30)
+    assert shown_part(main, page.output) > 0.95
 
 
 # ------------------------------------------------------------------- dialogs
 LONG = "\n".join(f"  {n}. a choice the mod describes with a good many words" for n in range(300))
+BACKUPS = {name: {"folder": "/games/" + name * 20, "best": 0, "stuck": [], "backups": [
+    {"path": f"/b/{n}", "created": "2026-10-24T09:00", "components": 300, "bytes": 1 << 30, "game_dir": "/g",
+     "interrupted": False} for n in range(20)]} for name in ("BGEE", "EET")}
+STUCK = {name: {**one, "stuck": [{"path": "/b/" + "long name " * 9, "of": ""}] * 8}
+         for name, one in BACKUPS.items()}
 
 
 def dialogs(folder):
@@ -213,6 +399,16 @@ def dialogs(folder):
          "beforehand": True, "context": LONG}]} for n in range(30)]
     fixes = [{"kind": "replan", "label": f"fix {n}", "preview": LONG, "ok": True}
              for n in range(60)]
+    restore = RestoreDialog(None, folder, RestoreServices(
+        games=lambda _p: {name: one["folder"] for name, one in STUCK.items()},
+        choices=lambda _g: STUCK, half=lambda _f: ["x"]))
+    over = StartOverDialog(None, folder, StartOverServices(look=lambda *_a, **_k: {
+        "mods": {"there": True, "problem": "", "bytes": 1 << 40, "path": "/m" * 60, "to": "/n",
+                 "others": []},
+        "reset": {f"file{n}": "what it is" for n in range(40)}, "blocked": "",
+        "installed": {f"/games/{n}": 300 for n in range(30)}}))
+    wait_for_loaders()
+    QApplication.processEvents()
     return {
         "ask": _Ask(None, LONG, {"question": "Which? " * 200, "choices": LONG.splitlines(),
                                  "components": ["a mod"] * 50}),
@@ -220,11 +416,12 @@ def dialogs(folder):
         "questionnaire": _Questionnaire(None, questions, {}),
         "fix": FixDialog(None, {"name": "A mod"}, fixes),
         "move": MoveDialog(None, 3, [("A mod " * 40, "a")], 400),
-        "restore": RestoreDialog(None, folder),
-        "start over": StartOverDialog(None, folder),
-        "message": room.fit_box(QMessageBox(QMessageBox.Icon.Critical, "Failed", LONG)),
-        "message of one line": room.fit_box(
+        "restore": restore,
+        "start over": over,
+        "message": room.hold(QMessageBox(QMessageBox.Icon.Critical, "Failed", LONG)),
+        "message of one line": room.hold(
             QMessageBox(QMessageBox.Icon.Critical, "Failed", "word " * 20000)),
+        "question with details": qtext.question_box(None, "Install", LONG + "\n\nInstall?", LONG),
     }
 
 
@@ -233,7 +430,7 @@ def test_no_dialog_is_larger_than_the_screen_and_each_can_be_resized(qtbot, tmp_
     for name, dialog in dialogs(str(tmp_path)).items():
         qtbot.addWidget(dialog)
         dialog.show()
-        qtbot.wait(20)
+        qtbot.wait(50)
         assert dialog.width() <= screen.width() and dialog.height() <= screen.height(), name
         if not isinstance(dialog, QMessageBox):
             dialog.resize(560, 420)
@@ -241,14 +438,173 @@ def test_no_dialog_is_larger_than_the_screen_and_each_can_be_resized(qtbot, tmp_
         dialog.close()
 
 
-def test_a_message_too_long_is_all_in_its_details(qtbot):
-    box = room.fit_box(QMessageBox(QMessageBox.Icon.Critical, "Failed", LONG))
+def test_the_buttons_of_a_narrow_dialog_go_on_more_rows(qtbot, tmp_path):
+    dialog = dialogs(str(tmp_path))["restore"]
+    qtbot.addWidget(dialog)
+    font = dialog.font()
+    font.setPointSizeF(font.pointSizeF() * 2)
+    dialog.setFont(font)
+    dialog.forget_button.show()
+    dialog.show()
+    dialog.resize(560, 420)
+    qtbot.wait(20)
+    assert dialog.width() == 560
+    shown = [b for b in (dialog.plan_button, dialog.restore_button, dialog.forget_button,
+                         dialog.cancel_button, dialog.close_button) if b.isVisible()]
+    places = [QRect(b.mapTo(dialog, b.rect().topLeft()), b.size()) for b in shown]
+    assert len({place.y() for place in places}) > 1
+    for n, place in enumerate(places):
+        assert dialog.rect().contains(place)
+        assert not any(place.intersects(other) for other in places[n + 1:])
+
+
+def test_a_dialog_grows_for_what_comes_and_stays_as_large_as_it_was_made(qtbot, tmp_path):
+    dialog = dialogs(str(tmp_path))["start over"]
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.resize(730, 610)
+    dialog._show()
+    assert dialog.width() == 730 and dialog.height() >= 610
+    grown = StartOverDialog(None, str(tmp_path), StartOverServices(look=lambda *_a, **_k: {}))
+    qtbot.addWidget(grown)
+    wait_for_loaders()
+    QApplication.processEvents()
+    before = grown.height()
+    grown.what = {**dialog.what, "blocked": ""}
+    grown._show()
+    assert grown.height() > before
+
+
+# ---------------------------------------------- a question is never cut
+def held(monkeypatch, ask):
+    """The box `ask` would show, laid out and in sight, as (box, said below)."""
+    seen = []
+
+    def run(box):
+        box.show()
+        QApplication.processEvents()
+        QApplication.processEvents()
+        seen.append(box)
+        return QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "exec", run)
+    ask()
+    return seen[0], seen[0].findChildren(QLabel, "always_seen")
+
+
+def asked(folder):
+    """The questions before what cannot be taken back, as the wizard asks them."""
+    restore = RestoreDialog(None, folder, RestoreServices(
+        games=lambda _p: {}, choices=lambda _g: {}))
+    wait_for_loaders()
+    QApplication.processEvents()
+    main = MainWindow(folder, load=lambda game, project: [])
+    text = ("Bring back to the backup:\n  EET: /games/eet\n  BGEE: /games/bgee\n\n30000 file(s) "
+            "come back and 9000 are moved into the backup's folder: every mod installed since "
+            "is gone from the game. Saved games are not in the game folder and are not "
+            "touched.\n\n5 file(s) cannot come back: the backup only lists them. They are named "
+            "in the window; your store's launcher can repair them.\n\nMake sure the game is "
+            "closed: this program could not tell. Going on confirms it is.\n\nGo on?")
+    return {"restore": (lambda: restore.confirm(text), "Go on?", "gone from the game"),
+            "forget": (lambda: restore.confirm(text.replace("Go on?", "Forget it?"), "Forget it"),
+                       "Forget it?", "may be incomplete"),
+            "stop the restore": (restore.confirm_close, "Stop the restore?", "half restored"),
+            "close": (main.confirm_close, "Close during the installation?", "half done"),
+            "question": (lambda: qtext.question(None, "T", text), "Go on?", ""),
+            "details": (lambda: qtext.question_with_details(None, "T", text, LONG), "Go on?", ""),
+            "dependents": (lambda: main.mods.ask_dependents(["a"], ["b " * 90] * 20), "", "")}
+
+
+@pytest.mark.parametrize("screen, bigger", [((911, 485), 1.0), ((960, 500), 1.0), ((640, 420), 1.0),
+                                            ((800, 600), 2.0), ((911, 485), 1.5)])
+@pytest.mark.parametrize("which", ["restore", "forget", "stop the restore", "close", "question",
+                                   "details", "dependents"])
+def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monkeypatch, qapp,
+                                                           screen, bigger, which):
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, *screen))
+    usual = qapp.font()
+    font = qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    try:
+        ask, question, warning = asked(str(tmp_path))[which]
+        box, below = held(monkeypatch, ask)
+        qtbot.addWidget(box)
+        assert box.width() <= screen[0] and box.height() <= screen[1]
+        if not below:                       # short enough: the box as Qt has it
+            label = box.findChild(QLabel, "qt_msgbox_label")
+            assert label.isVisible() and question in label.text() + box.windowTitle()
+            assert label.height() >= label.heightForWidth(label.width())
+            return
+        said = " ".join(label.text() for label in below)
+        assert question in said and warning in said
+        for label in (*below, *box.buttons()):
+            at = QRect(label.mapTo(box, label.rect().topLeft()), label.size())
+            assert label.isVisible() and box.rect().contains(at), label.text()
+            if isinstance(label, QLabel):
+                assert label.height() >= label.heightForWidth(label.width())
+        area = box.findChild(QPlainTextEdit)
+        whole = area.toPlainText() + "\n\n" + question
+        assert whole.replace("\n", "").strip().startswith(box.text().replace("\n", "").strip()[:200])
+        assert area.toPlainText().split() == box.text().removesuffix(question).split()
+        area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
+        assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
+    finally:
+        qapp.setFont(usual)
+
+
+def test_what_is_asked_while_an_install_runs_scrolls_too(qtbot, tmp_path, monkeypatch):
+    """Short enough for most screens: here on one that is not."""
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 500, 290))
+    ask, question, warning = asked(str(tmp_path))["close"]
+    box, below = held(monkeypatch, ask)
     qtbot.addWidget(box)
-    assert box.text().startswith(LONG.splitlines()[0]) and box.text().endswith("\n...")
-    assert box.detailedText() == LONG
-    short = room.fit_box(QMessageBox(QMessageBox.Icon.Critical, "Failed", "No such file"))
-    qtbot.addWidget(short)
-    assert (short.text(), short.detailedText()) == ("No such file", "")
+    assert box.height() <= 290 and question in below[-1].text() and warning in below[-2].text()
+
+
+def test_stopping_a_restore_is_asked_the_same_way(qtbot, tmp_path, monkeypatch):
+    """Its text fits every screen tried: what is handed over is looked at."""
+    given = []
+    monkeypatch.setattr(room, "hold", lambda box, warning="": given.append(warning) or box)
+    box, _below = held(monkeypatch, asked(str(tmp_path))["stop the restore"][0])
+    qtbot.addWidget(box)
+    assert len(given) == 1 and "half restored" in given[0]
+
+
+def test_a_short_message_is_qts_own(qtbot):
+    box = room.hold(QMessageBox(QMessageBox.Icon.Critical, "Failed", "No such file"))
+    qtbot.addWidget(box)
+    assert not box.findChildren(QLabel, "always_seen")
+
+
+def test_a_long_message_is_logged_whole(qtbot):
+    from iemod_fetch_gui.windowlog import shown
+    box = room.hold(QMessageBox(QMessageBox.Icon.Critical, "Failed", LONG))
+    qtbot.addWidget(box)
+    assert box.findChildren(QLabel, "always_seen")
+    assert "299. a choice the mod describes" in shown(box)
+
+
+@pytest.mark.parametrize("which", ["filter", "backup", "where", "row"])
+def test_the_wheel_changes_no_choice_that_was_not_reached(qtbot, tmp_path, which):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+    if which == "filter":
+        holder = loaded(qtbot, tmp_path)
+        box = holder.mods.filter
+    elif which == "backup":
+        holder = dialogs(str(tmp_path))["restore"]
+        qtbot.waitUntil(lambda: bool(holder.pick), timeout=5000)
+        box = holder.pick["EET"]
+    else:
+        holder = MoveDialog(None, 1, [("a", "a"), ("b", "b"), ("c", "c")], 3)
+        box = holder.kind if which == "where" else holder.row
+    qtbot.addWidget(holder)
+    before, where = box.currentIndex(), QPointF(box.rect().center())
+    box.clearFocus()
+    QApplication.sendEvent(box, QWheelEvent(
+        where, box.mapToGlobal(where), QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    assert box.currentIndex() == before
 
 
 def test_the_place_is_kept_beside_the_log_with_no_path_in_it(qtbot, tmp_path):
@@ -256,5 +612,5 @@ def test_the_place_is_kept_beside_the_log_with_no_path_in_it(qtbot, tmp_path):
     room.keep_place(main)
     with open(os.path.join(api.log_folder(), room.WINDOW_FILE), encoding="utf-8") as fh:
         text = fh.read()
-    assert "geometry" in text and tmp_path.name not in text
-    assert main.windowState() == Qt.WindowState.WindowNoState
+    assert set(re.findall(r"^(\w+) =", text, re.MULTILINE)) == {"geometry", "width", "height", "maximized"}
+    assert tmp_path.name not in text
