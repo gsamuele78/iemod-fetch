@@ -6757,7 +6757,7 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0090 — Proposal: installations side by side, a mod taken out by rebuilding, a window that can be rearranged
+## ADR-0090 — Proposal: snapshots, installations side by side, a mod taken out by rebuilding, a window that can be rearranged
 
 **Status:** proposed; no code is written, and nothing here is decided until the owner says so
 **Date:** 2026-12-30
@@ -6796,6 +6796,20 @@ files, and each component starts from what those before it left.
 - **Where the saves go is a name in the game's `engine.lua`**: EET sets its own there
   (EET.tp2 L1096-1097). Two installations with the same name share saves and settings.
   Whether any other name works in the game was not tried.
+- **Snapshots that keep each content once took about half the room**, on a made-up game of random
+  files whose sizes and numbers are guesses, not a real install's:
+
+| Taken | Files in `override/` | A backup as today | Each content once |
+|---|---|---|---|
+| clean | 0 | 25 MB | 25 MB |
+| after EET | 15,000 | 142 MB, 1.4 s | +129 MB, 0.7 s |
+| after 60 mods more (3,000 files changed) | 24,000 | 210 MB, 2.5 s | +108 MB, 0.8 s |
+| after 10 more (600 changed) | 25,500 | 221 MB, 2.6 s | +35 MB, 0.4 s |
+| all four | | 598 MB | 298 MB |
+
+  The last small step weighs mostly `dialog.tlk`, which WeiDU writes again whole: it could
+  be kept in pieces, if real sizes say it is worth it. The times are of a store with no
+  checks after writing, so not to be compared as they are.
 
 ### Proposal
 
@@ -6816,20 +6830,9 @@ the player changes over.
 - Said first: what else must go because it needs that mod; how many components will be
   installed; about how long, from the times this player's own runs recorded, or "not
   known" when there are none.
-- **Snapshots**, easier than today's backups and with their guarantees (ADR-0042, 0078:
-  every copy checked by its sha256, the plan shown first, nothing deleted by a restore):
-  - each different content is kept once, under its sha256, so a second snapshot weighs
-    only what changed since; what it will take is said before it is taken;
-  - taken by itself before every install, and offered at the points worth going back to:
-    the clean game, after EET, after EET_end. A rebuild starts from the last one whose
-    list before it has not changed;
-  - with a name, a date and what was installed, in one list; going back is one button and
-    one confirmation;
-  - old ones go only when the player says so, and content goes only when no snapshot left
-    needs it. That is the one place here where something is really deleted, so it lists
-    what goes and how much room it gives.
-  - Today's backups stay readable. One content damaged on the disk damages every snapshot
-    that has it: each is checked before it is offered, and said when it is not whole.
+- **It starts from the newest snapshot (E) that is still true**: one taken when nothing had
+  been installed yet but what comes, in the same order and versions, before the mod taken
+  out. Without one, from the clean game. There is no second kind of stopping point.
 - **Saves**: a save made with a mod may not load without it. Said every time; the old
   installation and its saves are kept.
 
@@ -6844,13 +6847,33 @@ command that puts everything back. The five steps and their order stay. Everythi
 that can be dragged has a menu entry that does the same from the keyboard, and each panel
 has a name a screen reader says.
 
+**E. Snapshots of the game, easier than today's backups**, with their guarantees intact
+(ADR-0042, 0078: every copy checked by its sha256, the plan shown first, a restore deletes
+nothing).
+
+- Each different content is kept once, under its sha256, so a snapshot weighs what changed
+  since the others. What it will take is said before it is taken.
+- Taken by itself before every install, and at the points worth going back to: the clean
+  game, after EET, after EET_end. For those two the list is
+  run in parts, with a log for each, as a resumed install already runs what is left.
+- With a name, a date and what was installed, in one window; going back is one button and
+  one confirmation.
+- Old ones go only when the player says so, from the same window, and a content goes only
+  when no snapshot left needs it. **It is the one place here where something is really
+  deleted**: it lists what goes and the room it gives.
+- Today's backups stay readable. A content damaged on the disk damages every snapshot that
+  has it: each is checked before it is offered, and said when it is not whole.
+- **It needs nothing of A.** Going back to "after EET" and installing another list from
+  there works with one installation. With A, a new installation can be made from a
+  snapshot too.
+
 ### What there is, what it is worth
 
 | | Value | Cost | Risk | Already there |
 |---|---|---|---|---|
 | A | high: try a list without losing the one in use | L | high: space, saves, a store that updates the clean copy | backups and their space check (ADR-0042, 0055), the restore (ADR-0078) |
-| B, snapshots | high: they serve today's installs too, without A | M | middle: a shared content that is damaged; freeing room | whole backups, their manifest with a sha256 for each file, the restore's window |
-| B, taking out | high: what "take out" means to a player | M after A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
+| E | high: today's installs too, and starting again from "after EET" | M | middle: a shared content that is damaged; freeing room | whole backups, their manifest with a sha256 for each file, the restore's window |
+| B | high: what "take out" means to a player | M after E and A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
 | C | middle | S-M | low | groups' first choice ticked, needs and conflicts found (ADR-0033) |
 | D, text size and what is remembered | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
 | D, panels | low-middle | M | middle: a layout nobody can find the way out of | the same |
@@ -6858,18 +6881,22 @@ has a name a screen reader says.
 ### Plan
 
 1. **Assessment.** On the owner's games: the size of each folder and how much of it an EET
-   install changes, which is what a second snapshot weighs; the time of a full copy; a reflink copy on Btrfs or XFS; a new name in
-   `engine.lua`, on Windows and Linux, started and saved with. **If the last fails, A has
-   to find another way to keep saves apart before it is begun.**
+   install changes, which is what a second snapshot weighs; the time of a full copy; a
+   reflink copy on Btrfs or XFS; a new name in `engine.lua`, on Windows and Linux, started
+   and saved with. **If the last fails, A has to find another way to keep saves apart
+   before it is begun.**
 2. **Development**, in this order, each its own pull request: D's text size and memory;
-   B's snapshots; A with full copies; B's taking out; C; A's reflinks; D's panels, if still
-   wanted. The first two stand alone and are useful at once; taking out rests on A.
+   E; A with full copies; B; C; A's reflinks; D's panels, if still wanted. **E comes
+   before A**: it does not wait for the answer on `engine.lua`, and B starts from its
+   snapshots. B rests on both.
 3. **Validation.**
    - A: after an install in a copy, every file of the clean game has the sha256 it had
      (real WeiDU, in CI); a full disk leaves nothing half made.
-   - B: the list without the mod gives the same files as the same list installed new. A
-     snapshot restored gives every file its sha256; removing one leaves the others whole,
-     also when it is cut short; a content changed on the disk is found.
+   - B: the list without the mod gives the same files as the same list installed new, from
+     the clean game and from a snapshot alike.
+   - E: a snapshot restored gives every file its sha256; removing one leaves the others
+     whole, also when it is cut short; a content changed on the disk is found; a full disk
+     leaves no half snapshot.
    - C: no click writes or downloads before the confirmation.
    - D: every action by keyboard; the reset from any state; 200% text at 1280x720.
    - On a real game, by a person, before any of it is called done.
