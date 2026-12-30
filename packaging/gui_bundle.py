@@ -313,6 +313,7 @@ def add_licences(folder: str) -> None:
     target = folder if not folder.endswith(".app") else os.path.join(
         folder, "Contents", "Resources")
     shutil.copy(os.path.join(ROOT, "LICENSE"), os.path.join(target, "LICENSE"))
+    shutil.copy(os.path.join(ROOT, "NOTICE"), os.path.join(target, "NOTICE-iemod-fetch.txt"))
     licences = os.path.join(target, "licenses")
     os.makedirs(licences, exist_ok=True)
     for name in sorted(os.listdir(os.path.join(ROOT, "packaging", "licenses"))):
