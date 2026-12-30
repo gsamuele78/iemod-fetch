@@ -13,7 +13,7 @@ the mods' (results.Words): where they are not known, the game's WeiDU.log says
 whether a component went in. A file that cannot be written is said once, and
 the install goes on.
 """
-import datetime
+import datetime as dt
 import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -21,6 +21,7 @@ from typing import Any
 from . import results as verdicts
 from .atomic import replace
 from .prompts import Key
+import contextlib
 
 FILE, PREVIOUS = "timeline.log", "timeline.previous.log"
 SAID_AT = (60.0, 300.0, 600.0)       # seconds of silence; then every THEN_EVERY
@@ -37,7 +38,7 @@ def open_file(path: str):
 
 def stamp(when: float) -> str:
     """Local time with its offset from UTC, the same on every system."""
-    return datetime.datetime.fromtimestamp(when).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    return dt.datetime.fromtimestamp(when).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
 
 
 def plain(text: object, limit: int = LONGEST) -> str:
@@ -45,6 +46,11 @@ def plain(text: object, limit: int = LONGEST) -> str:
     reading, not longer than `limit`."""
     said = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
     return said if len(said) <= limit else said[:limit - 3] + "..."
+
+
+def clean(line: str) -> str:
+    """A line without control characters, its spaces as they are."""
+    return "".join(c if c.isprintable() else " " for c in line)
 
 
 def lasted(seconds: float) -> str:
@@ -114,10 +120,8 @@ class Timeline:
     def close(self) -> None:
         file, self._file = self._file, None
         if file is not None:
-            try:
+            with contextlib.suppress(OSError):
                 file.close()
-            except OSError:
-                pass
 
     def note(self, kind: str, text: str) -> None:
         self._put(f"{stamp(self.clock())}  {kind:<9} {text}")
@@ -127,7 +131,7 @@ class Timeline:
         """`planned`: every component of this run and what the plan calls it.
         A resume goes on in the same file; an install begins a new one, the
         one before kept beside it."""
-        self._labels = {key: name for key, name in planned}
+        self._labels = dict(planned)
         self._total = len(planned)
         self._open(keep=resumed)
         if resumed:

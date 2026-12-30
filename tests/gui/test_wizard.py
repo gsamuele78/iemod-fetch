@@ -168,3 +168,27 @@ def test_what_weidu_would_leave_out_is_unticked_from_the_install_page(qtbot, tmp
     assert TW not in (tmp_path / api.SELECTION_FILE).read_text()
     qtbot.waitUntil(lambda: seen == [[(UB, 0), (EET, 0)]], timeout=5000)
     assert main.install.wanted[1] == [(UB, 0), (EET, 0)]
+
+
+def test_the_mods_the_languages_hide_reach_the_install_plan(qtbot, tmp_path):
+    """For its why.txt (ADR-0086): by name, and none that is chosen."""
+    from gui.test_m3_end_to_end import check, load, plan
+    api.save_project(str(tmp_path), "EET", language_preference=["it"])
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    first, second, *_rest = main.mods.mods
+    for mod, code in ((first, "ru_RU"), (second, "it_IT")):
+        mod.update(languages=[code], text_free=False, any_language=False)
+    hidden = main.mods.hidden_by_language()
+    assert first.get("name", first["key"]) in hidden
+    assert second.get("name", second["key"]) not in hidden
+    seen = []
+    services = main.install.services
+    services.refusals = lambda *_args: {}
+    services.plan = lambda *args: seen.append(args) or {"plan_dir": str(tmp_path)}
+    from iemod_fetch_gui.pages.install import _plan_and_questions
+    main.install.prepare("EET", [], {}, hidden)
+    _plan_and_questions(services, "EET", [], {}, str(tmp_path), hidden=main.install.hidden)
+    assert seen[0][4] == hidden

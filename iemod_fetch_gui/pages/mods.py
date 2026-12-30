@@ -1266,6 +1266,13 @@ class ModsPage(QWidget):
                     chosen=mod["key"] in chosen, key=mod["key"])
                 for mod in self.mods}
 
+    def hidden_by_language(self) -> list[str]:
+        """The mods the project's languages hide from the list, by name."""
+        verdicts = self._language_verdicts()
+        return sorted(str(mod.get("name") or mod["key"]) for mod in self.mods
+                      if verdicts.get(mod["key"]) == "hidden"
+                      and mod["key"] not in self._kept_once)
+
     def _top_items(self) -> dict[str, QTreeWidgetItem]:
         out = {}
         for row in range(self.tree.topLevelItemCount()):

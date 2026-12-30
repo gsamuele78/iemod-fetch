@@ -202,7 +202,8 @@ class MainWindow(QMainWindow):
         elif self.current == 2:
             self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
         elif self.current == 3:
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
@@ -211,7 +212,8 @@ class MainWindow(QMainWindow):
         """The components WeiDU would leave out, unticked from the install
         page: the selection saved, planned and looked at again."""
         if self._turn_off(keys):
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
             self._refresh()
 
     def _turn_off(self, keys: list) -> bool:
