@@ -98,6 +98,7 @@ def executable(folder: str) -> str:
 
 def add_licences(folder: str) -> None:
     shutil.copy(os.path.join(ROOT, "LICENSE"), os.path.join(folder, "LICENSE"))
+    shutil.copy(os.path.join(ROOT, "NOTICE"), os.path.join(folder, "NOTICE-iemod-fetch.txt"))
     shared.add_runtime_licences(folder)
     shutil.copy(shared.python_licence(), os.path.join(folder, "licenses", "Python-LICENSE.txt"))
     shared.add_system_licences(folder, folder)

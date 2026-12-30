@@ -281,6 +281,17 @@ def test_a_component_weidu_would_refuse_is_dropped_with_its_reason(tmp_path, ind
     assert "game is EET" in result.removed[0].because
 
 
+def test_what_needs_eeex_is_not_dropped_when_iex_is_there(tmp_path, index):
+    """ADR-0088: IEX's core answers for EEex's component 0, not for its others."""
+    constraints = ModConstraints(by_mod=dict(CONSTRAINTS.by_mod, iex={0: Tp2Component(0)}, highpower={
+        0: Tp2Component(0, requires=[("eeex", 0)]), 1: Tp2Component(1, requires=[("eeex", 1)])}))
+    plan = two_phase_plan(tmp_path, index, BGEE[:1], [
+        EET[0], r"~IEX\IEX.tp2~ #0 #0 // IEX core", r"~high_power\high_power.tp2~ #0 #0 // a",
+        r"~high_power\high_power.tp2~ #0 #1 // b", EET[2]])
+    result = resolve_refusals(plan, constraints)
+    assert [(r.mod, r.components) for r in result.removed] == [("highpower", (1,))]
+
+
 def test_the_eet_core_is_never_dropped(tmp_path, index):
     """Refused for a reason other than its merge table: that is yours to fix."""
     constraints = ModConstraints(by_mod=dict(

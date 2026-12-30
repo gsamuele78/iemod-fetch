@@ -245,8 +245,12 @@ def _index(records: Iterable[dict]) -> dict[str, dict[int, dict]]:
     return out
 
 
+EEEX_LIFTS = "EEex is installed: its extended states lift this"
+IEX_UNKNOWN = "IEX is installed: whether it lifts this as EEex does is not known"
+
+
 def engine_limits(install: str, chosen: Sequence[tuple[str, int]],
-                  records: Iterable[dict], eeex: bool = False,
+                  records: Iterable[dict], eeex: bool = False, iex: bool = False,
                   measured: Measured | None = None,
                   installed: Iterable[tuple[str, int]] = (),
                   measured_from: str | None = None) -> LimitsReport:
@@ -255,8 +259,12 @@ def engine_limits(install: str, chosen: Sequence[tuple[str, int]],
     in install order; `records` krion64's per-mod records. With `measured`
     (read from the game folder, which already holds `installed`), a measured
     table starts from what the game holds and krion64 only adds the chosen
-    components the game does not have yet.
+    components the game does not have yet. EEex lifts the spell states; whether
+    IEX does is written nowhere in its documents (v0.6.13), so its cap stays.
+    IEX's higher kit limit changes nothing here: WeiDU's ADD_KIT stops at the
+    same number with it (its MOD_COMPAT.md, "Kit mods past 256 kits").
     """
+    extender = (EEEX_LIFTS if eeex else IEX_UNKNOWN if iex else "")
     measured = measured or Measured()
     present = set(installed)
     index = _index(records)
@@ -275,7 +283,7 @@ def engine_limits(install: str, chosen: Sequence[tuple[str, int]],
     # measured table is.
     states = Tally(SPELL_STATES.label, SPELL_STATES.cap, SPELL_STATES.base,
                    source=SPELL_STATES.source, checked=False,
-                   note=("EEex is installed: its extended states lift this" if eeex else
+                   note=(extender or
                          "krion64 counts references, not only new ids - an upper "
                          "bound, not checked"))
     if measured.spell_states is not None:
@@ -320,7 +328,7 @@ def engine_limits(install: str, chosen: Sequence[tuple[str, int]],
     report.unknown_mods = sorted(unknown)
     if states.measured and not states.added:
         states.checked = True
-        states.note = "EEex is installed: its extended states lift this" if eeex else ""
+        states.note = extender
     if eeex:
         states.cap = 2 ** 32 - 1
     report.tallies = [kits, states] + [t for t in levels.values()
