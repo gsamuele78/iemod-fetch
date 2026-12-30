@@ -2500,8 +2500,7 @@ def start_over(folder: str, mods_too: bool = False,
     if named:
         # first: killed in between, a file no line names is only left unused
         try:
-            # as it is, comments and line ends too; write_text ends lines as Windows does
-            with open(ini, encoding="utf-8", newline=None if os.name == "nt" else "") as fh:
+            with open(ini, encoding="utf-8", newline="") as fh:    # line ends as they are
                 before = fh.read()
             _config.write_values(ini, dict.fromkeys(named))
         except OSError as exc:
@@ -2515,7 +2514,7 @@ def start_over(folder: str, mods_too: bool = False,
                 if os.path.lexists(os.path.join(folder, value))}
         try:
             if back and len(back) == len(named):
-                write_text(ini, before)
+                write_text(ini, before, newline="")
             elif back:
                 _config.write_values(ini, back)
         except OSError as second:

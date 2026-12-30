@@ -329,3 +329,22 @@ def test_what_a_desktop_leaves_in_a_folder_is_not_something_else(project, tmp_pa
     moved_mods(project, outside)
     mods = api.start_over_look(str(project))["mods"]
     assert mods["problem"] is None and mods["others"] == []
+
+
+def test_the_ini_comes_back_with_the_line_ends_it_had(project, monkeypatch):
+    """On any system: Windows made LF into CRLF (CI of #189)."""
+    by_hand(project)
+    ini = project / "iemod-fetch.ini"
+    before = ini.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n", 1)      # both kinds
+    ini.write_bytes(before)
+    real = os.fdopen
+    monkeypatch.setattr(startover.atomic.os, "fdopen", lambda fd, mode, encoding, newline=None:
+                        real(fd, mode, encoding=encoding,
+                             newline="\r\n" if newline is None else newline))       # as Windows
+
+    def rename(source, _target):
+        raise PermissionError(13, "held", source)
+    monkeypatch.setattr(startover.atomic, "rename", rename)
+    with pytest.raises(ConfigError, match="nothing changed"):
+        api.start_over(str(project))
+    assert ini.read_bytes() == before
