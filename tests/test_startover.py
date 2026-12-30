@@ -268,3 +268,64 @@ def test_a_folder_that_cannot_be_made_is_said(project, monkeypatch):
     with pytest.raises(ConfigError, match="nothing changed.*read-only"):
         api.start_over(str(project))
     assert files(project) == before
+
+
+# ---------------------------------------------------- the second review of #189
+@pytest.mark.parametrize("key", ["sorting_order", "sorting-order", "decisions"])
+@pytest.mark.parametrize("how", ["name", "dot", "absolute"])
+def test_a_moved_file_is_known_however_the_ini_names_it(project, key, how):
+    name = "decisions.json" if key == "decisions" else "install-order.txt"
+    value = {"name": name, "dot": f"./{name}", "absolute": str(project / name)}[how]
+    ini = project / "iemod-fetch.ini"
+    ini.write_text(ini.read_text(encoding="utf-8").replace(
+        "[iemod-fetch]\n", f"[iemod-fetch]\n{key} = {value}\n", 1), encoding="utf-8")
+    api.start_over(str(project))
+    assert key not in ini_of(project)
+
+
+def test_a_moved_file_named_in_other_letters_is_known_where_case_is_one(project, monkeypatch):
+    monkeypatch.setattr(api.os.path, "normcase", str.lower)           # as on Windows
+    api._config.write_values(str(project / "iemod-fetch.ini"), {"sorting_order": "Install-Order.TXT"})
+    api.start_over(str(project))
+    assert "sorting_order" not in ini_of(project)
+
+
+def test_nothing_changed_is_true_of_the_inis_comments_too(project, monkeypatch):
+    by_hand(project)
+    ini = project / "iemod-fetch.ini"
+    ini.write_bytes(b"# mine\n" + ini.read_bytes())
+    before = ini.read_bytes()
+
+    def rename(source, _target):
+        raise PermissionError(13, "held", source)
+    monkeypatch.setattr(startover.atomic, "rename", rename)
+    with pytest.raises(ConfigError, match="nothing changed.*held"):
+        api.start_over(str(project))
+    assert ini.read_bytes() == before
+
+
+def test_an_ini_that_cannot_be_written_is_said_and_the_first_cause_kept(project, monkeypatch):
+    by_hand(project)
+    before = files(project)
+
+    def fails(path, *_a, **_k):
+        raise PermissionError(13, "read-only", path)
+    with monkeypatch.context() as patch:
+        patch.setattr(api._config, "write_values", fails)
+        with pytest.raises(ConfigError, match="nothing changed.*read-only"):
+            api.start_over(str(project))
+    assert files(project) == before
+    monkeypatch.setattr(startover.atomic, "rename", lambda *_a: fails("the first cause"))
+    monkeypatch.setattr(api, "write_text", fails)
+    with pytest.raises(ConfigError, match="the first cause.*sorting_order = install-order.txt"):
+        api.start_over(str(project))
+
+
+def test_what_a_desktop_leaves_in_a_folder_is_not_something_else(project, tmp_path):
+    outside = tmp_path / "drive" / "mods"
+    (outside / "ub").mkdir(parents=True)
+    for name in ("ub/ub.tp2", "Desktop.ini", "Thumbs.db"):
+        (outside / name).write_text("")
+    moved_mods(project, outside)
+    mods = api.start_over_look(str(project))["mods"]
+    assert mods["problem"] is None and mods["others"] == []

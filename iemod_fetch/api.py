@@ -2469,20 +2469,52 @@ def start_over(folder: str, mods_too: bool = False,
     it: the next run would look for it."""
     games, mods = _games_or_none(folder), project_settings(folder).target
     ini = os.path.join(folder, PROJECT_FILE)
-    named = {key: value for key, value in _config.read_section(ini, _config.SECTION).items()
-             if key in ("sorting_order", "decisions") and os.path.normpath(value) in _STARTED}
-    try:
+    named = _naming_moved(folder, ini)
+    before = ""
+    if named:
         # first: killed in between, a file no line names is only left unused
-        if named:
+        try:
+            # as it is, comments and line ends too; write_text ends lines as Windows does
+            with open(ini, encoding="utf-8", newline=None if os.name == "nt" else "") as fh:
+                before = fh.read()
             _config.write_values(ini, dict.fromkeys(named))
+        except OSError as exc:
+            raise ConfigError(f"nothing changed: {exc}") from exc
+    try:
         return startover.begin(folder, _STARTED, mods if mods_too else None, games,
                                _staying(games, programs), {"the downloaded mods": mods})
-    except BaseException:
+    except BaseException as exc:
+        # what could not be moved back is not named again: a run would fail on it
         back = {key: value for key, value in named.items()
                 if os.path.lexists(os.path.join(folder, value))}
-        if back:
-            _config.write_values(ini, back)
+        try:
+            if back and len(back) == len(named):
+                write_text(ini, before)
+            elif back:
+                _config.write_values(ini, back)
+        except OSError as second:
+            lines = ", ".join(f"{key} = {value}" for key, value in back.items())
+            raise ConfigError(f"{exc}. And {ini} could not be put back ({second}): write in it "
+                              f"again {lines}") from exc
         raise
+
+
+def _naming_moved(folder: str, ini: str) -> dict[str, str]:
+    """The lines of the project's ini that name a file starting over moves,
+    however they are written: `sorting-order`, a whole path, other letters
+    where the disk takes them for the same."""
+    def same(one: str, other: str) -> bool:
+        if os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other)):
+            return True
+        try:
+            return os.path.samefile(one, other)
+        except OSError:
+            return False
+    lines = {key.replace("-", "_"): value
+             for key, value in _config.read_section(ini, _config.SECTION).items()}
+    return {key: lines[key] for key in ("sorting_order", "decisions")
+            if lines.get(key) and any(same(os.path.join(folder, lines[key]),
+                                           os.path.join(folder, name)) for name in _STARTED)}
 
 
 def _staying(games: dict[str, str], programs: dict[str, str] | None) -> dict[str, str]:

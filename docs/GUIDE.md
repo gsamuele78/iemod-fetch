@@ -471,7 +471,8 @@ back (above). A new installation needs the game without mods.
 
 To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
 the project. If `install-order.txt` is among them, also put this line back under
-`[iemod-fetch]` in `iemod-fetch.ini`: `sorting_order = install-order.txt`. Mods moved
+`[iemod-fetch]` in `iemod-fetch.ini`: `sorting_order = install-order.txt`. The same with
+`decisions = decisions.json`, only if you had written that line yourself. Mods moved
 aside go back to where the window said they were. Delete that folder once you do not
 need it.
 

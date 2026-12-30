@@ -22,6 +22,7 @@ from . import atomic, gamelock, resume
 from .errors import ConfigError
 from .install import State
 
+DESKTOPS = ("desktop.ini", "thumbs.db")   # Windows leaves these in any folder
 ASIDE = "before-start-over-"
 WHEN = "<date>"                        # in what look() says, before there is one
 
@@ -76,6 +77,7 @@ def _others(mods_dir: str) -> list[str]:
     except OSError:
         return []
     return [name for name in names if not name.startswith(".") and name.lower() not in known
+            and name.lower() not in DESKTOPS
             and not _is_mod(os.path.join(mods_dir, name))]
 
 
