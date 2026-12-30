@@ -20,6 +20,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -73,6 +76,10 @@ Python API, which is internal.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
 - **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
   (ADR-0035, amendment). krion64 names a needed component by its position in a
   list that had grown. What krion64 says is now shown as "may need" and not

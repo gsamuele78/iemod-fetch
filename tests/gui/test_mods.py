@@ -15,7 +15,8 @@ from PySide6.QtCore import Qt  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
-from iemod_fetch_gui.pages.mods import ROLE, ModsPage  # noqa: E402
+from iemod_fetch_gui.pages.order import _same_component  # noqa: E402
+from iemod_fetch_gui.pages.mods import ROLE, ModsPage, _left_out  # noqa: E402
 from iemod_fetch_gui.window import MainWindow  # noqa: E402
 from test_project import bg2ee, bgee  # noqa: E402
 
@@ -1012,3 +1013,210 @@ def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
     text = " ".join(_krion_lines({"release": release, "copy_from": copy_from}))
     assert "v2.0" in text and "never offers" not in text and "by hand" not in text
     assert (said in text) if said else ("offered only" not in text)
+
+
+# ------------------------------------- EE Fixpack on both games (ADR-0091)
+FIXPACK = "eefixpack/setup-eefixpack.tp2"
+
+
+def both_mods():
+    mods = json.loads(json.dumps(MODS))
+    mods.append({"key": "eefixpack", "name": "EE Fixpack", "games": ["EET"], "categories": [],
+                 "status": [], "advisories": [], "bg2ee_too": True,
+                 "tp2s": [{"tp2": FIXPACK, "origin": "krion64",
+                           "components": [component(0, "Core"), component(2, "Text")]}]})
+    return mods
+
+
+def test_the_fixpack_goes_on_bg2ee_only_when_asked(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    assert widget.both.isVisibleTo(widget) and not widget.both.isChecked()
+    widget.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    assert widget.chosen() == [(FIXPACK, 0)]
+    widget.both.setChecked(True)
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
+    assert "in 1 mod(s)" in widget.status.text()
+
+
+def test_without_the_fixpack_there_is_no_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    assert not widget.both.isVisibleTo(widget)
+
+
+def two_installs(folder, bgee, eet):
+    def rows(numbers):
+        return [{"tp2": FIXPACK, "component": n} for n in numbers]
+
+    (folder / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "BGEE", "components": rows(bgee)},
+        {"game": "EET", "components": rows(eet)}]}))
+
+
+@pytest.mark.parametrize("bgee, eet", [([0], [0]), ([0], [2]), ([], [0])])
+def test_two_installs_saved_again_untouched_are_the_same(qtbot, tmp_path, bgee, eet):
+    two_installs(tmp_path, bgee, eet)
+    page(qtbot, tmp_path, both_mods()).save()
+    again = api.load_selection(str(tmp_path / api.SELECTION_FILE))
+    assert {i.game: [c.component for c in i.components] for i in again.installs} \
+        == {"BGEE": bgee, "EET": eet}
+
+
+def test_a_list_that_fails_to_load_keeps_no_copy(qtbot, tmp_path):
+    two_installs(tmp_path, [], [0])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget._failed("no network")
+    assert widget.chosen() == [] and not widget.is_complete()
+    assert not widget.both.isChecked() and not widget.both.isVisibleTo(widget)
+
+
+def test_a_different_copy_is_said_and_follows_the_next_tick(qtbot, tmp_path):
+    two_installs(tmp_path, [0], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    assert widget.both.text().endswith("(there: #2)")
+    check(widget, (FIXPACK, 2))
+    assert widget.chosen() == [(FIXPACK, 0), (FIXPACK, 2),
+                               ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+    assert "there" not in widget.both.text()
+
+
+def test_a_copy_of_its_own_is_dropped_by_the_box_and_shown_by_chosen_only(qtbot, tmp_path):
+    two_installs(tmp_path, [], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.filter.setCurrentText("Chosen only")
+    widget.apply_filter()
+    row = next(widget.tree.topLevelItem(n) for n in range(widget.tree.topLevelItemCount())
+               if widget.tree.topLevelItem(n).text(0).startswith("EE Fixpack"))
+    assert not row.isHidden()
+    widget.both.setChecked(False)
+    widget.both.setChecked(True)
+    assert widget.chosen() == []                 # nothing ticked: nothing copied
+
+
+def test_deselect_takes_exactly_the_game_asked_for(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    widget.both.setChecked(True)
+    widget.deselect([("bg2ee:" + FIXPACK, 0)])
+    assert widget.chosen() == [(FIXPACK, 0)] and not widget.both.isChecked()
+    widget.both.setChecked(True)
+    widget.deselect([(FIXPACK, 0)])
+    assert widget.chosen() == [("bg2ee:" + FIXPACK, 0)]
+    assert widget._name(("bg2ee:" + FIXPACK, 0)).endswith(" on BG2:EE")
+
+
+def test_install_of_the_fixpack_already_ticked_asks_for_the_other_game(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    widget._choose_in("eefixpack", [0])
+    assert widget.both.isChecked()
+
+
+def test_a_copy_component_the_list_lacks_is_said(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    lacking = ("bg2ee:" + FIXPACK.upper(), 9)
+    assert widget.apply_preset([("bg2ee:" + FIXPACK, 0), lacking]) == [lacking]
+
+
+def test_a_preset_asking_for_both_ticks_the_box_and_keeps_its_own_components(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    wanted = [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+    assert widget.apply_preset([(FIXPACK, 0), (FIXPACK, 2), *wanted[1:]]) == []
+    assert widget.both.isChecked() and len(widget.chosen()) == 4
+    assert widget.apply_preset(wanted) == []
+    assert widget.both.isChecked()
+    assert widget.chosen() == wanted             # BG:EE is given nothing it did not ask
+
+
+def test_a_saved_choice_of_both_shown_and_saved_again_keeps_both(qtbot, tmp_path):
+    first = page(qtbot, tmp_path, both_mods())
+    first.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    first.both.setChecked(True)
+    path = tmp_path / api.SELECTION_FILE
+    path.write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "BGEE", "components": [{"tp2": FIXPACK, "component": 0}]},
+        {"game": "EET", "components": [{"tp2": FIXPACK, "component": 0}]}]}))
+    again = page(qtbot, tmp_path, both_mods())
+    assert again.both.isChecked()
+    assert again.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
+
+
+def test_a_conflict_on_the_copy_alone_still_shows_the_mod(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.conflicts = {"rules_checked": 1, "findings": [{
+        "id": "x", "kind": "incompatible", "severity": "error", "options": [],
+        "left": {"chosen": [["bg2ee:" + FIXPACK, 0]]}, "right": None}]}
+    assert widget._in_conflict() == {"eefixpack"}
+
+
+def test_the_order_pages_turn_off_takes_one_games_copy():
+    unit = {"components": [[FIXPACK, 0, "Core"]]}
+    keys = [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
+    for copy, expected in ((True, keys[1:]), (False, keys[:1]), (None, keys)):
+        assert [k for k in keys if _same_component(unit, copy)(k)] == expected
+
+
+def test_one_install_ticks_no_box_and_a_path_of_another_case_is_found(qtbot, tmp_path):
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [{"tp2": FIXPACK, "component": 0}]}]}))
+    widget = page(qtbot, tmp_path, both_mods())
+    assert widget.chosen() == [(FIXPACK, 0)] and not widget.both.isChecked()
+    assert widget.apply_preset([("bg2ee:" + FIXPACK.upper(), 2)]) == []
+    assert widget.chosen() == [("bg2ee:" + FIXPACK, 2)]
+
+
+def test_chosen_only_asks_for_the_copy_once_whatever_the_list(qtbot, tmp_path, monkeypatch):
+    two_installs(tmp_path, [], [0])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.filter.setCurrentText("Chosen only")
+    calls = []
+    real = widget._copied
+    monkeypatch.setattr(widget, "_copied", lambda: calls.append(1) or real())
+    widget.apply_filter()
+    assert len(calls) == 1 and widget.tree.topLevelItemCount() > 1
+
+
+def test_a_copy_written_in_capitals_is_found(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    path = "eefixpack/SETUP-EEFIXPACK.TP2"
+    assert widget.apply_preset([("bg2ee:" + path, 2)]) == []
+    assert widget.chosen() == [("bg2ee:" + FIXPACK, 2)]
+
+
+def test_install_keeps_a_copy_of_its_own_and_adds_to_it(qtbot, tmp_path):
+    two_installs(tmp_path, [0], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget._choose_in("eefixpack", [0])
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+
+
+def test_install_with_nothing_ticked_ticks_bgee_and_leaves_the_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    widget._choose_in("eefixpack", [0])
+    assert widget.chosen() == [(FIXPACK, 0)] and not widget.both.isChecked()
+
+
+def test_keep_it_keeps_the_copy_of_its_own(qtbot, tmp_path, monkeypatch):
+    two_installs(tmp_path, [0], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    monkeypatch.setattr(widget, "dependents", lambda removed: {(FIXPACK, 2)})
+    monkeypatch.setattr(widget, "ask_dependents", lambda removed, needing: "keep")
+    check(widget, (FIXPACK, 0), False)
+    qtbot.waitUntil(lambda: widget.items[(FIXPACK, 0)].checkState(0)
+                    == Qt.CheckState.Checked, timeout=2000)
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+
+
+def test_a_box_ticked_first_stays_through_a_deselect_and_a_reload(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.both.setChecked(True)
+    other = next(key for key in widget.items if key[0] != FIXPACK)
+    widget.deselect([other])
+    assert widget.both.isChecked()
+    widget._carry = set()
+    widget._fill(both_mods())
+    assert widget.both.isChecked()
+
+
+def test_what_a_preset_lacks_names_the_game():
+    assert _left_out("bg2ee:" + FIXPACK, 9) == f"{FIXPACK} #9 on BG2:EE"
+    assert _left_out(FIXPACK, 9) == f"{FIXPACK} #9"

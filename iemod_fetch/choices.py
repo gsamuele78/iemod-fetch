@@ -60,6 +60,24 @@ class ModTp2:
                 "components": [c.as_dict() for c in self.components]}
 
 
+# ADR-0091: EET's readme allows the EE Fixpack on both games before the merge,
+# BG2:EE before EET's core and BG:EE + SoD. A choice is (tp2, number); the copy
+# for BG2:EE is the same pair with its tp2 marked, and only the two installs of
+# selection.json hold it unmarked.
+FIXPACK = "eefixpack"
+_ON_BG2EE = "bg2ee:"
+
+
+def on_bg2ee(tp2: str) -> str:
+    """The tp2 of a choice's copy on BG2:EE."""
+    return _ON_BG2EE + tp2
+
+
+def split_bg2ee(tp2: str) -> tuple[str, bool]:
+    """(the tp2, whether the choice is the BG2:EE copy)."""
+    return (tp2[len(_ON_BG2EE):], True) if tp2.startswith(_ON_BG2EE) else (tp2, False)
+
+
 # What EET_end.tp2 has (v13.0 to v15.0): one way to finish, or the same with the
 # saves updated.
 EET_END_COMPONENTS = frozenset({0, 1})
