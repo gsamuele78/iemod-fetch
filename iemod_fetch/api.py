@@ -77,6 +77,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
 from .results import UNPLANNED, known_cause, shown_errors
 from .runner import Options, Runner, changed_components_of
+from .tagscan import TagScan
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
@@ -518,9 +519,12 @@ def _releases_said(settings, stats: dict) -> dict:
         out["date"] = _source_day(data_dir, "krion64")
     scan = (f"krion64's scan of {out['date']}" if out["date"]
             else f"the scan in {settings.releases}")
+    by_tags = stats.get("by_tags", 0)
     out["line"] = (f"{scan}: {stats['compared']} compared, {stats['offered']} offered, "
                    f"{stats['not_compared']} not compared (no release of theirs in the "
-                   "scan, or versions that cannot be ranked)")
+                   "scan, or versions that cannot be ranked)"
+                   + (f"; {by_tags} by its repository's tags, the scan having none of it"
+                      if by_tags else ""))
     return out
 
 
@@ -2423,7 +2427,9 @@ def download_selection(folder: str, on_event=None, cancel=None,
                 "url": r.url, "version": r.version, "bytes": r.bytes,
                 "error_code": r.error_code, "newer": r.newer,
                 # what a take changed of the components (review of #192)
-                "components_changed": changed_components_of(r.detail) or None}
+                "components_changed": changed_components_of(r.detail) or None,
+                # what the site says of the copy's file, if not "the same" (ADR-0083)
+                "update_note": r.update_note}
                for r in report.records]
     # with no catalogue to fall back on, a mod the manifest lacks is not tried
     records += [{"folder": u["folder"], "status": "manual", "detail": u["detail"],
@@ -3714,7 +3720,9 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
                         on_event=sink, cancel=cancel,
                         releases=_github_releases(settings),
                         release_cache=_release_cache(settings),
-                        components_of=lambda folder, tp2: _components_of(target, folder, tp2))
+                        components_of=lambda folder, tp2: _components_of(target, folder, tp2),
+                        # the tags of a repository the scan lacks (ADR-0083)
+                        tagscan=TagScan(client, target, cancel=cancel))
         report = runner.run(plan)
     report.releases = _releases_said(settings, runner.release_stats)
     # Checked and planned AFTER the fetch, so the mods' own tp2s are read from
