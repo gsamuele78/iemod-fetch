@@ -222,7 +222,9 @@ def file_verdict(kept: dict, seen: dict | None) -> tuple[str, str]:
     download recorded (`kept`: "url", "etag", "last_modified",
     "content_length") and what the site answers now (`seen`: "status" and the
     same headers, or None for no answer). One of "unchanged", "changed",
-    "might have changed", "no longer answers", "not compared". Never "a new
+    "might have changed", "no longer answers", "no answer" (busy, refusing,
+    silent: said, as nothing is known), "not compared" (nothing to compare
+    by: said nowhere). Never "a new
     version": that is not known, only that the file is not the same.
     """
     url = str(kept.get("url") or "")
@@ -234,13 +236,13 @@ def file_verdict(kept: dict, seen: dict | None) -> tuple[str, str]:
     if not (etag or length or modified):
         return "not compared", "downloaded before this was recorded: not compared"
     if seen is None:
-        return "not compared", "the site did not answer: not compared"
+        return "no answer", "the site did not answer: not compared"
     status = seen.get("status")
     if status in (404, 410):
         return "no longer answers", ("the link no longer answers with the file (gone from "
                                      "the site): not compared")
     if status not in (200, 206):           # busy, refusing, failing: nothing of the file
-        return "not compared", f"the site did not answer (HTTP {status}): not compared"
+        return "no answer", f"the site did not answer (HTTP {status}): not compared"
     changed = "the file on the site has changed since your download"
     strong = (etag and seen.get("etag") and not str(etag).startswith("W/")
               and not str(seen["etag"]).startswith("W/"))

@@ -1063,3 +1063,48 @@ def test_a_release_github_calls_a_prerelease_is_not_offered(tmp_path):
             "origin": "tag-snapshot", "version": "v1.0"}
     newer, note = runner._compared("questpack", kept, None)
     assert newer is None and "prerelease" in note
+
+
+# ------------------------------------------- the third review of #198 (B, C)
+class ScannedV3:
+    archived, tag, date, url = False, "v3.0", None, None
+
+
+@pytest.mark.parametrize("origin", ["direct", "supplied"])
+def test_a_plain_gitlab_copy_keeps_its_github_release_offer(tmp_path, origin):
+    """B, a regression from main: any gitlab.com copy came "elsewhere" - a
+    direct or supplied one lost the GitHub release by its tp2's VERSION."""
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=FakeTags(["v1.0"]),
+                    releases={"questpack": ("someone/questpack", ScannedV3())})
+    kept = {"url": "https://gitlab.com/someone/questpack/-/raw/main/questpack.zip",
+            "origin": origin, "version": None, "mod_version": "v2.0"}
+    newer, _ = runner._compared("questpack", kept, None)
+    assert newer and newer["version"] == "v3.0"
+
+
+def test_a_copy_tag_missing_from_cached_tags_is_said_not_among_them(tmp_path):
+    """C: tags kept since this morning lack the tag a newer copy came as - on
+    GitHub that is no branch: said "not among its tags", nothing offered."""
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=FakeTags(["v1.0", "v2.0"]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v3.0.zip",
+            "origin": "tag-snapshot", "version": "v3.0"}
+    newer, note = runner._compared("questpack", kept, None)
+    assert newer is None and "not among its tags" in note and "branch" not in note
+
+
+def test_a_site_that_did_not_answer_is_said(tmp_path, monkeypatch):
+    """D: README and CHANGELOG promise "the site did not answer"; the run
+    dropped every "not compared"."""
+    stub = forum_copy(tmp_path, monkeypatch, {"ETag": '"abc"'})
+
+    def busy(url, method="GET", extra_headers=None, **kw):
+        raise urllib.error.HTTPError(url, 503, "busy", {}, io.BytesIO(b""))
+    stub.open = busy
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert "the site did not answer" in out
+    assert "did not answer" in record(tmp_path)["update_note"]

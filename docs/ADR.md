@@ -6879,8 +6879,8 @@ never for the whole catalogue:
   unless size and date both say the same, then only "might have changed" (a
   server's nodes each give their own); Last-Modified alone only "might have
   changed" (mirrors change it). A page or a 404/410 is "the link no longer
-  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403) "did not
-  answer" - neither is "changed". A copy recorded before, or a
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403), or none,
+  "did not answer", said in the run and the wizard - neither is "changed". A copy recorded before, or a
   link made anew for each download (Mediafire's download hosts, a signed URL),
   is "not compared". Never "a new version": that is not known. Nothing is
   replaced.
@@ -6899,9 +6899,11 @@ repositories: several mods share one); answers of 569 bytes at the median,
 repositories with tags, the first `highest()` gave 336 a highest tag and 17
 none, but depended on the order of the tags. The one of the reviews of #198
 (the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
-typo such as Interplan's v81 beside v8.1 set aside; beta-/rc- before the number
-a prerelease) gives 325 a highest tag and 28 none, the same answer over 30
-orders of each set. 302 of the 543 rows hold a single tag.
+typo such as Interplan's v81 beside v8.1 set aside, but only far from the
+series - v10 after v9 is a version, whatever v1.0 spells; tags compared as
+written, `compare`, not as a tp2's VERSION against a tag; beta-/rc- before the
+number a prerelease) gives 325 a highest tag and 28 none, the same answer over
+30 orders of each set. 302 of the 543 rows hold a single tag.
 
 Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
 twice, 2 s apart: 133 could not be read here at all - this session's network
@@ -6929,7 +6931,11 @@ reaches them (a read-only CI job, the player's machine) is to come.
   is "not compared"; the GitLab paths are reached by a manifest that pins a
   GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
   copy from GitLab of a mod the scan knows on GitHub - read by its own
-  repository's tags, as a fork's copy is (second review of #198).
+  repository's tags, as a fork's copy is (second review of #198). A direct
+  or supplied GitLab copy keeps the GitHub release by its tp2's VERSION, as
+  before. A copy's tag missing from tags kept since earlier is "not among its
+  tags": not compared - on GitLab, whose archive address is a branch's too, a
+  branch's snapshot.
 - A tag's archive is GitHub's zip of the tree, made on request: its bytes,
   and so its sha256, are not guaranteed the same over time (GitHub has
   changed its archiving before). An offered tag's archive carries no sha256 to

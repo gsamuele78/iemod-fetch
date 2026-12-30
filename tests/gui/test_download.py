@@ -633,3 +633,18 @@ def test_a_newer_tag_with_a_release_is_not_said_without_one(qtbot, tmp_path):
     run(qtbot, widget)
     said = widget.summary.text()
     assert "without a release" not in said and "newer release of 1 mod" in said
+
+
+def test_the_confirmation_says_source_archive_only_for_a_tag_without_a_release(qtbot, tmp_path):
+    """N11 for the confirmation: a tag with a release is taken as a release."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append(text)
+        return False
+    for fake, archive in ((TagWithRelease(), False), (Beyond(), True)):
+        widget = page(qtbot, tmp_path / str(archive), fake, confirm=confirm)
+        run(qtbot, widget)
+        widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+        widget.newer_button.click()
+        assert ("its source archive" in asked[-1]) is archive

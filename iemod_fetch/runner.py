@@ -99,7 +99,9 @@ def _came_elsewhere(kept: dict, repo: str) -> bool:
     scan compares the mod with: GitLab's, or another GitHub one."""
     url, origin = kept.get("url") or "", kept.get("origin")
     if host_of(url) == "gitlab.com":
-        return True
+        # only a copy its tags can rank: a direct or supplied one keeps the
+        # GitHub release by its tp2's VERSION (third review of #198)
+        return rankable(origin, kept.get("version"))
     came = repo_of(url) if from_github(url, origin) else None
     return bool(came) and came != repo.lower()
 
@@ -672,8 +674,8 @@ class Runner:
             _LOG.exception("the site check of %s failed", url)
             return None
         verdict, text = file_verdict(kept, seen)
-        return text if verdict in ("changed", "might have changed", "no longer answers") \
-            else None
+        return text if verdict in ("changed", "might have changed", "no longer answers",
+                                   "no answer") else None
 
     def _by_tags(self, kept):
         """
@@ -702,6 +704,11 @@ class Runner:
             return None, f"{repo}: {note}" if note else None, bool(tags)
         if origin in ("tag-snapshot", "source-snapshot") and kept.get("version") \
                 and kept["version"] not in tags:
+            if host != "gitlab.com":
+                # tags kept since before this copy's tag was made: on GitHub
+                # an archive by tag is a tag - not ranked, nothing offered
+                return None, (f"{repo}: this copy's tag {kept['version']} is not among its "
+                              "tags as last read: not compared"), False
             # GitLab's archive address is the same for a branch: not a tag of
             # the repository, it is a branch's snapshot (review of #198)
             origin = "branch-snapshot"

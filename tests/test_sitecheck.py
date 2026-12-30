@@ -48,8 +48,10 @@ def test_a_link_whose_address_changes_each_time_is_not_compared():
     assert file_verdict(signed, now())[0] == "not compared"
 
 
-def test_no_answer_is_not_compared_and_never_changed():
-    assert file_verdict(KEPT, None)[0] == "not compared"
+def test_no_answer_is_said_and_never_changed():
+    """D: the docs promise "the site did not answer" - a verdict of its own,
+    said in the run and the wizard, never "changed"."""
+    assert file_verdict(KEPT, None) == ("no answer", "the site did not answer: not compared")
 
 
 def test_the_words_never_say_a_new_version():
@@ -66,7 +68,7 @@ def test_a_site_busy_or_refusing_did_not_answer(status):
     """N7: a 429 or a 503 was said "the link no longer answers with the
     file" - it said nothing of the file."""
     verdict, text = file_verdict(KEPT, now(status=status))
-    assert verdict == "not compared" and "did not answer" in text
+    assert verdict == "no answer" and "did not answer" in text
 
 
 @pytest.mark.parametrize("status", [404, 410])

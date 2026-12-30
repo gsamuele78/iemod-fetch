@@ -19,7 +19,7 @@ Pure: the network is the caller's.
 import re
 import unicodedata
 
-from .versions import _is_prerelease, compare_published, newer_release
+from .versions import _is_prerelease, compare, compare_published, newer_release
 
 # Words a tag can be that are no version at all.
 _WORDS = re.compile(r"^(?:nightly|latest|current|stable|snapshot|dev(?:el)?|master|main|"
@@ -85,7 +85,13 @@ _DATE = re.compile(r"^(?:19|20)\d\d[-._]?(?:0[1-9]|1[0-2])[-._]?(?:0[1-9]|[12]\d
 
 # a word before the number that says a prerelease, not another mod (review of #198)
 _PRE_WORDS = frozenset({"alpha", "alfa", "beta", "rc", "pre", "dev"})
+_NEAR = 3                                # a major this close below: in the series
 _MAX_TAGS = 3000                         # more is no mod's history: said, not ranked
+
+
+def _major(version: str) -> int:
+    digits = re.match(r"\d+", version.lstrip("vV.").split(".")[0])
+    return int(digits.group()) if digits else -1
 
 
 def _split(tag: str) -> tuple[str, str, str, bool] | None:
@@ -130,21 +136,28 @@ def highest(tags: list[str]) -> tuple[str | None, str | None]:
         parts = {t: p for t, p in parts.items() if t not in dated}
     if len({p[0] for p in parts.values()}) > 1:
         return None, note                    # two prefixes: two mods, or not versions
-    # a number without the dots of a tag beside it is a typo of it: v81 by v8.1
-    # (Deratiseur/Interplan), never a version above v10.2
+    # a number without the dots of a tag beside it is a typo of it - v81 by
+    # v8.1 (Deratiseur/Interplan), never a version above v10.2 - but only far
+    # from the series: v10 after v9 is a version, whatever v1.0 spells
     dotted = {p[1].lstrip("vV").replace(".", "") for p in parts.values() if "." in p[1]}
-    parts = {t: p for t, p in parts.items() if "." in p[1] or p[1].lstrip("vV") not in dotted}
+    majors = {_major(p[1]) for p in parts.values()}
+    parts = {t: p for t, p in parts.items()
+             if "." in p[1] or p[1].lstrip("vV") not in dotted
+             or any(_major(p[1]) - near in majors for near in range(1, _NEAR + 1))}
     plain = [t for t, p in parts.items() if not p[2]]
     pool = plain or list(parts)
     stable = sorted(t for t in pool if not (parts[t][3] or _is_prerelease(t))) or sorted(pool)
     # two passes, not every pair (2000 tags took 22 s): the highest by one
     # pass over the tags in their sorted order, then it must rank at or above
     # every other - a tie (v1.4.3, 1.4.3) is one version
+    # tags of one repository, spelled by one hand: compared as written, not
+    # as a tp2's VERSION against a tag (compare_published reads V19 as 1.9 -
+    # and v10 beside v1.0 as the same; third review of #198)
     best = stable[0]
     for t in stable[1:]:
-        if compare_published(t, best) == 1:
+        if compare(t, best) == 1:
             best = t
-    ranks = [compare_published(best, o) for o in stable]
+    ranks = [compare(best, o) for o in stable]
     if any(rank not in (0, 1) for rank in ranks):
         return None, note
     return min(t for t, rank in zip(stable, ranks, strict=True) if rank == 0), None

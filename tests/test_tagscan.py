@@ -375,3 +375,36 @@ def test_a_head_404_is_asked_again_by_get(tmp_path):
             return super().open(url, method, *args, **kwargs)
     seen = TagScan(HeadMissing({FILE: whole}), str(tmp_path)).file(FILE)
     assert seen["status"] == 200 and seen["etag"] == '"abc"'
+
+
+# ------------------------------------------- the third review of #198 (F, tests)
+def test_cancel_between_head_and_get_asks_no_get(tmp_path):
+    """F: HEAD refused, Cancel pressed meanwhile - the GET was asked anyway."""
+    cancel = threading.Event()
+
+    class HeadRefused(Client):
+        def open(self, url, method="GET", *args, **kwargs):
+            self.asked.append(method)
+            if method == "HEAD":
+                cancel.set()
+                raise urllib.error.HTTPError(url, 405, "no", {}, io.BytesIO(b""))
+            return super().open(url, method, *args, **kwargs)
+    client = HeadRefused({FILE: Resp(b"x", 206, {"Content-Range": "bytes 0-0/1"})})
+    assert TagScan(client, str(tmp_path), cancel=cancel).file(FILE) is None
+    assert "GET" not in client.asked
+
+
+def test_the_body_is_read_by_read1_what_has_arrived(tmp_path):
+    """A test that stayed green with read1 replaced by read: here read()
+    would wait for a whole piece that never comes."""
+    class OnlyRead1(Resp):
+        def __init__(self):
+            super().__init__(ANSWER)
+
+        def read(self, n=-1):
+            raise AssertionError("read() waits for the whole piece")
+
+        def read1(self, n=-1):
+            return super().read(min(n, 64))
+    assert TagScan(Client({REFS: OnlyRead1()}), str(tmp_path)).tags(
+        "github.com", "someone/questpack")[1] == "ok"

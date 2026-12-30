@@ -191,15 +191,17 @@ class TagScan:
             return kept.get("seen")
         if self._stopped():
             return None
-        seen = self._timed(lambda: self._bounded(lambda _until: self._seen(url), None))
+        seen = self._timed(lambda: self._bounded(lambda until: self._seen(url, until), None))
         if seen is None:
             return None
         if not (seen["status"] in _PASSING or seen["status"] >= 500):
             self._keep(key, {"seen": seen})
         return seen
 
-    def _seen(self, url: str) -> dict | None:
+    def _seen(self, url: str, until: float) -> dict | None:
         for method, extra in (("HEAD", None), ("GET", {"Range": "bytes=0-0"})):
+            if self._given_up(until):      # Cancel, or the time, between the two
+                return None
             try:
                 with self.client.open(url, method=method, extra_headers=extra,
                                       timeout=_TIMEOUT) as resp:

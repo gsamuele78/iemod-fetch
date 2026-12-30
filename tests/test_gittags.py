@@ -248,3 +248,21 @@ def test_a_tag_whose_release_is_a_prerelease_is_told_never_offered():
     for origin in ("source-snapshot", "tag-snapshot", "release-asset"):
         got = verdict(origin, "prerelease")
         assert got["offer"] is None and "prerelease" in got["note"]
+
+
+# ------------------------------------------- the third review of #198 (A, E)
+@pytest.mark.parametrize("tags, best", [
+    (["v1.0", "v9", "v10"], "v10"),                 # v10 follows v9: no typo of v1.0
+    (["v1.1", "v2", "v10", "v11"], "v11"),
+    (["v2.0", "v19", "v20"], "v20"),
+])
+def test_a_number_in_its_series_is_no_typo(tags, best):
+    """A: the typo rule set aside v10 for v1.0's digits - and the copy at v9
+    was said up to date. A dotless tag is a typo only far from the series:
+    no tag with a major just below it (Interplan's v81 has none; v10 has v9)."""
+    assert highest(tags)[0] == best
+
+
+def test_alfa_is_a_prerelease_word():
+    from iemod_fetch.versions import _is_prerelease
+    assert _is_prerelease("v2.0-alfa1") and _is_prerelease("v2.0-alfa")
