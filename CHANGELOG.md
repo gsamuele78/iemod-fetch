@@ -15,6 +15,9 @@ Python API, which is internal.
   the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
   Over gitlab.com's request limit a mod is left to be tried again, with the time,
   and the others go on.
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
 
 ## [4.4.0] - 2026-12-30
 
