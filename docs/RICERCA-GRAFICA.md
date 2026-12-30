@@ -104,13 +104,17 @@ l'ordine: 0 componenti rifiutati, ma quasi tutti "unchecked" perché manca il tp
 - BGGO viene spostato correttamente dopo EET e prima di EET_end.
 - Il conflitto BGGO / BG2EE Denoised viene segnalato con le regole di krion64.
 
-**Due lacune del programma:**
+**Due lacune del programma**, confermate dal coordinatore e assegnate a un lavoro
+a parte; qui il codice non cambia:
 
 1. **HPS non viene messo dopo EET_end.** Se è scritto prima, resta prima e il
    piano dice comunque "VERIFIED". Il programma non sa dove collocarlo e lo
-   dichiara, ma la regola dell'autore non è nei dati. Va spostato a mano.
+   dichiara, ma la regola dell'autore non è nei dati. Fino alla correzione
+   (prevista nell'ADR-0085) va spostato a mano.
 2. **Dalla riga di comando, il conflitto BGGO / EET_BGEE Denoised non viene segnalato.** lcc-docs lo
    conosce (mod 2153 e 146), krion64 non ha quel mod, e il rapporto non lo mostra.
+   Il programma legge i conflitti di lcc-docs ma non li usa: 98 coppie, di cui
+   63 per EET (conteggio del coordinatore).
 
 ## Decisione proposta
 
@@ -182,8 +186,9 @@ circa 2,2 GB. Sul disco, circa tre volte tanto (stessa stima di prima).
 solo nel ramo `master` (luglio 2026), non nella Beta_2 del 03/05/2026. Quindi:
 
 - LeUI: Hidden Gameplay Options 5.1 o successivo, già nel piano dell'utente,
-  aggiunge l'alias `t = getUiString` e le etichette funzionano (riferito dal
-  coordinatore, non riletto qui). Va installato dopo LeUI (catalogo).
+  aggiunge l'alias `t = getUiString` (fonte: il suo tp2, blocco `ALWAYS`, versioni
+  5.1 e 5.3, letto dal coordinatore). Le etichette dovrebbero quindi funzionare:
+  non è stato provato in gioco. Va installato dopo LeUI (catalogo).
 - In alternativa, LeUI ed EEUITweaks con EE Fixpack `master` prima di loro, da provare.
 - EEUITweaks ha una segnalazione di schermate rotte sulla 2.7 (G3 30832, p. 9,
   riferita dal coordinatore).

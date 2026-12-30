@@ -8,6 +8,11 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says
