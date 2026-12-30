@@ -5,7 +5,7 @@ before it is complete; leaving it saves what it decided.
 """
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -17,8 +17,9 @@ from iemod_fetch_gui import text as qtext
 from .pages.download import DownloadPage, Downloader, download_project
 from .pages.game import GamePage
 from .pages.mods import Checker, Loader, ModsPage, find_conflicts, load_choices
-from .pages.install import InstallPage, Services
+from .pages.install import RESTORE, InstallPage, Services
 from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_selection
+from .restore import RestoreDialog, RestoreServices
 
 # BWS-NG's order (ADR-0031). Its download and extraction are one step per mod
 # in the engine, so one page here (ADR-0039); installing is M4's (ADR-0045).
@@ -30,7 +31,7 @@ CLOSE_TITLE = "Close during the installation?"
 CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer and WeiDU "
               "now (a few seconds to end, then they are killed): the component being "
               "installed may be left half done in the game folder. To get the game back "
-              "as it was, restore the backup made before installing.\n\nThe window "
+              f"as it was, use \"{RESTORE}\" on this page.\n\nThe window "
               "closes once they have stopped.")
 
 
@@ -39,7 +40,8 @@ class MainWindow(QMainWindow):
                  check: Checker = find_conflicts, plan: Planner = plan_selection,
                  download: Downloader = download_project,
                  preview: Previewer = preview_selection,
-                 install: Services | None = None) -> None:
+                 install: Services | None = None,
+                 restore: RestoreServices | None = None) -> None:
         super().__init__()
         # Before anything is drawn: the TLS context every download shares
         # reads Windows' certificate store holding the GIL (ADR-0048). Built
@@ -50,6 +52,8 @@ class MainWindow(QMainWindow):
         self.resize(960, 640)
         self.quitting = False       # the system ends the program: nothing is asked
         self._closing = False       # the player said yes: waiting for the install
+        self.restore_services = restore
+        self.restoring: RestoreDialog | None = None      # its window, while it is open
 
         self.phases = QListWidget()
         self.phases.setFixedWidth(200)
@@ -79,6 +83,10 @@ class MainWindow(QMainWindow):
         self.order.turn_off.connect(self._turn_off)
         self.download.completeChanged.connect(lambda _complete: self._refresh())
         self.install.completeChanged.connect(lambda _complete: self._refresh())
+        self.install.restoreWanted.connect(self.open_restore)
+        self.restore_action = QAction(RESTORE, self)
+        self.restore_action.triggered.connect(self.open_restore)
+        self.menuBar().addMenu("&Game").addAction(self.restore_action)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -146,6 +154,27 @@ class MainWindow(QMainWindow):
         """A download, backup or install is running: the selection must not change."""
         return self.download.running() or self.install.running()
 
+    def open_restore(self) -> None:
+        """The games brought back to a backup (ADR-0078), from any page."""
+        if self.busy() or self.restoring is not None:
+            return
+        dialog = RestoreDialog(self, self.project_dir, self.restore_services)
+        self.restoring = dialog
+        dialog.restored.connect(self.install.after_restore)
+        dialog.finished.connect(self._restore_closed)
+        dialog.open()
+
+    def _restore_closed(self, _result: int) -> None:
+        if self.restoring is not None:
+            self.restoring.deleteLater()
+            self.restoring = None
+        self._refresh()
+
+    def writing(self) -> bool:
+        """The game folders are being changed: by an install or by a restore."""
+        return self.install.installing() or (self.restoring is not None
+                                             and self.restoring.writing())
+
     def go_back(self) -> None:
         if self.current > 0 and not self.busy():
             self.stack.setCurrentIndex(self.current - 1)
@@ -154,6 +183,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         """Closing during an install is asked first; the window goes only once
         mod_installer and WeiDU have ended (ADR-0074)."""
+        if self.restoring is not None and self.restoring.working() and not self.quitting:
+            event.ignore()               # its own window asks, stops and waits
+            self.restoring.close()
+            return
         if self.quitting or not self.install.installing():
             event.accept()
             return
@@ -194,6 +227,7 @@ class MainWindow(QMainWindow):
         complete = getattr(page, "is_complete", lambda: True)()
         # the selection must not change under a running download
         self.back.setEnabled(self.current > 0 and not self.busy())
+        self.restore_action.setEnabled(not self.busy())
         self.next.setEnabled(complete and self.current + 1 < len(self.pages))
         for row in range(self.phases.count()):
             item = self.phases.item(row)

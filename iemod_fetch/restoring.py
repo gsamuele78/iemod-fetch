@@ -1,0 +1,191 @@
+"""
+Games brought back to their backups on the player's word (ADR-0078): what
+there is to choose from, what a restore would do and whether it can, and the
+restore - of both of an EET install's games in one go. backup.py does each
+game; here are the questions around it.
+
+    offered = choices(games, backups_dir)          # each game's own backups
+    plan = plan_games(games, picks)                 # nothing is changed
+    restore_games(games, picks)                     # one game after the other
+
+`games` is {name: folder}; `picks` {name: backup's path}, a game left out is
+left as it is. A restore cut short is finished by running it again
+(ADR-0042): `interrupted` marks the backup it was of.
+"""
+import os
+import shutil
+import threading
+from collections.abc import Callable
+
+from . import backup, gamelock, resume
+from .errors import ConfigError, ModFetchError
+
+LOG = "weidu.log"
+
+Progress = Callable[[dict], None] | None
+
+
+def _components(path: str) -> int:
+    """How many components the game had when it was backed up; 0 without a log."""
+    root = os.path.join(path, backup.FILES)
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        if name.lower() == LOG:
+            with open(os.path.join(root, name), encoding="utf-8", errors="replace") as fh:
+                return len(resume.components(fh.read()))
+    return 0
+
+
+def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[str, dict]:
+    """{name: {"folder", "backups", "best"}}: the backups of that very folder,
+    newest first, each with `components` (0: the game had no mods) and
+    `interrupted`. `best` is the index offered first: the one a restore was
+    cut short from, else the newest of a game with no mods, else the newest;
+    None when there is none."""
+    found = {}
+    for name, folder in games.items():
+        listed = []
+        for entry in backup.list_backups(backups_dir(folder)) if folder else []:
+            if _same(entry["game_dir"], folder):
+                listed.append({**entry, "components": _components(entry["path"])})
+        best = next((i for i, b in enumerate(listed) if b["interrupted"]), None)
+        if best is None:
+            best = next((i for i, b in enumerate(listed) if not b["components"]),
+                        0 if listed else None)
+        found[name] = {"folder": folder, "backups": listed, "best": best}
+    return found
+
+
+def _same(one: str, other: str) -> bool:
+    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
+
+
+def in_use(folders: dict[str, str], confirmed_closed: bool) -> list[str]:
+    """Why the games cannot be written into now, in words; [] when nothing."""
+    seen = gamelock.running_executables()
+    found = gamelock.problems(folders, lambda: seen, confirmed_closed=confirmed_closed)
+    return found + [f"an installation is at work: {line} - let it end, or stop it, and try again"
+                    for line in gamelock.installers(seen)]
+
+
+def plan_games(games: dict[str, str], picks: dict[str, str], on_event: Progress = None,
+               cancel: threading.Event | None = None) -> dict:
+    """What restoring `picks` would do, each backup checked against its
+    sha256s first: {"games": {name: plan_restore's}, "problems": what stops
+    it, in words, "steps": how many files it moves and copies}. Where the
+    running programs cannot be seen, that is not a problem here: the restore
+    asks for the player's word."""
+    told = _counting(picks, on_event, checks=2)
+    plans: dict[str, dict] = {}
+    problems: list[str] = []
+    for name, path in picks.items():
+        try:
+            check = backup.verify(path, told, cancel)
+            if not check["ok"]:
+                problems.append(f"{name}: the backup {path} is damaged, it cannot be restored "
+                                f"({'; '.join(check['problems'][:3])})")
+                continue
+            plan = backup.plan_restore(path, games[name], told, cancel)
+        except InterruptedError:
+            raise
+        except (ModFetchError, OSError) as exc:
+            problems.append(f"{name}: {exc}")
+            continue
+        plans[name] = plan
+        problems += [f"{name}: {rel} is, or holds, a junction, a mount or another drive: "
+                     f"remove it first" for rel in plan["blocked"][:5]]
+    problems += _room(plans)
+    problems += in_use({name: games[name] for name in picks}, confirmed_closed=True)
+    return {"games": plans, "problems": problems,
+            "steps": sum(len(p["put_back"]) + p["aside"] for p in plans.values())}
+
+
+def _room(plans: dict[str, dict]) -> list[str]:
+    """Drives without the room a restore takes. What is moved aside goes into
+    the backup's folder: on the game's own drive that takes nothing, on
+    another it takes there and gives back here, before anything is copied."""
+    needs: dict[int, list] = {}                       # device: [bytes, a folder on it]
+    for plan in plans.values():
+        put_back, aside = plan["bytes"]["put_back"], plan["bytes"]["aside"]
+        here, there = os.stat(plan["game_dir"]).st_dev, os.stat(plan["backup"]).st_dev
+        if here == there:
+            needs.setdefault(here, [0, plan["game_dir"]])[0] += put_back
+        else:
+            needs.setdefault(here, [0, plan["game_dir"]])[0] += max(0, put_back - aside)
+            needs.setdefault(there, [0, plan["backup"]])[0] += aside
+    short = []
+    for need, folder in needs.values():
+        if not need:
+            continue
+        asked = need + need // 20 + 64 * 2**20
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError:                 # not measured: the copy will say it
+            continue
+        if free < asked:
+            short.append(f"not enough room on the drive of {folder}: it needs "
+                         f"{asked / 2**20:,.0f} MiB, {free / 2**20:,.0f} MiB are free")
+    return short
+
+
+def _counting(picks: dict[str, str], on_event: Progress, checks: int) -> Progress:
+    """backup.py's `checked` events as {"event": "checking", "bytes", "total"}:
+    each byte is read `checks` times (the copy, then the game's own file)."""
+    if on_event is None:
+        return None
+    total = 0
+    for path in picks.values():
+        try:
+            total += checks * sum(m["size"] for m in backup.read_manifest(path)["copied"].values())
+        except ModFetchError:
+            continue
+    done = [0]
+
+    def told(event: dict) -> None:
+        if event["event"] == "checked":
+            done[0] += event["bytes"]
+            on_event({"event": "checking", "bytes": min(done[0], total), "total": total})
+        else:
+            on_event(event)
+    return told
+
+
+def restore_games(games: dict[str, str], picks: dict[str, str], on_event: Progress = None,
+                  cancel: threading.Event | None = None, confirmed_closed: bool = False,
+                  planned: dict | None = None) -> dict:
+    """Bring each picked game back to its backup, deleting nothing: {"games":
+    {name: backup.restore's}}. `planned`: what plan_games said of the same
+    picks; what is on the disk is looked at again all the same, by
+    backup.restore. ConfigError when something is in the way and nothing was
+    done; InterruptedError on a cancel: what was done stays, and running it
+    again finishes it, as after any other failure."""
+    if not picks:
+        raise ConfigError("no backup chosen: nothing to restore")
+    if planned is None:
+        planned = plan_games(games, picks, on_event, cancel)
+        problems = planned["problems"]
+    else:
+        problems = _room(planned["games"])          # the drive may have filled up since
+    problems = problems + [p for p in in_use({name: games[name] for name in picks},
+                                             confirmed_closed) if p not in problems]
+    if problems:
+        raise ConfigError("nothing restored: " + "; ".join(problems))
+    checking, total, done = _counting(picks, on_event, checks=2), planned["steps"], [0]
+
+    def told(name: str) -> Progress:
+        def step(event: dict) -> None:
+            if on_event is None or checking is None:
+                return
+            if event["event"] == "checked":
+                checking(event)
+            elif event["event"] in ("restore_displaced", "restore_put_back"):
+                done[0] += 1
+                on_event({"event": "restoring", "game": name, "file": event["file"],
+                          "done": min(done[0], total), "total": total})
+        return step
+    results = {}
+    for name, path in picks.items():
+        # the player's own folder: the backups offered are of that very one
+        results[name] = backup.restore(path, games[name], on_progress=told(name), cancel=cancel)
+        backup.supersede([b["path"] for b in backup.list_backups(os.path.dirname(path))
+                          if _same(b["game_dir"], games[name])], games[name])
+    return {"games": results}

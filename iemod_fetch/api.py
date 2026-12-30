@@ -66,7 +66,7 @@ from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
 from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness,
-               readln, sortorder, toolchain)
+               readln, restoring, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
@@ -90,6 +90,7 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
+           "restore_choices", "plan_restores", "restore_backups",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
@@ -2390,6 +2391,26 @@ def restore_backup(path: str, game_dir: str | None = None, on_event=None,
 
 def list_backups(game_dir: str, backups: str | None = None) -> list[dict]:
     return backup.list_backups(backups or backups_dir(game_dir))
+
+
+def restore_choices(games: dict[str, str]) -> dict[str, dict]:
+    """The backups each of `games` ({name: folder}, install_games') can go back
+    to, and the one to offer first (restoring.choices, ADR-0078)."""
+    return restoring.choices(games, backups_dir)
+
+
+def plan_restores(games: dict[str, str], picks: dict[str, str], on_event=None,
+                  cancel=None) -> dict:
+    """What bringing `games` back to `picks` ({name: backup}) would do, and
+    what stops it; changes nothing (restoring.plan_games)."""
+    return restoring.plan_games(games, picks, on_event, cancel)
+
+
+def restore_backups(games: dict[str, str], picks: dict[str, str], on_event=None, cancel=None,
+                    confirmed_closed: bool = False, planned: dict | None = None) -> dict:
+    """Do it, one game after the other, deleting nothing; refused while a game
+    or an installation is running (restoring.restore_games)."""
+    return restoring.restore_games(games, picks, on_event, cancel, confirmed_closed, planned)
 
 
 def _backup_action(settings, stream, on_event, cancel) -> int:
