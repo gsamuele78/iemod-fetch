@@ -6382,6 +6382,82 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
 
+---
+
+## ADR-0077 — What an install says when it fails
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+A player's EET install failed (4.3.0, mod_installer 16.0.0, WeiDU 252, Italian).
+
+- The verdicts were read in English only. EET translates WeiDU's `Installing`
+  and `NOT INSTALLED DUE TO ERRORS` in its own `.tra`, so the failed component
+  read "not reached".
+- A component WeiDU skipped (`SKIPPING: [..]`) read "not reached" too.
+- mod_installer takes output for a question: any line with "enter", "choose"
+  or a similar word, outside its `Installing` lines, then a few seconds of
+  silence. It sends the last 10 lines and waits for a line, also when WeiDU has
+  failed or fails next. Reproduced with the real 16.0.0 and a mock mod
+  (`tests/data/italian_failure/`). The wizard showed those lines in an input box.
+
+### Decision
+
+- **Failure is read from what no mod translates:** `Stopping installation
+  because of error.`, WeiDU.log before and after, `ERROR` lines and `SKIPPING`.
+  WeiDU goes on with a run's other components and names each it gave up on
+  (`Automatically Skipping [..]`): each gets its own lines, the last before the
+  stop kept. Where it names none, the first component neither installed nor
+  skipped is the one that failed.
+- **Resume passes over what WeiDU skipped** (read from the game's
+  `WSETUP.DEBUG`): its log never lists it, and the plan read as not the game's. The mod's own words for `@-1016/-1019/-1032/-1033` are read from
+  its `.tra` as well.
+- **`skipped` is a status of its own,** with WeiDU's reason; not a failure.
+- **While WeiDU undoes a failure,** a text nothing answers is not a question:
+  Enter is sent so that mod_installer can end, **once a batch**; after that the
+  player is asked. EET's folder, recorded and recognised answers come first.
+  Any line that is not the undoing or the summing up (the next component's)
+  ends this. A window open when the failure comes closes.
+- **A text nothing recorded or recognised waits 8 times longer** (4 s) before
+  it is asked, so that a failure that follows is seen first.
+- **The question window:** the question, its component and choices; the output
+  folded. Recognised questions show their expected text.
+- **The failure message:** component, up to three of WeiDU's lines (the shell's
+  first), a cause from a short table when one matches, the next step, the path
+  of `output.log`.
+
+**Alternatives**: a longer word list for what is a question - mod_installer
+decides that, and it waits whatever we think of the text. Never asking about
+unrecognised text - real questions of mods nothing knows would hang.
+
+### Consequences
+
+- An unrecognised real question appears about 4 s later than before.
+- A failure slower than that still opens the window; it closes by itself.
+- After a failure, and until WeiDU prints a line that is neither the undoing nor
+  the summing up, a real question that nothing recorded or recognised gets that
+  one Enter.
+- A stop's line counts only where WeiDU prints it, not where mod_installer
+  repeats it inside a question's block. An error a mod catches (`ACTION_TRY`)
+  prints it too.
+- With the command this program runs (no `--batch-mode`), mod_installer starts
+  WeiDU with one component at a time (measured, 16.0.0).
+- A question followed by more output, with no failure, is still not put to
+  anyone: the watchdog says the silence, as before.
+- The cause table is short and matches English lines only.
+- A `.tra` in an encoding other than UTF-8 or cp1252 does not give its words;
+  the language-independent signals still find the failure.
+
+### Validation
+
+`tests/test_results.py` (the Italian debug file of a real run),
+`tests/test_install_run.py` (the late question, before and after the failure
+lines, and an open window), `tests/gui/test_install.py`.
+
+---
+
 ## ADR-0078 — The way back, in the wizard: a backup restored, a project started over
 
 **Status:** accepted (the owner's request)

@@ -78,3 +78,14 @@ def test_the_state_across_an_eet_installs_two_logs():
     wrong = progress(PLAN, game("~X/X.TP2~ #0 #0 // x"))
     mismatch = Resume({"WeiDU.log": wrong})
     assert mismatch.state == "mismatch" and mismatch.problem.startswith("WeiDU.log: ")
+
+
+def test_a_component_weidu_skipped_is_passed_over_when_resuming():
+    """A player's install: dlcmerger #10 skipped, then "not this plan's install"."""
+    from iemod_fetch import resume
+    plan = "".join(f"~M/M.TP2~ #0 #{n} // c{n}\n" for n in range(5))
+    game = "~M/M.TP2~ #0 #0 // c0\n~M/M.TP2~ #0 #2 // c2\n"
+    assert resume.progress(plan, game).problem
+    found = resume.progress(plan, game, {("m.tp2", 1), ("m.tp2", 3)})
+    assert found.problem is None and found.done == 4
+    assert found.rest().splitlines()[-1].endswith("// c4") and "c2" not in found.rest()

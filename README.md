@@ -415,8 +415,8 @@ name. *Use the computed order* forgets it. WeiDU's prompts are answered at insta
 (phase 5): from a log's `// @wlb-inputs:` answers, else by asking you; what each
 question got is recorded in `install-plan/answers.json` (ADR-0045), and what
 each component came to in `install-plan/results.json` (ADR-0053): installed,
-installed with warnings, not installed because of errors, or not reached.
-These come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
+installed with warnings, skipped (with WeiDU's reason), not installed because of
+errors, or not reached. These come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
 WeiDU.log before and after the run. Where the two disagree, the log wins.
 Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 
@@ -483,10 +483,13 @@ steps that are each yours.
    next install does not ask again, and written into the planned logs as
    `// @wlb-inputs:`; the confirmation lists the components that may still stop
    to ask. Its output shows as it comes; a question no recorded answer covers
-   is asked in a dialog; *Cancel* stops it and everything it started. Closing
+   is asked in a window of its own - the question first, who asks it, the choices,
+   the output folded away - and never for output printed after WeiDU has failed
+   (ADR-0077). A failure names the component, WeiDU's error lines, a known cause
+   and the next step; *Cancel* stops it and everything it started. Closing
    the window during an install asks first, then cancels it the same way and
    closes once mod_installer and WeiDU have stopped (ADR-0074). At the
-   end, the components that need a look (warnings, errors, not reached) are
+   end, the components that need a look (warnings, skipped, errors, not reached) are
    listed and all are counted, and if EEex is in the game played, how to start
    it (InfinityLoader.exe) is said. Ten minutes without output and no
    question is said, once per silence, with the last lines, and nothing is stopped

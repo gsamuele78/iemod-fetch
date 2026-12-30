@@ -176,9 +176,9 @@ def test_the_install_page_confirms_and_tips_in_plain_text(qtbot, world, monkeypa
 def test_weidus_question_is_asked_as_written(qtbot, world, monkeypatch):  # noqa: F811
     """Review of #124: a mod's question ("Enter the kit for <name>:") was a
     rich-text prompt - <name> vanished, a <span> could hide words."""
-    from PySide6.QtWidgets import QInputDialog, QLabel
+    from PySide6.QtWidgets import QDialog, QLabel
 
-    from iemod_fetch_gui.pages.install import InstallPage
+    from iemod_fetch_gui.pages.install import InstallPage, _Ask
     page = InstallPage(str(world["tmp"]), world["services"])
     qtbot.addWidget(page)
     question = 'Enter the kit for <name>: <span style="display:none">secret</span>'
@@ -187,11 +187,9 @@ def test_weidus_question_is_asked_as_written(qtbot, world, monkeypatch):  # noqa
     def run(dialog):
         labels = [c for c in dialog.findChildren(QLabel) if question in c.text()]
         seen.append([c.textFormat() for c in labels])
-        dialog.setTextValue("7")
-        return int(QInputDialog.DialogCode.Accepted)
-    monkeypatch.setattr(QInputDialog, "exec", run)
-    monkeypatch.setattr(QInputDialog, "getText",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("rich prompt")))
+        dialog.answer.setText("7")
+        return int(QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_Ask, "exec", run)
     assert page.ask_player(question) == "7"
     assert seen == [[Qt.TextFormat.PlainText]]
 
