@@ -6961,6 +6961,14 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): a crash
+
+A segfault ended the wizard with no line in the log. `faulthandler` now writes every
+thread's stack to `iemod-fetch-gui-crash.log`, beside it. It cannot remove names, so the
+next start puts that text through the log, which does, and empties the file; until then it
+holds the paths of the program's own files as they are. The diagnostic zip has it, redacted.
+On Windows a fatal exception that a library then handles is written too.
+
 ---
 
 ## ADR-0087 — What patch 2.7 breaks is said before installing

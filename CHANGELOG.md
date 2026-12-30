@@ -77,6 +77,9 @@ Python API, which is internal.
   and a component number the mod's files do not have, or offer no more. The simulation
   called the first a refusal of the EET core and of all that needs it. Taking components
   out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
 - **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 

@@ -103,7 +103,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
-           "start_log", "note_folders", "log_folder",
+           "start_log", "catch_crashes", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
@@ -1654,6 +1654,11 @@ def start_log(program: str, argv: Sequence[str] = (),
     `folders` ({label: path}) are removed from the first line on."""
     applog.note_folders(folders or {})
     return applog.start(program, argv)
+
+
+def catch_crashes() -> None:
+    """A crash's trace is kept beside the log, and told in it at the next start."""
+    applog.catch_crashes()
 
 
 def note_folders(folders: Mapping[str, str | None]) -> None:
