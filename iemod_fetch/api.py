@@ -1936,6 +1936,8 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
                 entry[name]["key"] = side.key
                 entry[name]["chosen"] = _covered(side.key, side.numbers, side.whole_mod,
                                                  chosen)
+        for described, one in zip(entry["alternatives"], finding.alternatives, strict=True):
+            described["key"] = one.key
         for described, option in zip(entry["options"], finding.options, strict=False):
             described["key"] = option.key
             described["chosen"] = _covered(option.key, option.components,
