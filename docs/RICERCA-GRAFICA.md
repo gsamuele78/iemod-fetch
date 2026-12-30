@@ -48,7 +48,7 @@ dice se il mod richiede DLL o EEex, non che qualcuno l'abbia provato.
 | Druid Grove Makeover 1.2 | una zona di BG2 | sì (catalogo) | n.d. | n.d. | 23 MB | nessun testo | conflitto con BG2EE Denoised; una nota di krion64 lo dice incompatibile anche con BGGO |
 | HPS Portraits Project 1.3.2 | ritratti per tutti i PNG, generati con AI | sì, **dopo EET_end** (fonte) | "2.6.6 come minimo" (fonte) | n.d. | 772 MB, RAR | inglese | l'autore indica solo PC Steam/GOG |
 | Remastered Spell Icons 1.2 | icone degli incantesimi, ridisegnate a mano (fonte) | sì (catalogo) | n.d. | nessuna DLL nota | 6 MB | inglese | dopo il mod di interfaccia |
-| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce |
+| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce; sostituisce `UI.MENU` (misurato), quindi va prima di chi lo modifica; con EEUITweaks 4.0.7 nessuno degli 11 componenti provati si installa (misurato, vedi B3) |
 | LeUI 4.9.1 | interfaccia | sì (catalogo) | dichiara solo 2.6 (estratto) | vedi sotto | 22 MB | inglese | prima di EEUITweaks |
 | LightingPack 3.2 | luce e colori con shader | sì (catalogo) | n.d. | **rischio**: vedi sotto | 2 MB | en, de, pl | |
 | Sharpening filter (drunkshaders) 0.3.5 | nitidezza con shader | sì (catalogo) | n.d. | pacchetto Linux; stesso tipo di rischio (ipotesi) | 2,7 MB | n.d. | incompatibile con LightingPack |
@@ -192,8 +192,51 @@ solo nel ramo `master` (luglio 2026), non nella Beta_2 del 03/05/2026. Quindi:
 - In alternativa, LeUI ed EEUITweaks con EE Fixpack `master` prima di loro, da provare.
 - EEUITweaks ha una segnalazione di schermate rotte sulla 2.7 (G3 30832, p. 9,
   riferita dal coordinatore).
-- Infinity UI++ è l'unica che dichiara la 2.7. Per krion64 non va con EEUITweaks,
-  per BWS-NG non va con Hidden Gameplay Options.
+- Infinity UI++ è l'unica che dichiara la 2.7.
+
+**Quale interfaccia, e con che cosa.** Due scelte che non si mescolano:
+
+| | Interfaccia 1 | Interfaccia 2 |
+|---|---|---|
+| Base | LeUI 4.9.1 | Infinity UI++ 1.42, componente 0 |
+| EEUITweaks 4.0.7 | sì: gli 11 componenti provati si installano (coordinatore) | **no** |
+| Hidden Gameplay Options 5.3 | sì, dopo LeUI | sì, dopo Infinity UI++: 12 voci su 15 provate si installano (coordinatore) |
+| Punto forte | convive con il piano dell'utente | dichiara la 2.7, è tradotta in italiano |
+| Punto debole | dichiara solo la 2.6 | si perdono i componenti di EEUITweaks |
+
+L'ordine è lo stesso: prima la base, poi ciò che modifica `UI.MENU`.
+
+**La prova con EEUITweaks.** Gioco finto EET, WeiDU vero: 252 per il coordinatore,
+251 per la ripetizione fatta qui, con gli stessi risultati. Dice solo se WeiDU
+installa: **non dice nulla su aspetto e avvio del gioco.** Su Infinity UI++ 1.42:
+
+| Componenti di EEUITweaks | Errore | Causa |
+|---|---|---|
+| 1030, 1100, 2030, 2050, 2130 | `Str.replace: reference to unmatched group` | `UI.MENU`, righe 1292, 1330 e 11445, contiene `'\239\188\154'`: WeiDU legge `\2` e `\1` come gruppi |
+| 1000, 1050, 2000, 2010, 2070, 2120 | `Unable to patch ... menu` | EEUITweaks non trova ciò che cerca: i menu sono disposti in modo diverso |
+
+Scrivendo quelle tre righe come `string.char(239,188,154)`, i primi 5 si
+installano e gli altri 6 no (misurato). È una prova di diagnosi, non una modifica
+consigliata: come si presentano in gioco non è noto. Una segnalazione a monte è
+già aperta (`Renegade0/InfinityUI` #80), senza la causa.
+
+**Hidden Gameplay Options con Infinity UI++** (coordinatore, non ripetuto qui):
+
+- Le voci 15 e 21 risultano "non disponibili per questo gioco"; la 200 non si può
+  provare senza i file del gioco.
+- Il tp2 vieta solo la 29 e la 30, e il readme dichiara piena compatibilità.
+- BWS-NG segna quasi tutte le voci come incompatibili: non corrisponde a questa prova.
+
+**Altri limiti di Infinity UI++:**
+
+- Segnalazioni aperte, lette dal coordinatore: #68 (2.7, schermata di scelta
+  della campagna), #71 e #79 (blocchi nell'inventario).
+- Per krion64 è incompatibile con Talents of Faerûn, e SCS richiede
+  `Force_Difficulty_Widget = 1` in `stratagems.ini`.
+
+**Scelta consigliata.** Per restare vicini al piano attuale, l'interfaccia 1. Chi
+vuole Infinity UI++ prende la 2 e toglie EEUITweaks dal piano. In entrambi i casi
+la prima prova resta BGGO da solo, con l'interfaccia originale.
 
 **Fuori da entrambi i profili:**
 
