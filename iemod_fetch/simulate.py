@@ -11,6 +11,9 @@ by then, on the game the component lands on:
 * `FORBID_COMPONENT` / `NOT MOD_IS_INSTALLED` must not be - WeiDU checks only
   what is already installed, so a forbidden component installed LATER does not
   refuse this one (the later one's own flags decide whether it installs);
+* any other REQUIRE_PREDICATE ("A or B", or by game) is evaluated then and
+  there (predicates.py, ADR-0082); one that depends on a file or a variable is
+  not known, and not a refusal;
 * a refused component is not installed, so whatever requires it is refused too.
 
 A refusal is what makes mod_installer stop partway through a long install. The
@@ -20,7 +23,8 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
 
 from .naming import normalize_key
-from .tp2 import Tp2Component
+from .predicates import Node, State, evaluate, reduce
+from .tp2 import Tp2Component, tp2_identity
 
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
 PRE_EET_LOG = "WeiDU-BGEE.log"
@@ -65,8 +69,38 @@ def _games_of(game: str) -> set[str]:
     return {game}
 
 
-def _check(component: Tp2Component, game: str,
-           installed: set[Step]) -> str | None:
+def asks(node: Node) -> str:
+    """A reduced condition in words: `alora #0 or alora #1`."""
+    op, args = node.op, node.args
+    if op in ("all", "any"):
+        parts = [f"({asks(part)})" if part.op in ("all", "any") else asks(part) for part in args]
+        return (" and " if op == "all" else " or ").join(parts)
+    if op == "has":
+        return f"{args[0]} #{args[1]}"
+    if op == "lacks":
+        return f"no {args[0]} #{args[1]}"
+    if op in ("game", "not game"):
+        return f"{'not ' if op == 'not game' else ''}{args[0]} {args[1]}"
+    return str(args[1]) if op == "unknown" and args[1] else "what this program cannot read"
+
+
+def _unmet(node: Node, state: State) -> str:
+    """Why a condition that is not met refuses the component."""
+    asked = reduce(node, state)
+    if asked.op == "all":
+        asked = next(part for part in asked.args if evaluate(part, state) == 0)
+    if asked.op == "number" or asked.op not in ("any", "has", "lacks"):
+        asked = reduce(node)
+        return (f"needs {asks(asked)}, but the game is {state.game} (REQUIRE_PREDICATE)")
+    on = f" and the game is {state.game}" if asked != reduce(node) else ""
+    if asked.op == "has" or all(part.op == "has" for part in asked.args if asked.op == "any"):
+        none = "none of which is" if asked.op == "any" else "which is not"
+        return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)"
+    return f"needs {asks(asked)}, which is not so by then{on} (REQUIRE_PREDICATE)"
+
+
+def _check(component: Tp2Component, game: str, installed: set[Step],
+           labels: Mapping[tuple[str, str], int]) -> str | None:
     answers = _games_of(game)
     if component.games and not answers & set(component.games):
         return (f"needs game {'/'.join(component.games)}, but the game is "
@@ -80,6 +114,10 @@ def _check(component: Tp2Component, game: str,
     for mod, number in component.forbids:
         if (mod, number) in installed:
             return f"{mod} #{number} is installed and this component FORBIDs it"
+    state = State(game, installed, labels, tp2_identity)
+    for condition in component.conditions:
+        if evaluate(condition, state) == 0:
+            return _unmet(condition, state)
     return None
 
 
@@ -117,6 +155,8 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
     """
     games = dict({PRE_EET_LOG: "BGEE", EET_LOG: "BG2EE"}, **(games or {}))
     result = SimulationResult()
+    labels = {(mod, component.label.lower()): number for mod, components in constraints.items()
+              for number, component in components.items() if component.label}
     installed_on: dict[str, set[Step]] = {}
     for role in (PRE_EET_LOG, EET_LOG):
         if role not in logs:
@@ -130,7 +170,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 result.unchecked.append((role, mod, number))
                 reason = None
             else:
-                reason = _check(component, game, installed)
+                reason = _check(component, game, installed, labels)
             if (reason is None and (mod, number) == EET_CORE and role == EET_LOG
                     and eet_rules is not None):
                 reason = _merge_refusal(eet_rules,

@@ -771,7 +771,11 @@ INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
     [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
 ```
 
-(That is the test suite's mock EET install, `tests/data/eetmock`, as handed
+A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
+is installed by then`. What depends on a file or a variable of the mod is not known
+here, and is never counted as a refusal.
+
+(The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed
 over. While the EET core is refused the game stays BG2EE in the simulation, so
 the traps that only exist on EET show up once the merge is fixed;
 `--resolve-conflicts` re-simulates until nothing is refused, and on the mock

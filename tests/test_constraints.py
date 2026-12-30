@@ -170,3 +170,30 @@ def test_cli_resolution_leaves_a_plan_weidu_can_finish(staged):
     assert planned.index("#4100") < planned.index("#2370")   # FORBID honoured by order
     assert "#4000" not in planned          # BG2EE-only after the EET core
     assert code == 1          # the INPUT still has these problems; the plan does not
+
+
+# ------------------------------------------- "A or B", from a predicate (ADR-0082)
+def rules_of(tmp_path, predicate):
+    write(tmp_path / "M" / "x" / "x.tp2", f"BEGIN ~x~\nREQUIRE_PREDICATE {predicate} @1\n")
+    found = load_constraints(str(tmp_path / "M"), [("x", "x", "x.tp2")])
+    return found, [(r.kind, r.severity, [str(s) for s in r.right]) for r in tp2_rules(found)]
+
+
+def test_one_of_several_is_a_dependency_with_alternatives(tmp_path):
+    _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~a.tp2~ 1")
+    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"]), (ORDER, "error", ["x(0)"])]
+    _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~b.tp2~ 1")
+    assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"])]      # which goes first is not said
+
+
+def test_a_variable_that_may_stand_for_it_makes_it_a_warning(tmp_path):
+    found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_installed")
+    assert rules[0] == (DEPENDS, "warning", ["a(0)"])
+    assert "unless IS_AN_INT a_installed (not known here)" in tp2_rules(found)[0].message
+    assert "0 predicate(s) not understood, 1 that ask for a file" in found.summary()
+
+
+def test_what_a_game_or_a_file_may_excuse_is_no_rule(tmp_path):
+    for asked in ("GAME_IS ~bg2ee~ OR MOD_IS_INSTALLED ~a.tp2~ 0",
+                  "FILE_EXISTS ~x~ OR MOD_IS_INSTALLED ~a.tp2~ 0", "FILE_EXISTS ~x~"):
+        assert rules_of(tmp_path, asked)[1] == []

@@ -1268,7 +1268,7 @@ component first. Neither simulates the install.
   against a stand-in mod_installer.
 - Only what WeiDU's flags express is checked. A mod that fails inside its own
   body for a reason no flag states is not caught; compound predicates are
-  counted, not evaluated. Mods not staged are reported as unchecked.
+  counted, not evaluated (they are since ADR-0082). Mods not staged are reported as unchecked.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
@@ -6754,3 +6754,75 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0082 — What a mod's REQUIRE_PREDICATE asks for, in three values
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0025 read one test per `REQUIRE_PREDICATE` and counted the rest: with AND, OR
+or two parentheses it was "not evaluated" (ROADMAP F8). On the reference EET build's
+107 mods read from their repositories, 530 predicates on 459 of 1,555 components.
+`MOD_IS_INSTALLED ~Alora.tp2~ ~0~ OR MOD_IS_INSTALLED ~Alora.tp2~ ~1~` without
+Alora was said to install.
+
+### Decision
+
+- **`predicates.py` reads WeiDU's whole expression grammar** but `STATE_WHICH_SAYS`,
+  and gives a value that is a number or *not known*. Behaviour from WeiDU's sources
+  (GPL: read, no code taken), then checked against its program.
+- **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
+  installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file).
+- **Not known is never a refusal.** It decides nothing unless the rest does alone:
+  `file AND 0` is 0, `file OR 1` is 1.
+- **Parts that must each hold** become the flags they would be alone, so
+  `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
+  others stay conditions, evaluated by the simulation at the component's turn.
+- **"A or B"** is a dependency with alternatives, an error; an order rule too when both
+  are of one other mod. When a variable may stand for it (SCS's `|| IS_AN_INT
+  stratagems_component_5900_installed`) it is a warning. When a game or a file may, it is
+  no rule: a rule does not know the game.
+
+What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
+keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
+installed; `ENGINE_IS ~eet~` is false on EET.
+
+**Alternatives**: running WeiDU itself on a synthetic folder for each plan - right by
+definition, but it needs the program before anything is downloaded and an install per
+component. Community rules alone - they restate these by hand, for some mods.
+
+### Consequences
+
+- With `--resolve-conflicts` a component whose alternatives, of different mods, are all
+  planned after it is removed, not moved: which of them should come first is not said.
+- `SUBCOMPONENT` and `GROUP` conditions, and `REQUIRE_FILE`, are still not read.
+- A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
+- Two mods whose names differ only in signs are one to the rules, not to WeiDU
+  (ADR-0025's identity, unchanged).
+
+### Validation
+
+`tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
+five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
+known, none different; each of five rules above broken on purpose, the test fails. The
+485 different real predicates of the corpus that can run without the games, on BGEE,
+BG2EE and EET with nothing, half and all of what they name installed: 4,365
+comparisons, 2,959 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+
+Measured on the reference EET build (796 components), before and after:
+
+| | before | after |
+|---|---|---|
+| predicates not understood | 530 | 0 |
+| conditions that ask for a file or a variable | (among them) | 468 |
+| refused on the reference plan | 9 | the same 9 |
+| warnings on it | 25 | the same 25 |
+| the plan `--resolve-conflicts` writes | | identical |
+| refused alone on a clean EET, of 1,555 | 329 | 399 |
+
+Not tried in an install on a real game.

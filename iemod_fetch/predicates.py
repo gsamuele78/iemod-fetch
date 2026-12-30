@@ -276,7 +276,8 @@ def parse(text: str, at: int = 0) -> tuple[Node | None, int]:
 
 # ------------------------------------------------------------------- the value
 def evaluate(node: Node, state: State) -> int | None:
-    """The expression's value there: a number, or None when it is not known."""
+    """The expression's value there: a number, or None when it is not known.
+    `node` is parse's, or reduce's."""
     op, args = node.op, node.args
     if op == "number":
         return int(args[0])
@@ -284,6 +285,11 @@ def evaluate(node: Node, state: State) -> int | None:
         return None
     if op == "game":
         return _game(args[0], args[1], state.game)
+    if op == "not game":
+        value = _game(args[0], args[1], state.game)
+        return None if value is None else int(not value)
+    if op in ("has", "lacks"):
+        return int((args in state.installed) == (op == "has"))
     if op == "mod":
         return _installed(args[0], evaluate(args[1], state), state)
     if op == "label":
@@ -291,9 +297,9 @@ def evaluate(node: Node, state: State) -> int | None:
     values = [evaluate(arg, state) for arg in args]
     if op == "NOT":
         return None if values[0] is None else int(not values[0])
-    if op == "AND":
+    if op in ("AND", "all"):
         return 0 if 0 in values else None if None in values else 1
-    if op == "OR":
+    if op in ("OR", "any"):
         return 1 if any(values) else None if None in values else 0
     if op == "if":
         if values[0] is None:
@@ -324,8 +330,7 @@ def _game(keyword: str, text: str, game: str) -> int | None:
         return None
     if keyword == "GAME_INCLUDES":
         name = text.upper()
-        if name == "SOD":           # a line of campaign.2da: there once EET is in
-            return 1 if game == "EET" else None
+        # SOD is a line of campaign.2da, a file: not in the table, so not known
         return int(game in _INCLUDES[name]) if name in _INCLUDES else None
     here = "BG2EE" if keyword == "ENGINE_IS" and game == "EET" else game
     if here in names:
@@ -350,17 +355,20 @@ def reduce(node: Node, state: State | None = None) -> Node:
     Node("number", (0 or 1,)). With a `state`, the game's tests are decided for
     its game; what is installed is not looked at.
     """
-    known = state or State("")
-    return _reduce(node, True, known)
+    return _reduce(node, True, state or State(""))
 
 
 def _reduce(node: Node, wanted: bool, state: State) -> Node:
     op, args = node.op, node.args
     if op == "NOT":
         return _reduce(args[0], not wanted, state)
-    if op in ("AND", "OR"):
-        return _joined("all" if (op == "AND") == wanted else "any",
+    if op in ("AND", "OR", "all", "any"):
+        return _joined("all" if (op in ("AND", "all")) == wanted else "any",
                        [_reduce(arg, wanted, state) for arg in args])
+    if op in ("has", "lacks"):
+        return Node("has" if (op == "has") == wanted else "lacks", args)
+    if op == "not game":
+        return _reduce(Node("game", args), not wanted, state)
     if op == "mod":
         number = evaluate(args[1], state)
         if number is not None and args[0].lower().endswith(".tp2"):
@@ -374,6 +382,13 @@ def _reduce(node: Node, wanted: bool, state: State) -> Node:
     if op == "unknown":
         return node if wanted else Node("unknown", (args[0], f"NOT {args[1]}"))
     return Node("unknown", ("computed", ""))
+
+
+def leaves(node: Node) -> list[Node]:
+    """The tests a reduced condition is made of."""
+    if node.op in ("all", "any"):
+        return [leaf for part in node.args for leaf in leaves(part)]
+    return [node]
 
 
 def _asks_what_is_installed(node: Node) -> bool:

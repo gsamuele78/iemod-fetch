@@ -8,6 +8,12 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
+  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
+  on the reference EET build. Now the simulation and the conflict check say "needs A
+  or B". What depends on a file or a variable stays unknown, and is never a refusal.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says
