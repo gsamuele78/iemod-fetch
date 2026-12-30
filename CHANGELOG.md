@@ -69,7 +69,7 @@ Python API, which is internal.
   requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
   requirements" even when its own hold. The first is the option with the lowest
   number, wherever it is in the tp2; only its requirements count, never what its
-  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 18 more of its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 14 more of its
   components, were said to install and were left out; the plan now says so -
   "WeiDU also asks this of every option in the group: option #3021 needs ..." -
   and orders each option by what the first asks. Measured on 12 real mods
