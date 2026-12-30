@@ -20,6 +20,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
