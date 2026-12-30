@@ -529,3 +529,35 @@ def test_a_mod_moved_in_one_log_only_stayed_in_the_other(tmp_path, index):
     plan = plan_order(logs, index, authored("mystery", after=("scs",)))
     assert [m.reason for m in plan.moved if m.display == "mystery"] == [EET_LOG]
     assert plan.unranked == ["mystery", "mystery"] and plan.stayed == ["mystery"]
+
+
+def test_the_report_counts_those_that_stayed_and_names_eight(tmp_path, index):
+    mods = [f"mystery{n}" for n in range(1, 10)]
+    plan, order = planned(tmp_path, index, ["eet", "scs", *mods, "eetend"])
+    assert order == ["eet", "scs", *mods, "eetend"]
+    said = io.StringIO()
+    render_plan_summary(plan, str(tmp_path), said)
+    eight = ", ".join(mods[:8]) + " (+1 more)"
+    assert f"not in the catalogue (9) — verify by hand: {eight}\n" in said.getvalue()
+    assert f"    left where you put them (9): {eight}\n" in said.getvalue()
+
+
+def test_a_mod_nobody_knows_with_one_part_moved_did_not_stay(tmp_path, index):
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #{n} // {m}\n" for m, n in
+                           (("eet", 0), ("mystery", 0), ("mystery", 1), ("scs", 0),
+                            ("eetend", 0))))
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery", frozenset({0})),
+                              (ModSpec("scs", "scs", None),), direction="after"))
+    plan = plan_order([(str(log), EET_LOG)], index, ruleset)
+    assert [u.key for u in plan.logs[EET_LOG]] == ["eet", "mystery", "scs", "mystery",
+                                                   "eetend"]
+    assert plan.unranked == ["mystery"] and plan.stayed == []
+
+
+def test_one_of_unknown_position_is_in_neither_list(tmp_path, index):
+    plan, _order = planned(tmp_path, index, ["mystery", "eet", "quest", "cdtweaks",
+                                             "scs", "eetend"])
+    assert reason(plan, "mystery").startswith("position not known")
+    assert plan.unranked == [] and plan.stayed == []
