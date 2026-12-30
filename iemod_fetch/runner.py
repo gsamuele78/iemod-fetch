@@ -455,7 +455,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         # Prefer the version the mod declares over the release tag it shipped in.
         shown = outcome.version or candidate.version
         detail = f"installed {outcome.tp2_file} ({result.size:,} bytes"
@@ -470,6 +472,9 @@ class Runner:
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       tp2_file=outcome.tp2_file,
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
@@ -712,7 +717,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         changed = _changed_components(before, self._components(
@@ -727,6 +734,9 @@ class Runner:
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
                       tp2_file=outcome.tp2_file, origin=candidate.origin,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       bytes=result.size, advisories=advisories,
                       warnings=list(resolution.warnings))
 

@@ -6796,6 +6796,15 @@ the real catalogues on 2026-12-30:
 - **State as for GitHub:** origin `release-asset`, `source-snapshot` or
   `branch-snapshot`, the URL and the version.
 - **No account, no token**, and the GitHub token is never sent to GitLab.
+- **A link to a file stays that file** (`/-/releases/<tag>/downloads/...`,
+  `/-/raw/...`, the addresses from before `/-/`): only a project's own pages
+  are read as the project. A page that names a release, a tag or a branch gets
+  the latest, as on GitHub, with a warning naming both; `release_tag` pins one.
+- **Releases switched off** (403) leave the tags and the branch; "removed or
+  private" is said only when the project itself answers 404.
+- **What GitLab does not say**: a release has no pre-release mark, so only an
+  upcoming one is skipped; "the newest tag" is the API's default order, by
+  update date; a release's link may point to another site, and then it is said.
 
 **Alternatives**: the web archive URL - it is limited harder. A GitLab token -
 nothing measured needs one.

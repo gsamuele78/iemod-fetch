@@ -23,7 +23,8 @@ from .net import same_site
 # catalogue layer can use them without importing anything that opens a socket.
 from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F401
                    commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect,
-                   gitlab_archive, gitlab_archive_url, gitlab_project)
+                   gitlab_archive, gitlab_archive_url, gitlab_named,
+                   gitlab_project)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
@@ -212,6 +213,14 @@ class GitHubResolver:
         version = data.get("tag_name")
         assets = [a for a in data.get("assets", []) if a.get("browser_download_url")]
         res = self._pick_asset(source, assets, version)
+        # a catalogue's old link to one file: the latest release is taken, and
+        # it is said when that is not the file named
+        named = source.url or ""
+        if (res.candidate and "/releases/download/" in named and not source.release_tag
+                and not source.asset and res.candidate.url != named):
+            res.warnings.append(f"{source.key}: the link names {named}; the latest release "
+                                f"{version} is taken instead. Pin it with \"release_tag\" "
+                                f"in the manifest to have that one.")
         _LOG.info("%s: %s release %s offers %s (this system: %s); chosen %s%s", source.key,
                   repo, version, _asset_platforms([str(a.get("name")) for a in assets]),
                   self.platform,
@@ -347,15 +356,33 @@ class GitLabResolver(GitHubResolver):
     source at the commit, whose address names the commit.
     """
 
-    def resolve_project(self, project: str, source: ModSource) -> Resolution:
+    def resolve_project(self, project: str, source: ModSource,
+                        named: str = "") -> Resolution:
+        """`named` is what the link asks for by name: as for GitHub the latest
+        is taken all the same, and it is said."""
+        found = self._latest(project, source)
+        if found.candidate and named and not source.release_tag:
+            found.warnings.append(
+                f"{source.key}: the link names '{named}' of {project}; the latest is "
+                f"taken instead ({found.candidate.version}). Pin it with \"release_tag\" "
+                f"in the manifest to have that one.")
+        return found
+
+    def _latest(self, project: str, source: ModSource) -> Resolution:
         api = f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
         pin = source.release_tag
         try:
             if pin:
                 release = self.client.get_json(f"{api}/releases/{urllib.parse.quote(pin, safe='')}")
             else:
-                release = next((r for r in self.client.get_json(f"{api}/releases?per_page=20")
-                                if not r.get("upcoming_release")), None)
+                try:
+                    listed = self.client.get_json(f"{api}/releases?per_page=20")
+                except ModFetchError as exc:
+                    # 403 is a project with releases switched off: its tags stay
+                    if getattr(exc, "status", None) not in (403, 404):
+                        raise
+                    listed = []
+                release = next((r for r in listed if not r.get("upcoming_release")), None)
             if release:
                 return self._release(project, source, release)
             tags = self.client.get_json(f"{api}/repository/tags?per_page=1")
@@ -377,9 +404,18 @@ class GitLabResolver(GitHubResolver):
         except ModFetchError as exc:
             hint = ""
             if getattr(exc, "status", None) == 404:
-                hint = (f" - {project} has no release tagged {pin}" if pin else
-                        f" - {project} is removed or private")
+                if pin:
+                    hint = f" - {project} has no release tagged {pin}"
+                elif self._gone(api):
+                    hint = f" - {project} is removed or private"
             return Resolution(reason=f"GitLab API: {exc}{hint}")
+
+    def _gone(self, api: str) -> bool:
+        try:
+            self.client.get_json(api)
+        except ModFetchError as exc:
+            return getattr(exc, "status", None) == 404
+        return False
 
     def _release(self, project: str, source: ModSource, release: dict) -> Resolution:
         version = str(release.get("tag_name"))
@@ -390,21 +426,41 @@ class GitLabResolver(GitHubResolver):
             if not url.startswith("https://"):
                 continue
             name = posixpath.basename(urllib.parse.urlparse(url).path)
-            if not _has_archive_ext(name):
+            if not _has_archive_ext(name) and not name.lower().endswith((".exe", ".iemod")):
                 name = str(link.get("name") or name)
-            assets.append({"name": name, "browser_download_url": url})
+            assets.append({"name": name, "browser_download_url": url,
+                           "label": str(link.get("name") or "")})
+        # two links to files of one name: the link's own name tells the system
+        names = [a["name"] for a in assets]
+        for asset in assets:
+            if names.count(asset["name"]) > 1:
+                asset["name"] = f"{asset['label']}-{asset['name']}"
+        unused = ""
         if assets:
             res = self._pick_asset(source, assets, version)
             _LOG.info("%s: %s release %s offers %s; chosen %s", source.key, project, version,
                       [a["name"] for a in assets],
                       res.candidate.filename if res.candidate else res.reason)
+            if res.candidate:
+                host = urllib.parse.urlparse(res.candidate.url).hostname or ""
+                if host not in ("gitlab.com", "www.gitlab.com"):
+                    res.warnings.append(f"{source.key}: {project}'s release links a file on "
+                                        f"{host}, not on gitlab.com")
             if res.ok or source.asset:
                 return res
+            unused = f"{res.reason}"
         elif source.asset:
             return Resolution(reason=f"pinned asset {source.asset!r}: release {version} of "
-                                     f"{project} has no uploaded file")
+                                     f"{project} has no uploaded file that can be used "
+                                     f"({len(links)} link(s))")
+        elif links:
+            unused = f"none of its {len(links)} link(s) is an https address"
         commit = str((release.get("commit") or {}).get("id") or "")
-        return self._source(project, source, commit, version, "source-snapshot")
+        found = self._source(project, source, commit, version, "source-snapshot")
+        if unused and found.candidate:
+            found.warnings.append(f"{source.key}: {project}'s release {version} attaches "
+                                  f"nothing to install ({unused}); taking its source")
+        return found
 
     @staticmethod
     def _source(project: str, source: ModSource, commit: str, version: str,
@@ -492,7 +548,7 @@ class LandingPageResolver:
 
         project = gitlab_project(url)
         if project:
-            return self.gitlab.resolve_project(project, source)
+            return self.gitlab.resolve_project(project, source, gitlab_named(url))
 
         if _has_archive_ext(urllib.parse.urlparse(url).path):
             return Resolution(candidate=Candidate(
@@ -511,7 +567,7 @@ class LandingPageResolver:
                 # the same for a page that sends to the mod's project on GitLab
                 moved = gitlab_project(final_url) if final_url != url else None
                 if moved:
-                    return self.gitlab.resolve_project(moved, source)
+                    return self.gitlab.resolve_project(moved, source, gitlab_named(final_url))
                 led = repo_from_url(final_url) if final_url != url else None
                 if led:
                     # baldurs-gate.de's `/download` answers 301 to the mod's

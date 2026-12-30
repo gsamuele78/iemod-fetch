@@ -387,6 +387,10 @@ class HttpClient:
             if attempt == self.retries:
                 break
             self._wait(url, delay, stop)
+        if (isinstance(last, urllib.error.HTTPError) and last.code == 429
+                and host_of(url) in _GITLAB_HOSTS):
+            # short or untimed limits that go on: the same "try again" (ADR-0081)
+            raise HttpStatusError(url, 429, f"gitlab.com's {TRY_LATER} a few minutes") from last
         why = f" - {_NO_CAS}" if not _cas_found and _unverified(last) else ""
         raise NetworkError(
             f"{url}: giving up after {self.retries} attempts: {last}{why}") from last

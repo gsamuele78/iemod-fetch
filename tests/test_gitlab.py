@@ -44,6 +44,8 @@ class Client:
         self.asked.append(url)
         if url not in self.answers:
             raise HttpStatusError(url, 404, "Not Found")
+        if isinstance(self.answers[url], int):
+            raise HttpStatusError(url, self.answers[url], "Forbidden")
         return self.answers[url]
 
     def open(self, url):
@@ -85,6 +87,18 @@ def resolve(client, url="https://gitlab.com/morpheus562/Forgotten-Armament",
     ("https://gitlab.com/o/r/-/archive/v1/r-v1.zip", None),
     ("https://gitlab.com/api/v4/projects/1/repository/archive.zip", None),
     ("https://github.com/o/r", None),
+    ("https://gitlab.com/o/r/-/releases/v1/downloads/mod.zip", None),
+    ("https://gitlab.com/o/r/-/releases/permalink/latest/downloads/mod.zip", None),
+    ("https://gitlab.com/o/r/-/raw/main/mod.zip", None),
+    ("https://gitlab.com/o/r/raw/master/mod.zip", None),
+    ("https://gitlab.com/o/r/repository/archive.zip?ref=v1", None),
+    ("https://gitlab.com/o/r/releases/v1/downloads/mod.zip", None),
+    ("https://gitlab.com/o/r/releases", "o/r"),
+    ("https://gitlab.com/o/r/-/releases", "o/r"),
+    ("https://gitlab.com/o/r/-/tree/dev", "o/r"),
+    ("https://gitlab.com/o/r/-/releasesfoo", None),
+    ("https://gitlab.com/groups/foo", None),
+    ("https://gitlab.com/users/sign_in", None),
     ("https://evil.example/gitlab.com/o/r", None),
 ])
 def test_what_is_a_project_on_gitlab(url, project):
@@ -216,15 +230,23 @@ def test_a_short_limit_is_waited_out(fake_opener):
 
 
 def test_cancel_during_a_short_wait_stops_at_once(fake_opener):
-    stop = threading.Event()
+    begun, waits = threading.Event(), []
+
+    class Cancel(threading.Event):
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            begun.set()
+            return super().wait(timeout)
+
     fake_opener(default=limited({"Retry-After": "15"}))
-    client = HttpClient()
-    client.cancel = stop
-    threading.Timer(0.2, stop.set).start()
-    started = time.monotonic()
+    client = HttpClient()                  # the real time.sleep
+    client.cancel = Cancel()
+    # should the wait never tell, the cancel still comes: a failure, not a hang
+    threading.Thread(target=lambda: (begun.wait(20), client.cancel.set()),
+                     daemon=True).start()
     with pytest.raises(Cancelled):
         client.get_json(f"{API}o%2Fr")
-    assert time.monotonic() - started < 5
+    assert waits == [15]
 
 
 def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_path,
@@ -282,3 +304,150 @@ def test_a_gitlab_copy_is_counted_as_not_compared_never_offered(tmp_path, monkey
 
     assert code == 0 and "1 not compared" in out and "0 offered" in out, out
     assert not record(tmp_path)["newer"]
+
+
+# ------------------------------------------------- review of #197
+TAG_ONLY = {f"{API}{ARMAMENT}/repository/tags?per_page=1": [
+    {"name": "v2", "commit": {"id": SHA}}]}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_releases_switched_off_leave_the_tags(status):
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": status, **TAG_ONLY})
+    got = resolve(client)
+    assert got.ok and got.candidate.version == "v2"
+
+
+def test_removed_or_private_is_said_only_when_the_project_is_not_there():
+    there = Client({f"{API}{ARMAMENT}/releases?per_page=20": 403,
+                    f"{API}{ARMAMENT}": {"default_branch": "main"}})
+    assert "removed or private" not in resolve(there).reason
+
+
+@pytest.mark.parametrize("path, named", [("-/releases/v1", "v1"), ("-/tags/v1.5", "v1.5"),
+                                         ("-/tree/dev", "dev")])
+def test_a_link_that_names_a_release_tag_or_branch_says_what_is_taken_instead(path, named):
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release()]})
+    got = resolve(client, url=f"https://gitlab.com/morpheus562/Forgotten-Armament/{path}")
+    assert got.ok and any(named in w and "v8.0" in w for w in got.warnings), got.warnings
+
+
+def linked(*links, platform="linux", **source):
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release(links=links)]})
+    return resolve(client, platform=platform, **source)
+
+
+UP = "https://gitlab.com/o/r/uploads/x"
+
+
+def test_only_an_https_link_is_an_attachment_and_the_others_are_said():
+    got = linked({"name": "m.zip", "url": "http://gitlab.com/o/r/uploads/x/m.zip"})
+    assert got.candidate.url == archive(ARMAMENT)
+    assert any("https" in w for w in got.warnings), got.warnings
+
+
+def test_a_pinned_asset_is_that_file_and_the_reason_is_true():
+    links = ({"name": "a.zip", "url": f"{UP}/a.zip"}, {"name": "bb.zip", "url": f"{UP}/bb.zip"})
+    assert linked(*links, asset="bb.zip").candidate.filename == "bb.zip"
+    got = linked({"name": "m.zip", "url": "http://x.example/m.zip"}, asset="m.zip")
+    assert not got.ok and "no uploaded file that can be used" in got.reason
+
+
+def test_a_pinned_sha256_goes_with_the_source_archive_and_the_attachment():
+    pin = "e" * 64
+    assert linked(sha256=pin).candidate.sha256 == pin
+    assert linked({"name": "a.zip", "url": f"{UP}/a.zip"}, sha256=pin).candidate.sha256 == pin
+
+
+def test_the_direct_asset_address_and_the_links_name():
+    got = linked({"name": "mod.zip", "url": f"{UP}/1",
+                  "direct_asset_url": "https://gitlab.com/o/r/-/releases/v8.0/downloads/get"})
+    assert got.candidate.url == "https://gitlab.com/o/r/-/releases/v8.0/downloads/get"
+    assert got.candidate.filename == "mod.zip"
+
+
+def test_two_links_with_one_file_name_keep_their_system():
+    got = linked({"name": "Windows", "url": f"{UP}/1/mod.zip"},
+                 {"name": "Linux", "url": f"{UP}/2/mod.zip"})
+    assert got.candidate.url == f"{UP}/2/mod.zip"
+
+
+def test_an_attachment_elsewhere_says_where_it_comes_from():
+    got = linked({"name": "a.zip", "url": "https://files.example/a.zip"})
+    assert any("files.example" in w for w in got.warnings), got.warnings
+
+
+def test_attachments_that_hold_nothing_to_install_are_said():
+    got = linked({"name": "notes.txt", "url": f"{UP}/notes.txt"})
+    assert got.candidate.url == archive(ARMAMENT)
+    assert any("notes.txt" in w for w in got.warnings), got.warnings
+
+
+def test_an_exe_attachment_only_when_allowed():
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [
+        release(links=[{"name": "m.exe", "url": f"{UP}/m.exe"}])]})
+    source = ModSource(key="fa", name="fa",
+                       url="https://gitlab.com/morpheus562/Forgotten-Armament")
+    assert LandingPageResolver(client, platform="linux").resolve(
+        source).candidate.url == archive(ARMAMENT)
+    assert LandingPageResolver(client, platform="linux", allow_exe=True).resolve(
+        source).candidate.url == f"{UP}/m.exe"
+
+
+def test_a_release_with_no_commit_is_not_a_download():
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release(sha="main")]})
+    got = resolve(client)
+    assert not got.ok and "no commit" in got.reason
+
+
+@pytest.mark.parametrize("headers", [{}, {"Retry-After": "1"}])
+def test_a_limit_that_goes_on_is_to_try_again(fake_opener, headers):
+    fake_opener(default=limited(headers))
+    with pytest.raises(HttpStatusError) as caught:
+        HttpClient(retries=3, sleep=lambda _s: None).get_json(f"{API}o%2Fr")
+    assert "gitlab.com's request limit: try again after" in str(caught.value)
+
+
+def test_another_hosts_limit_is_not_gitlabs(fake_opener):
+    slept = []
+    fake_opener(default=limited({"Retry-After": "600"}, then=b"{}"))
+    HttpClient(sleep=slept.append).get_json("https://x.example/a")
+    assert slept
+
+
+def test_the_pin_names_the_tag_and_the_links_name_not_the_tp2s_version():
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="fa", name="fa",
+                       url="https://gitlab.com/morpheus562/Forgotten-Armament")
+    manifest = Manifest(sources={"fa": source}, order=["fa"])
+    record = Record("fa", Status.OK, "", source_key="fa", origin="release-asset",
+                    url="https://gitlab.com/o/r/-/releases/v8.0/downloads/get",
+                    version="8.0", tag="v8.0", asset="mod.zip", sha256="d" * 64)
+    entry = build_pinned_manifest(manifest, [record])["mods"][0]
+    assert (entry["release_tag"], entry["asset"]) == ("v8.0", "mod.zip")
+
+
+def test_pinning_again_does_not_grow_the_notes():
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="fa", name="fa", url=archive(ARMAMENT),
+                       notes="source page: https://gitlab.com/o/r")
+    manifest = Manifest(sources={"fa": source}, order=["fa"])
+    record = Record("fa", Status.OK, "", source_key="fa", url=archive(ARMAMENT),
+                    origin="branch-snapshot", sha256="d" * 64)
+    entry = build_pinned_manifest(manifest, [record])["mods"][0]
+    assert entry["notes"] == "source page: https://gitlab.com/o/r"
+
+
+def test_a_github_asset_link_that_gives_another_file_says_so():
+    class GitHub:
+        def get_json(self, url):
+            return {"tag_name": "v2", "assets": [
+                {"name": "m.zip",
+                 "browser_download_url": "https://github.com/o/r/releases/download/v2/m.zip"}]}
+    named = "https://github.com/o/r/releases/download/v1/m.zip"
+    got = GitHubResolver(GitHub()).resolve(ModSource(key="m", name="m", url=named))
+    assert any(named in w and "v2" in w for w in got.warnings), got.warnings

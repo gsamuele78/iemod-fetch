@@ -32,6 +32,8 @@ def _asset_name(record: Record) -> str | None:
     """Only a real release asset has a stable filename worth pinning."""
     if record.origin != "release-asset" or not record.url:
         return None
+    if record.asset:
+        return record.asset
     name = posixpath.basename(urllib.parse.urlparse(record.url).path)
     return name or None
 
@@ -69,9 +71,14 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             entry["notes"] = source.notes
 
         pinned_from = by_key.get(key)
-        tag = (pinned_from.version if pinned_from else None) or source.release_tag
+        # the tag it came as, not the VERSION the mod's tp2 declares
+        kept = state.get(key, {})
+        came_as = (pinned_from.tag or kept.get("version") or pinned_from.version
+                   if pinned_from else None)
+        tag = came_as or source.release_tag
         sha = (pinned_from.sha256 if pinned_from else None) or source.sha256
-        asset = ((_asset_name(pinned_from) if pinned_from else None)
+        asset = ((kept.get("asset") if pinned_from and not pinned_from.asset else None)
+                 or (_asset_name(pinned_from) if pinned_from else None)
                  or source.asset)
         if not sha and key in state:
             stored = state[key]
@@ -91,9 +98,12 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
         elif origin in ("branch-snapshot", "source-snapshot") and url and gitlab_archive(url):
             # GitLab (ADR-0081): the commit's address says all a pin needs
             project = gitlab_archive(url)[0]  # type: ignore[index]
-            where = source.url or f"https://gitlab.com/{project}"
-            entry["notes"] = " | ".join(filter(None, [entry.get("notes"),
-                                                      f"source page: {where}"]))
+            # pinned once already: the address is the archive, and says nothing
+            where = (f"https://gitlab.com/{project}"
+                     if not source.url or gitlab_archive(source.url) else source.url)
+            note = f"source page: {where}"
+            if "source page: " not in (entry.get("notes") or ""):
+                entry["notes"] = " | ".join(filter(None, [entry.get("notes"), note]))
             entry["url"] = url
             tag = asset = None
         elif origin == "branch-snapshot" and url:

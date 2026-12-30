@@ -87,24 +87,55 @@ def repo_from_url(url: str) -> str | None:
     return f"{owner}/{repo}"
 
 
-# a project may sit under groups: group/subgroup/project
-def gitlab_project(url: str) -> str | None:
-    """The project of a gitlab.com page (ADR-0081): its address, or a page
-    under its `/-/`. None for a person's page, and for a file (an upload, an
-    archive, the API), which is downloaded as it is."""
+# gitlab.com's own pages: no group or person is called so
+_NOT_PROJECTS = frozenset({"api", "groups", "users", "explore", "dashboard", "help"})
+# a project's pages that name no file
+_PROJECT_PAGES = ("releases", "tags", "tree")
+# before "/-/", a file's address went through one of these
+_OLD_FILES = ("raw", "repository", "blob", "archive", "uploads")
+
+
+def _gitlab_page(url: str) -> tuple[str, str] | None:
+    """(project, the release, tag or branch the address names) for a page of
+    a gitlab.com project - a project may sit under groups. None for anything
+    else: a link to a file stays that file."""
     parsed = urllib.parse.urlparse(url or "")
     if parsed.hostname not in ("gitlab.com", "www.gitlab.com"):
         return None
     path, mark, under = parsed.path.partition("/-/")
-    if mark and not under.startswith(("releases", "tags", "tree")):
-        return None
     parts = [p for p in path.split("/") if p]
-    if len(parts) < 2 or parts[0] == "api" or "uploads" in parts:
+    rest: list[str] = []
+    if mark:
+        rest = [p for p in under.split("/") if p]
+        if not rest or rest[0] not in _PROJECT_PAGES:
+            return None
+    else:
+        if any(part in _OLD_FILES for part in parts[2:-1]):
+            return None
+        at = next((i for i, p in enumerate(parts) if i >= 2 and p in _PROJECT_PAGES), None)
+        if at is not None:
+            parts, rest = parts[:at], parts[at:]
+    if "downloads" in rest[1:]:                  # a release's file
+        return None
+    if len(parts) < 2 or parts[0] in _NOT_PROJECTS or "uploads" in parts:
         return None
     parts[-1] = parts[-1].removesuffix(".git")
     if not all(_REPO_PART.fullmatch(part) for part in parts):
         return None
-    return "/".join(parts)
+    named = "/".join(rest[1:])
+    return "/".join(parts), "" if named.startswith("permalink") else named
+
+
+def gitlab_project(url: str) -> str | None:
+    """The project of a gitlab.com page (ADR-0081), else None."""
+    page = _gitlab_page(url)
+    return page[0] if page else None
+
+
+def gitlab_named(url: str) -> str:
+    """The release, tag or branch a project's page names, or ''."""
+    page = _gitlab_page(url)
+    return page[1] if page else ""
 
 
 def gitlab_archive_url(project: str, commit: str) -> str:
