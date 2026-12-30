@@ -372,8 +372,8 @@ class InstallPage(QWidget):
             held = [] if which == "not_known" else self._in_the_games(items)
             if held:
                 lines.append(f"{len(held)} of these {'is' if len(held) == 1 else 'are'} in the game "
-                             f"already: only \"{RESTORE}\" takes that back, and an install that "
-                             "stopped cannot resume without what it had put in.")
+                             f"already: only \"{RESTORE}\" takes that back. Out of the plan alone, "
+                             "the game would not match it, and an install could not resume.")
             text.setText("\n".join([what, *lines]))
             free = len(items) - len(held)
             button.setText(f"Remove these {free} components..." if free != 1
@@ -391,9 +391,8 @@ class InstallPage(QWidget):
         self.refused_note.setVisible(bool(self.refused_note.text()))
 
     def _in_the_games(self, items: list) -> list:
-        """Those of `items` that an install which stopped has put in already."""
-        if self.progress.get("state") != "partial":
-            return []
+        """Those of `items` that an install, ended or not, has put in already:
+        out of the plan alone, the game would no longer match it."""
         there = {(phase["log"], *pair) for phase in self.progress.get("phases") or []
                  for pair in phase.get("in") or []}
         return [item for item in items
@@ -469,6 +468,8 @@ class InstallPage(QWidget):
             _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
+        if self.refusals:                 # which of them the games have by now
+            self._show_refusals(self.refusals)
 
     def _refresh_tools(self) -> None:
         self.found = self.services.find(self.given["mod_installer"], self.given["weidu"])

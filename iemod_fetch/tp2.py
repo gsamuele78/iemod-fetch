@@ -213,6 +213,7 @@ class Tp2Component:
     # own menu alone, never in an install by mod_installer (ADR-0092)
     offered: Node | None = None
     label: str = ""
+    deprecated: bool = False                             # WeiDU has it no more
     game_rules: int = 0                                  # game requirements read
 
 
@@ -314,6 +315,50 @@ def component_number(chunk: str, previous: int) -> int:
     return int(designated.group(1)) if designated else previous + 1
 
 
+# Component flags: between BEGIN and the first action. LABEL, GROUP and
+# DEPRECATED are legal only there, so the flags end at the first line that
+# starts with something else (an action, a patch, ALWAYS-like code).
+_FLAG_WORDS = ("BEGIN", "DESIGNATED", "SUBCOMPONENT", "FORCED_SUBCOMPONENT", "GROUP",
+               "LABEL", "DEPRECATED", "REQUIRE_COMPONENT", "FORBID_COMPONENT",
+               "REQUIRE_PREDICATE", "REQUIRE_FILE", "INSTALL_BY_DEFAULT", "NO_LOG_RECORD",
+               "METADATA", "@", "~", '"')
+# A REQUIRE_PREDICATE value can run over lines without parentheses: a line that
+# starts like a predicate term continues it.
+_PREDICATE_WORDS = frozenset(("OR", "AND", "NOT", "GAME_IS", "GAME_INCLUDES", "ENGINE_IS",
+                              "MOD_IS_INSTALLED", "FILE_EXISTS", "FILE_EXISTS_IN_GAME",
+                              "VARIABLE_IS_SET", "IS_AN_INT", "BIT_IS_SET"))
+_DEPRECATED = re.compile(r"\bDEPRECATED\b")
+_IN_QUOTES = re.compile(r'~[^~]*~|"[^"]*"')
+
+
+def _flags(chunk: str) -> str:
+    """The component's flag section: BEGIN up to its first action."""
+    lines: list[str] = []
+    for n, line in enumerate(chunk.split("\n")):
+        word = line.strip().split(None, 1)[0].upper() if line.strip() else ""
+        if n and word and not any(word.startswith(w) for w in _FLAG_WORDS) \
+                and not _predicate_term(word) and not _lines_continue(lines):
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _predicate_term(word: str) -> bool:
+    return word in _PREDICATE_WORDS or word[0] in "!(%" or word[0].isdigit()
+
+
+def _lines_continue(lines: list[str]) -> bool:
+    """True while a flag's argument is still open: an unclosed ~ string or (."""
+    text = "\n".join(lines)
+    return text.count("~") % 2 == 1 or text.count("(") > text.count(")")
+
+
+def is_deprecated(flags: str) -> bool:
+    """Whether a component's flag section has WeiDU treat it as not there:
+    in no list, and "does not have a component N" when asked for."""
+    return _DEPRECATED.search(_IN_QUOTES.sub("~~", flags)) is not None
+
+
 def parse_components(content: str) -> list[Tp2Component]:
     """Every component of a tp2 with the constraints WeiDU enforces on it."""
     clean = _INLINED_FILE.sub("", strip_comments(content))
@@ -326,6 +371,7 @@ def parse_components(content: str) -> list[Tp2Component]:
         previous = component_number(chunk, previous)
         component = Tp2Component(number=previous)
         group = _SUBCOMPONENT.search(chunk)
+        component.deprecated = is_deprecated(_flags(chunk))
         component.group = group.group(1) if group else ""
         component.offered = parse_group(chunk, group.end()) if group else None
         label = _LABEL.search(chunk)

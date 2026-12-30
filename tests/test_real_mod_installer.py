@@ -716,7 +716,8 @@ def installed_eet(tmp_path, bgee, eet, core):
     head = LOWER.split("BEGIN")[0]
     for name, body in (("eet", core.replace("{bgee}", games["BGEE"])),
                        ("drizztsaga", "BEGIN ~As it was~\nPRINT ~x~\nBEGIN ~Harder~\nPRINT ~y~\n"),
-                       ("after", "BEGIN ~After~\nPRINT ~z~\n")):
+                       ("after", ("BEGIN ~After~\nPRINT ~z~\n"
+                                 "BEGIN ~Gone~ DEPRECATED ~no more~\nPRINT ~w~\n"))):
         (mods / name).mkdir(parents=True)
         (mods / name / f"{name}.tp2").write_text(head.replace("{mod}", name) + body)
     plan.mkdir()
@@ -750,8 +751,9 @@ def test_what_eet_does_not_import_stops_the_install_at_its_core(tmp_path):
                          MERGE_CHECK)[0].ok
 
 
-def test_a_number_the_mod_does_not_have_stops_the_install(tmp_path):
+@pytest.mark.parametrize("number", [77, 1])
+def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, number):
     outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)],
-                                     [("eet", 0), ("after", 77), ("after", 0)], MERGE_CHECK)
+                                     [("eet", 0), ("after", number), ("after", 0)], MERGE_CHECK)
     assert not outcome.ok and outcome.returncode == 1
-    assert came_to[-2:] == [("after.tp2", 77, "not reached"), ("after.tp2", 0, "not reached")]
+    assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]

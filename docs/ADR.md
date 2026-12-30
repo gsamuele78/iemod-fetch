@@ -7198,7 +7198,8 @@ Alora was said to install.
   only when no place on its side does, never past EET_end unless what it needs is there.
   One refused itself does not hold another back: it follows in its turn, and if it cannot,
   all is done again without passing any.
-- **It removes only what WeiDU would take in no order of what the plan has**: of the
+- **It removes only what WeiDU would take in no order of what the plan has**, on its side
+  of the EET core or after it (nothing goes from after the core to before it): of the
   components it names, all those that may come before it are tried, in every combination,
   on the game it is for and on EET when the core comes later. Another refused one may
   have a place if others moved too, which is not looked for: it stays in the plan and is
@@ -7306,7 +7307,7 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
   That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
   ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
-  number the tp2 does not have (WeiDU ends with 6). The button takes out the BG:EE
+  number the tp2 does not have, or marks `DEPRECATED` (WeiDU ends with 6 on both). The button takes out the BG:EE
   components at fault, never the core; the rest is judged as it is without them. ADR-0025
   counted the core, and all that needs it, among the refused.
 - **What was read is said, not promised**: "Nothing refused among the 602 components that

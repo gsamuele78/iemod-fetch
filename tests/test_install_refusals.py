@@ -162,6 +162,21 @@ def test_a_number_the_files_do_not_have_is_not_the_mod_missing(tmp_path):
     assert found["not_checked"] == [] and found["checked"] == 1
 
 
+def test_one_the_mod_no_longer_offers_stops_the_install(tmp_path):
+    """Review of 888b8bb: WeiDU 251 says it does not have it, and ends with 6.
+    The word in a name is not the mark."""
+    extra = staged(tmp_path)
+    (tmp_path / "Mods" / "old").mkdir()
+    (tmp_path / "Mods" / "old" / "old.tp2").write_text(
+        "BEGIN ~zero~\nDEPRECATED @7\nSUBCOMPONENT ~S~ (GAME_IS ~pstee~)\n"
+        "REQUIRE_PREDICATE GAME_IS ~pstee~ @1\n"
+        "BEGIN ~one, DEPRECATED~\nCOPY ~a~ ~b~ // DEPRECATED\n")
+    found = api.selection_refusals("EET", [("old/old.tp2", 0), ("old/old.tp2", 1)], **extra)
+    assert [(i["component"], i["reason"]) for i in found["stops"]] == [
+        (0, "the mod no longer offers this component")]
+    assert found["refused"] == found["advised"] == [] and found["checked"] == 1
+
+
 def test_a_check_that_fails_stops_nothing(tmp_path, monkeypatch):
     """The plan is written before it: an install must still be possible."""
     def broken(*_args, **_kwargs):
@@ -208,6 +223,29 @@ def test_a_planned_order_with_only_a_warning_says_it(tmp_path):
     code, said = order_run(tmp_path, [*lines[:2], "~EEUITWEAKS\\EEUITWEAKS.TP2~ #0 #9999 // x"],
                            "--simulate")
     assert code == 1 and "THE INSTALL WILL STOP" in said
+
+
+def test_what_only_stops_the_install_is_said_and_sets_the_status(tmp_path):
+    """Nothing refused, nothing warned of: the BG:EE mod alone."""
+    import io
+
+    from iemod_fetch import cli
+    merging(tmp_path, "DLCMERGER // 1\n")
+    logs = []
+    for name, game, line in (("a.log", "BGEE", "~BG1UB\\BG1UB.TP2~ #0 #0 // x"),
+                             ("b.log", "EET", "~EET\\EET.TP2~ #0 #0 // core")):
+        (tmp_path / name).write_text(line + "\n")
+        logs += ["-w", f"{tmp_path / name}:{game}"]
+    codes = []
+    for more in ([], ["--simulate"]):
+        out = io.StringIO()
+        codes.append(cli.main(["--check-only", "-m", os.path.join(
+            os.path.dirname(KRION), "mod_downloads.json"), *logs, "--target",
+            str(tmp_path / "Mods"), "--order-catalogue", KRION, "--plan-order",
+            str(tmp_path / "plan"), *more], stream=out))
+        said = out.getvalue()
+        assert "EET WILL STOP THE INSTALL" in said and "WOULD REFUSE" not in said
+    assert codes == [0, 1]
 
 
 @pytest.mark.parametrize("asked, reason", [

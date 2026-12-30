@@ -2103,8 +2103,9 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
     tries though their author does not offer them there, "not_known": the same,
     of those WeiDU decides when it gets there (a file, a variable), "stops": the
     same, of those that end the install with an error: BG:EE components EET does
-    not import, a number the mod does not have. "refused" is then what holds
-    without them. "then_refused": {"stops" or "advised": the same, of those
+    not import, a number the mod does not have or offers no more. They are counted
+    as installed for the rest: what falls when they are taken out is not in
+    "refused" but in "then_refused": {"stops" or "advised": the same, of those
     refused once these are out}, "not_checked": [[tp2, number]] whose mod is not
     here, "checked": of how many the answer is known, refused or not, "problem":
     why nothing could be checked, or None}. All empty with no order data to plan by.

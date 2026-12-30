@@ -63,7 +63,7 @@ class SimulationResult:
     # what ends the install with an error, and why: BG:EE components the EET
     # core does not import, found when it installs ...
     stops: list[Refusal] = field(default_factory=list)
-    # ... and numbers the mod's tp2 does not have
+    # ... and numbers the mod's tp2 does not have, or marks DEPRECATED
     no_such: list[Refusal] = field(default_factory=list)
     # tried though their author does not offer them there: WeiDU does not
     # look at that, and they may fail or spoil something (ADR-0092)
@@ -256,10 +256,12 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
         where: dict[Step, str] = {}                       # the game each one met
         for mod, number in logs[role]:
             component = constraints.get(mod, {}).get(number)
-            if component is None:
+            if component is None or component.deprecated:
                 if constraints.get(mod):
                     result.no_such.append(Refusal(role, mod, number, (
-                        f"the mod's files here have no component #{number}: another version?")))
+                        f"the mod's files here have no component #{number}: another version?"
+                        if component is None else "the mod no longer offers this component")))
+                    component = None
                 else:
                     result.unchecked.append((role, mod, number))
                 refusal = None
@@ -286,7 +288,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                     installed |= installed_on.get(PRE_EET_LOG, set())
         for (mod, number), game in where.items():
             component = constraints.get(mod, {}).get(number)
-            why = component and _against_the_author(
+            why = component and not component.deprecated and _against_the_author(
                 component, State(game, installed, labels, tp2_identity))
             if why:
                 result.advised.append(Refusal(role, mod, number, why))
@@ -332,8 +334,9 @@ _MAX_NAMED = 10                  # every subset of more would be too many to try
 def could_be_accepted(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
                       game: str) -> bool:
     """
-    Whether WeiDU would take a component of `order` in some other order: with
-    some of what it names in before it and the rest after, or not yet. Only
+    Whether WeiDU would take a component of `order` in some other order, on its
+    side of the EET core or after it: with some of what it names in before it
+    and the rest after, or not yet. Only
     what the component itself asks is looked at - whether the others would then
     be taken, and the order rules kept, is not. True when it names too many.
     """

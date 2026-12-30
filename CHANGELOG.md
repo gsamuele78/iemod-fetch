@@ -55,7 +55,7 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no order would do; when others would have to move too, it stays in
+  removed only when no order on its side of the EET core would do; when others would have to move too, it stays in
   the plan and is listed for you.
 - **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
   installation page and the *Conflicts* tab name each component and the reason, with a
@@ -69,7 +69,7 @@ Python API, which is internal.
   `--simulate` lists them too.
 - **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
   does not import - its core ends with an error there, and nothing after it is installed -
-  and a component number the mod's files do not have. The simulation called the first a
+  and a component number the mod's files do not have, or offer no more. The simulation called the first a
   refusal of the EET core and of all that needs it. Taking components out also names what
   needs them.
 - **An install that left components out says so** at the end, by name, with each and why.

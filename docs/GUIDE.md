@@ -464,7 +464,8 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   with an error on one it does not know, or on two options it does not take. The page says
   "EET will stop the install" before, and its button takes out the ones at fault. Once
   they are in BG:EE, take them out and use *Restore a backup...*.
-- **A component number the mod does not have** stops the install as well.
+- **A component number the mod does not have**, or no longer offers (`DEPRECATED` in its tp2),
+  stops the install as well.
 - **WeiDU refuses a component**, because it is for another game or something it needs is
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
@@ -802,8 +803,8 @@ INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
 ```
 
 Two things stop the whole install, and are said first: a BG:EE mod or option EET does not
-import, and a component number the mod's files here do not have - often another version of
-the mod than the one the log was made with.
+import, and a component number the mod's files here do not have or no longer offer - often
+another version of the mod than the one the log was made with.
 
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
@@ -812,7 +813,8 @@ tried all the same, and may fail or spoil something (ADR-0092).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
-accepted, when nothing else breaks there; removes it when no order would do; else leaves
+accepted, when nothing else breaks there; removes it when no order on its side of the EET
+core would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known
 here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
 there*, each with what it asks for.
@@ -829,7 +831,7 @@ component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
 already in. With `--resolve-conflicts` those components are moved, or removed from the
-plan where no order would do, each with WeiDU's reason; one that might have a place if
+plan where no order on their side of the EET core would do, each with WeiDU's reason; one that might have a place if
 others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 
