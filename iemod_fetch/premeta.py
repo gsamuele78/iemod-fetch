@@ -118,7 +118,7 @@ class MetadataCache:
         if not isinstance(text, str) or entry.get("repo") != mod.repo.lower():
             return None
         meta = parse_metadata_ini(text, source=f"{entry.get('repo')}:{entry.get('path')}")
-        return meta if meta.has_order_hints else None
+        return meta if meta.has_order_hints or meta.type else None
 
     def fresh(self, mod: Wanted, now: float) -> bool:
         entry = self.entries.get(cache_key(mod))

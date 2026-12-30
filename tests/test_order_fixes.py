@@ -10,7 +10,7 @@ import os
 from iemod_fetch import api
 from iemod_fetch.ordering import broken_pairs, order_fixes
 
-from test_selection_plan import CHOSEN, plan
+from test_selection_plan import dlc_merger_first, CHOSEN, plan
 
 MOCK_RULES = os.path.join(os.path.dirname(__file__), "data", "eetmock", "rules")
 
@@ -59,7 +59,7 @@ def preview(folder, chosen=CHOSEN, phases=None, rules=None):
         "EET", chosen, folder=str(folder), phases=phases,
         rules=rules or [MOCK_RULES],
         target=os.path.join(os.path.dirname(__file__), "data", "eetmock", "Mods"),
-        order_catalogue=os.path.join(os.path.dirname(__file__), "data", "krion"),
+        order_catalogue=dlc_merger_first(folder),    # the one plan() reads
         data_dir=str(folder / "no-cache"))
 
 
