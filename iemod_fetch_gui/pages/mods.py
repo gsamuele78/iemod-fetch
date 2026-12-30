@@ -48,7 +48,7 @@ from collections.abc import Callable
 from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
                             Slot)
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
                                QPushButton, QSplitter, QStyledItemDelegate, QTabWidget,
                                QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -58,6 +58,7 @@ from iemod_fetch import api
 
 from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.readypresets import ReadyPresets
 
 from .conflicts import ConflictsPanel, open_findings, refused_everywhere
 
@@ -510,6 +511,12 @@ class ModsPage(QWidget):
         self._filter_timer.setInterval(50)
         self._filter_timer.timeout.connect(lambda: self.apply_filter(hide=False))
 
+        self.ready_preset = QPushButton("Choose a ready preset...")
+        self.ready_preset.setToolTip("Lists of mods that come with this program, each with "
+                                     "what it was tried with")
+        self.ready_preset.setVisible(False)     # until there is one for this game
+        self.ready_preset.clicked.connect(self._choose_ready)
+        self._ready: tuple[str, frozenset[Key]] | None = None   # the one taken, and its ticks
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
                                     "share code or a Project Infinity list chooses")
@@ -536,6 +543,7 @@ class ModsPage(QWidget):
         bar.addWidget(self.filter)
         # on a row of their own: beside them the search had 38 pixels
         actions = QHBoxLayout()
+        actions.addWidget(self.ready_preset)
         actions.addWidget(self.load_preset)
         actions.addWidget(self.save_preset)
         actions.addWidget(self.resolve)
@@ -769,6 +777,7 @@ class ModsPage(QWidget):
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
+        self.ready_preset.setVisible(bool(self._ready_presets()))
         self._kept_once = set()
         self.tree.clear()
         self.items.clear()
@@ -1245,6 +1254,7 @@ class ModsPage(QWidget):
 
     # ------------------------------------------------------------ presets
     def _presets(self, enabled: bool) -> None:
+        self.ready_preset.setEnabled(enabled)
         self.load_preset.setEnabled(enabled)
         self.save_preset.setEnabled(enabled)
 
@@ -1262,12 +1272,40 @@ class ModsPage(QWidget):
             _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot load the preset", str(exc))
             return
-        if self.chosen() and qtext.question(
-                self, "Load the preset",
-                f"Replace the {len(self.chosen())} component(s) chosen now with the "
-                f"preset's {preset_size(preset)}?") \
-                != QMessageBox.StandardButton.Yes:
+        if self._replace(preset):
+            self._take(preset)
+
+    def _ready_presets(self) -> list[dict]:
+        try:
+            project = api.load_project(self.project_dir)
+            return api.ready_presets(self.game, project.get("bg2ee_dir"), _target(project))
+        except Exception:               # the page does without them
+            _LOG.exception("the ready presets cannot be read")
+            return []
+
+    def _choose_ready(self) -> None:
+        presets = self._ready_presets()     # again: mods may have come since
+        if not presets:
             return
+        window = ReadyPresets(self, presets)
+        if window.exec() != QDialog.DialogCode.Accepted:
+            return
+        shown = window.chosen()
+        preset = api.import_ready(shown["id"], self.game, sorted({k[0] for k in self.items}))
+        if self._replace(preset):
+            self._take(preset)
+            self._ready = (shown["name"], frozenset(self.chosen()))
+            self._count()
+
+    def _replace(self, preset: dict) -> bool:
+        """The player's yes to losing what is ticked now, if anything is."""
+        return not self.chosen() or qtext.question(
+            self, "Load the preset",
+            f"Replace the {len(self.chosen())} component(s) chosen now with the "
+            f"preset's {preset_size(preset)}?") == QMessageBox.StandardButton.Yes
+
+    def _take(self, preset: dict) -> None:
+        self._ready = None
         wanted = [tuple(pair) for pair in preset["chosen"] + preset["unknown"]]
         found = api.keep_awaited(self.mods, wanted, preset["labels"])
         if found["kept"]:                   # rows of their own, before they are ticked
@@ -1399,8 +1437,12 @@ class ModsPage(QWidget):
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
+        ready = "" if self._ready is None or not chosen else (
+            f" The ready preset \"{self._ready[0]}\", as it is." if self._ready[1] == set(chosen)
+            else f" Begun from the ready preset \"{self._ready[0]}\" and changed: what it was "
+            "tried with no longer holds.")
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
-                            f"of {len(self.mods)} mods for {self.game}."
+                            f"of {len(self.mods)} mods for {self.game}." + ready
                             + ("" if self.brought is None or not set(self.brought) <= set(chosen)
                                else f" {self._name(self.brought[1])} is among them: EET needs it, "
                                "after every other mod, to finish the merge.")

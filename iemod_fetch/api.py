@@ -120,7 +120,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
            "import_selection", "export_selection", "keep_awaited",
-           "ready_presets", "preset_kind", "preset_level", "preset_sections"]
+           "ready_presets", "import_ready", "install_preset_notes"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1108,21 +1108,63 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
             "unknown": unknown, "labels": labels, "notes": notes}
 
 
-def ready_presets() -> list[dict]:
-    """The presets in the package, each with what it was tried with (ADR-0095)."""
-    return readypresets.ready()
+def _copies_of(presets: Sequence[dict], target: str) -> dict[str, str]:
+    """{tp2 key: its VERSION} of the mods of `presets` that are in `target`."""
+    try:
+        there = {choices.folder_key(name): name for name in os.listdir(target)}
+    except OSError:
+        return {}
+    keys = {choices.folder_key(tp2): tp2_key(tp2) for preset in presets
+            for _game, tp2, _number in readypresets.selected(preset)}
+    found = {keys[key]: install_run.tp2_version(os.path.join(target, there[key]))
+             for key in keys.keys() & there.keys()}
+    return {key: version for key, version in found.items() if version}
 
 
-def preset_kind(preset: dict) -> str:
-    return readypresets.KINDS[preset["kind"]]
+def ready_presets(game: str, bg2ee_dir: str | None = None,
+                  target: str | None = None) -> list[dict]:
+    """
+    The presets in the package that a player of `game` is offered (ADR-0095),
+    ready to be shown: {"id", "name", "kind", "summary", "for", "said": how far
+    it was tried, "sections": [(heading, [lines])]}. Only those tried enough
+    (readypresets.OFFERED_FROM), and for the kind of game in `bg2ee_dir`: a
+    Linux or a Windows one, told by its program, both when it is not known.
+    """
+    kind = None
+    if bg2ee_dir and os.path.isdir(bg2ee_dir):
+        kind = readypresets.kind_of(os.listdir(bg2ee_dir), launch.WINDOWS_GAME, launch.LINUX_GAME)
+    offered = readypresets.offered(readypresets.ready(), game, kind)
+    have = _copies_of(offered, target) if target else {}
+    return [{"id": each["id"], "name": each["name"], "kind": readypresets.KINDS[each["kind"]],
+             "summary": each["summary"], "for": each["for"],
+             "said": readypresets.said(each, have), "sections": readypresets.sections(each)}
+            for each in offered]
 
 
-def preset_level(preset: dict) -> str:
-    return readypresets.level(preset)
+def import_ready(preset_id: str, game: str, known_tp2s: Sequence[str] = ()) -> dict:
+    """A ready preset's components, as import_selection gives a file's."""
+    preset = next(each for each in readypresets.ready() if each["id"] == preset_id)
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, SELECTION_FILE)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(readypresets.selection_text(preset))
+        return import_selection(path, game, known_tp2s)
 
 
-def preset_sections(preset: dict) -> list[tuple[str, list[str]]]:
-    return readypresets.sections(preset)
+def install_preset_notes(plan_dir: str, mods_dir: str) -> list[str]:
+    """What the ready presets say before `plan_dir`'s plan is installed: that
+    it is one of them, another order, and settings by hand not made yet."""
+    logs = {}
+    for name, game in ((PRE_EET_LOG, "BGEE"), (EET_LOG, "EET")):
+        with contextlib.suppress(OSError), \
+                open(os.path.join(plan_dir, name), encoding="utf-8", errors="replace") as fh:
+            logs[game] = fh.read()
+    offered = readypresets.offered(readypresets.ready(), "EET", None)
+    if not offered or len(logs) < 2:
+        return []
+    return readypresets.before_installing(
+        offered, readypresets.planned(logs), lambda name: _text_under(mods_dir, name),
+        _copies_of(offered, mods_dir))
 
 
 def keep_awaited(mods: Sequence[dict], wanted: Sequence[tuple[str, int]],

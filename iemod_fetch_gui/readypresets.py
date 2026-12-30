@@ -2,39 +2,50 @@
 "Choose a ready preset..." (ADR-0095): what each is for, and how far it was
 tried, before anything is ticked.
 """
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QPushButton,
-                               QVBoxLayout, QWidget)
+from collections.abc import Sequence
 
-from iemod_fetch import api
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from . import room
-from .pages.install import _plain
 
 TITLE = "Choose a ready preset"
+_WHICH = Qt.ItemDataRole.UserRole
 
 
-def _bold(text: str, larger: float = 0) -> QLabel:
-    label = _plain(text)
+def _whole(text: str) -> str:
+    """No line ends inside "UI++": a word joiner on each side of a plus."""
+    return text.replace("++", "\N{WORD JOINER}+\N{WORD JOINER}+")
+
+
+def _label(text: str, bold: bool = False, larger: float = 0) -> QLabel:
+    label = QLabel(_whole(text))
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     font = label.font()
-    font.setBold(True)
-    font.setPointSizeF(font.pointSizeF() + larger)
+    font.setBold(bold)
+    if larger:
+        font.setPointSizeF(font.pointSizeF() + larger)
     label.setFont(font)
     return label
 
 
 class ReadyPresets(QDialog):
-    def __init__(self, parent: QWidget | None, presets: list[dict]) -> None:
+    """`presets` as api.ready_presets gives them, at least one."""
+
+    def __init__(self, parent: QWidget | None, presets: Sequence[dict]) -> None:
         super().__init__(parent)
         self.setWindowTitle(TITLE)
         self.setModal(True)
-        self.presets = presets
+        self.presets = list(presets)
         self.list = QListWidget()
         self.list.setAccessibleName("Ready presets")
         self.list.setWordWrap(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.list.addItems([f"{api.preset_kind(preset)}\n{preset['name']}" for preset in presets])
-        self.list.setFixedWidth(22 * self.fontMetrics().averageCharWidth())
+        self.list.setFixedWidth(26 * self.fontMetrics().averageCharWidth())
+        self._list()
         self.area = room.scrolled(QWidget())
         room.Follow(self.area)
         self.use = QPushButton("Use this preset")
@@ -48,29 +59,50 @@ class ReadyPresets(QDialog):
         both.addWidget(self.area, 1)
         whole = QVBoxLayout(self)
         whole.addLayout(both, 1)
-        whole.addWidget(_plain("It ticks the preset's components and no other. You can change "
+        whole.addWidget(_label("It ticks the preset's components and no other. You can change "
                                "everything after, and nothing is installed yet."))
         whole.addWidget(room.Buttons([self.use, self.cancel], last=2))
-        self.list.currentRowChanged.connect(self._show)
-        self.list.setCurrentRow(0)
+        self.list.currentItemChanged.connect(lambda _now, _before: self._show())
+        self.list.setCurrentRow(1)              # under its heading
         room.fit(self, 860, 640)
 
+    def _list(self) -> None:
+        """Each kind of game a heading, its presets under it."""
+        kinds = dict.fromkeys(preset["kind"] for preset in self.presets)
+        for kind in kinds:
+            heading = QListWidgetItem(kind)
+            heading.setFlags(Qt.ItemFlag.NoItemFlags)       # the arrows pass over it
+            heading.setForeground(self.list.palette().text())
+            font = self.list.font()
+            font.setBold(True)
+            font.setPointSizeF(font.pointSizeF() - 1)
+            heading.setFont(font)
+            self.list.addItem(heading)
+            for at, preset in enumerate(self.presets):
+                if preset["kind"] == kind:
+                    item = QListWidgetItem(_whole(preset["name"]))
+                    item.setData(_WHICH, at)
+                    # one name can be under both headings
+                    item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{preset['name']}, {kind}")
+                    self.list.addItem(item)
+
     def chosen(self) -> dict:
-        preset: dict = self.presets[self.list.currentRow()]
+        item = self.list.currentItem()
+        preset: dict = self.presets[item.data(_WHICH)]
         return preset
 
-    def _show(self, row: int) -> None:
-        preset = self.presets[row]
+    def _show(self) -> None:
+        preset = self.chosen()
         inside = QWidget()
         layout = QVBoxLayout(inside)
-        layout.addWidget(_bold(preset["name"], 2))
-        layout.addWidget(_plain(preset["summary"]))
-        layout.addWidget(_bold(api.preset_level(preset)))
-        layout.addWidget(_plain(f"For: {preset['for']}."))
-        for heading, lines in api.preset_sections(preset):
+        layout.addWidget(_label(preset["name"], bold=True, larger=2))
+        layout.addWidget(_label(preset["summary"]))
+        layout.addWidget(_label(preset["said"], bold=True))
+        layout.addWidget(_label(f"For: {preset['for']}."))
+        for heading, lines in preset["sections"]:
             layout.addSpacing(6)
-            layout.addWidget(_bold(heading))
+            layout.addWidget(_label(heading, bold=True))
             for line in lines:
-                layout.addWidget(_plain(f"\N{BULLET} {line}"))
+                layout.addWidget(_label(f"\N{BULLET} {line}"))
         layout.addStretch(1)
         self.area.setWidget(inside)

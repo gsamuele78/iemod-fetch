@@ -462,3 +462,11 @@ def test_the_build_check_asks_for_the_resource_on_windows(tmp_path, monkeypatch,
     with pytest.raises(Asked):
         target.check(folder, str(tmp_path))
     assert asked == [expected]
+
+
+def test_the_ready_presets_go_into_the_bundle():
+    """Data files: PyInstaller takes them only when told (ADR-0095)."""
+    flag, what = bundle.ready_args()
+    source, target = what.split(os.pathsep) if os.name != "nt" else what.rsplit(";", 1)
+    assert flag == "--add-data" and target == os.path.join("iemod_fetch", "ready")
+    assert any(name.endswith(".notes.json") for name in os.listdir(source))

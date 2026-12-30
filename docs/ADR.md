@@ -8123,8 +8123,10 @@ and a long silence. Not tried in an install on a real game.
 
 ## ADR-0095 — Ready presets, each with what was tried
 
-**Status:** the design is accepted; point 5 is written (part 1), the rest waits for a preset at the
-second level
+**Status:** accepted. Written: the exact list (part 1); the window, the level, the
+fingerprints, what is said before installing (part 2). No preset is offered yet: none is at
+the second level. Proposed only: "Do it for me" (point 6). Waiting for ADR-0093's file: the
+copy of a preset's facts beside the project's selection
 **Date:** 2026-12-30
 
 ### Context
@@ -8151,8 +8153,9 @@ What was found reading and running today's code:
 
 ### Decision
 
-1. **A preset is two files** in the package: a `selection.json`, `<name>.json`, and
-   `<name>.notes.json`, which has the format of `selection-notes.json` (ADR-0093) with its
+1. **A preset is two files** in the package (`iemod_fetch/ready/`): a `selection.json`, which
+   the presets for the two kinds of game share when the list is the same, and
+   `<id>.notes.json`, which has the format of `selection-notes.json` (ADR-0093) with its
    `preset` part alone: `id` and `revision`, name, whom it is for, the game and patch, the
    systems, the mods with version, source and size, what has to be set by hand, and the
    tries. A project started from it copies that part beside its own selection. Facts only:
@@ -8163,23 +8166,26 @@ What was found reading and running today's code:
 
 | Words shown | Needs |
 |---|---|
-| "order and requirements checked" | our simulation: nothing refused, order verified |
-| "accepted by WeiDU on the test game" | that, and every component accepted by the real WeiDU in the weekly run, none left out |
-| "installed and played" | that, and a person's try on a real game: date, system, versions, how far they played |
+| "Only checked. Never installed in a real game." | our simulation: nothing refused, order verified |
+| "Only checked, and partly installed on a made-up game. Never installed in a real one." | that, and some components installed by the real WeiDU |
+| "Every component accepted by WeiDU on a made-up game. Never installed in a real one." | that, and every component accepted by the real WeiDU in the weekly run, none left out |
+| "Installed and played by a person." | the first, and a person's try on a real game: date, system, versions, how far they played |
 
    "Works" and "tested" are never written. The level is worked out each time, never stored.
    The results of the weekly run it rests on are ours and in the package, with the preset;
    the program downloads none. It holds for the versions and the patch it names: with
-   another, or one not known, the wizard says "checked with SCS 35.21; you have 35.22".
+   another, or one not known, the wizard says "Tried with other versions of the mods: SCS 35.21 (you have
+   35.22)" in place of the level.
    **A try written in a file is what its author says, not a fact**: the level is read from
    the preset in the package that has the same `id`, `revision` and list, never from the
    project's file. For any other the tries are not shown at all.
    Each try has the sha256 of what was tried:
    - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
-     mods page saves in the catalogue's. Another list is "customised", with no level.
+     mods page saves in the catalogue's. Another list has no level: the page
+     says it was begun from the preset and changed, until the window is closed.
    - `order`, where it is known: the same lines in the order tried, compared with the plan.
      Another order is said, and the level is then the simulation's, made there and then.
-   - The language is in neither: the project's preference decides it. Another one is said.
+   - The language is in neither: the project's preference decides it. Another one is to be said (point 7).
 
    A line is the game in capitals, a space, `tp2_key` of the tp2 (no folder, no `setup-`, no
    capitals), a space, the number in decimal digits, and one line feed, the last line too;
@@ -8202,10 +8208,16 @@ What was found reading and running today's code:
    Windows, or through Proton or Wine), and its text says which first of all. The two are
    not told apart by the computer: a Linux computer can have either. EEex starts only a
    Windows game, so neither it nor what needs it - SadoEE among them - is in a preset for
-   the native game. Only the presets for the game in the project's folders are offered; one
+   the native game. Only the presets for the game in the project's folders are offered, told by the program in
+   BG2:EE's folder (`BaldursGateII`, or a Windows `.exe`); where neither is found, both are,
+   each under its heading. Not written yet, as the two have the same list today: one
    of the other kind loaded from a file is said before anything is ticked. IEX runs on the
    native game too, but not when installed by this program (ADR-0088).
-3. **Only the second level and up are offered**, the third first. Every mod must be one the
+3. **Only the second level and up are offered** - every component accepted by the real
+   WeiDU - the third first. The owner asked for presets tried and without errors, and only
+   the owner lowers it: it is one line, `readypresets.OFFERED_FROM`, with its test. "Accepted"
+   is less than "installed": on a made-up game a component that WeiDU takes can then stop
+   for a game file that is not there, and the text of the try says how many did. Every mod must be one the
    program can download. The others stay in the documentation, the experimental C with
    SadoEE among them. **An empty list shows no button.**
 4. **In the mods step, "Choose a ready preset..." beside "Load preset..."**, never a window
@@ -8221,8 +8233,26 @@ What was found reading and running today's code:
    file and the line (`Force_Difficulty_Widget = 1` in `stratagems.ini`). The program reads
    whether it is done and does not write it: the file is the mod's, a download again
    replaces it, and an install changed unseen could not be explained afterwards.
+   It is said for any plan with the mods it is for, so also when the preset was changed, and
+   only while a preset that asks for it is offered.
+
+   **Proposed, not decided nor written: a button, "Do it for me".** This is the step where a
+   player goes wrong, and it can end in a game that shows an error at the start. Beside the
+   warning, once the mod is downloaded:
+   - It writes only in the copy of the mod in the project's Mods folder, never in the
+     game, and only a setting that a preset of the package names: file, key and value.
+   - It first shows the file, the line as it is and as it will be, and asks. No is the default.
+   - It changes that one value and no other byte: line ends, comments and encoding stay. If
+     the key is not there exactly once it writes nothing, and says to do it by hand.
+   - The file as it was is kept beside it (`stratagems.ini.before-iemod-fetch`), never over
+     one kept before, and "Undo" puts it back unless the file was changed since.
+   - It is said again before installing ("set by this program on <date>") and is in the
+     diagnostic zip, so an install stays explained. The preset's level does not change.
+   - A download again brings back the mod's own file: the warning comes back with it.
+   - Open: whether the changed copy must be told from one the player changed, where the
+     program looks at a mod's files before taking a newer one. Not looked into.
 7. The preset's languages are shown and not imposed: the project's preference decides, and
-   the difference is said. The planner's order is used, and compared with the one tried.
+   the difference is to be said (not written yet). The planner's order is used, and compared with the one tried.
 
 ### Consequences
 
@@ -8242,11 +8272,12 @@ What was found reading and running today's code:
    first weekly run on C1 without BGGO.
 2. **Development**, a pull request each: first point 5, useful to every loaded list: **done**,
    measured with C1 and the real catalogues: 78 of 78 kept before the download, 78 of 78
-   after, none added. The two files, their reader and the level, the button and its window, and the settings
-   by hand wait for a preset at the second level.
+   after, none added. The two files, their reader and the level, the button and
+   its window, and what is said of the settings by hand: **written**, and seen by no player
+   until a preset is at the second level.
 3. **Validation.** C1 chosen before the download gives the same components after it. A
-   version changed takes the level away, a box unticked makes it "customised". No preset
-   below the second level is in the package (a test reads the weekly results it cites). The
+   version changed takes the level away, a box unticked is said. No preset
+   below the second level is offered (a test). The
    words "works" and "tested" are in no preset. On a real game, by a person.
 
 **Alternatives**: the versions pinned, so the level never lapses - the program would install
