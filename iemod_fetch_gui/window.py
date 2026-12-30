@@ -222,7 +222,11 @@ class MainWindow(QMainWindow):
     def _take_out(self, items: list) -> None:
         """Components whose copy cannot run on the game's patch, taken out by
         the program (ADR-0093): written down first. Where they cannot be, they
-        stay: "put back" would be forgotten, and they would go each time."""
+        stay: "put back" would be forgotten, and they would go each time. An
+        answer that comes when the player has left the page, or while something
+        runs, is not acted on: the page looks again when it is entered."""
+        if self.busy() or self.pages[self.current] is not self.install:
+            return
         try:
             api.take_out(self.project_dir, items)
         except Exception as exc:
@@ -232,8 +236,7 @@ class MainWindow(QMainWindow):
         self._leave_out([pair for item in items for pair in item["chosen"]])
 
     def _put_back(self, items: list) -> None:
-        self.mods.put_back(items)
-        if self._save_and_plan():
+        if self.mods.put_back(items) and self._save_and_plan():
             self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
             self._refresh()
 

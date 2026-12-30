@@ -18,11 +18,13 @@ import json
 from collections.abc import Collection, Iterable
 from dataclasses import asdict, dataclass
 
-from .errors import ConfigError
+from .errors import ConfigError, UnsafeName
+from .naming import safe_component
 
 SCHEMA_VERSION = 1
 PATCH = "patch"                 # the one `why` there is
 _LONGEST = 200                  # of a text shown from here
+_MOST = 200                     # entries: three mods, few components, three games
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,8 @@ def parse(text: str, source: str = "selection-notes.json") -> dict:
                           f"version reads ({SCHEMA_VERSION})")
     if not isinstance(data.get("taken_out", []), list):
         raise ConfigError(f"{source}: taken_out is not a list")
+    if len(data.get("taken_out", [])) > _MOST:
+        raise ConfigError(f"{source}: more than {_MOST} entries in taken_out")
     return data
 
 
@@ -74,11 +78,22 @@ def _entry(raw: object) -> TakenOut | None:
     number = raw.get("component")
     texts = {name: raw.get(name) or "" for name in ("tp2", "install", "why", "patch",
                                                     "version", "source")}
-    if (not isinstance(number, int) or isinstance(number, bool) or not texts["tp2"]
-            or not all(isinstance(value, str) for value in texts.values())):
+    if (not isinstance(number, int) or isinstance(number, bool) or not 0 <= number < 10 ** 7
+            or not all(isinstance(value, str) and _is_text(value) for value in texts.values())
+            or not _is_tp2(texts["tp2"])):
         return None
     return TakenOut(component=number, put_back=raw.get("put_back") is True,
                     **{name: " ".join(value.split())[:_LONGEST] for name, value in texts.items()})
+
+
+def _is_tp2(path: str) -> bool:
+    """A mod's tp2 as selection.json has it: names below the mods folder."""
+    try:
+        for part in path.replace("\\", "/").split("/"):
+            safe_component(part)
+    except UnsafeName:
+        return False
+    return path.lower().endswith(".tp2")
 
 
 def take_out(data: dict, entries: Iterable[TakenOut]) -> dict:
@@ -94,6 +109,13 @@ def put_back(data: dict, keys: Collection[tuple[str, int, str]]) -> dict:
         for raw in data.get("taken_out", [])]}
 
 
+def chosen_again(data: dict, chosen: Collection[tuple[str, int]]) -> dict:
+    """`data` with those of `chosen` (tp2 in lower case, number) put back:
+    ticked by the player's own hand, it is the same word."""
+    return put_back(data, {entry.key for entry in taken_out(data)
+                           if (entry.tp2.lower(), entry.component) in chosen})
+
+
 def forget(data: dict, keys: Collection[tuple[str, int, str]]) -> dict:
     """`data` without a word on these, unless the player put them back."""
     return {**data, "taken_out": [
@@ -107,4 +129,10 @@ def _without(data: dict, keys: Collection[tuple[str, int, str]]) -> list:
 
 
 def render(data: dict) -> str:
-    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    # half a character (\\ud800), in a key kept as it was, has no UTF-8
+    return (text if _is_text(text) else json.dumps(data, indent=2)) + "\n"
+
+
+def _is_text(value: str) -> bool:
+    return not any("\ud800" <= char <= "\udfff" for char in value)

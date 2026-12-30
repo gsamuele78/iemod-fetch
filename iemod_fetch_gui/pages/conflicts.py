@@ -83,10 +83,21 @@ def refused_text(item: dict) -> str:
     return f"{item['mod']}: {name}{where} - {why}"
 
 
+def back_number(item: dict) -> int | None:
+    """The component "Put back" chooses: its number in the copy here."""
+    number: int | None = item.get("back", item["component"])
+    return number
+
+
 def taken_out_text(item: dict) -> str:
     """A component the program took out: why, by which copy, and what works."""
     version = f", {item['version']}" if item.get("version") else ""
-    now = " It would work now: the game or the mod's copy has changed." if item.get("fits_now") else ""
+    number = back_number(item)
+    now = (" The copy here has no such component: choose what you want of it on the mods page."
+           if number is None else f" In the copy here it is #{number}."
+           if number != item["component"] else "")
+    if item.get("fits_now"):
+        now += " It would work now: the game or the mod's copy has changed."
     return (f"{item['mod']}: #{item['component']}{version} - will not work on patch {item['patch']}: "
             f"{item['why']}. {item['works_from']} or later works.{now} Source: {item['source']}")
 
@@ -256,12 +267,14 @@ class ConflictsPanel(QWidget):
         for item in items:
             row = QHBoxLayout()
             row.addWidget(plain(taken_out_text(item)), 1)
+            layout.addLayout(row)
+            if back_number(item) is None:
+                continue
             button = QPushButton("Put back")
-            button.setAccessibleName(f"Put back {item['mod']} #{item['component']}")
+            button.setAccessibleName(f"Put back {item['mod']} #{back_number(item)}")
             button.clicked.connect(lambda _c=False, i=item: self.put_back.emit([i]))
             self.buttons[f"back:{item['tp2']}#{item['component']}"] = button
             row.addWidget(button)
-            layout.addLayout(row)
         return box
 
     def _stale(self, ids: list[str]) -> QWidget:

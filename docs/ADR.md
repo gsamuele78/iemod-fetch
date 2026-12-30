@@ -7780,7 +7780,11 @@ known. Measured on 2026-12-30, reading files and running none:
   component is the one that copies the loader: its number was 0 until v0.11, and is 1 from
   v1.0.0.
 - **Only on a game at patch 2.7.** On another patch, on one that is not known, or without a
-  copy to read, nothing is taken out and nothing is said.
+  copy to read, nothing is taken out and nothing is said. A game that cannot be read is one
+  whose patch is not known; the rest of ADR-0092's check goes on.
+- **Only while the player is there.** An answer that comes after they left the page is dropped,
+  and the page looks again when it is entered; one that comes while a backup runs waits for its
+  end.
 - **The update comes first.** The Conflicts tab says which release works, before anything is
   taken out. It happens at the installation page, once the files are downloaded: a newer copy
   taken meanwhile leaves nothing to take out.
@@ -7789,11 +7793,16 @@ known. Measured on 2026-12-30, reading files and running none:
   game or the copy has changed since, that it would work now.
 - ***Put back* is the player's last word.** It is written down, and that component is not taken
   out again for that patch. Choosing it again on the mod page is the same. It stays among the
-  known issues that the question before installing names, with *No* as the default.
+  known issues that the question before installing names, with *No* as the default. When it is
+  not among the components that can be chosen now, that is said, and nothing is written.
+- **It comes back as the component it is now.** EEex's own is 0 until v0.11 and 1 from v1.0.0,
+  where 0 is a menu: *Put back* chooses the one that copies the loader in the copy here, and
+  says its number. Where that copy has none, there is no button.
+- **"It would work now" needs a proof too**: a patch that is known, and files for it.
 - **What needed it is judged again without it**, and shown as in ADR-0092: said, not taken
   out. What the game has already is not taken out either.
 - **A list loaded** (a preset) forgets what was taken out of the one before and is judged anew;
-  what the player put back stays so.
+  what the player put back, or had chosen again by hand, stays so.
 - **The command line only warns**, in `--plan-order`, when the project or `--bgee-dir` and
   `--bg2ee-dir` name the games. Its plan is whole. An option to take them out is left for later.
 - **What is not known is one sentence**: that whether the other mods run on 2.7 is mostly not
@@ -7808,7 +7817,11 @@ it does not know, so an older version of this program could not open the project
 - **Where it cannot be remembered, nothing is taken out.** Not readable, of a newer
   `schema_version`, or in a folder that cannot be written: the program only warns, and does not
   write over it. Otherwise "put back" would be forgotten, and the component would go each time.
-  No file is the normal case: it is made. So it is written before the selection.
+  No file is the normal case: it is made. So it is written before the selection. Stopped
+  between the two, the component is still chosen, and is taken as put back: it stays, and is said.
+- A file made to hurt is a file not readable: over 1 MiB, or over 200 entries. An entry that
+  names no tp2 below the mods folder is passed over. A mod's scripts over 32 MiB in all prove
+  nothing.
 - *Start over* treats it as `selection.json`, and the diagnostic report carries it.
 
 **Alternatives**: a list of versions known not to work - a copy can be a branch, or put there by

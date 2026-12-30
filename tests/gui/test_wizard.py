@@ -191,7 +191,7 @@ def test_a_selection_that_cannot_be_saved_is_not_planned_or_looked_at(qtbot, tmp
     assert said == ["disk full"] and seen == [] and main.install.wanted is None
 
 
-def taking(qtbot, tmp_path, monkeypatch):
+def taking(qtbot, tmp_path, monkeypatch, there=True):
     """The wizard with one component that cannot run on 2.7, by its fake check."""
     from gui.test_m3_end_to_end import EET, TW, UB, check, load, plan
     api.save_project(str(tmp_path), "EET")
@@ -213,6 +213,7 @@ def taking(qtbot, tmp_path, monkeypatch):
         main.mods.start("EET")
     for key in [(UB, 0), (EET, 0), (TW, 100)]:
         main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    main.stack.setCurrentIndex(main.pages.index(main.install if there else main.mods))
     main.install.prepare("EET", main.mods.chosen(), main.mods.labels())
     return main, seen, (TW, 100)
 
@@ -223,7 +224,8 @@ def test_what_cannot_run_is_unticked_remembered_and_can_be_put_back(qtbot, tmp_p
     assert key not in main.mods.chosen() and key[0] not in (tmp_path / api.SELECTION_FILE).read_text()
     entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
     assert (entry.tp2, entry.component, entry.put_back) == (*key, False)
-    main.install.putBackWanted.emit([{"tp2": key[0], "component": key[1], "game": "EET"}])
+    main.install.putBackWanted.emit([
+        {"tp2": key[0].upper().replace(".TP2", ".tp2"), "component": key[1], "game": "EET", "mod": "TW"}])
     qtbot.waitUntil(lambda: len(seen) == 3 and main.install._judging is None, timeout=5000)
     assert key in main.mods.chosen() and key[0] in (tmp_path / api.SELECTION_FILE).read_text()
     entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
@@ -240,3 +242,22 @@ def test_what_cannot_be_written_down_is_not_taken_out(qtbot, tmp_path, monkeypat
     qtbot.waitUntil(lambda: "read-only" in main.install.unfit_text.text(), timeout=5000)
     qtbot.wait(100)
     assert key in main.mods.chosen() and len(seen) == 1
+
+
+def test_nothing_is_taken_out_once_the_player_has_left_the_page(qtbot, tmp_path, monkeypatch):
+    """The answer comes after Back (review of ADR-0093)."""
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch, there=False)
+    qtbot.waitUntil(lambda: len(seen) == 1 and main.install._judging is None, timeout=5000)
+    qtbot.wait(100)
+    assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()
+
+
+def test_one_that_is_not_on_the_page_is_not_put_back_in_silence(qtbot, tmp_path, monkeypatch):
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch)
+    qtbot.waitUntil(lambda: len(seen) == 2 and main.install._judging is None, timeout=5000)
+    said, before = [], (tmp_path / api.NOTES_FILE).read_bytes()
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, title, text: said.append(text))
+    main.install.putBackWanted.emit([
+        {"tp2": key[0], "component": 100, "back": 9999, "game": "EET", "mod": "TW"}])
+    assert "TW #100" in said[0] and len(seen) == 2
+    assert (tmp_path / api.NOTES_FILE).read_bytes() == before

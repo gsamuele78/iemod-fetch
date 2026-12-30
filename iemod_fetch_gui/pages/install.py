@@ -39,7 +39,7 @@ from iemod_fetch import api
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
-from .conflicts import refused_text, taken_out_text
+from .conflicts import back_number, refused_text, taken_out_text
 from .mods import _in_thread
 from .order import RED
 
@@ -177,6 +177,7 @@ class InstallPage(QWidget):
 
         # 0. what WeiDU will leave out, above all the rest
         self._judging: QThread | None = None
+        self._hand_later = False                    # what cannot run, found while busy
         self._judge_round = 0
         self._heads: dict[str, QLabel] = {}
         self.refusals: dict = {}
@@ -344,7 +345,7 @@ class InstallPage(QWidget):
         self._judge_round += 1
         round_, services, folder = self._judge_round, self.services, self.project_dir
         game, chosen, labels = self.wanted or ("", [], {})
-        self.refusals = {}
+        self.refusals, self._hand_later = {}, False
         for box in self._boxes():
             box.hide()
         self.refused_note.show()
@@ -371,7 +372,10 @@ class InstallPage(QWidget):
         new = [item for item in found.get("unfit") or [] if not item.get("kept")]
         held = self._in_the_games(new)
         new = [item for item in new if item not in held and item["chosen"]]
-        if new and not found.get("notes_problem") and not self.running():
+        self._hand_later = bool(new) and not found.get("notes_problem") and self.running()
+        if self._hand_later:
+            self._show_refusals(found)              # said so; _finished comes back here
+        elif new and not found.get("notes_problem"):
             self.takeOutWanted.emit(new)
 
     def not_taken_out(self, why: str) -> None:
@@ -389,17 +393,20 @@ class InstallPage(QWidget):
         head.setStyleSheet(f"color: {RED.name()}; font-weight: bold")
         self.out_rows.addWidget(head)
         for item in items:
-            row, button = QWidget(), QPushButton("Put back")
+            row = QWidget()
             inside = QHBoxLayout(row)
             inside.setContentsMargins(0, 0, 0, 0)
             inside.addWidget(_plain(taken_out_text(item)), 1)
-            button.setAccessibleName(f"Put back {item['mod']} #{item['component']}")
+            self.out_rows.addWidget(row)
+            if back_number(item) is None:
+                continue
+            button = QPushButton("Put back")
+            button.setAccessibleName(f"Put back {item['mod']} #{back_number(item)}")
             button.setEnabled(not self.running())
             button.clicked.connect(lambda _c=False, i=item: self.running()
                                    or self.putBackWanted.emit([i]))
             inside.addWidget(button)
             self.out_buttons.append(button)
-            self.out_rows.addWidget(row)
         self.out_box.setVisible(bool(items))
 
     def _show_refusals(self, found: dict) -> None:
@@ -419,9 +426,7 @@ class InstallPage(QWidget):
                  ("The mod's author does not offer these with what you chose. WeiDU tries them "
                  "all the same: they may fail, and stop the install, or spoil something:")),
                 ("unfit", unfit, self.unfit_box, self.unfit_text, self.remove_unfit,
-                 "This program takes such components out by itself, but these stay, because "
-                 + (f"it could not write down that it does ({problem}):" if problem else
-                    "you put them back, or the game has them already:")),
+                 self._why_unfit_stay(unfit, problem)),
                 ("not_known", unknown, self.unknown_box, self.unknown_text, self.list_unknown,
                  (f"{len(unknown)} of the others ask for something this program cannot see from "
                  "here. If it is not there, WeiDU leaves them out:"))):
@@ -448,6 +453,21 @@ class InstallPage(QWidget):
                         "does once it runs.")
         self.refused_note.setText(" ".join(filter(None, said)))
         self.refused_note.setVisible(bool(self.refused_note.text()))
+
+    def _why_unfit_stay(self, items: list, problem: str | None) -> str:
+        """Why what cannot run on the patch is still in the selection."""
+        held = self._in_the_games(items)
+        why = []
+        if any(item.get("kept") for item in items):
+            why.append("you put them back or chose them again")
+        if held:
+            why.append("the game has them already")
+        if problem:
+            why.append(f"it could not write down that it takes them out ({problem})")
+        elif self._hand_later:
+            why.append("something is running: they are taken out when it ends")
+        return ("This program takes such components out by itself"
+                + (f". These stay because {'; or '.join(why)}:" if why else ":"))
 
     def _in_the_games(self, items: list) -> list:
         """Those of `items` that an install, ended or not, has put in already:
@@ -970,6 +990,7 @@ class InstallPage(QWidget):
         """The player said no to what the plan just written would meet: shown."""
         self._judge_round += 1                 # an answer still to come is the older one
         self._judging = None
+        self._hand_later = True                # _finished takes out what cannot run
         self._show_refusals(refusals)
         self._say(f"Not installed: {why}.")
         self.view.to_top()
@@ -1320,6 +1341,8 @@ class InstallPage(QWidget):
         self.refresh()
         self.completeChanged.emit(self.is_complete())
         self.finished.emit()
+        if self._hand_later and not self.running():
+            self._hand_over(self.refusals)
 
     def _append(self, text: str) -> None:
         self.output.appendPlainText(text)
@@ -1341,7 +1364,7 @@ class InstallPage(QWidget):
                                       self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
                        self.over_button, self.remove_stops, self.remove_refused,
-                       self.remove_advised):
+                       self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
                            "Before installing:\n" + "\n".join(f"- {m}" for m in missing))

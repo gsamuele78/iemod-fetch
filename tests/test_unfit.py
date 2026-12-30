@@ -33,18 +33,18 @@ NEW_LUA = OLD_LUA + "st_EngineAddress27 = { [0x14039D840] = 0x14039DE80 }\n"
 def test_an_eeex_with_a_loader_for_26_alone(loader, found):
     parts = {0: "BEGIN ~Menu core~", 1: "BEGIN ~Main~\nCOPY ~EEex/loader~ ~.~",
              2: "BEGIN ~JIT~\nCOPY ~EEex/loader/LuaJIT~ ~.~"}
-    assert unfit.components(unfit.EEEX, parts, loader, []) == found
+    assert unfit.components(unfit.Copy(unfit.EEEX, parts, loader)) == found
 
 
 @pytest.mark.parametrize("scripts, found", [
     ([OLD_LUA], {0}), ([NEW_LUA], set()), (["x = 0x14\n"], set()), ([], set()),
     ([OLD_LUA, "-- for 2.7\nST_RegisterEngineAddress(1, 2)\n"], set())])
 def test_fixed_addresses_of_the_games_program(scripts, found):
-    assert unfit.components("stickluafunctions.tp2", {0: ""}, [], scripts) == found
+    assert unfit.components(unfit.Copy("stickluafunctions.tp2", {0: ""}, [], scripts)) == found
 
 
 def test_no_other_mod_is_looked_at():
-    assert unfit.components("other.tp2", {0: ""}, ["v2.6.6.0"], [OLD_LUA]) == set()
+    assert unfit.components(unfit.Copy("other.tp2", {0: ""}, ["v2.6.6.0"], [OLD_LUA])) == set()
 
 
 # ------------------------------------------------------------------- the file beside
@@ -76,7 +76,7 @@ def test_a_file_that_is_not_ours_to_read_is_refused(text):
 
 
 def test_a_text_is_shown_on_one_line_and_has_an_end():
-    data = {"schema_version": 1, "taken_out": [{"tp2": "a", "component": 1, "source": "x\n" * 999}]}
+    data = {"schema_version": 1, "taken_out": [{"tp2": "a/a.tp2", "component": 1, "source": "x\n" * 999}]}
     entry, = notes.taken_out(data)
     assert len(entry.source) == 200 and "\n" not in entry.source
 
@@ -239,4 +239,146 @@ def test_a_tp2_with_no_component_has_none():
 def test_the_loader_is_found_with_windows_slashes():
     """EEex v0.9.0 to v0.9.3 write it so."""
     parts = {0: "BEGIN ~EEex~\n\tCOPY ~EEex\\loader~ ~.~ IF_EXISTS\n"}
-    assert unfit.components(unfit.EEEX, parts, ["LuaBindings-v2.6.6.0.dll"], []) == {0}
+    assert unfit.components(unfit.Copy(unfit.EEEX, parts, ["LuaBindings-v2.6.6.0.dll"])) == {0}
+
+
+# ---------------------------------------------------- the way back (review of ADR-0093)
+MAIN0 = {0: "BEGIN ~Main~\nCOPY ~EEex/loader~ ~.~", 1: "BEGIN ~LuaJIT~"}
+MAIN1 = {0: "BEGIN ~Menu core~", 1: "BEGIN ~Main~\nCOPY ~EEex/loader~ ~.~"}
+
+
+def test_the_main_component_of_eeex_is_found_under_its_new_number():
+    """0 until v0.11, 1 from v1.0.0, where 0 is a menu."""
+    assert unfit.number_now(unfit.Copy(unfit.EEEX, MAIN0), 0) == 0
+    assert unfit.number_now(unfit.Copy(unfit.EEEX, MAIN1), 0) == 1
+    assert unfit.number_now(unfit.Copy(unfit.EEEX, MAIN1), 1) == 1
+    assert unfit.number_now(unfit.Copy(unfit.EEEX, {0: "BEGIN ~x~"}), 0) is None
+    assert unfit.number_now(None, 0) == 0
+    stick = unfit.Copy("stickmultikit.tp2", {0: ""})
+    assert (unfit.number_now(stick, 0), unfit.number_now(stick, 4)) == (0, None)
+
+
+@pytest.mark.parametrize("loader, patch, found", [
+    (["v2.6.6.0", "v2.7.3.0"], "2.7", True), (["LuaBindings-v2.6.6.0.dll"], "2.7", False),
+    (["LuaBindings-v2.6.6.0.dll"], "2.6", True), (["v2.7.3.0"], "2.6", False),
+    ([], "2.7", False), ([], "2.6", False), (["v2.7.3.0"], None, False)])
+def test_eeex_fits_only_where_its_files_say_so(loader, patch, found):
+    assert unfit.fits(unfit.Copy(unfit.EEEX, MAIN1, loader), 1, patch) is found
+    assert not unfit.fits(unfit.Copy(unfit.EEEX, MAIN1, loader), 0, patch)
+    assert not unfit.fits(None, 1, patch)
+
+
+@pytest.mark.parametrize("scripts, patch, found", [
+    ([OLD_LUA], "2.6", True), ([OLD_LUA], "2.7", False), ([NEW_LUA], "2.7", True),
+    ([], "2.7", False), ([NEW_LUA], None, False)])
+def test_a_stick_mod_fits_only_where_its_files_say_so(scripts, patch, found):
+    assert unfit.fits(unfit.Copy("stickmultikit.tp2", {0: ""}, [], scripts), 0, patch) is found
+
+
+def test_an_old_main_component_comes_back_as_the_new_one(project):
+    project.put(EEEX, "VERSION ~v0.11~\nBEGIN ~Main~\nCOPY ~EEex/loader~ ~.~\nBEGIN ~LuaJIT~\n")
+    api.take_out(project.folder, project([(EEEX, 0)])["unfit"])
+    project.put(EEEX, EEEX_TP2)                                  # a newer copy, 2.7 in it
+    project.put("EEex/loader/v2.7.3.0/x.dll", "")
+    out, = project([(NEEDS, 0)])["taken_out"]
+    assert (out["component"], out["back"], out["fits_now"]) == (0, 1, True)
+    out, = project([(EEEX, 0)])["taken_out"]                     # the menu is not the way back
+    assert out["back"] == 1
+    assert project([(EEEX, 1)])["taken_out"] == []
+    api.put_back(project.folder, [out])
+    said = {(e.component, e.put_back) for e in notes.taken_out(api._load_notes(project.folder))}
+    assert said == {(0, True), (1, True)}
+
+
+def test_put_back_is_known_in_a_lower_cased_folder(project, tmp_path):
+    """api.lowercase_mods, on Linux: the selection's paths are lower-cased after."""
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    os.rename(tmp_path / "Mods/EEex", tmp_path / "Mods/eeex")
+    os.rename(tmp_path / "Mods/eeex/EEex.tp2", tmp_path / "Mods/eeex/eeex.tp2")
+    small = [(EEEX.lower(), 0), (EEEX.lower(), 1)]
+    out, = project(small[:1])["taken_out"]
+    assert out["tp2"] == EEEX
+    api.put_back(project.folder, [out])
+    assert project(small)["unfit"][0]["kept"]
+
+
+def test_put_back_for_one_patch_is_not_for_another(project):
+    item, = project(CHOSEN)["unfit"]
+    api.take_out(project.folder, [{**item, "patch": "2.6"}])
+    api.put_back(project.folder, [{"tp2": EEEX, "component": 1, "game": "BG2EE"}])
+    assert not project(CHOSEN)["unfit"][0]["kept"]
+
+
+@pytest.mark.parametrize("level, fits", [(26, True), (27, False), (28, False)])
+def test_it_would_work_now_only_on_a_patch_that_is_known(project, level, fits):
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    project.patch(level)
+    assert project([(EEEX, 0)])["taken_out"][0]["fits_now"] is fits
+
+
+def test_each_game_of_an_eet_build_is_looked_at_by_its_own_patch(tmp_path):
+    from types import SimpleNamespace
+    games = {"BGEE": str(tmp_path / "one"), "EET": str(tmp_path / "two")}
+    unit = SimpleNamespace(key="eeex", lines=[(EEEX, 0, 1, "")])
+    for folder, level in zip(games.values(), (26, 27), strict=True):
+        os.mkdir(folder)
+        with open(os.path.join(folder, "chitin.key"), "wb") as fh:
+            fh.write(chitin_with([], [f"data/PATCH{level}.bif"]))
+    (tmp_path / "Mods/EEex/loader").mkdir(parents=True)
+    (tmp_path / "Mods/EEex/loader/LuaBindings-v2.6.6.0.dll").write_text("")
+    (tmp_path / "Mods" / EEEX).write_text(EEEX_TP2)
+    plan = SimpleNamespace(logs={api.PRE_EET_LOG: [unit], api.EET_LOG: [unit]})
+    found = api._unfit(plan, api._role_folders(plan, games), str(tmp_path / "Mods"))
+    assert [(refusal.log, more["game"]) for refusal, more in found] == [(api.EET_LOG, "EET")]
+
+
+def test_a_game_that_cannot_be_read_leaves_the_rest_of_the_check(project, monkeypatch):
+    def refused(_game):
+        raise PermissionError("chitin.key")
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    monkeypatch.setattr(api.gamedir, "patch_level", refused)
+    found = project([(NEEDS, 0)])
+    assert found["problem"] is None and found["unfit"] == [] and found["patch"] is None
+    assert [item["key"] for item in found["refused"]] == ["needs"]          # ADR-0092's answer
+    assert not found["taken_out"][0]["fits_now"]
+
+
+def test_chosen_by_hand_then_a_list_loaded_is_still_put_back(project):
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    api.note_chosen_again(project.folder, CHOSEN)
+    api.forget_taken_out(project.folder, CHOSEN)
+    assert project(CHOSEN)["unfit"][0]["kept"]
+
+
+def test_stopped_between_the_two_writes_it_stays_and_is_said(project):
+    """Written in the notes, still in the selection: nothing is lost."""
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    api.save_selection(project.folder, "BG2EE", CHOSEN, {})
+    found = project(CHOSEN)
+    assert found["unfit"][0]["kept"] and found["taken_out"] == []
+
+
+def test_a_file_made_to_hurt(project):
+    path = os.path.join(project.folder, api.NOTES_FILE)
+    entry = {"tp2": EEEX, "component": 1, "install": "BG2EE", "why": "patch", "patch": "2.7"}
+
+    def write(**more):
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"schema_version": 1, **more}, fh)
+    write(**{"\ud800": 1}, taken_out=[entry, {**entry, "source": "\udfff"}, {**entry, "component": -1},
+                                      {**entry, "tp2": "../../EEex.tp2"}])
+    assert len(notes.taken_out(api._load_notes(project.folder))) == 1
+    api.forget_taken_out(project.folder, CHOSEN)                 # half a character is no crash
+    data = api._load_notes(project.folder)
+    assert data["\ud800"] == 1 and len(data["taken_out"]) == 3
+    write(taken_out=[entry] * 10_000)
+    assert "more than" in project(CHOSEN)["notes_problem"]
+
+
+def test_scripts_too_many_to_read_prove_nothing(project, tmp_path, monkeypatch):
+    project.put(STICK, "BEGIN ~x~\n")
+    project.put("StickLuaFunctions/a.lua", OLD_LUA)
+    look = lambda: api.install_run.unfit_copy("", str(tmp_path / "Mods"), STICK)  # noqa: E731
+    assert unfit.components(look()) == {0}
+    monkeypatch.setattr(api.install_run, "_MAX_SCRIPT_BYTES", 10)
+    assert look() is None

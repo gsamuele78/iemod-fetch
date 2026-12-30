@@ -18,6 +18,7 @@ reaches `on_event` (the events of schemas/events-v1.schema.json), and setting
 subclasses, each with a stable `code` (errors.py).
 """
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -1182,9 +1183,28 @@ def take_out(folder: str, items: Sequence[dict]) -> None:
 
 def put_back(folder: str, items: Sequence[dict]) -> None:
     """The player puts these back, selection_refusals' "taken_out" ones: they
-    are not taken out again."""
+    are not taken out again. One that has another number in the copy here
+    ("back") is written down under that one too."""
+    data = _load_notes(folder)
+    old = {entry.key: entry for entry in notes.taken_out(data)}
+    keys = {(i["tp2"].lower(), i["component"], i["game"]) for i in items}
+    renamed = [replace(old[key], component=i["back"]) for i in items
+               if (key := (i["tp2"].lower(), i["component"], i["game"])) in old
+               and i.get("back") not in (None, i["component"])]
+    data = notes.take_out(data, renamed)
     _write_whole(folder, NOTES_FILE, notes.render(notes.put_back(
-        _load_notes(folder), {(i["tp2"].lower(), i["component"], i["game"]) for i in items})))
+        data, keys | {entry.key for entry in renamed})))
+
+
+def note_chosen_again(folder: str, chosen: Sequence[tuple[str, int]]) -> None:
+    """What was taken out and is among `chosen`, ticked by hand, is put back:
+    written down, so that a list loaded later does not undo it. Where it cannot
+    be, nothing is taken out anyway."""
+    with contextlib.suppress(ConfigError, OSError):
+        data = _load_notes(folder)
+        after = notes.chosen_again(data, {(tp2.lower(), number) for tp2, number in chosen})
+        if after.get("taken_out", []) != data.get("taken_out", []):
+            _write_whole(folder, NOTES_FILE, notes.render(after))
 
 
 def forget_taken_out(folder: str, chosen: Sequence[tuple[str, int]]) -> None:
@@ -2200,7 +2220,8 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
     run on it, each with "game", "patch", "version", "source", "works_from" and
     "kept": the player wants it all the same; "taken_out": those the program took
     out and are not chosen, {"tp2", "component", "game", "mod", "why", "version",
-    "source", "works_from", "fits_now": whether the copy here now works};
+    "source", "works_from", "back": its number in the copy here, None when that
+    has no such component, "fits_now": whether that copy is shown to work};
     "notes_problem": why what was taken out cannot be read. Then, and when
     take_out fails, nothing may be taken out.
     """
@@ -2231,7 +2252,7 @@ def _refusals(plan, analysis, settings, chosen, folder=None) -> dict:
             item.update(more)
         if folder:
             judged.update(_noted(folder, judged["unfit"], chosen, settings.target))
-        if any(gamedir.patch_level(game) == patch_unfit.NEW for _name, game in games.values()):
+        if any(_patch(game) == patch_unfit.NEW for _name, game in games.values()):
             judged["patch"] = patch_unfit.NEW
         return {**out, **judged}
     except Exception as exc:
@@ -2246,25 +2267,37 @@ def _role_folders(plan, games: dict[str, str]) -> dict[str, tuple[str, str]]:
     return {role: pair for pair in games.items() for role in plan.logs}
 
 
+def _patch(game: str) -> str | None:
+    """A game folder's patch; None when it is not known, or cannot be read."""
+    if not game:
+        return None
+    try:
+        return gamedir.patch_level(game)
+    except OSError:
+        _LOG.warning("the game's patch could not be read", exc_info=True)
+        return None
+
+
 def _unfit(plan, games: dict[str, tuple[str, str]], target: str) -> list[tuple[Refusal, dict]]:
     """The planned components whose copy shows that they cannot run on the
     patch of the game they are for (ADR-0093), and what to say of each."""
     out = []
+    copy_of = functools.cache(install_run.unfit_copy)
     for role, units in plan.logs.items():
         name, game = games.get(role, ("", ""))
-        if not game or gamedir.patch_level(game) != patch_unfit.NEW:
+        if _patch(game) != patch_unfit.NEW:
             continue
         for unit in units:
             for path, _lang, number, _comment in unit.lines:
                 row = patch_unfit.ROWS.get(patchbreaks.tp2_name(path))
                 if row is None:
                     continue
-                numbers, version = install_run.unfit_components(game, target, path)
-                if number in (numbers or ()):
+                copy = copy_of(game, target, path)
+                if copy is not None and number in patch_unfit.components(copy):
                     out.append((Refusal(role, unit.key, number, (
                         f"will not work on patch {patch_unfit.NEW}: {row.why}. {row.works_from} or "
                         f"later works")), {"game": name, "patch": patch_unfit.NEW,
-                                           "version": version, "source": row.source,
+                                           "version": copy.version, "source": row.source,
                                            "works_from": row.works_from}))
     return out
 
@@ -2285,19 +2318,22 @@ def _noted(folder: str, unfit: list[dict], chosen, target: str) -> dict:
                            for tp2, number in item["chosen"])
     there = {(tp2.lower(), number) for tp2, number in chosen}
     games = _games_or_none(folder)
+    copy_of, patch_of = functools.cache(install_run.unfit_copy), functools.cache(_patch)
     out = []
     for entry in entries:
         row = patch_unfit.ROWS.get(patchbreaks.tp2_name(entry.tp2))
-        if entry.put_back or (entry.tp2.lower(), entry.component) in there or row is None:
+        if entry.put_back or row is None:
             continue
         game = games.get(entry.install, "")
-        numbers, _version = install_run.unfit_components(game, target, entry.tp2)
+        copy = copy_of(game, target, entry.tp2)
+        back = patch_unfit.number_now(copy, entry.component)
+        if (entry.tp2.lower(), entry.component if back is None else back) in there:
+            continue
         out.append({"tp2": entry.tp2, "component": entry.component, "game": entry.install,
                     "mod": entry.tp2.split("/")[0], "patch": entry.patch, "why": row.why,
                     "version": entry.version, "source": row.source,
-                    "works_from": row.works_from,
-                    "fits_now": bool(game) and gamedir.patch_level(game) != patch_unfit.NEW
-                    or numbers is not None and entry.component not in numbers})
+                    "works_from": row.works_from, "back": back,
+                    "fits_now": back is not None and patch_unfit.fits(copy, back, patch_of(game))})
     return {"taken_out": out}
 
 

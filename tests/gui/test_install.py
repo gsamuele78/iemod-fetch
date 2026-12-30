@@ -1627,3 +1627,48 @@ def test_what_was_taken_out_is_listed_with_a_way_back(qtbot, world):
     assert back == [[OUT]]
     page._show_refusals(refusals())
     assert not page.out_box.isVisibleTo(page)
+
+
+def test_a_backup_that_runs_meanwhile_only_delays_it(qtbot, world):
+    """Review of ADR-0093: dropped, it was never tried again."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got, release = handed(page), threading.Event()
+    page._run(lambda: release.wait(20), lambda _done: None)
+    page._show_refusals(unfit())
+    page._hand_over(unfit())
+    try:
+        assert got == [] and "taken out when it ends" in page.unfit_text.text()
+        assert "put them back" not in page.unfit_text.text() and not page.remove_unfit.isEnabled()
+    finally:
+        with qtbot.waitSignal(page.finished, timeout=5000):
+            release.set()
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert len(got) == 1 and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+def test_put_back_names_the_number_it_has_now(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "component": 0, "back": 1},
+                                                     {**OUT, "component": 3, "back": None}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "In the copy here it is #1." in said and "has no such component" in said
+    assert [button.accessibleName() for button in page.out_buttons] == ["Put back EEex #1"]
+
+
+def test_after_a_no_to_the_question_what_cannot_run_is_taken_out(qtbot, world):
+    """Install pressed before the page's own check had said it."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got = handed(page)
+    refusing(world, {**refusals(1060), "unfit": unfit()["unfit"]})
+    run_to_end(qtbot, page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert page.outcome is None and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]

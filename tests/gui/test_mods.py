@@ -1249,3 +1249,32 @@ def test_a_preset_has_what_was_taken_out_judged_anew(qtbot, tmp_path, monkeypatc
     monkeypatch.setattr(api, "forget_taken_out", lambda *args: asked.append(args))
     widget.apply_preset([(TP2, 0)])
     assert asked == [(str(tmp_path), [(TP2, 0)])]
+
+
+def test_one_ticked_again_by_hand_is_written_down_as_put_back(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    entry = api.notes.TakenOut(TP2.upper().replace(".TP2", ".tp2"), 0, "BG2EE", "patch", "2.7")
+    (tmp_path / api.NOTES_FILE).write_text(api.notes.render(api.notes.take_out(
+        api.notes.empty(), [entry])), encoding="utf-8")
+    widget.items[(TP2, 0)].setCheckState(0, Qt.CheckState.Checked)
+    widget.apply_preset([(TP2, 0)])
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert entry.put_back
+
+
+def test_put_back_does_not_look_at_the_case_of_a_path(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda *_args: None)
+    widget = page(qtbot, tmp_path)
+    widget.items[(TP2.upper(), 0)] = item = widget.items.pop((TP2, 0))
+    assert widget.put_back([{"tp2": TP2, "component": 0, "game": "BG2EE", "mod": "x"}])
+    assert item.checkState(0) == Qt.CheckState.Checked
+
+
+def test_saving_writes_down_what_was_ticked_again(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    (tmp_path / api.NOTES_FILE).write_text(api.notes.render(api.notes.take_out(
+        api.notes.empty(), [api.notes.TakenOut(TP2, 0, "BG2EE", "patch", "2.7")])), encoding="utf-8")
+    widget.items[(TP2, 0)].setCheckState(0, Qt.CheckState.Checked)
+    widget.save()
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert entry.put_back
