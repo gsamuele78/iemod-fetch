@@ -6986,6 +6986,15 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): the window's place
+
+The log's folder also holds `window.ini`: the size of the wizard's window, its place as
+Qt writes it, and whether it was maximized. It is of this machine's screens, so not in the
+project; it names nobody and no folder; it is not in the diagnostic zip; deleted, the
+window opens as the first time. Read and written with `configparser`, not `QSettings`: a
+lock file another computer had left beside it, as in a home on the network, held each
+write for 32 s (measured; `setAtomicSyncRequired(False)` changes nothing).
+
 ### Amendment (2026-12-30): a crash
 
 A segfault ended the wizard with no line in the log. `faulthandler` now writes every
@@ -7157,6 +7166,90 @@ mods. A built-in copy - no licence allows it.
 
 `tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,
 `tests/gui/test_mods.py`; the figures above, from the real list and lcc-docs.
+
+---
+
+## ADR-0085 — Where a mod goes that krion64 does not place
+
+**Status:** accepted; amends ADR-0041 decision 2
+**Date:** 2026-12-30
+
+### Context
+
+A player asked why the HPS Portraits Project was "not inserted". It was: first
+of all, before the EET core. Its readme (v1.3.2) says to install it as late as
+possible, after EET_end, and its component 6 gives portraits only to the mods
+already installed. krion64 does not know it, its lcc-docs kind (portraits)
+decides no category, so it took the place of its line in the selection.
+
+Measured on 2026-12-30 (lcc-docs, BWS-NG, krion64):
+
+- 2016 mods in the catalogues (lcc-docs 2ffbc4b, krion64 932d204, BWS-NG
+  473044d); krion64 places 784. Of the other 1232, chosen first of all, 684
+  were planned before the core; with this decision 4, and 666 take the default
+  place.
+- Of 1288 catalogue mods with a GitHub repository, 426 have a Project Infinity
+  ini. `Type` is free text (`NPC`, `Quest`, `Quests`, `NPC-Related`,
+  `Tweak_early`, ...); 5 inis name categories in `After`; HPS writes
+  `Type = Portraits`, `After = Quest Mods, NPC Mods, Tweaks Mods, PPE`.
+- Project Infinity's wiki documents `Before`/`After` as tp2 names only and does
+  not document `Type`. The program is an encrypted PowerShell package: **what it
+  does with a category name was not verified**.
+- After EET_end is said by: krion64's `POST EET` category (9 mods and a few
+  components), inis with `After = EET_end` (2), BWS-NG's sequence
+  (BP-BGT-Worldmap; krion64's note says before or after), and readmes (HPS).
+  lcc-docs gives no order.
+
+### Decision
+
+For a unit of the EET install that krion64 does not place, in this order:
+BWS-NG's sequence (ADR-0041 2a); `READMES`, a table in `ordering.py` with one
+row per statement and its source; its own ini (`Type` and the category names in
+`After`, the latest of them; `After = EET_end` is `POST EET`); its kind
+(ADR-0041). With none, a unit whose line would put it before the EET core goes
+before `PRE-TACTICAL TWEAKS` and the plan says *position not known*; one listed
+after the core stays where it was. What BWS-NG installs before the core is left
+there. Order rules and the Sorting Order decide over all of it. The plan stops
+saying *position not known* only for a unit a rule holds back or wants before
+the core: a rule that puts another mod after it places that one, not it.
+
+"A or B" (ADR-0082) is tied by the place each alternative will have, moved ones
+included, and not at all when another rule already puts the mod after one of
+them.
+
+Reading `Type` and category names as krion64's categories is this tool's own
+reading, not Project Infinity's.
+
+A category name in `After` means after all of that family (`Quest Mods` is BG1,
+BG2 and ToB): the last of them the catalogue has. A quest's `Type` follows the
+games, as its kind does. Names in `Before` are not read. A name that is also a
+mod in the plan, or one krion64 knows, is that mod.
+
+**The EET core is not held back.** What a rule, an ini or the player's order
+puts before the core, and has no place before it, is installed first: with a
+later place it would hold the core, and whatever is ready meanwhile would
+install before EET. Anything before the core that nothing allows there (a
+pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
+not said VERIFIED. Where what the core waits for is caught in contradicting
+rules, the contradiction is broken before anything that belongs after the core
+is taken: it is reported, and at least one rule is left unmet. A mod krion64 files before EET, chosen in
+the EET log before the core, is still said VERIFIED, as before this decision.
+
+### Consequences
+
+- A mod's ini that ships only inside its release (HPS) is read once the mod is
+  downloaded: before that, only the table can place it.
+- The table is kept by hand. A row is worth adding when a mod's readme says
+  something no catalogue does; krion64 placing the mod makes the row unused.
+- A mod unknown to every source may still be in the wrong place: it says so.
+- Planning a plan again is less stable than before: a default place depends on
+  where the line was.
+
+### Validation
+
+`tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
+without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
+(146 mods), before and after: only HPS moves.
 
 ---
 
@@ -7934,3 +8027,94 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
   not crash.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
+
+---
+
+## ADR-0086 — What an install did and when, and why the plan is as it is
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+An install of EET takes hours. When it stops, or seems to, a player has `output.log`,
+which is mod_installer's output, with no time on its lines, and `run.json`, which says how
+long each batch took and only once it has ended. Neither says which component was going on,
+since when, or what a question was waiting for. A program that is killed left "running".
+
+Nor could a player see why the plan is as it is: the reasons for the order are on the order
+page, one row at a time; what `--resolve-conflicts` did is in `RESOLUTION.json`; what was
+not used is on standard error; the mods hidden for their language are only counted.
+
+### Decision
+
+Two text files beside the planned logs, in English, for a person to read.
+
+- **`install-plan/timeline.log`**: a line for each component that starts, and how it ended
+  and after how long; each question, whose it is and when it was answered, with where the
+  answer came from (the player, the plan, given before the install); a warning; a
+  silence, at 1, 5 and 10 minutes, then every 10, with the last line of output. Local
+  time with its offset from UTC.
+- **Written as it happens**, each line flushed: a program killed leaves it. `run.json`
+  has what is going on (`now`) for the same reason.
+- **A resumed install goes on in the same file**, after a heading; a new one begins a new
+  file and keeps one earlier, `timeline.previous.log`.
+- **Nothing of it stops an install**: a file that cannot be written is said once, and the
+  install goes on; so is a fault of this program's in it, whatever it is. The file then says
+  that it stops there.
+- **WeiDU's own words are the mods' to translate**: they are read as for the outcomes
+  (ADR-0077), from its known translations and from the mod's `.tra`. Where they are not
+  known the line says only that the component ended, and the game's WeiDU.log, once that
+  WeiDU has closed, whether it went in.
+- **`install-plan/why.txt`**, written with the plan by the wizard and by `--plan-order`:
+  each mod moved, with the rules that hold it and who says them (krion64, BWS-NG, Infinity
+  Mod Forge, a rule file, the mod's own tp2 or ini, your decision); what was left out, moved
+  to be accepted or left to you; what is still against a rule; what WeiDU will stop at,
+  leave out or decide itself; what is placed by no rule; the rules read and not used, and
+  why; what you chose; the mods your languages hide, by name. Long lists are cut and say so.
+- **Why.txt is never in the plan's way**: if it cannot be made, the plan stands, and the
+  one of an earlier plan is removed.
+- **A mod's text is cleaned**: no control characters, no marks that turn the reading. Where
+  it is cut, no part of a path is left: what takes the player's name out would not know it.
+- **Where it stopped is the last component begun**, unless that one is in; else the one WeiDU
+  gave up on, else the next one. The cause is that component's own errors, the last ones
+  before WeiDU undoes it: an earlier one may have been caught by the mod, and the undoing
+  prints the exception again without the file. With none, mod_installer's own last word.
+- **An install that ends with 0 did not stop**, but the sentence says how many planned
+  components are not in, and the first: mod_installer goes on past a tp2 WeiDU cannot read,
+  and ends with 0 (measured).
+- **The files in `install-plan/` are not cleaned of the player's name and folders**: they
+  are the player's own. The zip's copies are. The zip is what to attach, not the files.
+- **The diagnostic zip has both**, and `RESOLUTION.json`, through the same cleaning as the
+  rest (ADR-0073). **The report opens with one sentence**: where the install stopped, since
+  when, and why - or that why is not known.
+
+**Alternatives**: times on the lines of `output.log` - it is mod_installer's word for word,
+which the tests and the reports rely on. JSON lines - a player reads this before attaching
+it; `run.json` and `results.json` are there for programs. The program's own log (ADR-0080) -
+it holds everything of every project; this is of one install, and is in its folder.
+
+### Consequences
+
+- A component's end is known when WeiDU says so, or when the next one starts: with
+  mod_installer 16.0.0, which starts WeiDU once for each, at most a moment late.
+- `--batch-mode` is never on: mod_installer refuses it beside `--check-last-installed`,
+  which this program always gives. Tried by hand without that option: one WeiDU does several
+  components, told apart by their "Installing" lines and settled by WeiDU.log at its end.
+  What went in and what did not was right in four cases. One WeiDU passes over without a
+  word (`DEPRECATED`) takes the next one's start and duration, and would take its "skipped".
+- "Still at work or stuck" is not told apart: silence is all there is to see.
+- A program killed leaves no last line. The report then says what was going on, since when,
+  and when the last output came, not why it ended.
+- On the reference EET plan (796 components) why.txt is about 200 lines and 12 KB, and takes
+  1.7 s of the plan's worker.
+- The rules' data set is kept on each rule, and is not part of what makes two rules equal.
+
+### Validation
+
+`tests/test_timeline.py`, with a stand-in for mod_installer: outcomes in English, Italian,
+French, German, Polish and Russian; questions, silences, a resume, a file that cannot be
+written, a fault in each step, EET's two games, a program killed. `tests/test_why.py`.
+`tests/test_real_mod_installer.py`: EET's two games on made-up ones, to the end and stopped. By hand, with mod_installer 16.0.0 and WeiDU
+251 on made-up games: a failure, a kill during a component, a kill while a question waited,
+and a long silence. Not tried in an install on a real game.

@@ -52,6 +52,7 @@ import logging
 import html
 import os
 import time
+from collections import Counter
 from collections.abc import Callable
 
 from PySide6.QtCore import (QEvent, QItemSelectionModel, QModelIndex, QObject, QThread, Qt,
@@ -65,6 +66,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
@@ -76,10 +78,19 @@ Planner = Callable[[str, list[Key], dict, str], dict]
 Previewer = Callable[[str, list[Key], dict, str, list | None], dict]
 ROLE = Qt.ItemDataRole.UserRole
 NODE = Qt.ItemDataRole.UserRole + 1
+# `placed_from` of a unit krion64 does not place: on its row, and in the summary
+PLACED_BY = {
+    "BWS-NG": ("by BWS-NG", "placed by BWS-NG's sequence"),
+    "readme": ("by its readme", "placed by their readme"),
+    "ini": ("by its ini", "placed by their own ini"),
+    "kind": ("by kind", "placed by kind"),
+    "default": ("position not known", "with no known position"),
+}
 RED = QColor(176, 0, 32)
 RULES_HEIGHT = 160            # px: the rules panel never squeezes the list (the player's report)
 RULES_SHARE = 5               # ... nor takes more than a fifth of the page (the review of #190)
 PROBLEMS_HEIGHT = 72
+TO_FOLLOW = "to_follow"       # a list whose current row is about to be brought into view
 LIST_ROWS = 10                # the list always shows at least this many rows
 GREY = QColor(128, 128, 128)          # an ignored row; a rule naming a whole mod
 
@@ -192,11 +203,12 @@ class FixDialog(QDialog):
         layout.addWidget(_plain(f"{name} is in the wrong place for a rule. Choose a fix: "
                                 "each is previewed here, and only one that mends the rule "
                                 "without breaking another or adding an error is applied."))
-        layout.addWidget(self.options)
-        layout.addWidget(self.preview)
+        layout.addWidget(self.options, 1)
+        layout.addWidget(room.scrolled(self.preview), 1)   # as long as the rules it names
         layout.addWidget(self.buttons)
         self.options.setCurrentRow(0)
         self._show()
+        room.fit(self, 560, 420)
 
     def chosen(self) -> dict | None:
         row = self.options.currentRow()
@@ -244,10 +256,10 @@ class MoveDialog(QDialog):
                  rows: int) -> None:
         super().__init__(parent)
         self.setWindowTitle("Move to")
-        self.kind = QComboBox()
+        self.kind = room.Choice()
         for key, label in self.KINDS:
             self.kind.addItem(label, key)
-        self.row = QComboBox()
+        self.row = room.short(room.Choice())
         self.row.setEditable(True)               # type to find among hundreds
         self.row.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         for name, node in others:
@@ -276,6 +288,7 @@ class MoveDialog(QDialog):
         layout.addWidget(self.hint)
         layout.addWidget(self.buttons)
         self._enable()
+        room.fit(self, 420, 0)
 
     def _named(self) -> object:
         """The node of the row whose name is the text typed, or None."""
@@ -543,15 +556,15 @@ class OrderPage(QWidget):
                  f"{sum(u['constrained'] for u in units)} placed by a rule",
                  f"{sum(u['moved'] for u in units)} moved from where they were chosen"]
         # a split mod is one mod placed by its kind, not one per part
-        placed = {u["key"]: u.get("placed_from") for u in units if u.get("placed_by")}
-        by_bws = sum(source == "BWS-NG" for source in placed.values())
+        placed = {u["key"]: u.get("placed_from") or "kind"
+                  for u in units if u.get("placed_by")}
+        by = Counter(placed.values())
         if result.get("custom"):
             parts.append("your own order applies")    # over every kind's place
         else:
-            if len(placed) - by_bws:
-                parts.insert(2, f"{len(placed) - by_bws} placed by kind")
-            if by_bws:
-                parts.insert(2, f"{by_bws} placed by BWS-NG's sequence")
+            for source, said in reversed(PLACED_BY.items()):
+                if by[source]:
+                    parts.insert(2, f"{by[source]} {said[1]}")
         self.summary.setText("; ".join(parts) + ".")
         self.reset.setEnabled(bool(result.get("custom")))
         # a rule every row it names ignores says so, as those rows do (item 33)
@@ -624,6 +637,7 @@ class OrderPage(QWidget):
             # still: a player who scrolled away is not brought back. Nor by the
             # resizes of a list being made again, whose place is set after them.
             made = self._restored
+            watched.setProperty(TO_FOLLOW, True)
             QTimer.singleShot(0, watched, lambda: self._into_view(watched)
                               if made == self._restored else None)
         return bool(super().eventFilter(watched, event))
@@ -637,6 +651,7 @@ class OrderPage(QWidget):
 
     @staticmethod
     def _into_view(widget: QListWidget) -> None:
+        widget.setProperty(TO_FOLLOW, False)
         current = widget.currentItem()
         if current is not None:
             widget.scrollToItem(current)
@@ -660,8 +675,7 @@ class OrderPage(QWidget):
         custom = bool(self.result and self.result.get("custom"))
         text = unit["name"] + (f"  -  {unit['category']}" if unit["category"] else "")
         if unit.get("placed_by") and not custom:
-            text += ("  (by BWS-NG)" if unit.get("placed_from") == "BWS-NG"
-                     else "  (by kind)")
+            text += f"  ({PLACED_BY[unit.get('placed_from') or 'kind'][0]})"
         item = QListWidgetItem(text)
         item.setData(ROLE, unit)
         item.setData(NODE, unit["node"])      # read on every drop: a string, not the dict
@@ -673,7 +687,7 @@ class OrderPage(QWidget):
             item.setFont(font)
             tips.append("A rule places it relative to another mod.")
         if unit.get("placed_by") and custom:
-            tips.append("krion64 does not place it; its kind would ("
+            tips.append("krion64 does not place it ("
                         + unit["placed_by"] + "), but your own order applies.")
         elif unit.get("placed_by"):
             tips.append("krion64 does not place it: " + unit["placed_by"] + ".")
@@ -1046,7 +1060,9 @@ class OrderPage(QWidget):
             state["tabs"][title] = {
                 "selected": [item.data(NODE) for item in widget.selectedItems()],
                 "current": current.data(NODE) if current is not None else None,
-                "seen": self._seen(widget),     # in view: kept in view; else the player scrolled away
+                # in view, or about to be brought back into it after a resize:
+                # kept in view; else the player scrolled away
+                "seen": self._seen(widget) or bool(widget.property(TO_FOLLOW)),
                 "scroll": widget.verticalScrollBar().value()}
             state["focus"] = state["focus"] or widget.hasFocus()
         return state
@@ -1073,6 +1089,8 @@ class OrderPage(QWidget):
             if state["focus"] and widget is self.tabs.currentWidget():
                 widget.setFocus()
         self._restored += 1
+        for index in range(self.tabs.count()):      # those asked for meanwhile are dropped
+            self.tabs.widget(index).setProperty(TO_FOLLOW, False)
         self._can_split()
 
     def _set_rules(self, text: str) -> None:
