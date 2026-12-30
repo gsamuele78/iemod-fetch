@@ -259,6 +259,7 @@ class InstallPage(QWidget):
             self.progress = (self.services.progress(self.plan_dir(), self.games)
                              if self.games else {"state": "fresh"})
         except Exception as exc:          # an unreadable log: said, not a crash
+            _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
 
@@ -280,6 +281,7 @@ class InstallPage(QWidget):
         try:
             self.games = self.services.games(self.project_dir)
         except Exception as exc:          # no game chosen: said, not a crash
+            _LOG.exception("shown to the player")
             self.games = {}
             self._say(str(exc))
         while self.backup_rows.count():
@@ -314,6 +316,7 @@ class InstallPage(QWidget):
         try:
             listed = self.services.backups(folder) if folder else []
         except Exception as exc:          # an unreadable backups folder
+            _LOG.exception("shown to the player")
             self.backup_state[folder].setText(f"{folder}: {exc}")
             return None
         # only a backup of this very folder counts (review of #87): the
@@ -348,6 +351,7 @@ class InstallPage(QWidget):
                 try:
                     out[folder] = restore_plan(backup["path"], folder)
                 except Exception as exc:  # unreadable: said, and not counted
+                    _LOG.exception("shown to the player")
                     out[folder] = {"error": str(exc)}
             return out
 
@@ -399,7 +403,7 @@ class InstallPage(QWidget):
     # ------------------------------------------------------------ the programs
     def _choose(self, tool: str) -> None:
         path = qtext.choose_file(self, f"Where is {tool}?",
-                                 known="no usable program found, or another wanted")
+                                 known=f"found: {self.found.get(tool)}")
         if path:
             self.use(tool, path)
 
@@ -617,6 +621,7 @@ class InstallPage(QWidget):
                 try:
                     done = services.lowercase(mods)
                 except Exception as exc:
+                    _LOG.exception("shown to the player")
                     raise RuntimeError(f"Not installed: {exc}") from exc
                 bridge.line.emit(f"Lower-cased {len(done)} name(s) in {mods}.")
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
@@ -693,11 +698,13 @@ class InstallPage(QWidget):
             try:
                 services.save_answers(folder, kept)
             except OSError as exc:
+                _LOG.exception("shown to the player")
                 self._append(f"The answers could not be kept in the project: {exc}")
         self._kept = kept                 # answered by question during the install
         try:
             return services.write_answers(plan["plan_dir"], mods, kept, coverage=coverage)
         except (OSError, ValueError) as exc:
+            _LOG.exception("shown to the player")
             self._say(f"Not installed: the answers could not be written - {exc}")
             return None
 

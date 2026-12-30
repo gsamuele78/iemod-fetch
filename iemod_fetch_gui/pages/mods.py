@@ -824,6 +824,7 @@ class ModsPage(QWidget):
             preset = api.import_selection(path, self.game, sorted({k[0] for k in self.items}),
                                           target=_target(project))
         except Exception as exc:        # not a preset, unreadable: say so, change nothing
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot load the preset", str(exc))
             return
         if self.chosen() and qtext.question(
@@ -894,6 +895,7 @@ class ModsPage(QWidget):
         try:
             saved = api.export_selection(path, self.game, self.chosen(), self.labels())
         except Exception as exc:
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot save the preset", str(exc))
             return
         self.status.setText(f"Preset saved: {saved}")
@@ -954,6 +956,7 @@ class ModsPage(QWidget):
             try:
                 return generation, check(*args), "", digest
             except Exception as exc:      # shown on the panel, never a crash
+                _LOG.exception("shown to the player")
                 return generation, None, str(exc), ""
         self._checking = _in_thread(run, self._check_done, self.panel.failed,
                                     self._check_finished)
@@ -1068,6 +1071,7 @@ class ModsPage(QWidget):
         try:
             api.save_decisions(self.project_dir, current["choose"], current["accept"])
         except Exception as exc:
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot save the decision", str(exc))
             return
         self.check_conflicts()

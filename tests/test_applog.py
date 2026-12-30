@@ -109,3 +109,64 @@ def test_a_line_break_in_a_name_cannot_forge_a_record(log):
     "https://x.test/cb#access_token=SECRET&x=1"])
 def test_a_secret_in_a_urls_query_or_fragment_is_removed(url):
     assert "SECRET" not in redact.Redactor(redact.Identity()).text(f"got {url} now")
+
+
+# -------------------------------------------------- second review of #191
+def test_a_blocked_rotation_is_not_tried_again_at_every_line(log, monkeypatch):
+    import os
+    monkeypatch.setattr(applog, "MAX_BYTES", 300)
+    applog.start("test")
+    tried = []
+
+    def held(*_a):
+        tried.append(1)
+        raise PermissionError(13, "held")
+    monkeypatch.setattr(os, "replace", held)
+    for n in range(20):
+        logging.getLogger("iemod_fetch").info("line %d.", n)
+        if n == 9:
+            first = len(tried)
+    assert first and len(tried) == first and "line 19." in log()
+
+
+def test_a_text_of_many_urls_is_redacted_quickly():
+    import time
+    text = "https://" * 4096                    # 32 KiB
+    started = time.monotonic()
+    redact.Redactor(redact.Identity()).text(text)
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("url", ["https://x.test/a?t=a'.X&amp;sig=SECRET",
+                                 "('https://x.test/a?sig=SECRET')",
+                                 "https://x.test/a?k=<TOKEN>&sig=SECRET"])
+def test_no_quote_hides_the_rest_of_a_query(url):
+    assert "SECRET" not in redact.Redactor(redact.Identity()).text(url)
+
+
+def test_a_relative_folder_with_no_working_folder_stops_nothing(log, monkeypatch):
+    import os
+    monkeypatch.setattr(os, "getcwd", lambda: (_ for _ in ()).throw(FileNotFoundError()))
+    api.note_folders({"MODS": "Mods"})
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", "logs")
+    assert api.start_log("test", [], {"MODS": "./Mods"}) == ""
+
+
+def test_the_platform_each_offered_file_says_is_logged(caplog):
+    from iemod_fetch.manifest import ModSource
+    from iemod_fetch.resolvers import GitHubResolver
+
+    class Client:
+        def get_json(self, _url):
+            return {"tag_name": "v1", "assets": [
+                {"name": n, "browser_download_url": f"https://x.test/{n}"}
+                for n in ("lin-m.zip", "win-m.zip")]}
+    logger = logging.getLogger("iemod_fetch")
+    logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.DEBUG, logger="iemod_fetch"):
+            GitHubResolver(Client(), platform="linux").resolve(
+                ModSource(key="m", name="m", github="a/m"))
+    finally:
+        logger.removeHandler(caplog.handler)
+    assert "'lin-m.zip': 'lin'" in caplog.text and "'win-m.zip': 'win'" in caplog.text

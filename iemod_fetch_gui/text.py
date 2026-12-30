@@ -30,8 +30,9 @@ _LOG = logging.getLogger("iemod_fetch.window")
 
 def _chosen(title: str, proposed: str, known: str, answer: str, folder: bool) -> str:
     """A system's file chooser is no Qt dialog: logged here (ADR-0080)."""
-    if answer:
-        api.note_folders({"FOLDER": answer if folder else os.path.dirname(answer)})
+    for path in (proposed, answer):      # typed in the field, or chosen
+        if os.path.isabs(path):
+            api.note_folders({"FOLDER": path if folder else os.path.dirname(path)})
     _LOG.info("file chooser %r: proposed %r; known: %s; answered %r", title, proposed,
               known or "nothing", answer or "cancelled")
     return answer

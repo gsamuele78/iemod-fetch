@@ -206,8 +206,9 @@ class GitHubResolver:
         version = data.get("tag_name")
         assets = [a for a in data.get("assets", []) if a.get("browser_download_url")]
         res = self._pick_asset(source, assets, version)
-        _LOG.info("%s: %s release %s offers %s; chosen %s%s", source.key, repo, version,
-                  [a.get("name") for a in assets],
+        _LOG.info("%s: %s release %s offers %s (this system: %s); chosen %s%s", source.key,
+                  repo, version, _asset_platforms([str(a.get("name")) for a in assets]),
+                  self.platform,
                   res.candidate.filename if res.candidate else None,
                   "" if res.ok else f" ({res.reason})")
         if res.ok:

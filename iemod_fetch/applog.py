@@ -13,6 +13,7 @@ import os
 import platform
 import sys
 import threading
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -56,8 +57,11 @@ class _Redacted(logging.Formatter):
 
     def renew(self) -> None:
         who = diagnostics.identity()
-        for label, path in _folders:
-            found = diagnostics.identity({label: os.path.abspath(path)})
+        for label, given in _folders:
+            path = given          # relative with the working folder gone: as given
+            with contextlib.suppress(OSError):
+                path = os.path.abspath(given)
+            found = diagnostics.identity({label: path})
             who = replace(who, roots=tuple(dict.fromkeys((*found.roots, *who.roots))))
         self.redactor = redact.Redactor(who)
 
@@ -67,7 +71,16 @@ class _Redacted(logging.Formatter):
         return "\n    ".join(text.splitlines())
 
 
+RETRY_S = 60.0                  # after a rotation another program blocked
+
+
 class _Quiet(logging.handlers.RotatingFileHandler):
+    blocked_until = 0.0
+
+    def shouldRollover(self, record: logging.LogRecord) -> bool:  # noqa: N802
+        # each try waits for the file: at every line that froze the window
+        return time.monotonic() >= self.blocked_until and bool(super().shouldRollover(record))
+
     def doRollover(self) -> None:  # noqa: N802 (logging's name)
         """The older files move only once this one could be moved: where
         another program holds it (Windows), it goes on being appended to,
@@ -76,8 +89,10 @@ class _Quiet(logging.handlers.RotatingFileHandler):
             self.stream.close()
             self.stream = None
         aside = self.baseFilename + ".rolling"
+        self.blocked_until = time.monotonic() + RETRY_S
         with contextlib.suppress(OSError):
             atomic.replace(self.baseFilename, aside, budget_s=0.5)
+            self.blocked_until = 0.0
             for n in range(self.backupCount - 1, 0, -1):
                 with contextlib.suppress(OSError):
                     atomic.replace(f"{self.baseFilename}.{n}",
@@ -109,8 +124,8 @@ def start(program: str, argv: Sequence[str] = ()) -> str:
     """Keep a log from here on; the folder it is in, "" when it cannot be.
     Exceptions nothing caught are logged with their traceback."""
     stop()
-    where = folder()
     try:
+        where = folder()
         os.makedirs(where, exist_ok=True)
         handler = _Quiet(os.path.join(where, NAME), maxBytes=MAX_BYTES,
                          backupCount=BACKUPS, encoding="utf-8", errors="replace")

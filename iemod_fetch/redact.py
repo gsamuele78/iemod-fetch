@@ -31,13 +31,11 @@ _PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
 _URL_USER = re.compile(r"(?i)\b((?:https?|ftp)://)[^/\s\"'<>@]+@")
-# a "'" inside a URL is part of it; one before a space or a bracket closes a quote
-_IN_URL = r"""(?:'(?=[^\s"<>)\]},.;:'])|[^\s"'<>?#])"""
-_QUERY = r"""(?:<TOKEN>|'(?=[^\s"<>)\]},.;:'])|[^\s"'<>])"""
-_URL_QUERY = re.compile(rf"(?i)(\b(?:https?|ftp)://{_IN_URL}+)\?(?!<removed>){_QUERY}+")
-# a fragment holding "=" can carry a secret (#access_token=...)
-_URL_FRAGMENT = re.compile(rf"""(?i)(\b(?:https?|ftp)://(?:{_IN_URL}|\?|<removed>)+)"""
-                           rf"""#(?!<removed>)(?=[^\s"<>]*=){_QUERY}+""")
+# A URL whole, to the next space, quote mark or bracket: its query and fragment
+# are cut inside it, once. A pattern that looked for "?" from every "https://"
+# took seconds on a line of many, and a "'" could end it before the secret.
+_URL = re.compile(r"""(?i)\b(?:https?|ftp)://(?:<TOKEN>|[^\s"<>])+""")
+_CLOSING = "')]},.;:"           # what may only close the sentence around it
 _TOKEN = re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 # a classic token is 40 hex like a commit id: only one said to be a credential
@@ -186,12 +184,25 @@ class Redactor:
         out.append(self._sub(rule, pattern, to, text[last:]))
         return "".join(out)
 
+    def _cut_url(self, match: re.Match[str]) -> str:
+        """The URL without its query, and its fragment where that holds "="."""
+        url = match[0].rstrip(_CLOSING)
+        end = match[0][len(url):]
+        base, query, rest = url.partition("?")
+        if query and rest:
+            self.counts["url-query"] += 1
+            return f"{base}?<removed>{end}"
+        base, mark, rest = url.partition("#")
+        if mark and "=" in rest:
+            self.counts["url-query"] += 1
+            return f"{base}#<removed>{end}"
+        return match[0]
+
     def _secrets(self, text: str) -> str:
         text = self._sub("token", _BEARER, r"\1<TOKEN>", text)
         text = self._sub("token", _HEX_TOKEN, r"\1<TOKEN>", text)
         text = self._sub("url-credential", _URL_USER, r"\1", text)
-        text = self._sub("url-query", _URL_QUERY, r"\1?<removed>", text)
-        text = self._sub("url-query", _URL_FRAGMENT, r"\1#<removed>", text)
+        text = _URL.sub(self._cut_url, text)
         return self._sub("token", _TOKEN, "<TOKEN>", text)
 
     def text(self, text: str) -> str:

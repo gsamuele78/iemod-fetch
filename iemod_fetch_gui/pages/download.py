@@ -236,6 +236,7 @@ class DownloadPage(QWidget):
             try:
                 return download(folder, forward, cancel, only, **asked), ""
             except Exception as exc:        # shown on the page, never a crash
+                _LOG.exception("shown to the player")
                 return None, str(exc)
         self._thread = _in_thread(run, self._done, self._failed, self._finished)
         self._buttons()

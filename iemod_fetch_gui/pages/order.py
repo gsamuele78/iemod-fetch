@@ -37,6 +37,7 @@ tab shown, so they can be moved at once (M5b item 35). Coming back to the page
 with nothing changed - selection, project files, community data - keeps the
 plan shown rather than planning again.
 """
+import logging
 import html
 import os
 import time
@@ -63,6 +64,8 @@ ROLE = Qt.ItemDataRole.UserRole
 NODE = Qt.ItemDataRole.UserRole + 1
 RED = QColor(176, 0, 32)
 GREY = QColor(128, 128, 128)          # an ignored row; a rule naming a whole mod
+
+_LOG = logging.getLogger("iemod_fetch.page")
 
 
 def plan_selection(game: str, chosen: list[Key], labels: dict, project_dir: str) -> dict:
@@ -319,6 +322,7 @@ class OrderPage(QWidget):
             try:
                 return generation, plan(game, chosen, labels, folder), ""
             except Exception as exc:        # shown on the page, never a crash
+                _LOG.exception("shown to the player")
                 return generation, None, str(exc)
         self._planning = _in_thread(run, self._done, self._failed, self._finished)
 
@@ -506,6 +510,7 @@ class OrderPage(QWidget):
         try:
             api.save_install_order(self.project_dir, self.phases())
         except Exception as exc:
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot save the install order", str(exc))
         # Planned again either way: the list must show what is saved, not
         # the drag that could not be.
@@ -649,6 +654,7 @@ class OrderPage(QWidget):
             try:
                 api.save_install_order(self.project_dir, fix["phases"])
             except Exception as exc:
+                _LOG.exception("shown to the player")
                 qtext.critical(self, "Cannot save the install order", str(exc))
                 return
         if fix["kind"] == "off":
@@ -707,6 +713,7 @@ class OrderPage(QWidget):
                 api.ignore_order(self.project_dir, unit["node"], above,
                                  unit["broken"], why.strip())
             except Exception as exc:
+                _LOG.exception("shown to the player")
                 qtext.critical(self, "Cannot save the decision", str(exc))
                 return
         self._generation += 1
@@ -716,6 +723,7 @@ class OrderPage(QWidget):
         try:
             api.unignore_order(self.project_dir, node)
         except Exception as exc:
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot save the decision", str(exc))
 
     # ---------------------------------------- moving and finding (item 35)
@@ -764,6 +772,7 @@ class OrderPage(QWidget):
         try:
             api.reset_install_order(self.project_dir)
         except Exception as exc:
+            _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot reset the install order", str(exc))
         self._generation += 1
         self._plan()

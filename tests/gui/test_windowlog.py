@@ -101,3 +101,45 @@ def test_a_native_file_chooser_is_logged_with_what_was_known(qtbot, monkeypatch,
             logging.getLogger("iemod_fetch").removeHandler(caplog.handler)
     for part in ("Where is the game?", "/old", "nothing found", "/mnt/Anna/BG2"):
         assert part in caplog.text
+
+
+# -------------------------------------------------- second review of #191
+def test_the_folder_proposed_is_removed_too(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path))
+    api.start_log("test")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a: "")
+    proposed = "/mnt/AnnaSmith/BG2"
+    qtext.choose_folder(None, "Where?", proposed, known=f"the field holds {proposed!r}")
+    logging.getLogger("iemod_fetch").handlers[-1].flush()
+    said = (tmp_path / applog.NAME).read_text(encoding="utf-8")
+    assert "Where?" in said and "AnnaSmith" not in said
+
+
+def test_where_is_a_tool_says_what_had_been_found(qtbot, monkeypatch):
+    from iemod_fetch_gui.pages import install
+    seen = []
+    monkeypatch.setattr(install.qtext, "choose_file",
+                        lambda _p, _t, *a, **k: seen.append(k["known"]) or "")
+
+    class Page:
+        found = {"weidu": "Found(path='/x/weidu', version='249', problem='too old')"}
+    install.InstallPage._choose(Page(), "weidu")
+    assert "too old" in seen[0] and "249" in seen[0]
+
+
+def test_no_failure_shown_on_a_page_is_left_out_of_the_log():
+    """Every `except Exception` that turns into a message logs it."""
+    import ast
+    from pathlib import Path
+
+    from iemod_fetch_gui import pages
+    missing = []
+    for path in Path(pages.__file__).parent.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.ExceptHandler) and isinstance(node.type, ast.Name)
+                    and node.type.id == "Exception" and node.name
+                    and "str(" + node.name in ast.unparse(node).replace("f'{", "str(")
+                    and "_LOG." not in ast.unparse(node)):
+                missing.append(f"{path.name}:{node.lineno}")
+    assert missing == []
