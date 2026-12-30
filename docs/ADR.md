@@ -2158,6 +2158,21 @@ decisions.json holds (ADR-0033).
   those the current, finished check calls stale, and none when no rule was
   checked (with no community data every decision would look stale).
 
+**Amendment (2026-12-30) — a move the rules put back is said.** The review of
+#190 measured it: of 1,854 moves that break a rule, the plan put 1,128 back where the rule wants them, while `install-order.txt`
+kept the player's order and the one-line notice still quoted the move. Two
+ways out: show the saved order, or say that the rule won. The second is taken:
+the order shown is the plan, and the plan is what `--plan-order` and the
+install use from the same file (the Consequences above), so showing the saved
+order instead would show an order nobody installs. After each move the page
+compares the plan that comes back with the order it has just saved, names the
+rules the saved order broke and the plan keeps ("mod05 must come after
+mod02", and how many more), and says that the order shown is the one the
+install uses and that `install-order.txt` keeps the player's. Nothing is
+rewritten in the file: the player's order stays theirs, on top of the rules
+as decided. Rows split into parts share a node and are not told apart, so for
+them nothing is said rather than something wrong.
+
 ---
 
 ## ADR-0039 — The wizard downloads through the command line's run, and with no manifest the community catalogue is the source

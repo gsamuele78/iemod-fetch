@@ -26,7 +26,15 @@ Python API, which is internal.
   move the list keeps its selection, scroll and focus instead of starting
   over at the top. *Up*, *Down* and *Move to...* (the top, the bottom, a row
   number, just after or before a mod) join drag and Ctrl+Up / Ctrl+Down, and
-  a move that breaks a rule says which in one line.
+  a move that breaks a rule says which in one line, whichever way it is
+  made. *Move to...* takes a row only by its exact name (any part of it
+  offers the matches) and waits while none matches. Where the plan puts a
+  move back because a rule wins, the page says which rule, and that the
+  order shown is the one the install uses while `install-order.txt` keeps
+  yours (ADR-0038). At the window's default 960x640 the list shows 15 rows
+  with cdtweaks selected (9 before this change); the rules panel takes at
+  most a fifth of the page. *Move to...* on 850 rows took 0.5 s here; it
+  now takes 0.01 s.
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64. The tests'

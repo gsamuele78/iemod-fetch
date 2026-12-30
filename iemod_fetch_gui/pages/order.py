@@ -39,8 +39,13 @@ moved at once (M5b item 35). The player's report (cdtweaks: 13 rules in a
 real plan took a third of the page, and each move lost the place): the
 rules panel scrolls and folds, at most RULES_HEIGHT high, and opens with the
 rows the rules allow; each replan gives the lists back their selection,
-scroll and focus; a move that breaks a rule says which, in one line. Coming back to the page
-with nothing changed - selection, project files, community data - keeps the
+scroll and focus, with the current row in view; a move, however made, has
+its rules checked at once and one it breaks is said in one line. Where the
+plan puts a move back because a rule wins, that is said too, with the rule
+(ADR-0038): the order shown is the one the install uses, install-order.txt
+keeps the player's. The buttons have rows of their own and the list at least
+LIST_ROWS rows (the review of #190: at 960x640 it was left 4). Coming back to
+the page with nothing changed - selection, project files, community data - keeps the
 plan shown rather than planning again.
 """
 import html
@@ -48,12 +53,13 @@ import os
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QThread, Qt, Signal
+from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QObject, QThread, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
-                               QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QPushButton, QScrollArea,
-                               QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog,
+                               QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
+                               QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from iemod_fetch import api
 
@@ -69,7 +75,9 @@ ROLE = Qt.ItemDataRole.UserRole
 NODE = Qt.ItemDataRole.UserRole + 1
 RED = QColor(176, 0, 32)
 RULES_HEIGHT = 160            # px: the rules panel never squeezes the list (the player's report)
+RULES_SHARE = 5               # ... nor takes more than a fifth of the page (the review of #190)
 PROBLEMS_HEIGHT = 72
+LIST_ROWS = 10                # the list always shows at least this many rows
 GREY = QColor(128, 128, 128)          # an ignored row; a rule naming a whole mod
 
 
@@ -210,12 +218,15 @@ class FixDialog(QDialog):
 
 class MoveDialog(QDialog):
     """Where to put the selected rows: the top, the bottom, a row number, or
-    just after or before another row."""
+    just after or before another row - named as typed, matched exactly (case
+    aside); any part of a name offers the rows that have it. A name that
+    matches no row is said, and OK waits (the review of #190: it moved the
+    rows after the first row)."""
 
     KINDS = (("after", "Just after"), ("before", "Just before"), ("top", "To the top"),
              ("bottom", "To the bottom"), ("position", "To row number"))
 
-    def __init__(self, parent: QWidget, count: int, others: list[tuple[str, str]],
+    def __init__(self, parent: QWidget | None, count: int, others: list[tuple[str, str]],
                  rows: int) -> None:
         super().__init__(parent)
         self.setWindowTitle("Move to")
@@ -224,34 +235,60 @@ class MoveDialog(QDialog):
             self.kind.addItem(label, key)
         self.row = QComboBox()
         self.row.setEditable(True)               # type to find among hundreds
+        self.row.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         for name, node in others:
             self.row.addItem(name, node)
+        completer = QCompleter(self.row.model(), self.row)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        self.row.setCompleter(completer)
         self.position = QSpinBox()
         self.position.setRange(1, max(1, rows))
+        self.hint = _plain("")
         self.kind.currentIndexChanged.connect(lambda _i: self._enable())
+        self.row.editTextChanged.connect(lambda _text: self._enable())
         form = QFormLayout()
         form.addRow(_plain(f"Move the {count} selected row(s):"))
         form.addRow("Where", self.kind)
         form.addRow("Row", self.row)
         form.addRow("Number", self.position)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
-                                   | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                        | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(buttons)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.buttons)
         self._enable()
+
+    def _named(self) -> object:
+        """The node of the row whose name is the text typed, or None."""
+        text = self.row.currentText().strip()
+        found = self.row.findText(text, Qt.MatchFlag.MatchFixedString) if text else -1
+        return self.row.itemData(found) if found >= 0 else None
 
     def _enable(self) -> None:
         kind = self.kind.currentData()
-        self.row.setEnabled(kind in ("after", "before"))
+        named = kind in ("after", "before")
+        self.row.setEnabled(named)
         self.position.setEnabled(kind == "position")
+        missing = named and self._named() is None
+        text = self.row.currentText().strip()
+        if not missing:
+            self.hint.setText("")
+        elif text:
+            self.hint.setText(f"No row is called \"{text}\": type part of its name "
+                              "and choose it from the list.")
+        else:
+            self.hint.setText("Type part of a row's name and choose it from the list.")
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not missing)
 
     def where(self) -> tuple[str, object]:
         kind = self.kind.currentData()
         if kind in ("after", "before"):
-            return kind, self.row.currentData() or self.row.currentText()
+            return kind, self._named()
         if kind == "position":
             return kind, self.position.value()
         return kind, None
@@ -342,16 +379,14 @@ class OrderPage(QWidget):
         self.move_button.setToolTip("Put the selected rows at the top, the bottom, a row number, "
                              "or just after or before a mod")
         self.move_button.clicked.connect(self._ask_move)
-        bar = QHBoxLayout()
-        bar.addWidget(self.summary, 1)
-        bar.addWidget(self.up)
-        bar.addWidget(self.down)
-        bar.addWidget(self.move_button)
-        bar.addWidget(self.split)
-        bar.addWidget(self.join)
-        bar.addWidget(self.fix)
-        bar.addWidget(self.ignore)
-        bar.addWidget(self.reset)
+        for button in (self.up, self.down, self.move_button):
+            button.setEnabled(False)            # until a row is selected
+        # The buttons have rows of their own, not the summary's (the review of
+        # #190: in one row the window could not be narrower than 1116 px).
+        actions = QHBoxLayout()
+        for button in (self.split, self.join, self.fix, self.ignore, self.reset):
+            actions.addWidget(button)
+        actions.addStretch(1)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>3. Install order</h2>"))
         layout.addWidget(_plain(
@@ -359,13 +394,19 @@ class OrderPage(QWidget):
             "installed. Bold: a rule places it. "
             "Red: a rule says it is in the wrong place. Your order is kept in "
             f"{api.INSTALL_ORDER_FILE}, which the command line uses too."))
-        layout.addLayout(bar)
+        layout.addWidget(self.summary)
+        layout.addLayout(actions)
         self.find = QLineEdit()
         self.find.setPlaceholderText("Find rows (they are selected: drag them, or "
                                      "Ctrl+Up / Ctrl+Down)")
         self.find.setClearButtonEnabled(True)
         self.find.textChanged.connect(lambda _text: self._find())
-        layout.addWidget(self.find)
+        moves = QHBoxLayout()
+        moves.addWidget(self.find, 1)
+        moves.addWidget(self.up)
+        moves.addWidget(self.down)
+        moves.addWidget(self.move_button)
+        layout.addLayout(moves)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.rules_toggle)
         layout.addWidget(self.rules_area)
@@ -374,9 +415,16 @@ class OrderPage(QWidget):
             shortcut = QShortcut(QKeySequence(keys), self)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(lambda step=step: self.nudge(step))
+        self.rules_area.setAccessibleName("Rules of the selected row")
+        self.problems_area.setAccessibleName("Rules broken by the order")
+        self.problems.setAccessibleName("Rules broken by the order")
         self._batch = False                    # rows moved as one: saved once
         self._planned = ""                     # the digest the plan shown answers
         self._planning_digest = ""
+        # each list's rules, for the check right after a move: (before, followers)
+        self._checks: dict[QListWidget, tuple[dict, dict]] = {}
+        # the order just saved, per tab: what the plan coming back is compared to
+        self._asked: list[list[str]] | None = None
 
     # ----------------------------------------------------------- planning
     def start(self, game: str, chosen: list[Key], labels: dict) -> None:
@@ -454,12 +502,15 @@ class OrderPage(QWidget):
         current = self.tabs.currentIndex()
         kept = self._view_state()
         self.tabs.clear()
+        self._checks.clear()
+        asked, self._asked = self._asked, None
         if not result.get("planned"):
             self.summary.setText("No install order to plan against: krion64's data is "
                                  "not here yet. The run will keep the order chosen.")
             self._set_problems("")
             self.completeChanged.emit(True)
             return
+        self._asked = asked                     # read once, by _undone below
         for phase in result["phases"]:
             self.tabs.addTab(self._list(phase), f"{phase['title']} "
                                                 f"({len(phase['units'])})")
@@ -492,7 +543,8 @@ class OrderPage(QWidget):
                  for line in result.get("violations") or []]
         lines += ["These rules contradict each other, one was set aside: "
                   + " -> ".join(cycle) for cycle in result.get("cycles") or []]
-        self._set_problems("\n".join(lines))
+        undone = self._undone(result["phases"])
+        self._set_problems("\n".join(([undone] if undone else []) + lines))
         self.completeChanged.emit(True)
 
     def _list(self, phase: dict) -> QListWidget:
@@ -506,22 +558,57 @@ class OrderPage(QWidget):
         followers = api.order_followers(before)
         breaks = api.order_breaks([unit["node"] for unit in phase["units"]], before)
         widget.setProperty("breaks", breaks)
+        widget.setAccessibleName(f"Install order: {phase['title']}")
+        widget.setMinimumHeight(LIST_ROWS * max(1, widget.sizeHintForRow(0))
+                                + 2 * widget.frameWidth())
+        widget.installEventFilter(self)       # the current row kept in view on a resize
+        self._checks[widget] = (before, followers)
 
         def dropped(_parent, start, end, _dest, row) -> None:
             # a block of rows lands where the row Qt names was, less itself
             # when it came from above (item 35)
             count = end - start + 1
             first = row - count if row > start else row
-            for at in range(first, first + count):
-                self._dropped(widget, at, before, followers)
-                unit = widget.item(at).data(ROLE) if 0 <= at < widget.count() else None
-                if isinstance(unit, dict) and unit.get("ignored"):
-                    self._unignore(unit["node"])  # a row moved is shown again (item 33)
+            self._moved(widget, range(first, first + count))
             if not self._batch:
                 self._reordered()
         widget.model().rowsMoved.connect(dropped)
         widget.currentItemChanged.connect(lambda *_args: self._can_split())
+        widget.itemSelectionChanged.connect(self._can_move)
         return widget
+
+    def _moved(self, widget: QListWidget, rows) -> None:
+        """Right after a move, by drag, key or Move to...: the rules on the
+        moved rows checked at once, and an ignored one shown again (items 31
+        and 33)."""
+        before, followers = self._checks.get(widget, ({}, {}))
+        for at in rows:
+            self._dropped(widget, at, before, followers)
+            unit = widget.item(at).data(ROLE) if 0 <= at < widget.count() else None
+            if isinstance(unit, dict) and unit.get("ignored"):
+                self._unignore(unit["node"])  # a row moved is shown again (item 33)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if isinstance(watched, QListWidget) and event.type() == QEvent.Type.Resize:
+            current = watched.currentItem()
+            if current is not None:
+                watched.scrollToItem(current)
+        return bool(super().eventFilter(watched, event))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.rules_toggle.isChecked() and self.panel.text():
+            self._fit(self.rules_area, self.panel, self._rules_bound())
+
+    def _rules_bound(self) -> int:
+        return max(48, min(RULES_HEIGHT, self.height() // RULES_SHARE))
+
+    def _can_move(self) -> None:
+        widget = self.tabs.currentWidget()
+        rows = self._rows(widget) if isinstance(widget, QListWidget) else []
+        self.up.setEnabled(bool(rows) and rows[0] > 0)
+        self.down.setEnabled(bool(rows) and rows[-1] < widget.count() - 1)
+        self.move_button.setEnabled(bool(rows))
 
     def _item(self, unit: dict) -> QListWidgetItem:
         custom = bool(self.result and self.result.get("custom"))
@@ -608,9 +695,43 @@ class OrderPage(QWidget):
         self._set_problems(f"{len(breaks)} rule(s) broken by this order: {first}"
                               f"{more}; the full plan follows.")
 
+    def _undone(self, phases: list[dict]) -> str:
+        """
+        What the plan put back of the order just saved, in one line: the
+        rules the saved order broke and the plan keeps. The plan shown is the
+        order the install uses; install-order.txt keeps the player's (the
+        review of #190, ADR-0038) - so it is said, never silently won.
+        """
+        asked, self._asked = self._asked, None
+        if not asked or len(asked) != len(phases):
+            return ""
+        pairs = []
+        for saved, phase in zip(asked, phases, strict=True):
+            planned = [unit["node"] for unit in phase["units"]]
+            if len(set(saved)) < len(saved) or saved == planned:
+                continue                          # split parts share a node: not told
+            was = {node: n for n, node in enumerate(saved)}
+            now = {node: n for n, node in enumerate(planned)}
+            names = {unit["node"]: unit["name"] for unit in phase["units"]}
+            for unit in phase["units"]:
+                for first in unit.get("after") or ():
+                    later = unit["node"]
+                    if (first in was and later in was and first in now
+                            and was[later] < was[first] and now[later] > now[first]):
+                        pairs.append(f"{names.get(later, later)} must come after "
+                                     f"{names.get(first, first)}")
+        if not pairs:
+            return ""
+        more = f" (and {len(pairs) - 1} more)" if len(pairs) > 1 else ""
+        return (f"The rules put back {len(pairs)} of your move(s): {pairs[0]}{more}. "
+                "The order shown is the one the install uses; "
+                f"{api.INSTALL_ORDER_FILE} keeps yours.")
+
     def _reordered(self) -> None:
+        phases = self.phases()
         try:
-            api.save_install_order(self.project_dir, self.phases())
+            api.save_install_order(self.project_dir, phases)
+            self._asked = [[unit["node"] for unit in tab] for tab in phases]
         except Exception as exc:
             qtext.critical(self, "Cannot save the install order", str(exc))
         # Planned again either way: the list must show what is saved, not
@@ -630,6 +751,7 @@ class OrderPage(QWidget):
         widget, row = self._selected()
         unit = widget.item(row).data(ROLE) if widget is not None else None
         self._show_rules(widget, unit if isinstance(unit, dict) else None)
+        self._can_move()
         if widget is None or self._planning is not None or not isinstance(unit, dict):
             self.split.setEnabled(False)
             self.join.setEnabled(False)
@@ -886,6 +1008,8 @@ class OrderPage(QWidget):
                     rows[node].setSelected(True)
             widget.doItemsLayout()
             widget.verticalScrollBar().setValue(kept["scroll"])
+            if widget.currentItem() is not None:      # moved out of view: brought back
+                widget.scrollToItem(widget.currentItem())
             if state["focus"] and widget is self.tabs.currentWidget():
                 widget.setFocus()
         self._can_split()
@@ -893,7 +1017,7 @@ class OrderPage(QWidget):
     def _set_rules(self, text: str) -> None:
         self.panel.setText(text)
         if self.rules_toggle.isChecked():
-            self._fit(self.rules_area, self.panel, RULES_HEIGHT)
+            self._fit(self.rules_area, self.panel, self._rules_bound())
         self.rules_toggle.setVisible(bool(text))
 
     def _set_problems(self, text: str) -> None:
@@ -912,7 +1036,7 @@ class OrderPage(QWidget):
 
     def _fold_rules(self, shown: bool) -> None:
         if shown:
-            self._fit(self.rules_area, self.panel, RULES_HEIGHT)
+            self._fit(self.rules_area, self.panel, self._rules_bound())
         else:
             self.rules_area.setVisible(False)
         self.rules_toggle.setArrowType(Qt.ArrowType.DownArrow if shown
@@ -952,19 +1076,29 @@ class OrderPage(QWidget):
         order = staying[:at] + moving + staying[at:]
         if [widget.item(r) for r in range(widget.count())] == order:
             return
-        self._batch = True
+        # Rebuilt with the list's own signals held: each row taken changed the
+        # current row, and each change redrew the rules panel - 1.8 s on 850
+        # rows (the review of #190). The model's signals still reach the view.
+        selection = widget.selectionModel()
+        widget.setUpdatesEnabled(False)
+        widget.blockSignals(True)
+        selection.blockSignals(True)
         try:
             while widget.count():
-                widget.takeItem(0)
+                widget.takeItem(widget.count() - 1)
             for item in order:
                 widget.addItem(item)
+            for item in moving:
+                item.setSelected(True)
+            widget.setCurrentItem(current if current in moving else moving[0],
+                                  QItemSelectionModel.SelectionFlag.NoUpdate)
         finally:
-            self._batch = False
-        for item in moving:
-            item.setSelected(True)
-        if current in moving:
-            widget.setCurrentItem(current, QItemSelectionModel.SelectionFlag.NoUpdate)
-        widget.scrollToItem(moving[0])
+            selection.blockSignals(False)
+            widget.blockSignals(False)
+            widget.setUpdatesEnabled(True)
+        widget.scrollToItem(widget.currentItem())
+        self._moved(widget, [widget.row(item) for item in moving])
+        self._can_split()
         self._reordered()
 
     def _ask_move(self) -> None:
@@ -1001,6 +1135,9 @@ class OrderPage(QWidget):
                               row - 1 if step < 0 else row + 2)
         finally:
             self._batch = False
+        if widget.currentItem() is not None:
+            widget.scrollToItem(widget.currentItem())
+        self._can_move()
         self._reordered()
 
     def _find(self) -> None:
