@@ -190,11 +190,6 @@ _SIMPLE_PREDICATE = re.compile(
     rf"|MOD_IS_INSTALLED\s+(?P<tp2>{_ARG})\s+(?P<num>{_ARG}))"
     rf"\s*(?(open)\))\s*{_MSG}",
     re.IGNORECASE)
-# Sword Coast Stratagems' way of needing one of its own components: installed
-# before, or earlier in this same run (a variable it sets).
-_NEEDS_OR_ITS_FLAG = re.compile(
-    rf"\s*\(?\s*MOD_IS_INSTALLED\s+(?P<tp2>{_ARG})\s+(?P<num>{_ARG})\s*\|\|\s*"
-    rf"IS_AN_INT\s+\S*component_(?P<flag>\d+)_installed\s*\)?\s*{_MSG}", re.IGNORECASE)
 # A component that refuses in its body rather than its header: DlcMerger's
 # `ACTION_IF (NOT GAME_IS ~bgee~) BEGIN ABORT @50`.
 _BODY_ABORT = re.compile(
@@ -340,34 +335,3 @@ def parse_components(content: str) -> list[Tp2Component]:
                                            if g not in component.not_games)
         components.append(component)
     return components
-
-
-def own_needs(content: str, tp2_file: str) -> dict[int, list[int]]:
-    """
-    {component: the components of its own tp2 it needs}, as the tp2 declares
-    them: REQUIRE_COMPONENT, a single MOD_IS_INSTALLED, or that "or its flag
-    is set" form. Any other OR is a choice, not a need.
-    """
-    me = tp2_identity(tp2_file)
-    out: dict[int, list[int]] = {}
-    for component in parse_components(content):
-        needed = [number for tp2, number in component.requires if tp2 == me]
-        if needed:
-            out[component.number] = list(dict.fromkeys(needed))
-    clean = _INLINED_FILE.sub("", strip_comments(content))
-    starts = [m.start() for m in _COMPONENT_START.finditer(clean)]
-    previous = -1
-    for position, start in enumerate(starts):
-        end = starts[position + 1] if position + 1 < len(starts) else len(clean)
-        chunk = clean[start:end]
-        previous = component_number(chunk, previous)
-        for flag in _REQUIRE_PREDICATE.finditer(chunk):
-            found = _NEEDS_OR_ITS_FLAG.match(chunk, flag.end())
-            if not found or tp2_identity(_unquote(found["tp2"])) != me:
-                continue
-            number = _number(_unquote(found["num"]))
-            if number is not None and str(number) == found["flag"]:
-                needs = out.setdefault(previous, [])
-                if number not in needs:
-                    needs.append(number)
-    return out

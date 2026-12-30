@@ -16,7 +16,7 @@ from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
-                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
+                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed, TRY_LATER)
 from .install import State, install_from_archive, verify_mod_dir
 from .tp2 import read_mod_tp2
 from .manifest import ModSource
@@ -27,7 +27,7 @@ from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
                         repo_from_url,
                         unpinnable_branch)
-from .urls import is_forum_post
+from .urls import gitlab_project, is_forum_post
 from .freshness import from_github, release_offer, repo_of
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
@@ -315,7 +315,9 @@ class Runner:
 
         resolution, discovered = self._resolve(source, folder)
         if not resolution.ok:
-            return Record(folder, Status.MANUAL, resolution.reason,
+            # a server's limit passes: that mod is tried again, not fetched by hand
+            status = Status.FAILED if TRY_LATER in resolution.reason else Status.MANUAL
+            return Record(folder, status, resolution.reason,
                           source_key=source.key, url=source.url,
                           advisories=advisories, warnings=list(resolution.warnings),
                           error_code=Unresolved.code)
@@ -326,6 +328,9 @@ class Runner:
                           f"would download {candidate.origin} {candidate.filename}",
                           source_key=source.key, url=candidate.url,
                           version=candidate.version, origin=candidate.origin,
+                          tag=candidate.version,
+                          asset=(candidate.filename if candidate.origin == "release-asset"
+                                 else None),
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 
@@ -453,7 +458,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         # Prefer the version the mod declares over the release tag it shipped in.
         shown = outcome.version or candidate.version
         detail = f"installed {outcome.tp2_file} ({result.size:,} bytes"
@@ -468,6 +475,9 @@ class Runner:
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       tp2_file=outcome.tp2_file,
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
@@ -710,7 +720,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         changed = _changed_components(before, self._components(
@@ -725,6 +737,9 @@ class Runner:
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
                       tp2_file=outcome.tp2_file, origin=candidate.origin,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       bytes=result.size, advisories=advisories,
                       warnings=list(resolution.warnings))
 
@@ -772,6 +787,13 @@ class Runner:
             tried: list = []
             probe = self._probe_catalogue(source, folder, entry, tried)
             if probe:
+                # a GitLab source that answered 404, 403 or its limit is named
+                # when another is taken (ADR-0081)
+                skipped = [] if empty or not gitlab_project(source.url or "") else [
+                    f"{source.url}: {resolution.reason}"]
+                skipped += [line for line in tried if "gitlab" in line.lower()]
+                if skipped:
+                    probe[0].warnings.append(f"{folder}: passed over " + "; ".join(skipped))
                 return probe
             if tried:
                 # what the catalogue's sources answered, not only that the

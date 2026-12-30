@@ -9,6 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
+  Over gitlab.com's request limit a mod is left to be tried again, with the time,
+  and the others go on.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
@@ -19,10 +25,11 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
-- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
-  (ADR-0035, amendment). krion64 names a needed component by its position in a
-  list that had grown. What krion64 says is now shown as "may need" and not
-  ticked; what the downloaded mod's own files declare is ticked.
+- **A pinned manifest names the release's tag, not the mod's VERSION** (from
+  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
+  resolve again.
+- A manifest or catalogue link to one file of a GitHub release still takes the
+  latest release, and now says so when that is not the file named.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
