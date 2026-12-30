@@ -106,7 +106,9 @@ def test_the_report_says_to_check_it_and_what_happened(world):
     report = found["report.md"].decode()
     assert report.index("Check the zip before you attach it") < report.index("## Versions")
     assert "- state: ended" in report and "- exit code: 0" in report
-    assert "UB" in report.upper() and "1 installed" in report
+    assert "1 installed" in report
+    assert "| setup-ub.tp2 #0 " in report
+    assert "None" not in report.split("## Components")[1]
     versions = json.loads(found["manifest.json"])["versions"]
     assert versions["iemod-fetch"] and versions["os"] and versions["packaging"]
     run = json.loads(found["plan/run.json"])
@@ -150,7 +152,7 @@ def test_an_install_run_by_the_scripts_is_reported_from_weidu_log(world):
     assert code == 0 and "nothing was sent" in out.getvalue()
     report = entries(world["out"])["report.md"].decode()
     assert "No record of a run" in report and "WeiDU.log only" in report
-    assert "1 installed" in report
+    assert "1 installed" in report and "| setup-ub.tp2 #0 " in report
 
 
 def test_with_no_plan_there_is_nothing_to_report(tmp_path, capsys):
@@ -347,3 +349,17 @@ def test_the_applications_log_goes_in_without_the_players_names(world):
     assert b"iemod_fetch.command" in said and b"<USER> asked" in said
     assert b"question" in said or b"install: " in said
     assert leaks(said, world["home"]) == []
+
+
+def test_the_report_names_what_weidu_left_out(world):
+    """mod_installer ends with 0 all the same (measured)."""
+    install(world)
+    path = world["plan"] / "results.json"
+    data = json.loads(path.read_text())
+    data["components"].append({"tp2": "b.tp2", "component": 7, "name": "B", "status": "skipped",
+                               "note": "needs a gui"})
+    path.write_text(json.dumps(data))
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    report = entries(world["out"])["report.md"].decode()
+    assert "WeiDU left out 1 planned component(s)" in report
+    assert "- b.tp2 #7 B: needs a gui" in report

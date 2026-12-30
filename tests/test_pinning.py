@@ -53,6 +53,19 @@ def test_a_source_snapshot_is_not_pinned_as_an_asset():
     assert entry["sha256"] == "ef" * 32
 
 
+def test_a_tags_archive_is_pinned_by_its_address_not_by_a_release_tag():
+    """ADR-0083: a tag with no release - pinned as `release_tag` the resolver
+    would ask for a release that is not there."""
+    url = "https://github.com/o/r/archive/refs/tags/v2.0.zip"
+    records = [Record("DlcMerger", Status.OK, "", source_key="DlcMerger", url=url,
+                      sha256="ab" * 32, version="v2.0", origin="tag-snapshot")]
+    entry = build_pinned_manifest(manifest(), records)["mods"][0]
+    assert entry["url"] == url and entry["sha256"] == "ab" * 32
+    assert "release_tag" not in entry and "asset" not in entry
+    # the mod's `github` is not this copy's: never asked for its latest release
+    assert "github" not in entry
+
+
 def test_a_dry_run_pins_the_tag_but_not_the_digest():
     records = [Record("DlcMerger", Status.PLANNED, "", source_key="DlcMerger",
                       url="https://github.com/o/r/releases/download/v2/DlcMerger.iemod",

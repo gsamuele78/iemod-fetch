@@ -15,6 +15,7 @@ The claims: component numbers follow WeiDU (DESIGNATED, else previous + 1);
 simple, common forms and anything more complex is counted as unread rather
 than half-understood.
 """
+from iemod_fetch.simulate import asks
 from iemod_fetch.tp2 import parse_components
 
 TP2 = r"""
@@ -84,39 +85,58 @@ def test_subcomponent_groups_are_kept():
     assert by_number()[1101].group == by_number()[1102].group != ""
 
 
-def test_a_compound_predicate_is_counted_not_half_read():
+def test_a_compound_predicate_is_kept_as_what_it_asks_for():
+    """Neither half alone is asked for: it is a condition of its own (ADR-0082)."""
     complex_one = by_number()[50]
-    assert complex_one.requires == [] and complex_one.games == []
-    assert complex_one.unread == 1
+    assert complex_one.requires == [] and complex_one.games == [] and complex_one.unread == 0
+    assert [asks(c) for c in complex_one.conditions] == ["GAME_IS bgee or a #1"]
+
+
+def flags(predicate):
+    return parse_components(f"BEGIN ~x~\nREQUIRE_PREDICATE {predicate} @1\n")[0]
+
+
+def test_parts_that_must_each_hold_are_the_flags_they_would_be_alone():
+    found = flags("(GAME_IS ~bg2ee eet~ AND MOD_IS_INSTALLED ~a.tp2~ 3) && "
+                  "!(MOD_IS_INSTALLED ~b.tp2~ 1 OR MOD_IS_INSTALLED ~setup-c.tp2~ ~2~)")
+    assert found.games == ["BG2EE", "EET"] and found.requires == [("a", 3)]
+    assert found.forbids == [("b", 1), ("c", 2)] and found.conditions == []
+
+
+def test_a_condition_on_a_file_is_kept_and_one_not_understood_is_counted():
+    found = flags("FILE_EXISTS ~x.txt~ AND MOD_IS_INSTALLED ~a.tp2~ 0")
+    assert found.requires == [("a", 0)] and [asks(c) for c in found.conditions] == [
+        "FILE_EXISTS ~x.txt~"]
+    assert flags("MOD_IS_INSTALLED ~a.tp2~ 0 AND").unread == 1
+    assert flags("STATE_WHICH_SAYS @1 FROM ~imoen~").unread == 1
 
 
 # --------------------------------------- forms seen in the real tp2s (2026-10)
-# Lines quoted from SCS, Tweaks Anthology, Ascension, EEFixPack, DlcMerger and
-# EET, as cloned from their upstream repositories.
+# Written for this test, in the forms those of SCS, Tweaks Anthology, Ascension,
+# EE Fixpack, DlcMerger and EET use. The mods named are real, the lines are not theirs.
 REAL = r"""
-BEGIN @20013 DESIGNATED 4100 GROUP @4                         // SCS
-FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 @50010
+BEGIN ~mock a~ DESIGNATED 4100 GROUP ~mock g~                 // quotes, a bare number
+FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 ~mock: one of the two~
 
-BEGIN @123 DESIGNATED 2370                                   // Tweaks
-REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 @24
+BEGIN ~mock b~ DESIGNATED 2370                                // `!`
+REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 ~mock: there already~
 
-BEGIN @124 DESIGNATED 2371
-REQUIRE_PREDICATE !(MOD_IS_INSTALLED ~iwdification/setup-iwdification.tp2~ 30) @25
+BEGIN ~mock c~ DESIGNATED 2371                                // `!( )`
+REQUIRE_PREDICATE !(MOD_IS_INSTALLED ~iwdification/setup-iwdification.tp2~ 30) ~mock: there~
 
-BEGIN @0 DESIGNATED 0                                        // EEFixPack
-REQUIRE_PREDICATE !GAME_IS ~eet~ @11
+BEGIN ~mock d~ DESIGNATED 0                                   // `!` and a game
+REQUIRE_PREDICATE !GAME_IS ~eet~ ~mock: before EET~
 
-BEGIN @1 DESIGNATED 1                                        // Ascension
-REQUIRE_PREDICATE GAME_INCLUDES tob @1
+BEGIN ~mock e~ DESIGNATED 1                                   // a bare word
+REQUIRE_PREDICATE GAME_INCLUDES tob ~mock: another game~
 
-BEGIN @2 DESIGNATED 2                                        // EET core
-REQUIRE_PREDICATE ENGINE_IS ~bg2ee~ @3
-FORBID_COMPONENT ~setup-bp-bgt-worldmap.tp2~ ~0~ @4
+BEGIN ~mock f~ DESIGNATED 2                                   // the engine
+REQUIRE_PREDICATE ENGINE_IS ~bg2ee~ ~mock: another engine~
+FORBID_COMPONENT ~setup-mockmap.tp2~ ~0~ ~mock: one of the two~
 
-BEGIN @3 DESIGNATED 3                                        // DlcMerger
-REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee pstee~) @5
-ACTION_IF (NOT GAME_IS ~bgee~) BEGIN
-  ABORT @50
+BEGIN ~mock g~ DESIGNATED 3                                   // the body narrows it
+REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee~) ~mock: another game~
+ACTION_IF (NOT GAME_IS ~bgee~) BEGIN ABORT ~mock: only there~
 END
 """
 
@@ -145,7 +165,7 @@ def test_game_includes_and_engine_is_name_the_games_they_hold_on():
 
 
 def test_an_abort_in_the_body_narrows_the_header_requirement():
-    """DlcMerger allows five games in its header, then ABORTs unless BGEE."""
+    """As DlcMerger: several games in its header, then ABORT unless BGEE."""
     assert real()[3].games == ["BGEE"]
 
 
@@ -155,9 +175,9 @@ def test_a_begin_inside_an_inlined_file_is_not_a_component():
     the one requiring the EET core - is #0. Found by running the real WeiDU."""
     text = ("<<<<<<<< .../blank.d\nBEGIN ~%file%~\n>>>>>>>>\n"
             "LANGUAGE ~English~ ~english~ ~EET/lang/en_US/setup.tra~\n"
-            "BEGIN @910002 //Standard installation\nSUBCOMPONENT @910000\n"
-            "REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ @910001\n"
-            "BEGIN @910003\nSUBCOMPONENT @910000\n")
+            "BEGIN ~mock: new~ // the usual one\nSUBCOMPONENT ~mock: how~\n"
+            "REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ ~mock: EET first~\n"
+            "BEGIN ~mock: old~\nSUBCOMPONENT ~mock: how~\n")
     first, second = parse_components(text)
     assert (first.number, first.requires) == (0, [("eet", 0)])
     assert second.number == 1

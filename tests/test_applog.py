@@ -199,3 +199,39 @@ def test_start_over_never_moves_the_folder_the_log_is_in(tmp_path, monkeypatch):
         assert api.start_over(str(tmp_path / "project"))["moved"] == ["selection.json"]
     finally:
         applog.stop()
+
+
+# --------------------------------------------------------- a crash (amendment)
+def crashed(tmp_path, how="faulthandler._sigsegv()"):
+    import os
+    import subprocess
+    code = ("import faulthandler, sys, threading\nfrom iemod_fetch import api\n"
+            "api.start_log('test'); api.catch_crashes()\n"
+            "def zaphodbeeb_was_here():\n    " + how + "\nzaphodbeeb_was_here()\n")
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False,
+                          env={**os.environ, "IEMOD_FETCH_LOG_DIR": str(tmp_path / "logs"),
+                               "USER": "zaphodbeeb"}, timeout=60)
+
+
+def test_a_crash_leaves_its_trace_and_the_next_start_tells_it(tmp_path, monkeypatch):
+    ended = crashed(tmp_path)
+    assert ended.returncode != 0
+    left = tmp_path / "logs" / applog.CRASH
+    assert "zaphodbeeb_was_here" in left.read_text(encoding="utf-8")
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path / "logs"))
+    assert applog.files()[-1] == str(left)                  # the zip takes it, redacted there
+    assert crashed(tmp_path, "pass").returncode == 0
+    log = (tmp_path / "logs" / applog.NAME).read_text(encoding="utf-8")
+    assert "an earlier run left the trace of a crash, 2" in log and "fatal" in log.lower()
+    assert "<USER>_was_here" in log and "zaphodbeeb_was" not in log
+    assert left.read_bytes() == b"" and str(left) not in applog.files()
+    crashed(tmp_path, "pass")                                # told once
+    assert (tmp_path / "logs" / applog.NAME).read_text(encoding="utf-8").count("earlier run") == 1
+
+
+def test_where_no_trace_can_be_kept_the_program_starts_and_uses_stderr(tmp_path):
+    (tmp_path / "logs").write_text("")
+    assert crashed(tmp_path, "pass").returncode == 0
+    assert "zaphodbeeb_was_here" in crashed(tmp_path).stderr
+    ended = crashed(tmp_path, "sys.stderr = None; api.catch_crashes()")
+    assert ended.returncode == 0

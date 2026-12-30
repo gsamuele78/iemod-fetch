@@ -49,6 +49,10 @@ class Record:
     # A newer GitHub release than the copy installed, offered for --take-newer:
     # version, installed, repo, date, url (ADR-0039 amendment). None otherwise.
     newer: dict | None = None
+    # what can be told of the copy's file on its site, when it is not "the
+    # same": "the file on the site has changed since your download", "the link
+    # no longer answers" (ADR-0083) - never a version. None otherwise.
+    update_note: str | None = None
 
     def to_json(self) -> dict:
         data = asdict(self)

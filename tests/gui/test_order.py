@@ -16,6 +16,7 @@ from PySide6.QtCore import QModelIndex, Qt  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
+from iemod_fetch_gui.pages import order  # noqa: E402
 from iemod_fetch_gui.pages.order import GREY, RED, ROLE, OrderPage  # noqa: E402
 
 PHASES = {"BG:EE before the conversion": ["bg1ub"],
@@ -1146,19 +1147,33 @@ def test_a_move_the_rules_undo_is_said_with_the_rule(qtbot, tmp_path):
     assert "the install uses" in said and api.INSTALL_ORDER_FILE in said
 
 
-def test_move_to_on_850_rows_does_not_freeze_the_window(qtbot, tmp_path):
-    import time
-    many = [f"m{n:03}" for n in range(850)]
-    widget, _ = page(qtbot, tmp_path, by_saved_order(many))
-    widget.show()
-    view = widget.tabs.widget(0)
-    view.setCurrentRow(400)
-    started = time.perf_counter()
-    widget.move_to("top")
-    took = time.perf_counter() - started
-    with qtbot.waitSignal(widget.planned, timeout=10000):
-        pass
-    assert took < 0.4, took
+def test_move_to_redraws_the_rules_as_often_on_850_rows_as_on_100(qtbot, tmp_path):
+    """Each row taken out changed the current row, and each change redrew the
+    rules panel: 1.8 s on 850 rows (the review of #190). Counted, not timed: a
+    slow machine is not a frozen window."""
+    done = {}
+    for rows in (100, 850):
+        folder = tmp_path / str(rows)
+        folder.mkdir()
+        widget, _ = page(qtbot, folder, by_saved_order([f"m{n:03}" for n in range(rows)]))
+        widget.show()
+        view = widget.tabs.widget(0)
+        view.setCurrentRow(rows // 2)
+        counts = {"rules": 0, "current": 0, "selection": 0}
+
+        def count(name, counts=counts):
+            counts[name] += 1
+        shown = widget._show_rules
+        widget._show_rules = lambda *args, shown=shown, count=count: (count("rules"), shown(*args))
+        view.currentItemChanged.connect(lambda *_args, count=count: count("current"))
+        view.itemSelectionChanged.connect(lambda count=count: count("selection"))
+        widget.move_to("top")
+        done[rows] = dict(counts)
+        with qtbot.waitSignal(widget.planned, timeout=10000):
+            pass
+        assert view.item(0).data(ROLE)["name"] == f"m{rows // 2:03}"
+    assert done[100] == done[850] and 1 <= done[850]["rules"] <= 3, done
+    assert done[850]["current"] <= 1 and done[850]["selection"] <= 1, done
 
 
 def test_up_and_down_wait_for_a_selection_and_the_panels_have_names(qtbot, tmp_path):
@@ -1353,3 +1368,35 @@ def test_selecting_many_rows_checks_the_buttons_once(qtbot, tmp_path, monkeypatc
     assert len(calls) <= 3
     assert widget.up.isEnabled()                     # mod00 is under cdtweaks: row 1
     assert not widget.down.isEnabled()               # the last row is selected
+
+
+class _Fixes:
+    """FixDialog's place: what it was given, no window and no planner thread."""
+
+    def __init__(self, _parent, _unit, fixes):
+        self.fixes = fixes
+        self.accepted = self
+        self.planner_done = self.planner_failed = self.planner_finished = None
+
+    def connect(self, _slot):
+        pass
+
+    def open(self):
+        pass
+
+
+@pytest.mark.parametrize("tab, marked", [(1, True), (0, False)])
+def test_turning_off_a_mod_on_both_games_takes_the_tabs_game_only(
+        qtbot, tmp_path, monkeypatch, tab, marked):
+    widget, _view = fixing(qtbot, tmp_path, Preview())
+    monkeypatch.setattr(order, "FixDialog", _Fixes)
+    monkeypatch.setattr(order, "_in_thread", lambda *_args: None)
+    view = widget.tabs.widget(tab)
+    widget.tabs.setCurrentIndex(tab)
+    view.setCurrentRow(0)
+    path, number, _label = view.item(0).data(ROLE)["components"][0]
+    game, chosen, labels = widget.wanted
+    widget.wanted = (game, [*chosen, ("bg2ee:" + path, number), (path, number)], labels)
+    widget._fix()
+    keys = next(f["keys"] for f in widget.fixing.fixes if f["kind"] == "off")
+    assert keys and {tp2.startswith("bg2ee:") for tp2, _n in keys} == {marked}

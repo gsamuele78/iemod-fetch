@@ -24,7 +24,7 @@ def mods(tmp_path):
     root = tmp_path / "Mods"
     write(root / "stratagems" / "setup-stratagems.tp2", """
 BEGIN @1 DESIGNATED 4100
-FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 @2
+FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 ~mock: one of the two~
 BEGIN @3 DESIGNATED 5000
 REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ @4
 """)
@@ -86,7 +86,7 @@ def test_a_mutual_forbid_is_an_incompatibility(mods):
     """SCS #4100 and Tweaks #2370 forbid each other: no order works."""
     write(mods / "cdtweaks" / "setup-cdtweaks.tp2", """
 BEGIN @1 DESIGNATED 2370
-REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 @24
+REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 ~mock: there already~
 """)
     loaded = load_constraints(str(mods), [
         ("stratagems", "stratagems", "setup-stratagems.tp2"),
@@ -170,3 +170,58 @@ def test_cli_resolution_leaves_a_plan_weidu_can_finish(staged):
     assert planned.index("#4100") < planned.index("#2370")   # FORBID honoured by order
     assert "#4000" not in planned          # BG2EE-only after the EET core
     assert code == 1          # the INPUT still has these problems; the plan does not
+
+
+# ------------------------------------------- "A or B", from a predicate (ADR-0082)
+def rules_of(tmp_path, predicate):
+    write(tmp_path / "M" / "x" / "x.tp2", f"BEGIN ~x~\nREQUIRE_PREDICATE {predicate} @1\n")
+    found = load_constraints(str(tmp_path / "M"), [("x", "x", "x.tp2")])
+    return found, [(r.kind, r.severity, [str(s) for s in r.right]) for r in tp2_rules(found)]
+
+
+def test_one_of_several_is_a_dependency_with_alternatives(tmp_path):
+    _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~a.tp2~ 1")
+    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"]), (ORDER, "error", ["a(0,1)"])]
+    _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~b.tp2~ 1")
+    assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"]), (ORDER, "error", ["a(0)", "b(1)"])]
+
+
+def test_a_variable_that_may_stand_for_it_makes_it_a_note(tmp_path):
+    found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_installed")
+    assert rules[0] == (DEPENDS, "note", ["a(0)"])
+    assert "unless IS_AN_INT a_installed (not verifiable from here)" in tp2_rules(found)[0].message
+    assert "0 predicate(s) not understood, 1 that ask for a file" in found.summary()
+
+
+def test_what_a_game_or_a_file_may_excuse_is_no_rule(tmp_path):
+    for asked in ("GAME_IS ~bg2ee~ OR MOD_IS_INSTALLED ~a.tp2~ 0",
+                  "FILE_EXISTS ~x~ OR MOD_IS_INSTALLED ~a.tp2~ 0", "FILE_EXISTS ~x~"):
+        assert rules_of(tmp_path, asked)[1] == []
+
+
+def checked(tmp_path, predicate, log):
+    """The order violations of `log`, [(mod, number)], with x #0 asking `predicate`."""
+    from iemod_fetch.rules import Install, RuleSet, check
+    _found, _rules = rules_of(tmp_path, predicate)
+    install = Install()
+    for line, (mod, number) in enumerate(log):
+        install.components.setdefault(mod, set()).add(number)
+        install.positions.setdefault(mod, {})[number] = line
+    return [v.summary for v in check(install, RuleSet(rules=tp2_rules(_found))) if v.kind == ORDER]
+
+
+def test_one_of_several_must_come_first_and_only_one(tmp_path):
+    """The case: Hidden Gameplay Options #38 asks for one of cdtweaks
+    3350-3358; with 3353 alone chosen, that one goes first."""
+    asked = " OR ".join(f"MOD_IS_INSTALLED ~{m}.tp2~ {n}" for m, n in (("a", 0), ("a", 1), ("b", 2)))
+    x = ("x", 0)
+    assert checked(tmp_path, asked, [x, ("a", 1)]) == ["a should be installed before x"]
+    assert checked(tmp_path, asked, [("a", 1), x]) == []
+    assert checked(tmp_path, asked, [("a", 1), x, ("a", 0), ("b", 2)]) == []
+    assert checked(tmp_path, asked, [x, ("b", 2), ("a", 0)]) == ["b should be installed before x"]
+    assert checked(tmp_path, asked, [x]) == []                  # missing: a dependency's to say
+
+
+def test_a_game_test_that_depends_on_a_file_is_counted_as_such(tmp_path):
+    found, rules = rules_of(tmp_path, "NOT GAME_INCLUDES ~sod~")
+    assert rules == [] and "1 that ask for a file" in found.summary()

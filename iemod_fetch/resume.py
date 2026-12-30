@@ -26,6 +26,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from .prompts import tp2_name
+from .weidu import is_stand_in
 
 # ~path~ #language #component, the start of a WeiDU.log component line
 _LINE = re.compile(r"^\s*~(?P<path>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<number>\d+)")
@@ -46,7 +47,8 @@ class Progress:
     lines: list[str]                  # the planned log's component lines
     installed: list[Line]
     problem: str | None = None        # why it cannot be resumed; None when it can
-    done: int = 0                     # planned components already in, from the top
+    done: int = 0                     # planned components dealt with, from the top
+    skipped: int = 0                  # of them, those WeiDU left out
 
     @property
     def total(self) -> int:
@@ -82,11 +84,12 @@ def _path(path: str) -> str:
 
 
 def components(log_text: str) -> list[tuple[Line, str]]:
-    """Each component line of a WeiDU.log, in order, with what identifies it."""
+    """Each component line of a WeiDU.log, in order, with what identifies it.
+    Not IEX's stand-in for EEex, which WeiDU logs and no plan has."""
     out = []
     for line in log_text.splitlines():
         match = _LINE.match(line)
-        if match:
+        if match and not is_stand_in(line):
             out.append(((_path(match["path"]), int(match["lang"]), int(match["number"])),
                         line))
     return out
@@ -131,7 +134,7 @@ def progress(plan_text: str, installed_text: str,
     done = kept[len(installed) - 1][0] + 1 if installed else 0
     while installed and done < len(keys) and over[done]:
         done += 1
-    found.done = done
+    found.done, found.skipped = done, sum(over[:done])
     return found
 
 

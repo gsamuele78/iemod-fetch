@@ -1,6 +1,6 @@
 # Guida al test reale (Linux, giochi GOG o Steam)
 
-Questa guida serve a provare iemod-fetch 4.4.0 su una macchina vera, con i
+Questa guida serve a provare iemod-fetch 4.5.0 su una macchina vera, con i
 giochi veri, su **Debian trixie**, **Ubuntu 24.04 LTS e successive**,
 **Bazzite** e **CachyOS**. È scritta per chi ha i giochi da **GOG** o da
 **Steam**. Alla fine dice cosa raccogliere e come spedirlo.
@@ -226,7 +226,7 @@ completezza di `ldd` è la misura di riferimento.
 
 ---
 
-## 5. Scaricare e verificare iemod-fetch 4.4.0
+## 5. Scaricare e verificare iemod-fetch 4.5.0
 
 **Dalla 4.2.0 la via principale su Linux è l'AppImage**
 (ADR-0060): un solo file, niente da estrarre, e le librerie di Qt sono già
@@ -256,14 +256,14 @@ chmod +x iemod-fetch-gui-linux-x86_64.AppImage
   `--appimage-extract-and-run`.
 
 **Con lo zip** (resta disponibile, ed è l'unica via per la 4.1.0): dalla pagina della release
-<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.4.0> scarica
+<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.5.0> scarica
 `iemod-fetch-gui-linux-x86_64.zip` e `SHA256SUMS`.
 
 ```bash
 cd ~/iemod-test
 sha256sum --check --ignore-missing SHA256SUMS      # deve dire OK
 unzip iemod-fetch-gui-linux-x86_64.zip -d gui
-./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.4.0
+./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.5.0
 ./gui/iemod-fetch-gui/iemod-fetch-gui --check      # apre la finestra e la chiude
 ```
 
@@ -326,12 +326,24 @@ passo 3, con o senza `tolower` come ha detto il giro A), poi scegli il nucleo EE
 installazione puoi lasciare la finestra aperta: se una domanda si ferma o il
 watchdog avvisa (`!!` nell'output), annota mod e ora.
 
-### Cosa provare con la 4.4.0
+### Cosa provare con la 4.5.0
 
-**EET su giochi veri non è ancora stato provato con la 4.4.0**: le correzioni
-per EET sono misurate sui file di EET e su installazioni simulate, non su un
-gioco vero. Nel giro B, su copie di BG:EE (con SoD) e BG2:EE alla patch 2.7,
-controlla e annota in `note.txt`:
+**Nessuna installazione EET completa su un gioco vero alla patch 2.7 è ancora
+stata fatta con la 4.5.0**: le correzioni per EET sono misurate sui file di EET
+e su installazioni simulate, non su un gioco vero. Nel giro B, su copie di BG:EE
+(con SoD) e BG2:EE alla patch 2.7, controlla e annota in `note.txt`:
+
+- **prima di installare:** la pagina di installazione e la scheda *Conflicts*
+  dicono cosa fermerebbe l'installazione e quali componenti WeiDU salterebbe, e
+  perché; alla fine il riepilogo nomina quelli saltati;
+- **patch 2.7:** la pagina delle mod dice cosa la patch 2.7 rompe nelle mod
+  d'interfaccia del piano, e quale mod lo corregge;
+- **"A o B":** la pagina delle mod nomina i componenti fra cui scegliere;
+- **EE Fixpack su BG2:EE:** in un progetto EET c'è una casella per averlo anche
+  lì (spenta di partenza);
+- **BG2:EE da solo:** un progetto con il solo BG2:EE si installa.
+
+E dalla 4.4.0:
 
 - **EET ed EET_end:** il nucleo EET si installa su Linux; EET_end compare tra
   le mod da scegliere una volta scaricato EET, e si installa alla fine;
