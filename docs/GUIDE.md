@@ -924,8 +924,10 @@ EET) - and held to what EET's readme asks for:
 | BG:EE without Siege of Dragonspear | EET needs BG:EE + SoD (`movies/sodcin05.wbm`) |
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
-Not checked, and printed as such: the patch level (EET v15 wants v2.7.3.0 of
-both games, v14.1 v2.6.6.0) and whether the game data is intact.
+Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned of, not
+refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
+the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
+whether the game data is intact.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls
