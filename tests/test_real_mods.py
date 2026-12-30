@@ -1141,3 +1141,26 @@ def test_the_mod_cannot_trace_signal_or_read_the_real_box(tmp_path):
     assert seen["ptrace"] != "attached", seen
     assert seen["box_alive"], seen
     assert "error" not in answer, (answer, seen)                # it answered, with its secret
+
+
+def test_the_summary_opens_in_plain_words_for_the_owner():
+    """The owner reads each night how many were tried, how many could not be
+    and why, and how many differ - a mod not tried never reads as passed."""
+    results = [
+        {"mod": "a", "status": "tried", "compared": 3, "differ": [{"component": 1}]},
+        {"mod": "b", "status": "tried", "compared": 2, "differ": []},
+        {"mod": "c", "status": "not tried", "why": "not downloaded: HTTP 404"},
+        {"mod": "d", "status": "not tried", "why": "over 300 MB, and no git repository for its tp2"},
+        {"mod": "e", "status": "not tried", "why": "nothing compared: every verdict was WeiDU's"},
+        {"mod": "f", "status": "not tried", "why": "the job's time ran out before it"},
+        {"mod": "g", "status": "not tried", "why": "the container did not end in 40 min"},
+        {"mod": "h", "status": "not tried", "why": "our error: KeyError"},
+        {"mod": "i", "status": "not tried", "why": "a Windows game's only"},
+    ]
+    first = rm.summary(results).split("\n\n")[1]
+    assert first.startswith("In plain words: 2 mods tried, 1 with a difference; 7 could not be "
+                            "tried - "), first
+    for said in ("2 could not be downloaded", "1 had nothing to compare", "2 ran out of time",
+                 "1 our own error", "1 needs Windows"):
+        assert said in first, (said, first)
+    assert "A mod not tried is not a mod that passed." in first

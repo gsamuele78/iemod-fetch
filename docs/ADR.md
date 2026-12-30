@@ -7107,7 +7107,11 @@ job gets only what it needs:
 
 ### Consequences
 
-- What is said is "tried N of M", with each one not tried named and why. M is
+- The summary opens in plain words for the owner: how many mods were tried
+  and how many of them differ, how many could not be tried and why (could
+  not be downloaded, nothing to compare, ran out of time, too big for the
+  box, needs Windows, our own error) - "a mod not tried is not a mod that
+  passed". Then "tried N of M", with each one not tried named and why. M is
   given in two lines: the mods for the EE games, and the rest (classic only:
   counted, not tried). Per mod: how many components were compared, left to
   WeiDU, not tried - with no game a large share cannot be compared, and the
@@ -7184,7 +7188,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (85 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (86 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

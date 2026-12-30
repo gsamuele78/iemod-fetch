@@ -1375,10 +1375,40 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
 
 
 # ---------------------------------------------------------------- the summary
+_WHY_NOT = (("needs Windows", ("windows",)),
+            ("could not be downloaded", ("not downloaded", "over ", "could not be had",
+                                         "not unpacked", "never read", "refused")),
+            ("had nothing to compare", ("nothing compared", "no component read")),
+            ("ran out of time", ("time ran out", "did not end")),
+            ("too big for the box", ("bigger than the box",)),
+            ("our own error", ("our error", "box ended with code", "not ours", "said more than",
+                               "could not be put back")))
+
+
+def plain_words(results: list[dict]) -> str:
+    """The night in a sentence, for the owner: tried, how many could not be
+    and why, how many differ."""
+    mods = [r for r in results if "mod" in r]
+    tried = [r for r in mods if r.get("status") in ("tried", "tp2 only")]
+    why: Counter = Counter()
+    for r in mods:
+        if r not in tried:
+            text = str(r.get("why", "")).lower()
+            why[next((name for name, words in _WHY_NOT if any(w in text for w in words)),
+                     "other reasons")] += 1
+    differ = sum(1 for r in tried if r.get("differ"))
+    out = f"In plain words: {len(tried)} mods tried, {differ} with a difference"
+    if why:
+        out += (f"; {sum(why.values())} could not be tried - "
+                + ", ".join(f"{n} {name}" for name, n in why.most_common()))
+    return out + ". A mod not tried is not a mod that passed."
+
+
 def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     """Counts, each difference by name and number - nothing of a mod's files;
     every string from outside escaped and cut."""
-    out = ["## Real mods against WeiDU 251, with no game (ADR-0094)", ""]
+    out = ["## Real mods against WeiDU 251, with no game (ADR-0094)", "",
+           plain_words(results), ""]
     if census_lines is not None:
         out += counted(census_lines, [r.get("mod") for r in results if r.get("status") == "tried"])
         out.append("")
