@@ -21,6 +21,8 @@ EEex e IEX non vanno mai insieme.
 1. Scaricare i mod, **poi** caricare il preset. Prima del download la pagina dei mod
    può aggiungere SCS 4217 e lasciare fuori HPS.
 2. In `Mods/stratagems/stratagems.ini` mettere `Force_Difficulty_Widget = 1`.
+   Senza, SCS modifica l'interfaccia di Infinity UI++ e il gioco può dare un errore Lua
+   all'avvio (`M_DW_OOD.lua`).
 3. Facoltativo: rinominare `Mods/cdtweaks/cdtweaks.disabled.txt` in `cdtweaks.txt` per
    scegliere i salvataggi automatici. Senza, vale uno ogni 30 minuti.
 4. La pagina dei mod tiene EE Fixpack solo su BG:EE. Per averlo anche su BG2:EE usare
@@ -85,7 +87,8 @@ missioni, SCS, HPS, EEex, IEX e SadoEE.
 stima per eccesso, ma aggiungere altri mod di classi o incantesimi è rischioso.
 
 **Provato da altri:** l'autore di SadoEE ha usato in gioco EET su 2.7.3 con Infinity
-UI++ 1.4, EEex e SadoEE (`COMPATIBILITY.md`). Segnala con SCS nomi di classe seguiti da
+UI++ 1.4, EEex e SadoEE (`COMPATIBILITY.md`), ma senza SCS, Hidden Gameplay Options,
+BGGO e missioni. Con SCS e Infinity UI++ insieme ha provato BG2:EE, non EET. Segnala con SCS nomi di classe seguiti da
 una sigla, come `Fighter{K=0 (0,)`.
 
 ## C2 su Linux, a mano
@@ -94,13 +97,16 @@ Da fare solo quando C1 parte e funziona, su una copia di C1. Non provato.
 
 1. Scaricare la versione per Linux di IEX 0.6.13 (`linux-x64`) e SadoEE 1.0.26.
 2. Copiare le cartelle nel gioco **senza cambiare le maiuscole dei nomi**.
-3. Con WeiDU installare `IEX/IEX.tp2` 0, seguendo `docs/INSTALL.md` di IEX.
+3. Con WeiDU installare `IEX/IEX.tp2` 0, da solo: la copia di EEex è registrata solo
+   quando WeiDU si chiude. Le istruzioni dell'autore sono in `docs/INSTALL.md` del
+   progetto `sad0/IEX-releases` (non lette per questa pagina).
 4. Controllare che in `WeiDU.log` ci sia la riga `IEX compatibility alias`. Se manca,
    fermarsi: SadoEE verrebbe rifiutato.
-5. Installare `SadoEE/SadoEE.tp2` 2, 1, 10, 12, 23, per ultimo.
+5. Con un secondo avvio di WeiDU installare `SadoEE/SadoEE.tp2` 2, 1, 10, 12, 23, per ultimo.
 6. Avviare con `./iex-launch.sh`, non con il programma del gioco.
 
-IEX è una pre-release e il suo autore scrive più volte di non aver provato EET.
+IEX è una pre-release. Il suo autore scrive più volte di non aver provato EET, e il
+README dice che su Linux è stato provato solo in WSL2, non su un Linux vero.
 Con C2 Windows si avvia invece `InfinityLoader.exe`.
 
 ## Che cosa guardare e mandare
