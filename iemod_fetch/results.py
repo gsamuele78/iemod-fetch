@@ -86,6 +86,8 @@ class Words:
         the undoing or the summing up of a failure."""
         match = _OUTPUT.search(line.rstrip())
         text = match["text"].strip() if match else ""
+        if (step := self.step(text)) and step[0] == INSTALLING:
+            return True                 # though a translated `failing` begins alike
         # a verdict in a language not read here is still in capitals
         verdict = [word.isupper() for word in text.split()[:2]] == [True, True]
         return bool(text) and not (verdict or _AFTERMATH.match(text) or shell_line(text) or
@@ -118,7 +120,8 @@ class Words:
         for text in texts:
             for number, *forms in _TRA.findall(text):
                 said = next((form for form in forms if form), "").strip()
-                if said and said not in found[_TRA_FIELDS[number]]:
+                # one without letters (Item Randomizer's Hindi: "[") is in any line
+                if any(map(str.isalpha, said)) and said not in found[_TRA_FIELDS[number]]:
                     found[_TRA_FIELDS[number]].append(said)
         return Words(**{name: tuple(values) for name, values in found.items()})
 
