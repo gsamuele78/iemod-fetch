@@ -18,6 +18,7 @@ reaches `on_event` (the events of schemas/events-v1.schema.json), and setting
 subclasses, each with a stable `code` (errors.py).
 """
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -79,7 +80,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet, check_all,
                     load_suppressions)
 from .results import UNPLANNED, known_cause, shown_errors
-from .runner import Options, Runner, changed_components_of
+from .runner import Options, Runner, changed_components_of, title_key
 from .tagscan import TagScan
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
@@ -87,9 +88,10 @@ from .selection import (Choice, Selection, parse_selection,
                         selection_from_logs, selection_to_json)
 from .simulate import Refusal, simulate_install, steps_of
 from .tp2 import own_needs, read_mod_tp2
-from .weidu_lex import legacy_charset
+from .weidu_lex import languages as weidu_languages, legacy_charset
 from .etagcache import ETagCache
 from .urls import repo_from_url
+from .languages import choose_language
 from . import tra
 from .contract import SCHEMA_VERSION, stable_id
 from .weidu import ParsedLog, parse_weidu_files, parse_weidu_log, split_log_spec
@@ -137,6 +139,7 @@ class Settings:
     manifest: str | None = DEFAULT_MANIFEST       # None: the catalogue only
     weidu_log: list[str] = field(default_factory=list)     # "PATH" or "PATH:GAME"
     selection_logs: list[str] = field(default_factory=list)  # written from a selection
+    unsettled: list[str] = field(default_factory=list)       # not planned, and why
     selection: str | None = None
     bio_code: str | None = None         # a file holding a BIO-MODLIST-V1 code
     pi_list: str | None = None          # "PATH:GAME": a Project Infinity list
@@ -758,7 +761,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
     Every mod a player can choose for `game`, with its components (ADR-0035):
     list_mods' entry plus "tp2s" - per tp2, its components and where they come
     from: the staged mod's own tp2 under `target` (exact), else krion64's
-    records (`krion` is its data/ folder). Sources not given come from the
+    records (`krion` is its data/ folder), else BWS-NG's (`mod_db`, ADR-0096). Sources not given come from the
     community-data cache (`data_dir`), as a run uses them. A mod with no known
     games is kept: unknown is not "does not run".
     """
@@ -787,7 +790,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
                     for d in on_disk if d.get("version")}
     listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
-    tp2s = choices.merged(staged, _krion_tp2s(krion), _bws_tp2s(mod_db, preferences))
+    tp2s = choices.merged(staged, _krion_tp2s(krion),
+                          _bws_tp2s(mod_db, preferences, game))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
     out = []
@@ -833,18 +837,26 @@ def _krion_tp2s(krion: str | None) -> dict:
             if records and os.path.isdir(records) else {})
 
 
-def _bws_tp2s(mod_db: str | None, preferences: Sequence[str] = ()) -> dict:
+def _bws_tp2s(mod_db: str | None, preferences: Sequence[str] = (),
+              game: str | None = None) -> dict:
     if not mod_db or not os.path.isdir(mod_db):
         return {}
     codes = parse_preferences(preferences) if preferences else []
-    return choices.from_bws(_json_records(mod_db), codes)
+    return choices.from_bws(_json_records(mod_db), codes, game)
 
 
 def _presumed_tp2s(mod_db: str | None, krion: str | None) -> set[str]:
     """The tp2 paths, lower-cased, that only BWS-NG's guess gives (ADR-0096)."""
+    stamps = tuple(os.stat(path).st_mtime_ns if path and os.path.isdir(path) else 0
+                   for path in (mod_db, krion and os.path.join(krion, "mods")))
+    return set(_presumed_cached(mod_db, krion, stamps))
+
+
+@functools.lru_cache(maxsize=4)        # two thousand files, asked at every check
+def _presumed_cached(mod_db: str | None, krion: str | None, _stamps: tuple) -> frozenset:
     listed = _krion_tp2s(krion)
-    return {tp2.tp2.lower() for key, tp2s in _bws_tp2s(mod_db).items() if key not in listed
-            for tp2 in tp2s}
+    return frozenset(tp2.tp2.lower() for key, tp2s in _bws_tp2s(mod_db).items()
+                     if key not in listed for tp2 in tp2s)
 
 
 def _tp2_on_disk(target: str, tp2: str) -> list[str]:
@@ -861,16 +873,141 @@ def _tp2_on_disk(target: str, tp2: str) -> list[str]:
                   if e.lower().endswith(".tp2") and tp2_key(e) == stem)
 
 
+def _tp2s_in(target: str, folder: str) -> list[str]:
+    try:
+        real = next(e for e in os.listdir(target) if e.lower() == folder.lower())
+        return sorted(f"{real}/{e}" for e in os.listdir(os.path.join(target, real))
+                      if e.lower().endswith(".tp2"))
+    except (OSError, StopIteration):
+        return []
+
+
+def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
+                       target: str | None, mod_db: str | None = None) -> dict:
+    """
+    {(tp2, number): (the name chosen, the name it has now)} for the choices
+    whose number the downloaded mod uses for something else (ADR-0096). The
+    name chosen may be another language's, or krion64's own wording, which
+    differs from a third of the tp2s': BWS-NG's names are the tp2's own, so
+    they say whether the number still means what it did. With no name of
+    BWS-NG's for the number, nothing is claimed.
+    """
+    if not target or not labels:
+        return {}
+    mod_db = mod_db or datasync.data_paths(datasync.default_data_dir()).mod_db
+    records = None
+    out: dict = {}
+    texts: dict[str, str | None] = {}
+    seen: dict[str, dict] = {}
+    for given, number in chosen:
+        label = labels.get((given, number))
+        tp2, _copy = choices.split_bg2ee(given)
+        if not label:
+            continue
+        if tp2 not in texts:
+            there = _tp2_on_disk(target, tp2)       # the file that came, its name read
+            texts[tp2] = _text_under(target, there[0] if len(there) == 1 else tp2)
+            seen[tp2] = {}
+        text = texts[tp2]
+        if text is None:
+            continue
+        titles, now = _titles_of(target, text, number, title_key(label), seen[tp2])
+        if not titles or title_key(label) in titles:
+            continue
+        if records is None:
+            records = {str(r.get("tp2") or "").lower(): r
+                       for r in (_json_records(mod_db) if mod_db else ())
+                       if isinstance(r, dict)}
+        witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
+            tp2.split("/")[0].lower()), number)
+        if witness and not witness & titles:
+            out[given, number] = (label, now)
+    return out
+
+
+def _titles_of(target: str, text: str, number: int, wanted: str,
+               cache: dict) -> tuple[set[str], str]:
+    """Every title the tp2 gives `number`, in its languages until one is
+    `wanted`, and the first of them as written."""
+    titles: set[str] = set()
+    now = ""
+    preference = ["en_US"]
+    english = choose_language([(x.name, x.directory) for x in weidu_languages(text)],
+                              preference)
+    count = max(len(weidu_languages(text)), 1)
+    first = english[0] if english else 0
+    for index in [first, *(i for i in range(count) if i != first)]:
+        if index not in cache:
+            cache[index] = {c.number: c for c in tra.component_names(
+                text, index, lambda p: _text_under(target, p), weidu_os=_WEIDU_OS)}
+        found = cache[index].get(number)
+        if found is None:
+            return set(), ""        # gone: said elsewhere
+        if not found.resolved:
+            continue
+        now = now or (f"{found.subgroup} -> {found.title}" if found.subgroup else found.title)
+        titles |= {title_key(found.title), title_key(f"{found.subgroup} -> {found.title}")}
+        if wanted in titles:
+            break
+    return titles, now
+
+
+def _bws_names(record: dict | None, number: int) -> set[str]:
+    found = record.get("translations") if isinstance(record, dict) else None
+    out = set()
+    for entry in (found.values() if isinstance(found, dict) else ()):
+        listed = entry.get("components") if isinstance(entry, dict) else None
+        said = listed.get(str(number)) if isinstance(listed, dict) else None
+        if isinstance(said, str) and said:
+            out.add(title_key(said))
+    return out
+
+
+def loader_note(folder: str, chosen: Sequence[tuple[str, int]],
+                findings: Sequence[dict]) -> str:
+    """
+    Said when choosing, not after installing: a component chosen needs EEex and
+    the project's game is the native Linux one, which cannot start it. "" when
+    there is nothing to say.
+    """
+    eeex = launch.LOADERS["eeex.tp2"]
+    wanted = any(tp2_key(tp2) == "eeex" and number in eeex.components
+                 for tp2, number in chosen) or any(
+        f.get("kind") == DEPENDS and normalize_key(str((f.get("right") or {}).get("key")
+                                                      or (f.get("right") or {}).get("mod")))
+        == "eeex" for f in findings)
+    if not wanted:
+        return ""
+    project = load_project(folder)
+    game = project["bg2ee_dir"] if project["game"] != "BGEE" else project["bgee_dir"]
+    try:
+        files = set(os.listdir(game)) if game else set()
+    except OSError:
+        return ""
+    if files & set(launch.WINDOWS_GAME) or not files & {*launch.LINUX_GAME, "BaldursGate"}:
+        return ""
+    return ("A chosen component needs EEex, and this game folder is the native Linux game. "
+            + eeex.notes["linux"])
+
+
 def _real_tp2(target: str, tp2: str, presumed: set[str]) -> tuple[str, str | None]:
     """(`tp2` as the mod in `target` has it, why it cannot be known or None).
     A presumed name never stands for itself: one file must be there."""
     found = _tp2_on_disk(target, tp2)
+    exact = [f for f in found if f.lower() == tp2.lower()]
+    if exact:                       # the file chosen is there, whatever else is
+        return (exact[0] if tp2.lower() in presumed else tp2), None
     if tp2.lower() in presumed:
         if len(found) == 1:
             return found[0], None
         mod = tp2.split("/")[0]
-        return tp2, (f"{mod}: two tp2 files could be it ({', '.join(found)})" if found else
-                     f"{mod}: not in the mods folder, and its tp2's file name is not known "
+        if found:
+            return tp2, f"{mod}: two tp2 files could be it ({', '.join(found)})"
+        others = _tp2s_in(target, mod)
+        if others:
+            return tp2, (f"{mod}: its folder has {', '.join(others)}, not {mod}.tp2 or "
+                         f"setup-{mod}.tp2 - choose the mod again on the mods page")
+        return tp2, (f"{mod}: not in the mods folder, and its tp2's file name is not known "
                      f"until it is - download it first")
     if len(found) == 1 and found[0].lower() != tp2.lower():
         return found[0], None
@@ -2383,6 +2520,13 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
                                                order_catalogue or cached.order_catalogue))
     if unsettled:
         raise ConfigError("; ".join(unsettled))
+    # never the old name on a component that is now something else
+    changed = changed_components(_chosen, _labels, target, mod_db or cached.mod_db)
+    if changed:
+        raise ConfigError("; ".join(
+            f'{tp2} #{number} was chosen as "{old}" and the downloaded mod has "{new}" '
+            f"there: choose it again on the mods page"
+            for (tp2, number), (old, new) in changed.items()))
     with _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                              order_catalogue, fetch_metadata, order_file if os.path.isfile(order_file)
                              else None, load_decisions(folder)) as (
@@ -2873,27 +3017,42 @@ def _use_selection(settings, workdir: str, stream) -> bio.BioModlist | None:
     return imported
 
 
+_LOG_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#\d+\s+#(?P<number>\d+)(?:\s*//(?P<label>.*))?")
+
+
 def _realign_selection_logs(settings) -> None:
     """The logs written from a selection, with each tp2 as the mods folder has
     it now: a presumed name (ADR-0096) never goes into an installer script."""
     if not settings.selection_logs:
         return
     presumed = _presumed_tp2s(settings.mod_db, settings.order_catalogue)
-    unsettled: list[str] = []
+    settings.unsettled = []
     for path in settings.selection_logs:
         with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-
-        def real(match: re.Match) -> str:
-            given = str(match[1]).replace("\\", "/")
+            lines = fh.read().splitlines(keepends=True)
+        for at, line in enumerate(lines):
+            match = _LOG_LINE.match(line)
+            if not match:
+                continue
+            given = match["tp2"].replace("\\", "/")
             found, problem = _real_tp2(settings.target, given, presumed)
+            number = int(match["number"])
+            if not problem:
+                label = (match["label"] or "").strip()
+                changed = changed_components([(found, number)], {(found, number): label},
+                                             settings.target, settings.mod_db)
+                if changed:
+                    problem = (f'{found} #{number} was chosen as "{label}" and is now '
+                               f'"{changed[found, number][1]}": choose it again')
             if problem:
-                unsettled.append(problem)
-            # untouched unless the file is another one: the line is the player's
-            return str(match[0]) if problem or found == given else f"~{found}~"
-        write_text(path, re.sub(r"^~([^~]+)~", real, text, flags=re.MULTILINE))
-    if unsettled and settings.plan_order:
-        raise ConfigError("; ".join(dict.fromkeys(unsettled)))
+                # never planned under a presumed name or an old one (ADR-0096)
+                settings.unsettled.append(problem)
+                lines[at] = f"// not planned, {problem}\n"
+            elif found != given:
+                lines[at] = line.replace(f"~{match['tp2']}~", f"~{found}~", 1)
+        write_text(path, "".join(lines))
+    for problem in dict.fromkeys(settings.unsettled):
+        print(f"warning: {problem}", file=sys.stderr)
 
 
 def _pi_selection(settings) -> Selection:
@@ -3458,6 +3617,22 @@ def _plan_with_decided_order(plan_once, ruleset: RuleSet, context,
     return plan_once(ruleset), ruleset
 
 
+def _note_unsettled(settings, written: list[str]) -> list[str]:
+    """What could not be planned, said in each planned log; a log that lost
+    every line is written with the header, so the reason is there to read."""
+    said = "".join(f"// not written, {p}\n" for p in dict.fromkeys(settings.unsettled))
+    paths = list(written)
+    for log in settings.selection_logs:
+        path = os.path.join(settings.plan_order, os.path.basename(log))
+        if path not in paths:
+            write_text(path, HEADER)
+            paths.append(path)
+    for path in paths:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(said)
+    return paths
+
+
 def _plan_order(settings, analysis: RuleAnalysis, stream):
     """Build the rule-compliant install order, if asked for."""
     if not getattr(settings, "plan_order", None):
@@ -3525,6 +3700,8 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         languages = apply_language_preference(plan, os.path.abspath(settings.target),
                                               settings.language_preference)
     written = plan.write(settings.plan_order)
+    if settings.unsettled:
+        written = _note_unsettled(settings, written)
     if resolution is not None:
         path = os.path.join(settings.plan_order, "RESOLUTION.json")
         with open(path, "w", encoding="utf-8") as fh:
@@ -3602,6 +3779,10 @@ def _phase_games(settings, specs):
 
 def _emit_installer(settings, plan, stream) -> None:
     """Write the scripts that hand the plan to mod_installer (ADR-0022)."""
+    if settings.unsettled:      # said above; a script would install less than asked
+        print(f"  !! no installer written: {len(set(settings.unsettled))} mod(s) could "
+              f"not be planned (see the warnings)", file=stream)
+        return
     target = os.path.abspath(settings.target)
     plan_dir = os.path.abspath(settings.plan_order)
     try:

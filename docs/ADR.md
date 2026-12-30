@@ -7186,7 +7186,7 @@ mod_installer looks for the exact name.
 - `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
   the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
   the saved ticks, the install plan and the command line's logs. With no file, or
-  two, the install plan stops and says so.
+  two that are not the one named, the install plan stops and says so.
 - A LABEL is not shown as a name: without a translation the row says BWS-NG has
   none.
 - A number the downloaded tp2 does not have is said before installing (ADR-0092).
@@ -7198,6 +7198,25 @@ mod_installer looks for the exact name.
 - A mod whose folder is not its tp2's name is not found by the realignment and
   the plan stops.
 - Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### After the review
+
+- **A number can mean something else** in the downloaded mod (`iconfix` #0 is
+  "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
+  BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
+  are its own (151 of 451 differ on cdtweaks). So BWS-NG's name is the witness:
+  when no title of the tp2, in any language, matches the name chosen or one of
+  BWS-NG's for that number, the component is unticked and said, the install plan
+  refuses, and the command line does not plan it. **A number BWS-NG has no name
+  for is not checked**: nothing can tell a rewording from another component.
+- On the command line what cannot be settled is a warning and a comment in the
+  planned log; only the installer script is refused.
+- A component is offered only for the games BWS-NG lists for it.
+- EEex chosen or needed with the native Linux game is said at the choice.
+- Five mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`, `xulaye_eet`/`xulaye`
+  and two portrait mods): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list.
 
 ### Validation
 

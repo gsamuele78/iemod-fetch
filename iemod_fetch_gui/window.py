@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
                                      self.install]
         for page in self.pages:
             self.stack.addWidget(page)
+        self.download.finished.connect(self.mods.reload)     # ADR-0096
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):

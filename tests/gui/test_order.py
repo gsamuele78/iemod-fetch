@@ -1429,3 +1429,9 @@ def test_turning_off_a_mod_on_both_games_takes_the_tabs_game_only(
     widget._fix()
     keys = next(f["keys"] for f in widget.fixing.fixes if f["kind"] == "off")
     assert keys and {tp2.startswith("bg2ee:") for tp2, _n in keys} == {marked}
+
+
+def test_turn_off_finds_a_choice_saved_under_the_presumed_name():
+    unit = {"components": [["Lantern/setup-lantern.tp2", 10, "Camp"]]}
+    assert order._same_component(unit)(("lantern/lantern.tp2", 10))
+    assert not order._same_component(unit)(("lantern/lantern.tp2", 11))

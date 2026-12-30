@@ -4,7 +4,7 @@ The components a player chooses from, before and after a mod is downloaded
 
 A choice has to be offered before anything is downloaded, but the only exact
 list of a mod's components is its own tp2, read the way WeiDU reads it
-(tra.describe, 9,889 of 9,889 names identical to WeiDU's). So there are two
+(tra.describe, 9,889 of 9,889 names identical to WeiDU's). So there are three
 sources, and every component says which one it came from:
 
 * `tp2` - the staged mod's own tp2. Once a mod is staged, it alone decides.
@@ -13,6 +13,9 @@ sources, and every component says which one it came from:
   1,471 of 1,529 components present, 85 of 105 mods identical; the rest are
   components a mod added or dropped since the record was written. So a choice
   made from them is checked again against the tp2 once the mod is staged.
+
+* `bws-ng` - BigWorldSetup-NG's per-mod records, for a mod neither of those
+  has (ADR-0096). Its names are the tp2's own; its tp2 file name is presumed.
 
 Exclusive choices are WeiDU's SUBCOMPONENTs: of the components that share
 one, a player installs at most one. From a tp2 that is the subgroup; from
@@ -180,14 +183,29 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
     return {key: list(tp2s.values()) for key, tp2s in out.items()}
 
 
-def from_bws(records: Iterable[dict],
-             preferences: Sequence[str] = ()) -> dict[str, list[ModTp2]]:
+# the games a BWS-NG component's `games` must name for a build: it lists "eet"
+# where a component goes in an EET one
+_BWS_GAMES = {"BGEE": {"bgee", "sod"}}
+
+
+def _bws_for(entry: dict, game: str | None) -> bool:
+    games = entry.get("games")
+    if not game or not isinstance(games, list) or not games:
+        return True
+    wanted = _BWS_GAMES.get(game.upper(), {game.lower()})
+    return any(isinstance(g, str) and g.lower() in wanted for g in games)
+
+
+def from_bws(records: Iterable[dict], preferences: Sequence[str] = (),
+             game: str | None = None) -> dict[str, list[ModTp2]]:
     """
     BigWorldSetup-NG's per-mod records (ADR-0096): folder key -> its tp2. A
     record names the tp2, not its file: `x/x.tp2` is presumed until the mod is
     in Mods, where the real one is read. Names are the record's translations,
     the first of `preferences` it has, else English; its LABELs are no names.
     A "muc" entry is a SUBCOMPONENT group: its choices exclude each other.
+    With `game`, a component BWS-NG does not offer for it is left out. What a
+    record has in the wrong shape is passed over, never the rest of the list.
     """
     out: dict[str, list[ModTp2]] = {}
     for record in records:
@@ -198,14 +216,15 @@ def from_bws(records: Iterable[dict],
         texts = _bws_texts(record.get("translations"), preferences)
         components: list[Component] = []
         for key, entry in listed.items():
-            if not isinstance(entry, dict) or entry.get("type") == "dwn":
+            if (not isinstance(entry, dict) or entry.get("type") == "dwn"
+                    or not _bws_for(entry, game)):
                 continue                    # a download, not a WeiDU component
             if entry.get("type") == "muc":
                 numbers = entry.get("components")
                 raw = entry.get("labels")
                 labels: dict = raw if isinstance(raw, dict) else {}
                 group, exclusive = _text(texts.get(key)) or key, f"muc:{key}"
-                wanted = [(n, labels.get(n)) for n in numbers] \
+                wanted = [(n, labels.get(n)) for n in numbers if isinstance(n, str)] \
                     if isinstance(numbers, list) else []
             else:
                 group, exclusive, wanted = "", "", [(key, entry.get("label"))]

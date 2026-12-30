@@ -1380,3 +1380,37 @@ def test_a_choice_made_before_the_download_ticks_the_file_that_came(qtbot, tmp_p
         {"game": "EET", "components": [{"tp2": "eefixpack/eefixpack.tp2", "component": 2}]}]}))
     widget = page(qtbot, tmp_path, both_mods())        # the list has setup-eefixpack.tp2
     assert widget.chosen() == [(FIXPACK, 2)]
+
+
+def test_a_number_that_changed_meaning_is_unticked_and_said(qtbot, tmp_path, monkeypatch):
+    """Chosen from a list before the download: the mod now has something else
+    at that number (ADR-0096)."""
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda chosen, labels, target, *_:
+                        {key: (labels[key], "Missing icon frames") for key in chosen})
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [
+            {"tp2": FIXPACK, "component": 0, "label": "Classic Icon Fix"},
+            {"tp2": FIXPACK, "component": 9, "label": "Gone"}]}]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"          # it has been downloaded
+    widget = page(qtbot, tmp_path, mods)
+    assert widget.chosen() == []
+    assert "Missing icon frames" in said[0] and "Gone (#9) is not in" in said[0]
+
+
+def test_a_download_reloads_a_list_that_something_was_chosen_from(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    checks = widget._generation
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    assert widget._generation > checks and widget.chosen() == [(FIXPACK, 0)]
+
+
+def test_eeex_on_the_native_linux_game_is_said_at_the_choice(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "loader_note", lambda *_: "needs EEex: native Linux game")
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    assert widget.loader.isVisibleTo(widget) and "native Linux" in widget.loader.text()
