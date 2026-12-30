@@ -264,6 +264,16 @@ class InstallPage(QWidget):
         self._refresh_progress()
         self._buttons()
 
+    def programs(self) -> dict[str, str]:
+        """Where WeiDU and mod_installer are, as far as this page knows."""
+        out = {}
+        for tool, name in TOOLS:
+            found = self.found.get(tool)
+            path = self.given[tool] or (found.path if found else None)
+            if path:
+                out[name] = path
+        return out
+
     def after_restore(self, backups: dict[str, str]) -> None:
         """The games were brought back to these backups: an install starts from
         the beginning, and what the last one said no longer holds."""

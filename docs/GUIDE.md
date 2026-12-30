@@ -461,13 +461,17 @@ the game in your store's launcher, then use *Forget the interrupted restore...*.
 *Game* > *Start over...* (it is on the installation page too) lists what stays and what
 goes, and does nothing until you press *Start over*. The game folders and the languages
 stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
-the box only to have them downloaded again.
+the box only to have them downloaded again; the window says how much room they take and
+where they are moved.
 
 If a game still has mods in it, the window says so: *Restore a backup...* there brings it
 back (above). A new installation needs the game without mods.
 
 To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
-the project. Delete that folder once you do not need it.
+the project. If `install-order.txt` is among them, also put this line back under
+`[iemod-fetch]` in `iemod-fetch.ini`: `sorting_order = install-order.txt`. Mods moved
+aside go back to where the window said they were. Delete that folder once you do not
+need it.
 
 ---
 

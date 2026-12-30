@@ -125,7 +125,8 @@ class MainWindow(QMainWindow):
         """A new installation in this project (ADR-0078), from any page."""
         if self.busy() or self.starting is not None or self.restoring is not None:
             return
-        dialog = StartOverDialog(self, self.project_dir, self.over_services)
+        dialog = StartOverDialog(self, self.project_dir, self.over_services,
+                                 self.install.programs())
         self.starting = dialog
         dialog.restoreWanted.connect(self.open_restore)
         dialog.started.connect(self._started_over)
@@ -139,9 +140,12 @@ class MainWindow(QMainWindow):
 
     def _started_over(self, done: dict) -> None:
         """New pages: what the old ones held in memory was of the old choice.
-        Only where the programs are, and what a game was restored to, go on."""
+        Only the first page, typed on and maybe not saved, where the programs
+        are and what a game was restored to go on."""
         old, given, restored = self.pages, self.install.given, self.install.restored
+        first = self.game
         self._make_pages()
+        self.game.take(first)
         self.install.given.update(given)
         self.install.restored.update(restored)
         for page in old:

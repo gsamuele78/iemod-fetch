@@ -514,7 +514,8 @@ same backup finishes it, and until then nothing can be installed and no backup m
 The choice of mods, the order, the decisions, the answers and the install's plan are
 moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
 languages, where the programs are, the backups, your presets and the downloaded mods
-stay; a box, off, moves the downloaded mods aside too. The window lists all of it before
+stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
+things). The window lists all of it before
 anything moves, and offers the backup when a game still has mods in it.
 
 ### Reporting a problem

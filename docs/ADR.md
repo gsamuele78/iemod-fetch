@@ -6300,21 +6300,29 @@ from the beginning, its files had to be known by name and removed by hand.
 - **Goes**: `selection.json`, `install-order.txt`, `decisions.json`,
   `install-answers.json` and `install-plan/` - all the wizard writes in a project but
   its ini. **Moved**, not deleted (ADR-0007), into `before-start-over-<time>/` in the
-  project: moving them back undoes it.
+  project: moving them back undoes it. The ini's `sorting_order` and `decisions` go when
+  they name one of these files, or the next download would fail on it; they come back
+  when the move fails.
 - **Stays**: the ini, so the game folders, the languages and any other setting; where
   the programs are; the backups; presets and any file it does not know.
 - **The downloaded mods stay** unless a box, off, is ticked: they are gigabytes to
   download again. Ticked, their folder is renamed into the same place, or beside itself
   when it is outside the project - never copied, and never when it holds the project, a
-  game or the home folder, is inside a game, or is a link. The room comes back when the
-  player deletes it.
+  game, the home folder, the backups or the programs, is inside a game, or is a link.
+  Outside the project it is also refused when it holds anything that is no mod (a
+  `Downloads` folder); inside, that is only named, since an install's programs may have
+  left it there. The room comes back when the player deletes it.
+- **Refused** too when something that stays (the mods, a game, a backup, a program) is
+  inside `install-plan/`: it would go unasked.
 - **All or nothing**: a move that fails puts back those before it.
 - Its window is the question: it lists by name what stays and what goes, from the project
   as it is, and Cancel is the default.
 - **A game with mods in it is said**, with how many components, and *Restore a backup...*
   is in the same window. The two stay separate acts: one is on the project, the other on
   gigabytes of game.
-- The wizard then makes its pages anew, at the first one.
+- The wizard then makes its pages anew, at the first one, which keeps what was typed on
+  it, saved or not. Looking at a large mods folder can be cancelled; only the move, a
+  few renames, cannot.
 
 **Alternatives**: deleting (what was asked for in words; the way back costs a few
 kilobytes); a new project folder for each installation (it exists already, `--project`,

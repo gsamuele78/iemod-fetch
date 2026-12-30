@@ -7,6 +7,7 @@ deleted. The downloaded mods stay unless the box is ticked - they are gigabytes
 to download again. A game that has mods in it is said, with *Restore a
 backup...* here: starting over does not touch the game folders.
 """
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,7 @@ from .pages.install import RESTORE, _plain, _size
 from .pages.mods import _in_thread
 
 START_OVER = "Start over..."
+MAX_SHOWN = 10
 KEPT = ("the game folders and the languages, and any other setting of iemod-fetch.ini",
         "where WeiDU and mod_installer are",
         "the backups of the games",
@@ -31,7 +33,7 @@ KEPT = ("the game folders and the languages, and any other setting of iemod-fetc
 @dataclass
 class StartOverServices:
     """What the window calls: the api, or a test's stand-ins."""
-    look: Callable[[str], dict] = api.start_over_look
+    look: Callable[..., dict] = api.start_over_look
     begin: Callable[..., dict] = api.start_over
 
 
@@ -40,7 +42,8 @@ class StartOverDialog(QDialog):
     restoreWanted = Signal()
 
     def __init__(self, parent: QWidget | None, project_dir: str,
-                 services: StartOverServices | None = None) -> None:
+                 services: StartOverServices | None = None,
+                 programs: dict[str, str] | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Start over")
         self.setModal(True)
@@ -48,7 +51,10 @@ class StartOverDialog(QDialog):
         self.project_dir = project_dir
         self.services = services or StartOverServices()
         self.what: dict = {}
+        self.programs = programs or {}          # they stay where they are
         self._thread: QThread | None = None
+        self._moving = False                    # the only part that cannot be cut
+        self._cancel = threading.Event()
 
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
@@ -86,13 +92,15 @@ class StartOverDialog(QDialog):
         """What there is now; again after a restore."""
         if self.working():
             return
-        look, folder = self.services.look, self.project_dir
+        look, folder, programs = self.services.look, self.project_dir, self.programs
+        self._cancel = cancel = threading.Event()
         self.status.setText("Looking at the project...")
-        self._run(lambda: look(folder), self._looked)
+        self._run(lambda: look(folder, programs=programs, cancel=cancel), self._looked)
 
     def _looked(self, what: dict) -> None:
         self.what = what
-        self.status.setText("")
+        blocked = what.get("blocked")
+        self.status.setText("" if not blocked else f"It cannot start over: {blocked}.")
         self._show()
 
     def _show(self) -> None:
@@ -107,14 +115,20 @@ class StartOverDialog(QDialog):
         too = movable and self.mods_too.isChecked()
         lines = ["Stays:"] + [f"  - {kept}" for kept in KEPT]
         if mods["there"] and not too:
-            lines.append(f"  - the downloaded mods, in {mods['path']}"
+            lines.append(f"  - the downloaded mods, in {mods['path']} ({_size(mods['bytes'])})"
                          + (f" ({mods['problem']}: they cannot be moved from here)"
                             if mods["problem"] else ""))
         lines += ["", f"Moved into a folder \"before-start-over-<date>\" in {self.project_dir}:"]
         lines += [f"  - {name}: {what}" for name, what in reset.items()]
         if too:
-            lines.append(f"  - the downloaded mods, from {mods['path']} (delete them there "
+            others = mods["others"]
+            lines += ["", f"Moved from {mods['path']} to {mods['to']}:"]
+            lines.append(f"  - the downloaded mods, {_size(mods['bytes'])} (delete them there "
                          "yourself to free the space)")
+            if others:
+                lines.append("  - with them, what is no mod: " + ", ".join(others[:MAX_SHOWN])
+                             + (f" and {len(others) - MAX_SHOWN} more"
+                                if len(others) > MAX_SHOWN else ""))
         if not reset and not too:
             lines.append("  nothing: there is nothing chosen, planned or answered yet")
         self.text.setPlainText("\n".join(lines))
@@ -131,12 +145,14 @@ class StartOverDialog(QDialog):
     def begin(self) -> None:
         if self.working() or not self.start_button.isEnabled():
             return
-        begin, folder = self.services.begin, self.project_dir
+        begin, folder, programs = self.services.begin, self.project_dir, self.programs
         mods = self.mods_too.isChecked() and self.mods_too.isEnabled()
         self.status.setText("Moving...")
-        self._run(lambda: begin(folder, mods_too=mods), self._begun)
+        self._moving = True
+        self._run(lambda: begin(folder, mods_too=mods, programs=programs), self._begun)
 
     def _begun(self, done: dict) -> None:
+        self._moving = False
         self._thread = None                     # moved: only the window is left to close
         self.started.emit(done)
         self.accept()
@@ -153,23 +169,25 @@ class StartOverDialog(QDialog):
 
     def _finished(self) -> None:
         self._thread = None
+        self._moving = False
         self._show()
         self._buttons()
 
     def _buttons(self) -> None:
         busy = self.working()
-        something = bool(self.what) and bool(
+        something = bool(self.what) and not self.what.get("blocked") and bool(
             self.what["reset"] or (self.mods_too.isChecked() and self.mods_too.isEnabled()))
         self.start_button.setEnabled(not busy and something)
         self.restore_button.setEnabled(not busy)
-        self.cancel_button.setEnabled(not busy)
+        self.cancel_button.setEnabled(not self._moving)
 
     def reject(self) -> None:
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.working():                      # renames: over in a moment
+        if self._moving:                        # renames: over in a moment
             event.ignore()
             return
+        self._cancel.set()                      # a look at a large folder stops
         event.accept()
         super().reject()

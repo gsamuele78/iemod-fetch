@@ -5,6 +5,7 @@ mods are left unless ticked, a game with mods is said and can be restored from
 the same window, and the wizard is then at its first page with nothing chosen.
 """
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -147,7 +148,7 @@ def test_a_game_with_mods_is_said_and_restored_from_the_same_window(qtbot, windo
 
 
 def test_a_failure_is_said_and_the_wizard_is_left_as_it_was(qtbot, window, project):
-    def fails(_folder, mods_too=False):
+    def fails(_folder, mods_too=False, programs=()):
         raise PermissionError("nothing changed: held by another program")
     window.over_services = StartOverServices(begin=fails)
     pages = list(window.pages)
@@ -179,3 +180,76 @@ def test_it_is_off_while_an_install_runs_and_on_the_installation_page_too(qtbot,
     click(qtbot, window.install.over_button)
     assert window.starting is not None
     qtbot.waitUntil(lambda: not window.starting.working(), timeout=10000)
+
+
+# ---------------------------------------------------- the review of #189
+def test_it_can_be_closed_while_it_looks_and_the_look_stops(qtbot, window):
+    seen = {}
+
+    def look(_folder, programs=(), cancel=None):
+        seen["stopped"] = cancel.wait(20)
+        raise InterruptedError("cancelled")
+    window.over_services = StartOverServices(look=look)
+    window.over_action.trigger()
+    assert window.starting.working() and window.starting.cancel_button.isEnabled()
+    click(qtbot, window.starting.cancel_button)
+    closed(qtbot, window)
+    qtbot.waitUntil(lambda: seen.get("stopped") is True, timeout=10000)
+    assert window.over_action.isEnabled()
+
+
+def test_it_cannot_be_closed_while_it_moves(qtbot, window):
+    go = threading.Event()
+    window.over_services = StartOverServices(
+        begin=lambda folder, mods_too=False, programs=(): go.wait(20) and api.start_over(folder))
+    dialog = opened(qtbot, window)
+    click(qtbot, dialog.start_button)
+    assert not dialog.cancel_button.isEnabled()
+    dialog.close()
+    assert dialog.isVisible()
+    go.set()
+    closed(qtbot, window)
+    assert window.current == 0
+
+
+def test_the_list_says_where_the_mods_go_how_big_they_are_and_what_else_is_there(
+        qtbot, window, project):
+    (project[0] / "Mods" / "holiday.jpg").write_text("")
+    dialog = opened(qtbot, window)
+    stays = dialog.text.toPlainText().split("Moved into")[0]
+    assert f"{project[0] / 'Mods'} (" in stays and " B)" in stays
+    dialog.mods_too.setChecked(True)
+    goes = dialog.text.toPlainText().split("Moved into")[1]
+    assert str(project[0] / "before-start-over-<date>" / "Mods") in goes
+    assert "holiday.jpg" in goes
+
+
+def test_what_was_typed_on_the_first_page_and_not_saved_is_kept(qtbot, window, project):
+    page = window.game
+    page.radios["EET"].setChecked(True)
+    page.bgee.edit.setText("/typed/bgee")
+    page.bg2ee.edit.setText("/typed/bg2ee")
+    page._select(page.preferred, "it_IT")
+    page._select(page.fallback, "fr_FR")
+    dialog = opened(qtbot, window)
+    click(qtbot, dialog.start_button)
+    closed(qtbot, window)
+    assert window.game is not page and window.game.game() == "EET"
+    assert (window.game.bgee.path(), window.game.bg2ee.path()) == ("/typed/bgee", "/typed/bg2ee")
+    assert window.game.language_preference() == ["it_IT", "fr_FR"]
+
+
+def test_a_program_chosen_in_the_mods_folder_keeps_the_mods_where_they_are(qtbot, window, project):
+    write(project[0] / "Mods" / "weidu", b"")
+    window.install.given["weidu"] = str(project[0] / "Mods" / "weidu")
+    dialog = opened(qtbot, window)
+    assert not dialog.mods_too.isEnabled() and "holds WeiDU" in dialog.text.toPlainText()
+
+
+def test_what_would_be_moved_unasked_stops_it(qtbot, window, project):
+    inside = project[0] / "install-plan" / "mods" / "ub"
+    inside.mkdir(parents=True)
+    (inside / "ub.tp2").write_text("")
+    api._config.write_values(str(project[0] / "iemod-fetch.ini"), {"target": "install-plan/mods"})
+    dialog = opened(qtbot, window)
+    assert not dialog.start_button.isEnabled() and "install-plan" in dialog.status.text()

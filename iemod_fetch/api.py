@@ -2442,26 +2442,49 @@ def forget_restore(games: dict[str, str], name: str) -> None:
 # What starting over moves aside: all the wizard writes in a project but the
 # settings in its ini
 _STARTED = {SELECTION_FILE: "the mods and components chosen",
-            INSTALL_ORDER_FILE: "the order set by hand",
+            INSTALL_ORDER_FILE: "the order set by hand, and the line of the ini that names it",
             DECISIONS_FILE: "the decisions on conflicts and ignored rules",
             INSTALL_ANSWERS_FILE: "the answers to the mods' questions",
             INSTALL_PLAN_DIR: "the install's plan, output and results"}
 
 
-def start_over_look(folder: str) -> dict:
+def start_over_look(folder: str, programs: dict[str, str] | None = None, cancel=None) -> dict:
     """What starting the project in `folder` over would move aside, which of
     its games have mods installed, and its downloaded mods (startover.look,
-    ADR-0078). Changes nothing."""
-    return startover.look(folder, _STARTED, project_settings(folder).target,
-                          _games_or_none(folder))
+    ADR-0078). Changes nothing. `programs`: {name: path} of WeiDU and
+    mod_installer where the player chose them; they must stay."""
+    games = _games_or_none(folder)
+    return startover.look(folder, _STARTED, project_settings(folder).target, games,
+                          _staying(games, programs), cancel)
 
 
-def start_over(folder: str, mods_too: bool = False) -> dict:
+def start_over(folder: str, mods_too: bool = False,
+               programs: dict[str, str] | None = None) -> dict:
     """Move them, the downloaded mods too if asked; the game folders, the
-    languages, every other setting, the backups and the presets stay."""
-    return startover.begin(folder, _STARTED,
-                           project_settings(folder).target if mods_too else None,
-                           _games_or_none(folder))
+    languages, every other setting, the backups and the presets stay. The
+    ini's lines that name a file moved (`sorting_order`, `decisions`) go with
+    it: the next run would look for it."""
+    games, mods = _games_or_none(folder), project_settings(folder).target
+    ini = os.path.join(folder, PROJECT_FILE)
+    named = {key: value for key, value in _config.read_section(ini, _config.SECTION).items()
+             if key in ("sorting_order", "decisions") and os.path.normpath(value) in _STARTED}
+    try:
+        # first: killed in between, a file no line names is only left unused
+        if named:
+            _config.write_values(ini, dict.fromkeys(named))
+        return startover.begin(folder, _STARTED, mods if mods_too else None, games,
+                               _staying(games, programs), {"the downloaded mods": mods})
+    except BaseException:
+        back = {key: value for key, value in named.items()
+                if os.path.lexists(os.path.join(folder, value))}
+        if back:
+            _config.write_values(ini, back)
+        raise
+
+
+def _staying(games: dict[str, str], programs: dict[str, str] | None) -> dict[str, str]:
+    return {**(programs or {}), "the downloaded programs": default_tools_dir(),
+            **{f"{name}'s backups": backups_dir(path) for name, path in games.items() if path}}
 
 
 def _games_or_none(folder: str) -> dict[str, str]:
