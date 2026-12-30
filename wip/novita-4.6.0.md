@@ -2,7 +2,7 @@
 
 Solo ciò che è in `main` a e40e9e8. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197 cambia il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199 e #217 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -10,6 +10,17 @@ guida e la licenza nel `.pyz`; #204 è una decisione.
 **Più mod si scaricano da sole.** Il programma ora prende anche le mod pubblicate su gitlab.com,
 senza bisogno di un account: sette mod che prima non avevano un download adesso ce l'hanno. Se
 GitLab chiede di aspettare, quella mod si riprova più tardi e le altre vanno avanti.
+
+**La lista ufficiale di EET, accanto alle tue mod.** In un progetto EET ogni mod dice se è nella
+lista di K4thos e da quale versione; se la tua copia è più vecchia, te lo dice. È solo un
+consiglio: una mod che non c'è non è per forza incompatibile, e la lista è più vecchia di EET v15.
+
+**La pagina dell'ordine resta dove sei.** Spostando una mod dopo aver fatto scorrere la lista, non
+torni più ogni volta alla riga scelta.
+
+**Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
+provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
+con la 2.7.
 
 **Segnalare è più facile.** Se qualcosa va storto, o se tutto funziona, c'è un modulo per dirlo,
 in italiano o in inglese. La cosa più utile da allegare è lo zip di *Save diagnostic report...*:
@@ -24,6 +35,16 @@ anche come avviare il programma su ogni sistema e come fare il backup.
 **More mods download by themselves.** Mods published on gitlab.com are now fetched too, with no
 account: seven mods that had no download now have one. If GitLab asks to wait, that mod is left to
 be tried again later and the others go on.
+
+**The official EET list, beside your mods.** In an EET project each mod says whether it is in
+K4thos's list and from which version; if your copy is older, it tells you. It is only advice: a mod
+that is not there is not always incompatible, and the list is older than EET v15.
+
+**The order page stays where you are.** When you move a mod after scrolling the list, you are no
+longer taken back to the selected row each time.
+
+**Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
+advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
 
 **Reporting is easier.** Whether something went wrong or all went well, there is a form for it, in
 English or Italian. The most useful thing to attach is the zip of *Save diagnostic report...*:
