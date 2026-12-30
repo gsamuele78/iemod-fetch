@@ -1994,12 +1994,12 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
 def _not_in_a_finding(refused: list[dict], report: ConflictReport) -> list[dict]:
     """Those of _refusals' that no error finding names already: a requirement
     missing, a mutual FORBID."""
-    named = {(side.key, number) for finding in report.findings
+    named = {(finding.log, side.key, number) for finding in report.findings
              if finding.severity == "error" and finding.kind in (DEPENDS, INCOMPATIBLE)
              for side in (finding.left, finding.right) if side is not None
              and (finding.kind == INCOMPATIBLE or side is finding.left)
              for number in side.numbers}
-    return [item for item in refused if (item["key"], item["component"]) not in named]
+    return [item for item in refused if (item["log"], item["key"], item["component"]) not in named]
 
 
 def _needs(installs, ruleset, context, chosen) -> list[dict]:
@@ -2120,7 +2120,8 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
     What WeiDU would leave out of a wizard selection's install, by the tp2s of
     the mods already here, in the order it would be planned; nothing is
     written (ADR-0092). {"refused": [{"log", "mod", "component", "name",
-    "reason", "chosen": [[tp2, number]]}], "advised": the same, of those it
+    "reason", "where": the game, for a mod chosen on both of an EET build, else
+    "", "chosen": [[tp2, number]], that game's copy}], "advised": the same, of those it
     tries though their author does not offer them there, "not_known": the same,
     of those WeiDU decides when it gets there (a file, a variable), "stops": the
     same, of those that end the install with an error: BG:EE components EET does
@@ -2170,13 +2171,24 @@ def _judged_plan(plan, constraints, games, chosen) -> dict:
             for role, units in plan.logs.items() for unit in units
             for _path, _lang, number, comment in unit.lines}
 
+    copies = {tp2_key(tp2) for tp2, _number in chosen if choices.split_bg2ee(tp2)[1]}
+
+    def picked(log: str, mod: str, number: int) -> list[list]:
+        """The chosen pairs a component of that log is: of a mod on both games
+        of an EET build, that game's copy alone (ADR-0091)."""
+        pairs = _covered(mod, [number], False, chosen)
+        return pairs if mod not in copies else [
+            pair for pair in pairs if choices.split_bg2ee(pair[0])[1] == (log == EET_LOG)] or pairs
+
     def shown(items: Iterable[Refusal]) -> list[dict]:
         out = []
         for item in items:
             mod, comment = said[item.log, item.mod, item.component]
             out.append({"log": item.log, "mod": mod, "key": item.mod, "component": item.component,
                         "name": comment.rsplit(" : ", 1)[0].strip(), "reason": item.reason,
-                        "chosen": _covered(item.mod, [item.component], False, chosen)})
+                        "where": "" if item.mod not in copies else
+                        "BG2:EE" if item.log == EET_LOG else "BG:EE",
+                        "chosen": picked(item.log, item.mod, item.component)})
         return out
 
     result = simulate()
@@ -2191,8 +2203,8 @@ def _judged_plan(plan, constraints, games, chosen) -> dict:
     unsure = {(r.log, r.mod, r.component) for r in (*unknown, *result.advised, *result.no_such)}
     return {"stops": shown(stops), "refused": shown(result.refused),
             "advised": shown(result.advised), "not_known": shown(unknown),
-            "not_checked": [pair for _role, mod, number in result.unchecked
-                            for pair in _covered(mod, [number], False, chosen)],
+            "not_checked": [pair for role, mod, number in result.unchecked
+                            for pair in picked(role, mod, number)],
             "checked": len(said) - len({*result.unchecked, *unsure}), "then_refused": then}
 
 

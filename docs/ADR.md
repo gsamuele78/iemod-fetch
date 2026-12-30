@@ -7392,6 +7392,8 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   named in the question. What an install that stopped has put in already is not taken out
   by the button, and the page says why: the game would not match the plan, and could not
   resume.
+- **A mod on both games of an EET build** (ADR-0091) is said for each, "on BG:EE" or "on
+  BG2:EE", and the button takes out that game's copy alone.
 - **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
   the question before installing, beside the mods not checked; `--plan-order` warns.
   With `--simulate`, which asks for the check, it is an error.

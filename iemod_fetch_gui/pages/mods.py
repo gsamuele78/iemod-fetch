@@ -1436,7 +1436,7 @@ class ModsPage(QWidget):
         tp2s = {api.split_bg2ee(tp2)[0] for finding in open_findings(self.conflicts)
                 for side in (finding["left"], finding.get("right")) if side
                 for tp2, _number in side.get("chosen") or []}
-        tp2s |= {tp2 for item in refused_everywhere(self.conflicts or {})
+        tp2s |= {api.split_bg2ee(tp2)[0] for item in refused_everywhere(self.conflicts or {})
                  for tp2, _number in item["chosen"]}
         return {mod["key"] for mod in self.mods
                 if any(t["tp2"] in tp2s for t in mod.get("tp2s") or [])}
