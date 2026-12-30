@@ -9,6 +9,15 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
+- **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
+  native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
+  or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
+  not go together, and when the copy is the archive for the other system. On Linux
+  it says that IEX has to be installed by hand for now. The program never proposes it.
+- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 - **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
   on the reference EET build. Now the simulation and the conflict check say "needs A
@@ -22,15 +31,6 @@ Python API, which is internal.
   removed only when no place would do; when others would have to move too, it stays in
   the plan and is listed for you.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
-- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
-  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
-  native Linux was found; what to try first, and how. Nothing was tried in a game.
-- **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
-  native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
-  or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
-  not go together, and when the copy is the archive for the other system. On Linux
-  it says that IEX has to be installed by hand for now. The program never proposes it.
-- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own
