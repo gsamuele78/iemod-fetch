@@ -349,6 +349,11 @@ avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
 
 - Simulazione con i tp2 veri: 36 componenti su 36 si installerebbero, 0 rifiutati,
   0 non controllati, ordine confermato.
+  "Non controllati" conta solo i tp2 non letti. Quattro componenti chiedono anche
+  un file o una variabile, che un piano non conosce: EE Fixpack 0 (due volte, i
+  propri file: ci sono), EET 0 (WeiDU a 64 bit: la 251 per Linux lo è) e Hidden
+  Gameplay Options 11 (`ui.menu`: installato con WeiDU sul gioco finto). Sono gli
+  stessi quattro anche nella variante con le mappe.
 - WeiDU 251 su un gioco finto: Infinity UI++, Hidden Gameplay Options 11 e
   Remastered Spell Icons si installano. Le missioni e SCS non si possono provare
   così: servono i file del gioco vero.
