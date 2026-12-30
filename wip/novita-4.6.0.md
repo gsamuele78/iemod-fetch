@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a 4a3125a. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a ae00f7a. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #217, #218 e #219 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218 e #219 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -29,6 +29,10 @@ più fuori dalla vista, e c'è *Deselect all*. E mentre la lista dei mod si cari
 **La finestra sta nello schermo.** Si può rimpicciolire, e si riapre dove l'avevi lasciata. *Back* e
 *Next* restano sempre in vista, i messaggi lunghi scorrono e nessuna finestra è più grande dello
 schermo. La rotella del mouse non cambia più una scelta per sbaglio.
+
+**Si capisce che cosa ha fatto l'installazione.** Un file dice quando è partito e finito ogni
+componente e, se si ferma, dove e perché, quando si sa. Un altro spiega perché le mod sono in
+quell'ordine. Tutti e due sono nel rapporto diagnostico.
 
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
@@ -66,6 +70,10 @@ while the mod list loads, a bar moves.
 **The window fits the screen.** It can be made small, and opens again where you left it. *Back* and
 *Next* are always in sight, long messages scroll, and no window is larger than the screen. The mouse
 wheel no longer changes a choice by mistake.
+
+**You can see what the install did.** A file says when each component began and ended and, if it stops,
+where, and why when that is known. Another explains why the mods are in that order. Both are in the
+diagnostic report.
 
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
