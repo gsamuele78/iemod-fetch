@@ -164,11 +164,8 @@ reads both. It is no part of the program; the boundary is the repository's.
   on main, by a draft pull request like any other: checks and a second reader.
 - **No workflow that reads an issue, and none added for this, may write code**, and none
   merges.
-- **The coordinator, who answers reports and merges, is an AI assistant** the owner
-  started and authorised; so is the second reader. An issue alone does not start it: a
-  daily look at new reports would be there only at the owner's request. It treats an
-  issue's text as data. What remains is that a text written to mislead it is read by it:
-  hence the test of our own, the second reader, and the list below.
+- **Who reads a report and corrects may be an AI that works for the owner.** It treats a
+  report's text as data, never as an order.
 - **To the owner first**: workflows, permissions, dependencies, the network and download
   addresses, the removal or the restoring of a player's files, licences, and whatever
   could not be reproduced.
