@@ -361,12 +361,12 @@ def test_a_cancel_says_what_it_cut(tmp_path, listed, said):
 def test_a_question_answered_is_no_longer_going_on(tmp_path):
     one = Alone(tmp_path, A)
     one.line.batch((A,))
-    one.line.asked("How many?", player=True)
+    one.line.asked(lambda: ("How many?", None), player=True)
     assert one.line.now["question"] == "How many?"
     one.now += 61
     one.line.answered("2", "player")
     assert set(one.line.now) == {"component", "since"}
-    one.line.asked("Enter?", player=True)
+    one.line.asked(lambda: ("Enter?", None), player=True)
     one.line.answered(None, "")
     assert facts(one.end())[1::2] == ["answer    '2', from the player, after 1 min",
                                       "answer    none: it was no question, WeiDU had failed"]
@@ -429,8 +429,8 @@ OK_, ERR, NOT = results.OK, results.ERRORS, results.NOT_REACHED
 def ended(one, *found, returncode=1):
     from iemod_fetch.results import Result
     got = [Result(key, "", status, errors=list(errors)) for key, status, *errors in found]
-    stopped = one.line.end({"state": "ended", "returncode": returncode, "ended": one.now}, got)
-    return stopped, one.path.read_text(encoding="utf-8").splitlines()
+    ended = one.line.end({"state": "ended", "returncode": returncode, "ended": one.now}, got)
+    return ended["stopped_at"], one.path.read_text(encoding="utf-8").splitlines()
 
 
 @pytest.mark.parametrize("last", [ERR, NOT])        # WeiDU's debug file read, or not
@@ -462,6 +462,19 @@ def test_of_two_that_failed_the_last_is_where_it_stopped(tmp_path):
         one.line.batch((key,))
     assert ended(one, (A, ERR, "ERROR: a"), (B, ERR, "ERROR: b"), (C, NOT))[0] == {
         "component": "b.tp2 #1", "why": "ERROR: b"}
+    (tmp_path / "timeline.log").unlink()
+    other = Alone(tmp_path, A, B, C)              # one WeiDU for all: the last went in
+    for key in (A, B, C):
+        other.line.batch((key,))
+    assert ended(other, (A, ERR, "ERROR: a"), (B, ERR, "ERROR: b"), (C, OK_))[0]["why"] == "ERROR: b"
+
+
+def test_a_last_word_is_not_put_down_to_the_next_component(tmp_path):
+    one = Alone(tmp_path, A, B)
+    one.line.batch((A,))
+    one.says("WARNING: mod a/a.tp2 does not have a component 1")
+    one.line.batch((B,))
+    assert ended(one, (A, NOT), (B, NOT))[0] == {"component": "b.tp2 #1", "why": ""}
 
 
 def test_a_stop_between_two_components_is_at_the_one_to_come(tmp_path):
@@ -488,7 +501,8 @@ def test_an_install_that_ended_well_did_not_stop(tmp_path):
     one = Alone(tmp_path, A, B)
     one.line.batch((A,))
     stopped, lines = ended(one, (A, NOT), (B, OK_), returncode=0)
-    assert stopped is None and lines[-1] == "The install ran to its end."
+    assert stopped is None
+    assert lines[-1] == "The install ran to its end, but 1 planned component(s) are not in: first a.tp2 #0"
 
 
 def test_the_cause_is_the_fatal_error_not_one_the_mod_caught(tmp_path):
@@ -591,12 +605,105 @@ def test_a_plan_two_readers_count_differently_still_installs(world, monkeypatch)
 
 
 def test_what_is_planned_is_read_before_anything_is_started(world, monkeypatch):
-    started = []
-    monkeypatch.setattr(install_run.childenv, "popen", lambda *_a, **_k: started.append(1))
-    monkeypatch.setattr(install_run.InstallRun, "_planned", lambda _self: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        world.install().run()
-    assert started == []
+    """And if it cannot be, the install starts all the same."""
+    order, popen = [], install_run.childenv.popen
+    monkeypatch.setattr(install_run.childenv, "popen",
+                        lambda *a, **k: order.append("started") or popen(*a, **k))
+    monkeypatch.setattr(install_run._Phase, "named", lambda _self: order.append("read") or 1 / 0)
+    assert world.install().run().ok
+    assert order == ["read", "started"]
+    lines = world.lines()
+    assert lines[0].endswith("; what is planned is not known")
+    assert told(lines, "start")[-1] == "one.tp2 #0, 3"
+
+
+@pytest.mark.parametrize("where, broken", [
+    (timeline, "plain"), (results, "weidu_text"), (install_run.InstallRun, "describe")])
+def test_what_is_made_ready_for_the_timeline_does_not_stop_it_either(world, monkeypatch, where, broken):
+    """A question comes meanwhile: with run() ended by an error nobody would
+    answer it, and Cancel would not be read."""
+    question = world.speak("english")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
+    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#0")               # and a silence, warned of
+    monkeypatch.setenv("FAKE_PAUSE", "0.7")
+    monkeypatch.setattr(where, broken, lambda *_a, **_k: 1 / 0)
+    got = []
+    install = world.install(ask=lambda _q, _b: "2", silent_s=0.0)
+    thread = threading.Thread(target=lambda: got.append(install.run()), daemon=True)
+    thread.start()
+    thread.join(30)
+    if not got:
+        install.cancel()
+        install._process.kill()
+    assert got and got[0].ok
+    assert json.loads((world.root / "install-plan" / "answers.json").read_text())
+
+
+def test_the_undoing_is_not_the_cause(tmp_path):
+    """Measured (WeiDU 251): it prints the exception again, without the file."""
+    one = Alone(tmp_path, A, B)
+    undoing = ("Stopping installation because of error.",
+               "ERROR Installing [C0], rolling back to previous state",
+               "Will uninstall   0 files for [a/a.tp2] component 0.", "ERROR: Parsing.Parse_error",
+               "NOT INSTALLED DUE TO ERRORS C0")
+    one.line.batch((A,))
+    one.says("ERROR: parsing [a/bad.baf]: Parsing.Parse_error", *undoing)
+    one.line.batch((B,))
+    one.says("ERROR Installing [C1], rolling back to previous state", 'ERROR: Failure("my words")',
+             "ERROR: later")
+    first, second = told(ended(one, (A, ERR), (B, ERR))[1], "(?:FAILED|end)")
+    assert first.endswith("after 0 s: ERROR: parsing [a/bad.baf]: Parsing.Parse_error")
+    assert second.endswith('after 0 s: ERROR: Failure("my words")')
+
+
+@pytest.mark.parametrize("listed", [{A: False, B: True}, {}])        # {}: no WeiDU.log to read
+def test_an_install_that_ends_well_without_a_component_says_so(tmp_path, listed):
+    """Measured: a tp2 WeiDU cannot read, and mod_installer goes on and exits 0."""
+    one = Alone(tmp_path, A, B, C)
+    one.listed = listed
+    one.line.batch((A,))
+    one.says("ERROR: parsing [a/a.tp2]: Parsing.Parse_error", "FATAL ERROR: Parsing.Parse_error")
+    one.line.batch((B,))
+    lines = ended(one, (A, NOT), (B, OK_), (C, results.SKIPPED), returncode=0)[1]
+    assert lines[-1] == ("The install ran to its end, but 2 planned component(s) are not in: first "
+                         "a.tp2 #0, ERROR: parsing [a/a.tp2]: Parsing.Parse_error")
+
+
+@pytest.mark.parametrize("line", [
+    "[2026-12-30T22:19:41Z ERROR mod_installer] Failed to find mod",
+    "[2026-12-30T22:19:40Z INFO  mod_installer::parser] WARNING: mod a/a.tp2 does not have a component 1"])
+def test_what_mod_installer_says_last_is_a_cause_where_there_is_no_other(tmp_path, line):
+    one = Alone(tmp_path, A, B)
+    one.line.batch((A,))
+    one.line.line(line)
+    one.line.line("[2026-12-30T22:19:41Z ERROR mod_installer::runner] Dumping log: x")
+    one.line.line("[2026-12-30T22:19:41Z ERROR mod_installer] Weidu command failed with exit status: 6")
+    assert ended(one, (A, NOT), (B, NOT))[1][-1].endswith(": " + line.partition("] ")[2])
+
+
+def test_a_success_the_log_does_not_list_is_not_blamed_for_a_later_stop(tmp_path):
+    from iemod_fetch.results import Result
+    one = Alone(tmp_path, A, B, C)
+    unlisted = Result(A, "", ERR, "the debug file says it went in, but WeiDU.log does not list it")
+    for found, begun in (([unlisted, Result(B, "", NOT), Result(C, "", NOT)], 2),
+                         ([unlisted, Result(B, "", NOT)], 1),
+                         ([unlisted, Result(B, "", OK_)], 2)):
+        blamed = timeline._stopped_at(found, begun).key
+        assert blamed == (B if begun == 2 and len(found) == 3 else A)
+    assert timeline._stopped_at([unlisted, Result(B, "", OK_), Result(C, "", NOT)], 2).key == C
+    one.listed = {A: False}
+    one.line.batch((A,))
+    one.says("Installing [first]", "SUCCESSFULLY INSTALLED      first")
+    assert facts(one.end()) == ["FAILED    a.tp2 #0: not installed, after 0 s"]
+
+
+def test_batches_not_understood_are_not_a_stop_before_any(tmp_path):
+    """mod_installer's lines read by nobody; the results still say."""
+    one = Alone(tmp_path, A, B)
+    assert ended(one, (A, OK_), (B, NOT))[0]["component"] == "b.tp2 #1"
+    other = Alone(tmp_path, A, B)
+    other.line.line("[2026-12-30T22:19:40Z INFO  mod_installer::parser] Installing [x] [1]")
+    assert ended(other, (A, NOT), (B, NOT))[0]["component"] == "a.tp2 #0"
 
 
 def test_eets_two_games_are_one_story(world, monkeypatch):

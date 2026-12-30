@@ -4868,6 +4868,25 @@ packed again before and after with this project's own `pack`:
 - 3.0.0, 4.0.0, 4.0.1 and 4.1.0, every release with the wizard's zips, carry
   the keyboard on all three systems, and stay as published.
 
+### Amendment (2026-12-30): what Qt itself starts, on Linux
+
+The player's trial of 4.5.0: *Open the log folder* did nothing. Reproduced with the
+published AppImage and an `xdg-open` that writes down its environment: Qt starts it
+with this process's own, so with `LD_LIBRARY_PATH` and `QT_PLUGIN_PATH` inside the
+bundle. A file manager made with Qt then loads the bundle's Qt in place of its own.
+`childenv` was never asked: only the DLL folder of Windows was cleared around
+`QDesktopServices.openUrl`. A mod's page opened from the download page went the same way.
+
+- **In the Linux bundle the wizard starts `xdg-open` itself** (`iemod_fetch_gui/opening.py`),
+  with `childenv.child_env`. Putting the environment right only around `openUrl` was
+  not chosen: Qt may start the program after it has answered. An opener that ends with an
+  error is said, with the path. In a Flatpak Qt goes on asking the desktop's portal.
+- **`child_env` also leaves out what `QT_PLUGIN_PATH`, `QML2_IMPORT_PATH` and
+  `QML_IMPORT_PATH` have inside the bundle**: PyInstaller's Qt hook sets the first. A
+  password window of KDE's that git opens is a Qt program too.
+- The folder's path is written at the bottom of the window whatever happens.
+- Not tried on a KDE desktop: the trial with the player's own is what will say it.
+
 ---
 
 ## ADR-0059 — What krion64 saw of a mod is shown as its words, with its source and its day
@@ -7964,9 +7983,13 @@ Two text files beside the planned logs, in English, for a person to read.
   one of an earlier plan is removed.
 - **A mod's text is cleaned**: no control characters, no marks that turn the reading. Where
   it is cut, no part of a path is left: what takes the player's name out would not know it.
-- **Where it stopped is the component WeiDU gave up on**, else the last one begun, with that
-  component's own errors, the last ones: an earlier one may have been caught by the mod. An
-  install that ends with 0 did not stop, whatever was left out.
+- **Where it stopped is the last component begun**, unless that one is in; else the one WeiDU
+  gave up on, else the next one. The cause is that component's own errors, the last ones
+  before WeiDU undoes it: an earlier one may have been caught by the mod, and the undoing
+  prints the exception again without the file. With none, mod_installer's own last word.
+- **An install that ends with 0 did not stop**, but the sentence says how many planned
+  components are not in, and the first: mod_installer goes on past a tp2 WeiDU cannot read,
+  and ends with 0 (measured).
 - **The files in `install-plan/` are not cleaned of the player's name and folders**: they
   are the player's own. The zip's copies are. The zip is what to attach, not the files.
 - **The diagnostic zip has both**, and `RESOLUTION.json`, through the same cleaning as the

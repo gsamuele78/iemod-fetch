@@ -363,7 +363,7 @@ def test_a_gated_mod_is_opened_in_the_browser_and_supplied_by_hand(qtbot, tmp_pa
     gated, opened, asked = Gated(), [], []
     widget = DownloadPage(str(tmp_path), gated,
                           choose_file=lambda _parent, mod: asked.append(mod) or "/dl/ub.zip",
-                          open_url=lambda url: opened.append(url) or True)
+                          open_url=lambda url, _page: opened.append(url))
     qtbot.addWidget(widget)
     widget.start()
     qtbot.waitUntil(lambda: not widget.running(), timeout=5000)
@@ -389,7 +389,7 @@ def test_a_gated_mod_is_opened_in_the_browser_and_supplied_by_hand(qtbot, tmp_pa
 def test_choosing_no_file_starts_nothing(qtbot, tmp_path):
     gated = Gated()
     widget = DownloadPage(str(tmp_path), gated, choose_file=lambda *_a: "",
-                          open_url=lambda _url: True)
+                          open_url=lambda _url, _page: None)
     qtbot.addWidget(widget)
     widget.start()
     qtbot.waitUntil(lambda: not widget.running(), timeout=5000)
@@ -419,7 +419,7 @@ def test_only_a_web_page_is_ever_opened(qtbot, tmp_path, url):
             return result
     opened = []
     widget = DownloadPage(str(tmp_path), Odd(), choose_file=lambda *_a: "",
-                          open_url=lambda u: opened.append(u) or True)
+                          open_url=lambda u, _page: opened.append(u))
     qtbot.addWidget(widget)
     widget.start()
     qtbot.waitUntil(lambda: not widget.running(), timeout=5000)

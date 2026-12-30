@@ -38,6 +38,19 @@ Python API, which is internal.
   still against a rule, the rules not used, your choices, the mods your languages hide.
 
 ### Fixed
+- **Four things found by trying 4.5.0 on a real EET project:**
+  - **A mod with groups of options can be unticked by its box.** The first click chose it
+    well; the second ticked every option of every group (440 of the 441 components of
+    Tweaks Anthology, 279 before), and no click after it unticked the mod.
+  - **"EET needs EET_end" has a button that works.** A choice saved by 4.4.0 has EET
+    without EET_end, and *install EET_end* was greyed out. For another mod asked for
+    without saying which component, the button shows it in the list.
+  - **The Linux download opens the log folder and the mods' pages** in your own programs:
+    it handed them its own libraries, and they closed without a word (ADR-0058). The
+    folder's path is written at the bottom of the window too.
+  - **The Conflicts tab fits its width**: a button as long as its components' names pushed
+    every *Deselect* out of sight. What WeiDU will leave out has *Deselect all*.
+- **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any

@@ -172,7 +172,7 @@ def install(game, log_file, questions, transcript, fail, slow):
                 if words:
                     log("INFO", "parser", "ERROR: error loading [fail/missing.file]")
                     log("INFO", "parser", f"{words['errors']} {tp2} component {number}")
-                log("ERROR", "installers", f"{tp2} #{number} not installed due to errors")
+                log("ERROR", "main", "Weidu command failed with exit status: 2")
                 return 1
             with open(os.path.join(game, "WeiDU.log"), "a", encoding="utf-8") as fh:
                 fh.write(line.split(" // @wlb-inputs:")[0] + "\n")

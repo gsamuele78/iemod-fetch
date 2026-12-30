@@ -187,7 +187,7 @@ class Journal:
             return
         self.data.update(more, state=state, ended=self.clock())
         self.data["seconds"] = round(self.data["ended"] - self.data["started"], 1)
-        self.data["stopped_at"] = self.timeline.end(self.data, found)
+        self.data.update(self.timeline.end(self.data, found) or {"stopped_at": None})
         self._save()
 
     def _close(self) -> None:
@@ -198,7 +198,7 @@ class Journal:
 
     def _save(self) -> None:
         if self.folder:
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(OSError, TypeError, ValueError):
                 write_text(os.path.join(self.folder, RUN_FILE),
                            json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
 
@@ -578,8 +578,13 @@ class InstallRun:
         self.on_event(Event("line", text))
 
     def _planned(self) -> list[tuple[Key, str]]:
-        """Every component of this run, in order, and what the plan calls it."""
-        return [pair for phase in self._phases for pair in phase.named()]
+        """Every component of this run, in order, and what the plan calls it;
+        for the timeline only, so nothing in here stops the install."""
+        try:
+            return [pair for phase in self._phases for pair in phase.named()]
+        except Exception:
+            _LOG.exception("what is planned is not known to %s", timeline.FILE)
+            return []
 
     def _in_game(self, key: Key, nth: int) -> bool | None:
         """Whether the game the run's `nth` component goes into lists `key` by
@@ -794,7 +799,7 @@ class InstallRun:
             if not warned and not reader.asking and silent >= self.silent_s:
                 warned = True
                 said = self._silence_text(silent, recent, batch)
-                self.journal.timeline.note("warning", timeline.plain(said.splitlines()[0]))
+                self.journal.timeline.warning(said)
                 self.on_event(Event("watchdog", said, batch))
         while True:
             if self._cancel.is_set():
@@ -859,7 +864,7 @@ class InstallRun:
                 if line.strip():
                     recent = (recent + [line.rstrip()])[-5:]
                 if not reader.asking:          # not what the question repeats
-                    self.journal.timeline.output(verdicts.weidu_text(line))
+                    self.journal.timeline.line(line)
             for event in events:
                 if event.kind == "batch":
                     close_batch()
@@ -907,8 +912,7 @@ class InstallRun:
         for line in gamelock.running_in(self.games, self.running(), ignore=self.tools):
             if line not in self._said:
                 self._said.add(line)
-                self.journal.timeline.note("warning", timeline.plain(
-                    f"{line} is running from the game folder"))
+                self.journal.timeline.warning(f"{line} is running from the game folder")
                 self.on_event(Event("line", f"warning: {line} is running from the game "
                                             "folder while it is installed into - WeiDU "
                                             "fails if it cannot write dialog.tlk; close "
@@ -918,11 +922,13 @@ class InstallRun:
         """Answer `question`; False when the player cancelled instead."""
         text = question.text
         history = self.journal.timeline
-        about = self.describe(text, question.batch)
-        shown, asker = about["question"] or question_line(text), None
-        if about["recognised"]:
-            tp2, _sep, number = about["components"][0].rpartition(" #")
-            asker = (tp2, int(number))
+
+        def about() -> tuple[str, Key | None]:
+            said, asker = self.describe(text, question.batch), None
+            if said["recognised"]:
+                tp2, _sep, number = said["components"][0].rpartition(" #")
+                asker = (tp2, int(number))
+            return said["question"] or question_line(text), asker
         if self.bgee_dir and EET_FOLDER_QUESTION in text.lower():
             answer, source = self.bgee_dir, "EET"
         else:
@@ -935,7 +941,7 @@ class InstallRun:
                 return True
             else:
                 self._asked_at = self._failures
-                history.asked(shown, player=True, key=asker)
+                history.asked(about, player=True)
                 given = self.ask(text, question.batch)
                 taken_back = not self._cancel.is_set() and self.failed_meanwhile()
                 self._asked_at = None
@@ -950,7 +956,7 @@ class InstallRun:
                     return False
                 answer, source = given, "player"
         if source != "player":
-            history.asked(shown, player=False, key=asker)
+            history.asked(about, player=False)
         history.answered(answer, source)
         if not self._send(process, answer):
             return True
