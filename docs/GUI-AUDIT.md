@@ -359,7 +359,7 @@ this tool is EEex (item 71); its sizes pass today's ceilings (item 62, measured)
 |---|---|
 | M1 | A test builds a selection from `mods --json` alone, plans and fetches it in **one** run with no WeiDU.log, and validates every output against its JSON Schema.<br>`--events jsonl` emits progress for every byte range, and a cancel stops the run within one chunk.<br>`cli.py` contains no planning logic: `lint-imports` gets a contract that only `cli` and `ui` import `api`.<br>Every existing test still passes. |
 | M2 | `describe` gives the right component names in English and one other language for a fixture set of real tp2/tra pairs (EET, SCS, BG1NPC).<br>Every conflict in the fixture EET plan has at least one option, and applying it leaves the plan free of that conflict.<br>A BIO share code goes through import and export without losing anything. |
-| M3 | A pytest-qt test, run offscreen on Windows, Linux and macOS, goes through phases 1-5 on a fixture EET selection: picks components, resolves a conflict, reorders, downloads from a local fixture server, cancels and resumes.<br>The `selection.json` it saves is byte-identical to the CLI's for the same choices.<br>The window never blocks for more than 100 ms during a download.<br>The `.pyz` stays standard-library only, and the PyInstaller build starts on all three OSes. |
+| M3 | A pytest-qt test, run offscreen on Windows, Linux and macOS, goes through phases 1-5 on a fixture EET selection: picks components, resolves a conflict, reorders, downloads from a local fixture server, cancels and resumes.<br>The `selection.json` it saves is byte-identical to the CLI's for the same choices.<br>The window never blocks for more than 100 ms during a download (on macOS in CI: tried up to three times, see below).<br>The `.pyz` stays standard-library only, and the PyInstaller build starts on all three OSes. |
 | M4 | The mock EET plan installs end to end from the GUI on Windows and Linux runners with the real WeiDU and mod_installer.<br>Cancelling mid-install, then resuming, finishes with the same WeiDU.log as an uninterrupted run.<br>A prompt without a recorded answer stops and asks; it is never answered by guess.<br>Restoring the backup gives back the game folder as it was. |
 | M5 | Every mod of the 146-mod log has a place from krion64, BWS-NG's sequence or a decisive kind, with its source named, or is marked as having none; none is placed silently (ADR-0041).<br>The plan's disagreements with BWS-NG's sequence (independent of krion64; the supplied log is the Forge's own output) are measured and published, and shown to the player.<br>Each source's classification is read from its real files by a weekly workflow, and a change in its shape fails that workflow, not a player's run.<br>A plan reordered by kind installs with the real WeiDU in the mock EET job. |
 | M5b | After a split and a move in the wizard, the GUI's order and `--plan-order`'s agree; the incremental check equals the full one after random sequences of moves (property test), and its time after a drop is measured on the 146-mod log and a 3,000-component order; every offered fix leaves its rule satisfied and adds no error. |
@@ -393,7 +393,11 @@ now (item 18), so it belongs to M4. What each criterion stands at:
   (docs/TESTING.md) found the cause: every new HTTP client built a TLS
   context, and on Windows that reads the certificate store holding the GIL.
   Fixed by ADR-0048 (one context per process, built before the window is
-  drawn); the limit stays 100 ms.
+  drawn); the limit stays 100 ms. Since then one run of 570 there was over it.
+  **On macOS, in CI, the criterion is: not over 100 ms in three attempts out of
+  three** (the owner's choice, 2026-12-27). GitHub's Intel Macs go over it with
+  nothing to do too: 18 runs of 210, no defect found (docs/TESTING.md). Linux and
+  Windows keep a single attempt.
 - The `.pyz` standard-library only: kept by the `stdlib-only` CI job until 4.0.0; since ADR-0043 it carries its runtime libraries inside, checked by the same job.
 - The PyInstaller build starts on all three OSes: **met** (item 20,
   ADR-0040). In #42's CI the Linux and Windows bundles were built, unzipped
