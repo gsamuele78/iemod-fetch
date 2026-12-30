@@ -367,7 +367,8 @@ sys.exit(app.main(sys.argv[1:]))
 @pytest.mark.parametrize("more, said", [((), "asked"), (("--check",), "ok")])
 def test_the_program_itself_asks_but_not_to_check_a_build(project, tmp_path, more, said):  # noqa: F811
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": root,
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": os.pathsep.join(
+                       (os.environ["PYTHONPATH"], root)),
            "IEMOD_FETCH_LOG_DIR": str(tmp_path / "state")}
     done = subprocess.run([sys.executable, "-c", ASKED, "--project", str(project[0]), *more], env=env,
                           capture_output=True, text=True, timeout=60, check=False)

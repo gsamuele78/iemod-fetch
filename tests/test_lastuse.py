@@ -260,7 +260,8 @@ api.start_over(sys.argv[1], forget_games=True)
 """
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     subprocess.run([sys.executable, "-c", code, str(commented)], check=False, capture_output=True,
-                   env={**os.environ, "PYTHONPATH": root})
+                   env={**os.environ, "PYTHONPATH": os.pathsep.join(
+                       (os.environ["PYTHONPATH"], root))})
     assert copies(commented)
     assert [n for n in everything(commented) if n.endswith("selection.json")]
 
