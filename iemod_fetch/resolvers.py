@@ -240,6 +240,25 @@ def _pinned_commit(source: ModSource) -> Resolution | None:
         source.url or "", filename, origin="branch-snapshot", sha256=source.sha256))
 
 
+def for_another_system(url: str, platform: str | None = None) -> bool:
+    """A file link whose name says it is another system's (`Mod_WIN.zip`, or
+    any `.exe` off Windows): taken only when nothing else gives the mod."""
+    here = _platform_family(platform or sys.platform)
+    name = posixpath.basename(urllib.parse.urlparse(url).path)
+    if name.lower().endswith(".exe"):
+        return here != "win"
+    family = _asset_platforms([name]).get(name)
+    words = re.split(r"[-_. +]+", re.sub(r"(\.tar)?\.\w+$", "", name.lower()))
+    # a first word is a system's prefix (`osx-EET-v15.0`) when a version
+    # follows: `mac_and_cheese` is the mod's own name. A prefix with no number
+    # after it (`win-mymod.zip`) reads as this system's file too: it is taken
+    # in the catalogue's order, never refused
+    if (family and not any(words[-1] in known for known in _PLATFORM_WORDS.values())
+            and not any(char.isdigit() for word in words[1:] for char in word)):
+        return False
+    return family is not None and family != here
+
+
 def unpinnable_branch(candidate: Candidate) -> str:
     """What to say of a copy taken from a moving branch, "" for any other."""
     if candidate.origin != "branch-head":
@@ -678,6 +697,7 @@ class LandingPageResolver:
 
     def __init__(self, client, accept_offsite: bool = False, allow_exe: bool = False,
                  platform: str | None = None):
+        self.platform = platform              # None: the one this runs on
         self.client = client
         self.accept_offsite = accept_offsite
         self.allow_exe = allow_exe
@@ -797,7 +817,9 @@ class LandingPageResolver:
                        "use unattended (navigation links to other mods are ignored); "
                        "open the page and pin the real URL in the manifest")
 
-        scored.sort(key=lambda pair: -pair[0])
+        # another system's file (Mod_WIN.zip) after this system's, whatever it scores
+        scored.sort(key=lambda pair: (for_another_system(pair[1].url, self.platform),
+                                      -pair[0]))
         onsite = [c for _, c in scored if not c.offsite]
         offsite = [c for _, c in scored if c.offsite]
 
