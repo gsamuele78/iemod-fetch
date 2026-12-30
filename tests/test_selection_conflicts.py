@@ -247,24 +247,3 @@ def test_an_optional_dependency_is_a_need_only_when_optional_ones_count():
     assert [n["chosen"] for n in with_optional] == [[["addon/addon.tp2", 0]]]
     assert api._needs([install], RuleSet(rules=[hard]), Context(), chosen)[0]["on"] == [
         [["base/base.tp2", 0]]]
-
-
-def test_a_downloaded_mods_own_a_or_b_reaches_the_panel_until_one_is_chosen(tmp_path):
-    """From the tp2 itself (ADR-0082): each alternative with the key it is chosen by."""
-    mod = tmp_path / "Mods" / "needy"
-    mod.mkdir(parents=True)
-    (mod / "needy.tp2").write_text("BEGIN ~x~\nREQUIRE_PREDICATE MOD_IS_INSTALLED ~alpha.tp2~ 0 "
-                                   "OR MOD_IS_INSTALLED ~setup-beta.tp2~ ~3~ @1\n")
-
-    def found(*more):
-        return api.selection_conflicts(
-            "EET", [("needy/needy.tp2", 0), *more], folder=str(tmp_path),
-            target=str(tmp_path / "Mods"), data_dir=str(tmp_path / "no-cache"))["findings"]
-    finding, = found()
-    assert [(a["key"], a["components"]) for a in finding["alternatives"]] == [
-        ("alpha", [0]), ("beta", [3])]
-    assert [o["action"] for o in finding["options"]] == ["install", "install", "deselect"]
-    # with one chosen only its place is left to say; no order is planned here
-    for one in (("beta/setup-beta.tp2", 3), ("alpha/alpha.tp2", 0)):
-        assert [f["kind"] for f in found(one)] == ["order"]
-    assert len(found(("beta/setup-beta.tp2", 4))) == 1

@@ -986,29 +986,38 @@ def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
     assert (said in text) if said else ("offered only" not in text)
 
 
-def test_what_krion64_says_may_be_needed_is_said_and_not_ticked(qtbot, tmp_path):
-    """krion64's `rd` is a position in its own list: it went stale and picking
-    SCS's AI also ticked "Ammo Removal"."""
+# ------------------------------------- EE Fixpack on both games (ADR-0091)
+FIXPACK = "eefixpack/setup-eefixpack.tp2"
+
+
+def both_mods():
     mods = json.loads(json.dumps(MODS))
-    wanted = mods[0]["tp2s"][0]["components"][3]
-    wanted["requires"], wanted["may_need"] = [], [0]
-    widget = page(qtbot, tmp_path, mods)
-    base, item = widget.items[(TP2, 0)], widget.items[(TP2, 20)]
-    item.setCheckState(0, Qt.CheckState.Checked)
-    assert base.checkState(0) == Qt.CheckState.Unchecked
-    assert "may need" in item.toolTip(0) and "Restoration" in item.toolTip(0)
+    mods.append({"key": "eefixpack", "name": "EE Fixpack", "games": ["EET"], "categories": [],
+                 "status": [], "advisories": [], "bg2ee_too": True,
+                 "tp2s": [{"tp2": FIXPACK, "origin": "krion64",
+                           "components": [component(0, "Core"), component(2, "Text")]}]})
+    return mods
 
 
-def test_a_need_ticked_for_you_can_be_taken_off_and_does_not_come_back(qtbot, tmp_path):
-    widget = page(qtbot, tmp_path)
-    asked = []
-    widget.ask_dependents = lambda removed, needing: asked.append(needing) or "only"
-    base, item = widget.items[(TP2, 0)], widget.items[(TP2, 20)]
-    item.setCheckState(0, Qt.CheckState.Checked)
-    assert base.checkState(0) == Qt.CheckState.Checked
-    base.setCheckState(0, Qt.CheckState.Unchecked)
-    qtbot.waitUntil(lambda: bool(asked))        # said what needs it, and asked
-    assert base.checkState(0) == Qt.CheckState.Unchecked
-    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
-    qtbot.wait(50)
-    assert base.checkState(0) == Qt.CheckState.Unchecked
+def test_the_fixpack_goes_on_bg2ee_only_when_asked(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    assert widget.both.isVisibleTo(widget) and not widget.both.isChecked()
+    widget.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    assert widget.chosen() == [(FIXPACK, 0)]
+    widget.both.setChecked(True)
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
+    assert "in 1 mod(s)" in widget.status.text()
+
+
+def test_without_the_fixpack_there_is_no_box(qtbot, tmp_path):
+    assert not page(qtbot, tmp_path).both.isVisibleTo(page(qtbot, tmp_path))
+
+
+def test_a_preset_asking_for_both_ticks_the_box_and_keeps_its_own_components(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    wanted = [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+    assert widget.apply_preset([(FIXPACK, 0), (FIXPACK, 2), *wanted[1:]]) == []
+    assert widget.both.isChecked() and len(widget.chosen()) == 4
+    assert widget.apply_preset(wanted) == []
+    assert widget.both.isChecked()
+    assert widget.chosen() == wanted             # BG:EE is given nothing it did not ask

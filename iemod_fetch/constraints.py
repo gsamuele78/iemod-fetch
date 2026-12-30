@@ -13,8 +13,6 @@ enforces it. Read here:
 * `FORBID_COMPONENT` / `NOT MOD_IS_INSTALLED`: the declaring component first,
   since WeiDU checks a FORBID only backwards, plus a warning that coexistence
   is not stated; a MUTUAL FORBID is an incompatibility;
-* `REQUIRE_PREDICATE a OR b` (ADR-0082): a dependency on any of them, and an
-  order rule after any one of those installed, not after each;
 * EET's merge check, from the staged EET mod: the BG:EE mods it can import
   (`tbl/compatibility.tbl`) and the wrong options it fails on. A BG:EE mod not
   on that list makes the EET core refuse the merge - and with it every mod
@@ -26,7 +24,6 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable
 
 from .naming import normalize_key
-from .predicates import PLANNED, Node, State, evaluate, leaves, reduce
 from .rules import DEPENDS, INCOMPATIBLE, ORDER, ModSpec, Rule
 from .tp2 import Tp2Component, parse_components, tp2_identity
 
@@ -46,14 +43,12 @@ class ModConstraints:
     by_mod: dict[str, dict[int, Tp2Component]] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)        # no staged tp2
     unread: int = 0                                         # predicates not understood
-    undecided: int = 0                                      # what they ask is not in a plan
     eet: EetMergeRules | None = None
 
     def summary(self) -> str:
         count = sum(len(c) for c in self.by_mod.values())
         text = (f"{len(self.by_mod)} mod(s), {count} component(s) read from their "
-                f"own tp2; {self.unread} predicate(s) not understood, "
-                f"{self.undecided} that ask for a file or a variable")
+                f"own tp2; {self.unread} compound predicate(s) not evaluated")
         if self.missing:
             text += f"; {len(self.missing)} mod(s) not staged"
         if self.eet:
@@ -109,39 +104,9 @@ def load_constraints(mods_dir: str,
         components = parse_components(text)
         result.by_mod[key] = {c.number: c for c in components}
         result.unread += sum(c.unread for c in components)
-        result.undecided += sum(any(_not_known(leaf) for leaf in leaves(reduce(asked)))
-                                for c in components for asked in c.conditions)
         if key == "eet" and path:
             result.eet = eet_merge_rules(os.path.dirname(path))
     return result
-
-
-def _not_known(leaf: Node) -> bool:
-    return leaf.op == "unknown" or leaf.op in ("game", "not game") and any(
-        evaluate(leaf, State(game)) is None for game in PLANNED)
-
-
-def _any_of(condition: Node) -> tuple[list[tuple[str, int]], str] | None:
-    """The components of which a condition asks for one, on whatever game, and
-    what it takes instead that is not known here ("" when nothing). None when
-    it asks for something else, or nothing on some game: a rule does not know
-    the game it is checked on."""
-    found = None
-    for game in PLANNED:
-        asked = reduce(condition, State(game, identity=tp2_identity))
-        if asked == Node("number", (0,)):
-            continue                                # never on this game
-        parts = asked.args if asked.op == "any" else (asked,)
-        wanted = [part.args for part in parts if part.op == "has"]
-        other = [part for part in parts if part.op != "has"]
-        if not wanted or any(part.op != "unknown" or part.args[0] != "variable"
-                             for part in other):
-            return None
-        here = wanted, " or ".join(str(part.args[1]) for part in other)
-        if found is not None and here != found:
-            return None
-        found = here
-    return found
 
 
 def tp2_rules(constraints: ModConstraints) -> list[Rule]:
@@ -174,30 +139,6 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
                 rules.append(Rule(DEPENDS, me, (them,), severity="error",
                                   message=note, origin=ORIGIN,
                                   evidence="mechanism-verified"))
-            for condition in component.conditions:
-                asked = _any_of(condition)
-                if asked is None:
-                    continue
-                either, unless = asked
-                said = " or ".join(f"{other} #{wanted}" for other, wanted in either)
-                rules.append(Rule(
-                    DEPENDS, me, tuple(ModSpec(other, other, frozenset({wanted}))
-                                       for other, wanted in either),
-                    # a variable the mod sets itself may stand for it: only said
-                    severity="note" if unless else "error", origin=ORIGIN,
-                    evidence="mechanism-verified",
-                    message=(note := f"{mod} #{number}'s own tp2 requires {said} to be "
-                             f"installed first" + (f", unless {unless} (not verifiable from here)"
-                                                   if unless else ""))))
-                if not unless:
-                    # after any one of them; a mod's together, or a rule for each
-                    # would cut the mod into as many parts
-                    mods = dict.fromkeys(other for other, _wanted in either)
-                    rules.append(Rule(
-                        ORDER, me, tuple(ModSpec(m, m, frozenset(n for o, n in either if o == m))
-                                         for m in mods),
-                        severity="error", direction="after", message=note, origin=ORIGIN,
-                        evidence="mechanism-verified", any_of=True))
             for other, refused in component.forbids:
                 them = ModSpec(other, other, frozenset({refused}))
                 if (other, refused, mod, number) in forbidding:

@@ -204,7 +204,7 @@ jobs:
           IEMOD_WEIDU="$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" \
           IEMOD_MOD_INSTALLER="$RUNNER_TEMP/mi/mod_installer" IEMOD_REQUIRE_REAL=1 \
             python -m pytest -q -rs tests/test_real_weidu.py tests/test_real_weidu_limits.py \
-              tests/test_real_mod_installer.py tests/test_real_predicates.py
+              tests/test_real_mod_installer.py
 
   # The wizard's mod_installer on Windows (ADR-0046), as the bundle builds it:
   # the C runtime linked in, and packaging/mod_installer.py fails if the .exe

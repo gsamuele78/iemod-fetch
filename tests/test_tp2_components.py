@@ -15,7 +15,6 @@ The claims: component numbers follow WeiDU (DESIGNATED, else previous + 1);
 simple, common forms and anything more complex is counted as unread rather
 than half-understood.
 """
-from iemod_fetch.simulate import asks
 from iemod_fetch.tp2 import parse_components
 
 TP2 = r"""
@@ -85,30 +84,10 @@ def test_subcomponent_groups_are_kept():
     assert by_number()[1101].group == by_number()[1102].group != ""
 
 
-def test_a_compound_predicate_is_kept_as_what_it_asks_for():
-    """Neither half alone is asked for: it is a condition of its own (ADR-0082)."""
+def test_a_compound_predicate_is_counted_not_half_read():
     complex_one = by_number()[50]
-    assert complex_one.requires == [] and complex_one.games == [] and complex_one.unread == 0
-    assert [asks(c) for c in complex_one.conditions] == ["GAME_IS bgee or a #1"]
-
-
-def flags(predicate):
-    return parse_components(f"BEGIN ~x~\nREQUIRE_PREDICATE {predicate} @1\n")[0]
-
-
-def test_parts_that_must_each_hold_are_the_flags_they_would_be_alone():
-    found = flags("(GAME_IS ~bg2ee eet~ AND MOD_IS_INSTALLED ~a.tp2~ 3) && "
-                  "!(MOD_IS_INSTALLED ~b.tp2~ 1 OR MOD_IS_INSTALLED ~setup-c.tp2~ ~2~)")
-    assert found.games == ["BG2EE", "EET"] and found.requires == [("a", 3)]
-    assert found.forbids == [("b", 1), ("c", 2)] and found.conditions == []
-
-
-def test_a_condition_on_a_file_is_kept_and_one_not_understood_is_counted():
-    found = flags("FILE_EXISTS ~x.txt~ AND MOD_IS_INSTALLED ~a.tp2~ 0")
-    assert found.requires == [("a", 0)] and [asks(c) for c in found.conditions] == [
-        "FILE_EXISTS ~x.txt~"]
-    assert flags("MOD_IS_INSTALLED ~a.tp2~ 0 AND").unread == 1
-    assert flags("STATE_WHICH_SAYS @1 FROM ~imoen~").unread == 1
+    assert complex_one.requires == [] and complex_one.games == []
+    assert complex_one.unread == 1
 
 
 # --------------------------------------- forms seen in the real tp2s (2026-10)

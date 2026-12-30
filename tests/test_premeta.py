@@ -337,10 +337,10 @@ def test_no_default_data_means_no_cached_ini_either(tmp_path):
 def test_a_staged_mods_own_ini_does_not_silence_the_players_sorting_order():
     # A mod's own ini replaces the COMMUNITY's order rules about it; the
     # player's Sorting Order is not one of them.
-    from iemod_fetch.rules import Context, RuleSet, applicable
+    from iemod_fetch.rules import Context, RuleSet, _applicable
     rule = sortorder.rules(sortorder.parse("ascension *\nub *\n"),
                            {"ascension": {0}, "ub": {0}})[0]
-    kept = applicable(RuleSet(rules=[rule]), Context(mods_with_own_ini={"ascension"}))
+    kept = _applicable(RuleSet(rules=[rule]), Context(mods_with_own_ini={"ascension"}))
     assert kept == [rule]
 
 

@@ -64,13 +64,7 @@
           "mod",
           "components",
           "because"
-        ],
-        "properties": {
-          "where": {
-            "type": "string",
-            "description": "before the EET core, or after the mod it needs"
-          }
-        }
+        ]
       }
     },
     "accepted": {

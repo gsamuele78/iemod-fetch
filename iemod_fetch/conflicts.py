@@ -68,9 +68,6 @@ class Side:
         return tuple(n for n, _label in self.components)
 
 
-TP2_ORIGIN = "mod tp2"            # constraints.ORIGIN: a mod's own tp2 says it
-
-
 @dataclass
 class Finding:
     kind: str
@@ -83,8 +80,7 @@ class Finding:
     evidence: str = ""
     source: str = ""
     workaround: str = ""
-    origin: str = ""                  # with two logs, "<log> / <the rule's>"
-    rule_origin: str = ""             # the rule's own, always
+    origin: str = ""
     raw_severity: str = ""
     id_origin: str = ""               # in the id instead of `origin`, if set
     remedy: str = ""
@@ -100,8 +96,6 @@ class Finding:
     # error order rule puts them first, or an error incompatibility covers
     # the same pair, so "keep both" that way is not offered.
     last_blocked: tuple[str, ...] = ()
-    # DEPENDS: when any one of several would do, all of them, `right` included
-    alternatives: list[Side] = field(default_factory=list)
 
     @property
     def rank(self) -> int:
@@ -121,10 +115,6 @@ class Finding:
             # (between two mods it stays the key: 4.2.0 wrote those ids)
             said = (left,) if left[0] == right[0] else (self.first,)
             left, right = sorted((left, right))
-        if self.alternatives and self.rule_origin == TP2_ORIGIN:
-            # two requirements of one component may begin with the same mod
-            # (only for these: the ids other rules had already are kept)
-            said = tuple((side.key, side.numbers) for side in self.alternatives)
         return stable_id("conflict", self.kind, self.log, self.scope,
                          self.id_origin or self.origin, left, right, self.source,
                          *said)
@@ -150,12 +140,9 @@ class Finding:
                       {"mod": self.right.mod,
                        "components": list(self.right.numbers),
                        "whole_mod": self.right.whole_mod}),
-            "alternatives": [{"mod": side.mod, "components": list(side.numbers),
-                              "whole_mod": side.whole_mod} for side in self.alternatives],
             "reason": self.reason, "evidence": self.evidence,
             "source": self.source, "workaround": self.workaround,
-            "origin": self.origin, "rule_origin": self.rule_origin or self.origin,
-            "remedy": self.remedy,
+            "origin": self.origin, "remedy": self.remedy,
             "order_fixable": self.order_fixable,
             "fixed_by_plan": self.fixed_by_plan,
             "stale_risk": self.stale_risk, "suppressed": self.suppressed,
@@ -219,12 +206,13 @@ def finding_options(finding: Finding) -> list[Option]:
         return [Option(REORDER, second.mod, second.key, (), False, 0, True, True,
                        _install_before(first, second), before=first.key)]
     if finding.kind == DEPENDS:
-        # each of several that would do: which one is the player's to say
-        wanted = finding.alternatives or ([right] if right is not None else [])
-        numbered = len({side.key for side in wanted}) < len(wanted)
-        return [Option(INSTALL, side.mod, side.key, side.numbers, side.whole_mod, 0, False,
-                       False, f"install {side.describe() if numbered else side.mod}")
-                for side in wanted] + [_deselect(left, False)]
+        wanted = right.mod if right else "the prerequisite"
+        options = [_deselect(left, False)]
+        if right is not None:
+            options.insert(0, Option(INSTALL, right.mod, right.key, right.numbers,
+                                     right.whole_mod, 0, False, False,
+                                     f"install {wanted}"))
+        return options
     if right is None:
         return [_deselect(left, False)]
     if finding.origin == SUBCOMPONENT_ORIGIN:
@@ -276,8 +264,7 @@ def _block_keep_both(findings: list[Finding], ruleset: RuleSet) -> None:
     errors = [f for f in findings if f.kind == INCOMPATIBLE and f.severity == "error"
               and f.right is not None]
     orders = [r for r in ruleset.rules if r.kind == ORDER and r.severity == "error"
-              and r.direction in ("before", "after")
-              and not (r.any_of and len(r.right) > 1)]
+              and r.direction in ("before", "after")]
     for finding in findings:
         left, right = finding.left, finding.right
         if finding.kind != INCOMPATIBLE or finding.severity == "error" or right is None:
@@ -374,15 +361,14 @@ def _install_before(first: Side, second: Side) -> str:
 
 
 def _remedy(kind: str, scope: str, left: Side, right: Side | None,
-            direction: str | None, alternatives: Sequence[Side] = ()) -> tuple[str, bool]:
+            direction: str | None) -> tuple[str, bool]:
     """The smallest change that clears this finding, and whether order does it."""
     if kind == ORDER and right is not None:
         first, second = (left, right) if direction == "before" else (right, left)
         return (_install_before(first, second), True)
 
     if kind == DEPENDS:
-        wanted = (" or ".join(dict.fromkeys(side.mod for side in alternatives)) if alternatives
-                  else right.mod if right else "the prerequisite")
+        wanted = right.mod if right else "the prerequisite"
         if left.whole_mod:
             return (f"install {wanted}, or remove {left.mod}", False)
         return (f"install {wanted}, or deselect {left.describe()}", False)
@@ -460,10 +446,6 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
                              components=tuple((n, "") for n in
                                               sorted(spec.components or ())),
                              whole_mod=spec.components is None)
-        several = ([Side(key=spec.mod, mod=install.display.get(spec.mod, spec.display),
-                         components=tuple((n, "") for n in sorted(spec.components or ())),
-                         whole_mod=spec.components is None) for spec in rule.right]
-                   if rule.kind == DEPENDS and len(rule.right) > 1 else [])
 
         if rule.kind == DEPENDS:
             scope = "missing"
@@ -478,8 +460,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             # within one mod, `left` is the side that goes first
             left, right, direction = right, left, "before"
 
-        remedy, order_fixable = _remedy(rule.kind, scope, left, right, direction,
-                                        several)
+        remedy, order_fixable = _remedy(rule.kind, scope, left, right, direction)
         fixed = None
         # by pair of mods, on purpose: not "fixed" while any order rule
         # between them (or within one) stays broken
@@ -491,9 +472,9 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             left=left, right=right, scope=scope,
             reason=rule.message, evidence=rule.evidence, source=rule.source,
             workaround=rule.workaround, origin=violation.origin,
-            rule_origin=rule.origin, id_origin=rule.id_origin,
+            id_origin=rule.id_origin,
             raw_severity=rule.raw_severity, remedy=remedy,
-            order_fixable=order_fixable, fixed_by_plan=fixed, alternatives=several,
+            order_fixable=order_fixable, fixed_by_plan=fixed,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,
             first=(right.key if right is not None and direction != "before"
                    else left.key) if rule.kind == ORDER else ""))

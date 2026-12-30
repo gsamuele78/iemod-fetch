@@ -357,6 +357,9 @@ class ModsPage(QWidget):
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
+        self._fixpack: set[str] = set()         # the tp2s that may go on BG2:EE too
+        # the copy's own components where a preset gave others than BG:EE's
+        self._copy: set[Key] | None = None
         self.brought: tuple[Key, Key] | None = None     # EET's core, and the end it chose
         self._thread: QThread | None = None
         self._updating = False
@@ -381,8 +384,6 @@ class ModsPage(QWidget):
         self.details.setOpenLinks(False)          # catalogue text is third-party
         self.panel = ConflictsPanel()
         self.panel.can_choose = self._can_choose
-        self.panel.name_of = self._component_name
-        self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
         self.panel.choose.connect(self._choose_in)
         self.panel.decide.connect(self._decide)
@@ -449,6 +450,14 @@ class ModsPage(QWidget):
         language_bar.addWidget(self.show_all_languages)
         middle_layout.addLayout(language_bar)
         middle_layout.addWidget(self.tree, 1)
+        self.both = QCheckBox("EE Fixpack on BG2:EE too, before EET")
+        self.both.setToolTip(qtext.plain_tip(
+            "EET's readme allows the Fixpack on both games before the merge: on the clean "
+            "BG2:EE, before EET, and on BG:EE with Siege of Dragonspear. The components "
+            "ticked for it are then installed on both. Off unless you tick it."))
+        self.both.setVisible(False)
+        self.both.toggled.connect(self._both_toggled)
+        middle_layout.addWidget(self.both)
         split = QSplitter()
         split.addWidget(self.categories)
         split.addWidget(middle)
@@ -542,6 +551,9 @@ class ModsPage(QWidget):
         self._carry = None
         # compared case-insensitively: a saved key may be lower-cased
         saved = {(tp2.lower(), number) for tp2, number in chosen}
+        self._fixpack = {t["tp2"] for mod in mods if mod.get("bg2ee_too")
+                         for t in mod.get("tp2s") or ()}
+        self._copy = None
         counts: dict[str, int] = {}
         for mod in mods:
             for kind in kinds_of(mod):
@@ -554,6 +566,9 @@ class ModsPage(QWidget):
             item.setData(ROLE, category)
             self.categories.addItem(item)
         self.categories.setCurrentRow(0)
+        self.both.setVisible(bool(self._fixpack))
+        self._set_copy([(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
+                        if api.split_bg2ee(tp2)[1]])
         self._updating = False
         self.apply_filter()
         self._count()
@@ -620,14 +635,6 @@ class ModsPage(QWidget):
                                     if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
-                if component.get("may_need"):
-                    names = {c["number"]: c["name"] for c in tp2["components"]}
-                    needed = ", ".join(f"#{n} {names.get(n, '')}".strip()
-                                       for n in component["may_need"])
-                    child.setToolTip(0, qtext.plain_tip(
-                        f"krion64 says it may need {needed}. Not ticked for you: its list "
-                        "can be out of date. The mod's own files decide once it is "
-                        "downloaded."))
                 self.items[key] = child
                 if component["exclusive"]:
                     self.exclusive.setdefault((tp2["tp2"], component["exclusive"]),
@@ -647,8 +654,16 @@ class ModsPage(QWidget):
         saved = {install.game.upper() for install in selection.installs}
         games = ({"EET", "BGEE"} if self.game.upper() == "EET" and "EET" in saved
                  else {self.game.upper()})
-        return {(c.tp2.lower(), c.component) for install in selection.installs
-                if install.game.upper() in games for c in install.components}
+        out: set[Key] = set()
+        for install in selection.installs:
+            for c in install.components if install.game.upper() in games else ():
+                tp2 = c.tp2.lower()
+                # beside a BG:EE install, the EET one's Fixpack is BG2:EE's copy
+                if (install.game.upper() == "EET" and "BGEE" in saved
+                        and tp2.split("/")[0] == "eefixpack"):
+                    tp2 = api.on_bg2ee(tp2)
+                out.add((tp2, c.component))
+        return out
 
     # ---------------------------------------------------------- choosing
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:
@@ -875,12 +890,7 @@ class ModsPage(QWidget):
                     and [key[0], key[1]] in [list(p) for p in side.get("chosen") or ()]]
             if not mine:
                 continue
-            if (finding["kind"] == "depends" and mine[0] is finding["left"]
-                    and finding.get("alternatives")):
-                left.append(f"{finding['left']['mod']} needs one of: "
-                            + ", ".join(map(self.panel.named, finding["alternatives"]))
-                            + " - choose it in Conflicts")
-            elif finding["kind"] == "depends" and mine[0] is finding["left"]:
+            if finding["kind"] == "depends" and mine[0] is finding["left"]:
                 install = next((o for o in finding["options"] if o["action"] == "install"),
                                None)
                 if install and self._can_choose(install["key"], install["components"]):
@@ -969,7 +979,8 @@ class ModsPage(QWidget):
                          + (", ..." if len(missing) > 10 else ""))
         chosen = set(self.chosen())
         lost = [f"{tp2} #{number}" for tp2, number in wanted
-                if (tp2, number) not in chosen and (tp2, number) not in skipped]
+                if (tp2, number) not in chosen and (tp2, number) not in skipped
+                and not api.split_bg2ee(tp2)[1]]
         if lost:
             lines.append(f"{len(lost)} component(s) were replaced by another option of "
                          f"the same group, which the preset also chose: "
@@ -986,12 +997,15 @@ class ModsPage(QWidget):
             for item in self.items.values():
                 item.setCheckState(0, Qt.CheckState.Unchecked)
             seen: set[Key] = set()
-            for key in chosen:
+            copy = [(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
+                    if api.split_bg2ee(tp2)[1]]
+            for key in [key for key in chosen if not api.split_bg2ee(key[0])[1]]:
                 item = self.items.get(key)
                 if item is None or item.isDisabled():
                     skipped.append(key)
                     continue
                 self._choose(item, seen)
+            self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1027,13 +1041,35 @@ class ModsPage(QWidget):
         self.status.setText(f"Preset saved: {saved}")
 
     def chosen(self) -> list[Key]:
-        """(tp2, number) of every chosen component, in catalogue order."""
-        return [key for key, item in self.items.items()
-                if item.checkState(0) == Qt.CheckState.Checked]
+        """(tp2, number) of every chosen component, in catalogue order; then
+        the BG2:EE copy of the Fixpack's, when asked for (api.on_bg2ee)."""
+        ticked = [key for key, item in self.items.items()
+                  if item.checkState(0) == Qt.CheckState.Checked]
+        if not self._fixpack or not self.both.isChecked():
+            return ticked
+        copy = (sorted(self._copy) if self._copy is not None
+                else [key for key in ticked if key[0] in self._fixpack])
+        return ticked + [(api.on_bg2ee(tp2), number) for tp2, number in copy]
+
+    def _set_copy(self, copy: list[Key]) -> None:
+        """Tick the box for a BG2:EE copy of `copy`; its own components are
+        kept only where they differ from the ones ticked."""
+        by_lower = {(tp2.lower(), number): (tp2, number) for tp2, number in self.items}
+        wanted = {by_lower[tp2.lower(), number] for tp2, number in copy
+                  if (tp2.lower(), number) in by_lower}
+        ticked = {key for key in self._checked() if key[0] in self._fixpack}
+        self.both.blockSignals(True)
+        self.both.setChecked(bool(wanted))
+        self.both.blockSignals(False)
+        self._copy = wanted if wanted and wanted != ticked else None
+
+    def _both_toggled(self, _on: bool) -> None:
+        self._copy = None
+        self._count()
 
     def _count(self) -> None:
         chosen = self.chosen()
-        mods = {tp2.split("/")[0].lower() for tp2, _number in chosen}
+        mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
                             f"of {len(self.mods)} mods for {self.game}."
                             + ("" if self.brought is None or not set(self.brought) <= set(chosen)
@@ -1049,6 +1085,7 @@ class ModsPage(QWidget):
 
     def labels(self) -> dict[Key, str]:
         return {key: item.data(0, ROLE)[2]["name"] for key, item in self.items.items()}
+
 
     def save(self) -> str:
         return api.save_selection(self.project_dir, self.game, self.chosen(), self.labels())
@@ -1156,15 +1193,6 @@ class ModsPage(QWidget):
 
     def _can_choose(self, key: str, numbers: list[int]) -> bool:
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
-
-    def _component_name(self, key: str, number: int) -> str:
-        item = self._mod_items(key, [number]).get(number)
-        return str(item.data(0, ROLE)[2]["name"]) if item is not None else ""
-
-    def _mod_name(self, key: str) -> str:
-        """The name of the mod whose tp2 a rule's key names."""
-        return next((str(mod["name"]) for mod in self.mods for tp2 in mod.get("tp2s") or []
-                     if tp2.get("key") == key), "")
 
     def _choose_in(self, key: str, numbers: list) -> None:
         for item in self._mod_items(key, numbers).values():

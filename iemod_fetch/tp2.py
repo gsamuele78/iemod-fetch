@@ -24,7 +24,6 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .predicates import PLANNED, Node, State, evaluate, leaves, parse, reduce
 from .weidu_lex import _skip, _string, _strip, keyword_ends, languages
 
 _MAX_TP2_BYTES = 8 * 1024 * 1024
@@ -172,16 +171,25 @@ _COMPONENT_START = re.compile(
     r'^[ \t]*BEGIN(?:[ \t]+|[ \t]*\r?\n[ \t]*)'
     r'(?:~[^~\n]*~|"[^"\n]*"|%[^%\n]*%|@-?\d+|\w+(?=[ \t]+DESIGNATED\b))',
     re.IGNORECASE | re.MULTILINE)
-_DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
+_DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d+)", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.
 _SUBCOMPONENT = re.compile(r'(?:\b|(?<=FORCED_))SUBCOMPONENT\s+(~[^~]*~|"[^"]*"|@-?\d+)',
                            re.IGNORECASE)
-_ARG = r'(?:~[^~]*~|"[^"]*"|%[^%]*%|[^\s~"%()@]+)'
-_LABEL = re.compile(rf"\bLABEL\s+({_ARG})", re.IGNORECASE)
 _REQUIRE_COMPONENT = re.compile(rf"\bREQUIRE_COMPONENT\s+{_STR}\s+{_STR}", re.IGNORECASE)
 _FORBID_COMPONENT = re.compile(rf"\bFORBID_COMPONENT\s+{_STR}\s+{_STR}", re.IGNORECASE)
 _REQUIRE_PREDICATE = re.compile(r"\bREQUIRE_PREDICATE\b", re.IGNORECASE)
+_ARG = r'(?:~[^~]*~|"[^"]*"|%[^%]*%|[^\s~"%()@]+)'
+_MSG = r'(?:@-?\d+|~[^~]*~|"[^"]*")'
 _NEG = r"(?:NOT\s+|!\s*)"
+# The simple, common predicate forms: one test, optionally negated (`NOT x`,
+# `!x`, `!(x)`) and optionally in one pair of parentheses. Anything else (OR,
+# AND, labels, file checks) is counted as unread rather than half-understood.
+_SIMPLE_PREDICATE = re.compile(
+    rf"\s*(?P<neg1>{_NEG})?(?P<open>\(\s*)?(?P<neg2>{_NEG})?"
+    rf"(?:(?P<kw>GAME_IS|ENGINE_IS|GAME_INCLUDES)\s+(?P<game>{_ARG})"
+    rf"|MOD_IS_INSTALLED\s+(?P<tp2>{_ARG})\s+(?P<num>{_ARG}))"
+    rf"\s*(?(open)\))\s*{_MSG}",
+    re.IGNORECASE)
 # A component that refuses in its body rather than its header: DlcMerger's
 # `ACTION_IF (NOT GAME_IS ~bgee~) BEGIN ABORT @50`.
 _BODY_ABORT = re.compile(
@@ -206,10 +214,6 @@ class Tp2Component:
     not_games: list[str] = field(default_factory=list)   # never on these
     group: str = ""                                      # SUBCOMPONENT group
     unread: int = 0                                      # predicates not understood
-    # what else it asks for, as predicates.reduce gives it: "A or B", and what
-    # depends on a file or a variable (ADR-0082)
-    conditions: list[Node] = field(default_factory=list)
-    label: str = ""
     game_rules: int = 0                                  # game requirements read
 
 
@@ -259,41 +263,9 @@ def _require_games(component: Tp2Component, games: list[str]) -> None:
     component.game_rules += 1
 
 
-def _holds_on(test: Node) -> list[str]:
-    """The games a game's test is true on: by its value on those this tool
-    plans for, by name for the others (the classic ones)."""
-    return [game for game in PLANNED if evaluate(test, State(game))] + [
-        game for game in _games(test.args[1], test.args[0])
-        if game not in PLANNED and game != "SoD"]
-
-
-def _add_condition(component: Tp2Component, condition: Node) -> None:
-    """What REQUIRE_PREDICATE asks for: each part that must hold by itself -
-    a game, a component installed or not - goes with the flags of its kind;
-    the rest ("A or B", a file) stays a condition, evaluated in the plan."""
-    asked = reduce(condition, State("", identity=tp2_identity))
-    for part in asked.args if asked.op == "all" else (asked,):
-        if part.op in ("game", "not game") and any(
-                evaluate(part, State(game)) is None for game in PLANNED):
-            component.conditions.append(part)     # what a file says (GAME_INCLUDES ~sod~)
-        elif part.op == "game":
-            _require_games(component, _holds_on(part) or ["(none)"])
-        elif part.op == "not game":
-            component.not_games.extend(g for g in _holds_on(Node("game", part.args))
-                                       if g not in component.not_games)
-        elif part.op == "has":
-            component.requires.append(part.args)
-        elif part.op == "lacks":
-            component.forbids.append(part.args)
-        elif part != Node("number", (1,)):
-            # a label's number, a sum: only the expression itself can be evaluated
-            whole = any(leaf.args[:1] == ("computed",) for leaf in leaves(part))
-            component.conditions.append(condition if whole else part)
-
-
 def _number(text: str) -> int | None:
     text = text.strip()
-    return int(text) if re.fullmatch(r"-?[0-9]{1,18}", text) else None
+    return int(text) if text.lstrip("-").isdigit() else None
 
 
 # WeiDU's inlined file, `<<<<<<<< name` ... `>>>>>>>>`: its text is file content,
@@ -324,8 +296,6 @@ def parse_components(content: str) -> list[Tp2Component]:
         component = Tp2Component(number=previous)
         group = _SUBCOMPONENT.search(chunk)
         component.group = group.group(1) if group else ""
-        label = _LABEL.search(chunk)
-        component.label = _unquote(label.group(1)) if label else ""
         for match in _REQUIRE_COMPONENT.finditer(chunk):
             number = _number(_first(match.groups()[4:]))
             if number is not None:
@@ -337,11 +307,25 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.forbids.append(
                     (tp2_identity(_first(match.groups()[:4])), number))
         for flag in _REQUIRE_PREDICATE.finditer(chunk):
-            condition, _end = parse(chunk, flag.end())
-            if condition is None:
+            simple = _SIMPLE_PREDICATE.match(chunk, flag.end())
+            if simple is None:
                 component.unread += 1
                 continue
-            _add_condition(component, condition)
+            negated = bool(simple.group("neg1")) != bool(simple.group("neg2"))
+            if simple.group("kw"):
+                games = _games(simple.group("game"), simple.group("kw"))
+                if negated:
+                    component.not_games.extend(
+                        g for g in games if g not in component.not_games)
+                else:
+                    _require_games(component, games)
+                continue
+            number = _number(_unquote(simple.group("num")))
+            if number is None:
+                component.unread += 1
+                continue
+            target = (tp2_identity(_unquote(simple.group("tp2"))), number)
+            (component.forbids if negated else component.requires).append(target)
         for abort in _BODY_ABORT.finditer(chunk):
             games = _games(abort.group("game"))
             if abort.group("neg"):
@@ -351,36 +335,3 @@ def parse_components(content: str) -> list[Tp2Component]:
                                            if g not in component.not_games)
         components.append(component)
     return components
-
-
-def own_needs(content: str, tp2_file: str) -> dict[int, list[int]]:
-    """
-    {component: the components of its own tp2 it needs}, as the tp2 declares
-    them: what it REQUIREs outright, and Sword Coast Stratagems' "installed
-    before, or earlier in this run (a flag it sets)". Any other OR is a
-    choice, not a need.
-    """
-    me = tp2_identity(tp2_file)
-    out: dict[int, list[int]] = {}
-    for component in parse_components(content):
-        needed = [number for tp2, number in component.requires if tp2 == me]
-        for condition in component.conditions:
-            flagged = _needed_or_flagged(condition, me)
-            if flagged is not None:
-                needed.append(flagged)
-        if needed:
-            out[component.number] = list(dict.fromkeys(needed))
-    return out
-
-
-def _needed_or_flagged(node: Node, me: str) -> int | None:
-    """N where `node` is "component N of this mod, or its flag is set"."""
-    if node.op != "any" or len(node.args) != 2:
-        return None
-    by_op = {part.op: part.args for part in node.args}
-    if set(by_op) != {"has", "unknown"} or by_op["has"][0] != me:
-        return None
-    number, (kind, said) = int(by_op["has"][1]), by_op["unknown"]
-    flag = kind == "variable" and re.fullmatch(rf"IS_AN_INT\s+\S*component_{number}_installed",
-                                               said)
-    return number if flag else None

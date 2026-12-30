@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QInputDialog, QLabel, QMessageBox  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
@@ -419,66 +419,3 @@ def test_with_no_rules_nothing_is_offered_to_forget(qtbot, tmp_path):
                 "planned": False, "problem": None}
     widget, _checker = page(qtbot, tmp_path, checker=no_rules)
     assert "forget:" not in widget.panel.buttons
-
-
-# --------------------------------------------------- one of several (ADR-0082)
-class Either(Checker):
-    """cdtweaks #100 needs bg1ub #0 or needed #0; nothing is said once one is in."""
-
-    severity = "error"
-
-    def __call__(self, game, chosen, labels, project_dir):
-        result = super().__call__(game, [c for c in chosen if c != (TW, 100)], labels, project_dir)
-        if (TW, 100) in chosen and (UB, 0) not in chosen and (NEED, 0) not in chosen:
-            result["findings"].append({
-                "id": "conflict-0000000000000009", "kind": "depends", "severity": self.severity,
-                "origin": "WeiDU.log / mod tp2", "rule_origin": "mod tp2", "fixed_by_plan": None, "evidence": "", "decision": None,
-                "reason": "either", "workaround": "",
-                "left": side("cdtweaks", [100], [(TW, 100)]), "right": side("bg1ub", [0], []),
-                "alternatives": [side("bg1ub", [0], []), side("needed", [0], []),
-                                 side("absent", [7], [])],
-                "options": [option("o1", "install", "bg1ub", [0]),
-                            option("o2", "install", "needed", [0]),
-                            option("o3", "install", "absent", [7]),
-                            option("o4", "deselect", "cdtweaks", [100], [(TW, 100)])]})
-        return result
-
-
-def said(widget):
-    return "\n".join(label.text() for label in widget.panel.body.findChildren(QLabel))
-
-
-def test_one_of_several_is_told_by_name_and_one_is_chosen_by_the_player(qtbot, tmp_path):
-    widget, _checker = page(qtbot, tmp_path, Either())
-    next(m for m in widget.mods if m["key"] == "needed")["name"] = "The Needed Mod"
-    choose(qtbot, widget, (TW, 100))
-    text = said(widget)
-    assert "cdtweaks: cdtweaks 100 (#100)" in text
-    assert "bg1ub: bg1ub 0 (#0)  or  The Needed Mod: needed 0 (#0)  or  absent #7" in text
-    assert widget.panel.buttons["o1"].text() == "Choose bg1ub: bg1ub 0"
-    assert not widget.panel.buttons["o3"].isEnabled()              # not in the list
-    assert set(widget.chosen()) == {(TW, 100)}                     # nothing by itself
-    click(qtbot, widget, "o2")
-    assert set(widget.chosen()) == {(TW, 100), (NEED, 0)}
-    assert open_ids(widget) == []
-    qtbot.waitUntil(lambda: "either" not in said(widget), timeout=5000)
-
-
-def test_resolve_for_this_component_leaves_the_choice_among_several(qtbot, tmp_path):
-    widget, _checker = page(qtbot, tmp_path, Either())
-    choose(qtbot, widget, (TW, 100))
-    add, remove, left = widget.resolution((TW, 100))
-    assert add == [] and remove == []
-    assert left == [("cdtweaks needs one of: bg1ub: bg1ub 0 (#0), needed: needed 0 (#0), "
-                    "absent #7 - choose it in Conflicts")]
-
-
-def test_what_cannot_be_verified_is_shown_and_not_counted(qtbot, tmp_path):
-    checker = Either()
-    checker.severity = "note"
-    widget, _checker = page(qtbot, tmp_path, checker)
-    choose(qtbot, widget, (TW, 100))
-    assert "either" in said(widget) and "Note: depends" in [
-        box.title() for box in widget.panel.body.findChildren(QGroupBox)]
-    assert widget.tabs.tabText(1) == "Conflicts"
-    assert widget.panel.summary.text() == "0 conflict(s) to decide; 1 note(s)."

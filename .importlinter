@@ -3,7 +3,7 @@
 #
 # The shape is functional core / imperative shell (ADR-0019):
 #
-#   core     naming, errors, versions, weidu, weidu_lex, predicates, tp2, modmeta, manifest,
+#   core     naming, errors, versions, weidu, weidu_lex, tp2, modmeta, manifest,
 #            catalogues, moddb, rules, ordering, conflicts, resolution,
 #            installer, languages, langcodes, plan, report,
 #            config, pinning, selection, available, contract, tra, freshness, kinds,
@@ -37,7 +37,6 @@ source_modules =
     iemod_fetch.versions
     iemod_fetch.weidu
     iemod_fetch.weidu_lex
-    iemod_fetch.predicates
     iemod_fetch.tp2
     iemod_fetch.modmeta
     iemod_fetch.manifest
@@ -184,7 +183,6 @@ layers =
     iemod_fetch.available | iemod_fetch.bio | iemod_fetch.pi | iemod_fetch.choices | iemod_fetch.premeta | iemod_fetch.prompts
     iemod_fetch.manifest | iemod_fetch.catalogues | iemod_fetch.moddb | iemod_fetch.selection | iemod_fetch.freshness | iemod_fetch.kinds | iemod_fetch.decisions
     iemod_fetch.weidu | iemod_fetch.tp2 | iemod_fetch.modmeta | iemod_fetch.versions
-    iemod_fetch.predicates
     iemod_fetch.urls
     iemod_fetch.langcodes
     iemod_fetch.naming | iemod_fetch.contract | iemod_fetch.redact
@@ -271,6 +269,5 @@ forbidden_modules =
     iemod_fetch.versions
     iemod_fetch.weidu
     iemod_fetch.weidu_lex
-    iemod_fetch.predicates
 # The api itself imports the rest: only the GUI's own imports are judged.
 allow_indirect_imports = True
