@@ -6419,7 +6419,8 @@ when the release has no other package, with a warning - after another system's t
 
 The word counts only at the end of the name, versions aside, and not when the mod's own
 name, folder or repository has it (`dark-source`). A name that has it elsewhere
-(`Source-of-Magic`) is a name.
+(`Source-of-Magic`) is a name. The rule comes from names seen, not counted: how many real
+releases it changes was not measured.
 
 ---
 
