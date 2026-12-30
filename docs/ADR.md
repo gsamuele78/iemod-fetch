@@ -7200,7 +7200,13 @@ row per statement and its source; its own ini (`Type` and the category names in
 (ADR-0041). With none, a unit whose line would put it before the EET core goes
 before `PRE-TACTICAL TWEAKS` and the plan says *position not known*; one listed
 after the core stays where it was. What BWS-NG installs before the core is left
-there. Order rules and the Sorting Order decide over all of it.
+there. Order rules and the Sorting Order decide over all of it. The plan stops
+saying *position not known* only for a unit a rule holds back or wants before
+the core: a rule that puts another mod after it places that one, not it.
+
+"A or B" (ADR-0082) is tied by the place each alternative will have, moved ones
+included, and not at all when another rule already puts the mod after one of
+them.
 
 Reading `Type` and category names as krion64's categories is this tool's own
 reading, not Project Infinity's.

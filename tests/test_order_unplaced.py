@@ -16,6 +16,7 @@ CATEGORIES = ("PRE EET BGEE MODS", "EET STARTS HERE", "QUEST MODS BG2", "NEW NPC
               "PRE-TACTICAL TWEAKS", "TACTICAL MODS", "PORTRAITS", "EET FINALIZATION",
               "POST EET")
 PLACED = {"eet": "EET STARTS HERE", "quest": "QUEST MODS BG2", "npcmod": "NEW NPC MODS",
+          "quest2": "QUEST MODS BG2",
           "cdtweaks": "PRE-TACTICAL TWEAKS", "scs": "TACTICAL MODS",
           "eetend": "EET FINALIZATION", "karatur": "PRE EET BGEE MODS"}
 
@@ -312,20 +313,24 @@ def test_a_contradiction_is_reported_once(tmp_path, index):
 
 
 def test_a_rule_that_places_it_through_a_chain_leaves_no_unknown(tmp_path, index):
+    # `other` listed first: the direct edge holds nothing back, the chain does
     ruleset = authored("mystery", after=("other",))
     ruleset.add_metadata_order("other", (), ("scs",))
-    plan, order = planned(tmp_path, index, ["mystery", "other", "eet", "scs", "eetend"],
+    plan, order = planned(tmp_path, index, ["other", "mystery", "eet", "scs", "eetend"],
                           ruleset)
     assert order.index("mystery") > order.index("scs")
     assert "position not known" not in reason(plan, "mystery")
 
 
-def test_a_rule_that_brings_it_forward_places_it(tmp_path, index):
+def test_a_rule_that_only_holds_another_back_does_not_place_it(tmp_path, index):
+    """It was moved: not "left where you put them", and still of unknown position
+    (review of #205)."""
     ruleset = authored("mystery", before=("quest",))
     plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "scs", "eetend"],
                           ruleset)
-    assert order.index("mystery") < order.index("quest")
-    assert "position not known" not in reason(plan, "mystery")
+    assert order == ["eet", "mystery", "quest", "scs", "eetend"]
+    assert reason(plan, "mystery").startswith("position not known")
+    assert plan.unranked == []
 
 
 def test_a_part_that_keeps_its_place_keeps_its_row(tmp_path, index):
@@ -385,3 +390,51 @@ def test_an_unplaced_alternative_is_still_before_what_needs_one_of_them(
     assert any(order.index(r) < order.index(left) for r in rights if r in order)
     assert order.index("eet") < order.index("mystery") and order[-1] == "eetend"
     assert sorted(order) == sorted(mods)
+
+
+def test_an_alternative_is_picked_by_the_place_it_will_have(tmp_path, index):
+    """Listed before the core, "mystery" is moved before the tweaks: picked as if
+    it stayed first, it dragged what needs one of the two there with it."""
+    plan, order = planned(tmp_path, index,
+                          ["mystery", "eet", "quest", "quest2", "npcmod", "cdtweaks",
+                           "scs", "eetend"], either("quest2", "mystery", "quest"))
+    assert order == ["eet", "quest", "quest2", "npcmod", "mystery", "cdtweaks",
+                     "scs", "eetend"]
+    assert plan.residual == []
+
+
+def test_an_alternative_that_stayed_after_the_core_keeps_its_place(tmp_path, index):
+    _plan, order = planned(tmp_path, index, ["eet", "quest", "mystery", "npcmod", "scs",
+                                            "eetend"], either("npcmod", "mystery", "scs"))
+    assert order == ["eet", "quest", "mystery", "npcmod", "scs", "eetend"]
+
+
+def test_a_mod_a_rule_wants_before_the_core_is_placed_by_it(tmp_path, index):
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"],
+                          authored("mystery", before=("eet",)))
+    assert order.index("mystery") < order.index("eet")
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_the_players_own_order_is_not_called_unknown(tmp_path, index):
+    from iemod_fetch.rules import SORTING_ORDER
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("quest", "quest"), (ModSpec("scs", "scs"),),
+                              direction="before", origin=SORTING_ORDER))
+    plan, _order = planned(tmp_path, index, ["mystery", "eet", "quest", "scs", "eetend"],
+                           ruleset)
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_a_choice_another_rule_already_meets_adds_nothing(tmp_path, index):
+    """"mystery" is before the core by a rule, so the core is after one of its
+    two already: tying it after the other as well left the next rule broken."""
+    ruleset = RuleSet()
+    for left, direction, rights in (
+            ("scs", "before", ("third",)), ("mystery", "before", ("eet",)),
+            ("eet", "after", ("mystery", "third")), ("scs", "after", ("eet", "third"))):
+        ruleset.rules.append(Rule(ORDER, ModSpec(left, left),
+                                  tuple(ModSpec(r, r) for r in rights), direction=direction,
+                                  severity="error", any_of=len(rights) > 1))
+    plan, order = planned(tmp_path, index, ["mystery", "scs", "eet", "third"], ruleset)
+    assert plan.residual == [] and order == ["mystery", "eet", "scs", "third"]
