@@ -32,7 +32,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from .errors import ConfigError
 from .kinds import KindHint, place
 from .naming import normalize_key
-from .rules import SORTING_ORDER, Install, RuleSet, check_all
+from .rules import SORTING_ORDER, Install, RuleSet, check_all, core_first, order_rules_for
+from .weidu import IEX_CORE, STOOD_FOR
 
 # The two logs an EET install is described by.
 EET_LOG = "WeiDU.log"
@@ -819,6 +820,8 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         in_sequence.setdefault((mod, None), at)
     for unit in units:
         unit.slot = index.get(unit.key)
+        if unit.slot is None and unit.key == IEX_CORE[0]:
+            unit.slot = index.get(STOOD_FOR[0])       # it takes EEex's place (ADR-0088)
         unit.target_log = unit.source_log
         disagree = ""
         if unit.slot is None and eet_build and unit.source_log == EET_LOG:
@@ -853,14 +856,32 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         if reassign_phase:
             unit.target_log = wanted
 
-    rules = _order_rules(ruleset, include_optional)
-    plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in rules)
-    units = _split(units, rules, index)
-    edges, plan.edges = _edges(units, rules)
-    # What a rule places - not the player's own sorting order, which ties every
-    # unit to the next and would mark them all.
-    placed, _count = _edges(units, [r for r in rules if r.origin != SORTING_ORDER],
-                            plan.edge_rules)
+    every_rule = _order_rules(ruleset, include_optional)
+    plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in every_rule)
+    whole, units = units, []
+    edges: dict[str, set[str]] = {}
+    placed: dict[str, set[str]] = {}
+    for role in dict.fromkeys(unit.target_log for unit in whole):
+        # by log: EEex may be in one, and IEX stand for it in the other (ADR-0088)
+        members = [unit for unit in whole if unit.target_log == role]
+        there: dict[str, set[int]] = {}
+        for unit in members:
+            there.setdefault(unit.key, set()).update(_numbers(unit))
+        # What cuts a mod in parts, then what orders them: standing for EEex does
+        # not cut IEX, and only its core has to be there for what needs EEex.
+        members = _split(members, order_rules_for(every_rule, there, whole=True), index)
+        rules = order_rules_for(every_rule, there)
+        if rules is not every_rule:
+            rules = [*rules, *core_first(there)]
+        units += members
+        found, count = _edges(members, rules)
+        edges.update(found)                     # a node is of one log
+        plan.edges += count
+        # What a rule places - not the player's own sorting order, which ties every
+        # unit to the next and would mark them all.
+        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
+                               plan.edge_rules)
+        placed.update(found)
     plan.constrained = set(placed).union(*placed.values()) if placed else set()
     plan.rule_edges = placed
     priorities = _priorities(units)

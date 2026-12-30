@@ -36,7 +36,7 @@ from .decisions import Decisions
 from .errors import ConfigError
 from .naming import normalize_key
 from .rules import (DECIDED_ORDER, INCOMPATIBLE, ORDER, Context, ModSpec, Rule, RuleSet,
-                    applicable)
+                    applicable, order_rules_for)
 from .simulate import (EET_LOG, PRE_EET_LOG, SimulationResult, places_for,
                        simulate_install, steps_of)
 
@@ -445,7 +445,8 @@ def _order_pairs(plan, log: str, ruleset, context):
     names two mods, and one may stand behind another.
     """
     install = next(i for i in plan.installs() if i.label == log)
-    for rule in applicable(ruleset, context or Context()) if ruleset is not None else ():
+    for rule in (order_rules_for(applicable(ruleset, context or Context()), install.components)
+                 if ruleset is not None else ()):
         if (rule.kind != ORDER or rule.direction not in ("before", "after")
                 or install.matched(rule.left) is None
                 or any(install.matched(also) is None for also in rule.also)):
