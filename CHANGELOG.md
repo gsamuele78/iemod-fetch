@@ -20,19 +20,6 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
-- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
-- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
-  it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no place would do; when others would have to move too, it stays in
-  the plan and is listed for you.
-- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
-  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
-  on the reference EET build. Now the simulation and the conflict check say "needs A
-  or B", and the mods page names the components and lets you choose one. What depends
-  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
-  ~sod~` too, which was taken for a refusal on BG:EE.
-  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
-  said, where 4.4.0 said none.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -60,6 +47,19 @@ Python API, which is internal.
   2.6, EET before v15 on 2.7, and EET v15 on 2.6. No mod is changed. Read in the mods'
   files, not tried in a game.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
+- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
+  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
+  on the reference EET build. Now the simulation and the conflict check say "needs A
+  or B", and the mods page names the components and lets you choose one. What depends
+  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
+  ~sod~` too, which was taken for a refusal on BG:EE.
+  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
+  said, where 4.4.0 said none.
+- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
+  it needs, before what it refuses, after the EET core - instead of removing it. It is
+  removed only when no place would do; when others would have to move too, it stays in
+  the plan and is listed for you.
+- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own
@@ -77,13 +77,13 @@ Python API, which is internal.
   (ADR-0035, amendment). krion64 names a needed component by its position in a
   list that had grown. What krion64 says is now shown as "may need" and not
   ticked; what the downloaded mod's own files declare is ticked.
-- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
-  install goes on, ending without an error (measured with mod_installer 16.0.0). The
-  simulation said mod_installer stops there.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
