@@ -66,6 +66,27 @@ def test_an_opener_that_fails_is_said(qtbot, bundle, monkeypatch):
 
 
 @linux
+def test_a_browser_closed_later_is_not_a_failure(qtbot, bundle, monkeypatch):
+    """Some xdg-open stay until the browser ends, and end with its code."""
+    monkeypatch.setenv("XDG_OPEN_ENDS", "1")
+    monkeypatch.setattr(opening, "_SOON", 0.0)
+    failed = []
+    parent = QObject()
+    opening.open_outside(QUrl("https://example.org"), parent, lambda: failed.append(1))
+    qtbot.waitUntil(lambda: bundle.exists() and not parent.children(), timeout=5000)
+    assert failed == []
+
+
+@linux
+def test_without_xdg_open_it_is_said_and_qt_is_not_asked(qtbot, bundle, monkeypatch):
+    monkeypatch.setattr(opening.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(opening.QDesktopServices, "openUrl", lambda _url: pytest.fail("Qt"))
+    failed = []
+    opening.open_outside(QUrl("https://example.org"), None, lambda: failed.append(1))
+    assert failed == [1]
+
+
+@linux
 def test_in_a_flatpak_the_portal_is_asked(qtbot, bundle, tmp_path, monkeypatch):
     (tmp_path / "info").write_text("")
     monkeypatch.setattr(opening, "_FLATPAK", str(tmp_path / "info"))

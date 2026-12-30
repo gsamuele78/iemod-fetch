@@ -340,6 +340,7 @@ def test_all_the_refused_are_deselected_at_once(qtbot, tmp_path):
     widget, _checker = page(qtbot, tmp_path, checker=lambda *_a: {
         "findings": [], "rules_checked": True, "planned": True, "stale": [], "problem": None,
         "refusals": {"refused": items}})
+    items.append(dict(items[0], component=300, name="c300", chosen=[]))     # nothing to untick
     choose(qtbot, widget, (UB, 10), (TW, 100), (TW, 200))
     button = widget.panel.buttons["every:refused"]
     assert button.text() == "Deselect all 2"

@@ -35,7 +35,7 @@ from iemod_fetch_gui.scroll import SteadyScrollArea
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
          "keep-both": "Keep both"}
-SHORT = 40          # letters a button may have; more goes beside it, where it wraps
+SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
 def plain(text: str) -> QLabel:
@@ -220,9 +220,10 @@ class ConflictsPanel(QWidget):
                          + (f"@{where}" if where else "")] = button
             row.addWidget(button)
             layout.addLayout(row)
-        pairs = [pair for item in items for pair in item["chosen"]]
-        if len(items) > 1 and pairs:
-            every = QPushButton(f"Deselect all {len(items)}")
+        ticked = [item for item in items if item["chosen"]]
+        pairs = [pair for item in ticked for pair in item["chosen"]]
+        if len(ticked) > 1:
+            every = QPushButton(f"Deselect all {len(ticked)}")
             every.setAccessibleName(f"{every.text()}: {title}")
             every.clicked.connect(lambda _c=False: self.deselect.emit(pairs))
             self.buttons[f"every:{which}"] = every
@@ -284,10 +285,12 @@ class ConflictsPanel(QWidget):
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
             buttons.addWidget(undo)
         else:
+            room = SHORT
             for option in finding["options"]:
                 button = self._option(option, finding["id"])
                 said = button.text()
-                if len(said) <= SHORT:
+                if len(said) <= room:
+                    room -= len(said)
                     buttons.addWidget(button)
                     continue
                 # a button does not wrap: one per component name made the panel

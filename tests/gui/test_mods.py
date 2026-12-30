@@ -609,6 +609,20 @@ def test_a_mod_with_groups_is_ticked_and_unticked_by_its_box(qtbot, tmp_path, pr
         assert mod.checkState(0) == Qt.CheckState.Unchecked
 
 
+def test_unticking_a_mod_counts_the_list_once(qtbot, tmp_path):
+    """Each count reads every component of every mod: one per component made
+    the window stand still for 8 seconds on Tweaks Anthology's 279."""
+    widget = page(qtbot, tmp_path)
+    mod = widget.tree.topLevelItem(0)
+    press_space(widget, mod)
+    assert len(widget.chosen()) == 3
+    counts = []
+    widget.completeChanged.connect(counts.append)
+    press_space(widget, mod)
+    assert widget.chosen() == [] and counts and len(counts) < 3
+    assert widget.status.text().startswith("0 component(s)") and counts[-1] is False
+
+
 def test_a_click_on_a_mod_partly_chosen_completes_it_and_keeps_the_option(qtbot, tmp_path):
     widget = page(qtbot, tmp_path)
     check(widget, (TP2, 11))
