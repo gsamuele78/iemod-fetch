@@ -1,5 +1,6 @@
 """Every window goes into the application's log (ADR-0080)."""
 import logging
+import os
 
 import pytest
 
@@ -47,7 +48,7 @@ def test_the_log_folder_is_opened_or_said(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path / "logs"))
     opened, said = [], []
     monkeypatch.setattr(window.QDesktopServices, "openUrl",
-                        lambda url: opened.append(url.toLocalFile()) or not said)
+                        lambda url: opened.append(os.path.normpath(url.toLocalFile())) or not said)
     monkeypatch.setattr(window.qtext, "information", lambda _p, _t, text: said.append(text))
     window.MainWindow.open_log_folder(None)
     assert opened == [str(tmp_path / "logs")] and said == [] and (tmp_path / "logs").is_dir()
