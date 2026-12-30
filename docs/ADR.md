@@ -6788,7 +6788,8 @@ files, and each component starts from what those before it left.
   `override/`: WeiDU opens an existing file and writes over it (`src/util.ml`,
   `open_for_writing_internal`). A shell command of a mod changed a film in `data/` the
   same way, so sharing `data/` alone is not safe either. Making the files read-only does
-  not help: WeiDU first makes the file writable.
+  not help: WeiDU first makes the file writable. The coordinator of this work measured
+  the same on their own, with the same WeiDU.
 - **A reflink is safe**, being a copy to whoever writes. This disk (ext4) has none. On
   Linux, Python 3.14's own `pathlib` copy asks for one. Btrfs, XFS and APFS have them; ext4
   and NTFS do not. Not measured here.
@@ -6815,8 +6816,20 @@ the player changes over.
 - Said first: what else must go because it needs that mod; how many components will be
   installed; about how long, from the times this player's own runs recorded, or "not
   known" when there are none.
-- Optional stopping points, for example after EET_end, from which a rebuild starts when
-  what is before them has not changed. Each costs the space of a copy.
+- **Snapshots**, easier than today's backups and with their guarantees (ADR-0042, 0078:
+  every copy checked by its sha256, the plan shown first, nothing deleted by a restore):
+  - each different content is kept once, under its sha256, so a second snapshot weighs
+    only what changed since; what it will take is said before it is taken;
+  - taken by itself before every install, and offered at the points worth going back to:
+    the clean game, after EET, after EET_end. A rebuild starts from the last one whose
+    list before it has not changed;
+  - with a name, a date and what was installed, in one list; going back is one button and
+    one confirmation;
+  - old ones go only when the player says so, and content goes only when no snapshot left
+    needs it. That is the one place here where something is really deleted, so it lists
+    what goes and how much room it gives.
+  - Today's backups stay readable. One content damaged on the disk damages every snapshot
+    that has it: each is checked before it is offered, and said when it is not whole.
 - **Saves**: a save made with a mod may not load without it. Said every time; the old
   installation and its saves are kept.
 
@@ -6836,7 +6849,8 @@ has a name a screen reader says.
 | | Value | Cost | Risk | Already there |
 |---|---|---|---|---|
 | A | high: try a list without losing the one in use | L | high: space, saves, a store that updates the clean copy | backups and their space check (ADR-0042, 0055), the restore (ADR-0078) |
-| B | high: what "take out" means to a player | M after A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
+| B, snapshots | high: they serve today's installs too, without A | M | middle: a shared content that is damaged; freeing room | whole backups, their manifest with a sha256 for each file, the restore's window |
+| B, taking out | high: what "take out" means to a player | M after A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
 | C | middle | S-M | low | groups' first choice ticked, needs and conflicts found (ADR-0033) |
 | D, text size and what is remembered | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
 | D, panels | low-middle | M | middle: a layout nobody can find the way out of | the same |
@@ -6844,16 +6858,18 @@ has a name a screen reader says.
 ### Plan
 
 1. **Assessment.** On the owner's games: the size of each folder and how much of it an EET
-   install changes; the time of a full copy; a reflink copy on Btrfs or XFS; a new name in
+   install changes, which is what a second snapshot weighs; the time of a full copy; a reflink copy on Btrfs or XFS; a new name in
    `engine.lua`, on Windows and Linux, started and saved with. **If the last fails, A has
    to find another way to keep saves apart before it is begun.**
-2. **Development**, in this order, each its own pull request: D's text size and memory; A
-   with full copies; B; C; A's reflinks; B's stopping points; D's panels, if still wanted.
-   D's first part goes first because it is small and alone; A before B, which rests on it.
+2. **Development**, in this order, each its own pull request: D's text size and memory;
+   B's snapshots; A with full copies; B's taking out; C; A's reflinks; D's panels, if still
+   wanted. The first two stand alone and are useful at once; taking out rests on A.
 3. **Validation.**
    - A: after an install in a copy, every file of the clean game has the sha256 it had
      (real WeiDU, in CI); a full disk leaves nothing half made.
-   - B: the list without the mod gives the same files as the same list installed new.
+   - B: the list without the mod gives the same files as the same list installed new. A
+     snapshot restored gives every file its sha256; removing one leaves the others whole,
+     also when it is cut short; a content changed on the disk is found.
    - C: no click writes or downloads before the confirmation.
    - D: every action by keyboard; the reset from any state; 200% text at 1280x720.
    - On a real game, by a person, before any of it is called done.
