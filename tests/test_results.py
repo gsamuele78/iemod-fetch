@@ -219,7 +219,8 @@ def _debug(*lines):
 
 def test_each_failed_component_of_a_batch_is_named_with_its_own_errors():
     debug = _debug("SKIPPING: [Zero]", "Installing [One] [v1]", "ERROR: one broke",
-                   r.STOPPED, "ERROR: Unix.Unix_error(ENOENT) while rolling back",
+                   r.STOPPED, "ERROR Installing [One], rolling back to previous state",
+                   "ERROR: Unix.Unix_error(ENOENT) while rolling back",
                    "Automatically Skipping [One] because of error.",
                    "Installing [Two] [v1]", "SUCCESSFULLY INSTALLED      Two",
                    "Installing [Three] [v1]", "ABORT: no",
@@ -257,3 +258,20 @@ def test_the_real_outputs_aftermath_is_not_work_going_on():
     assert [line for line in lines[start:] if words.goes_on(line)] == []
     head = "[2026-12-27T00:00:00Z INFO  mod_installer::parser] "
     assert words.goes_on(head + "Installazione [Dopo]") and words.goes_on(head + "Copying 1 file ...")
+
+
+@pytest.mark.parametrize("before", [
+    [],                                                # FAIL at once
+    ["Copying 1 file ...", "ERROR: error loading [f/none]", r.STOPPED],   # caught first
+])
+def test_a_mods_own_fail_is_said_though_weidu_prints_it_after_the_undoing(before):
+    """WeiDU 252, measured: `FAILURE:`, the stop, the undoing, and only then
+    `ERROR: Failure(..)`."""
+    said = 'ERROR: Failure("you need mod X first")'
+    debug = _debug("Installing [Zero] [v1]", *before, "FAILURE:", "you need mod X first",
+                   r.STOPPED, "ERROR Installing [Zero], rolling back to previous state",
+                   "Uninstalled      0 files for [m/m.tp2] component 0.", said,
+                   "Automatically Skipping [Zero] because of error.")
+    failed = r.results([("m.tp2", 0)], "", "", debug)[0]
+    assert failed.errors[-1] == said and said in r.shown_errors(failed.errors)
+

@@ -1109,3 +1109,15 @@ def test_the_debug_file_is_read_in_the_code_page_too(tmp_path):
 def test_choices_before_the_prompt_are_not_hidden(window, question, choices):
     from iemod_fetch.prompts import split_question
     assert split_question(window) == (question, choices)
+
+
+def test_a_question_after_a_caught_error_is_put_to_the_player(setup, monkeypatch):
+    """The window repeats the last lines, the stop's among them: not a new one."""
+    monkeypatch.setenv("FAKE_CAUGHT", "setup-ub.tp2#0")
+    asked = []
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#0": ["Which colour?"]},
+                           ask=lambda q, _b: asked.append(question_line(q)) or "red",
+                           settle_s=0.4)
+    assert install.run().ok
+    assert asked == ["Which colour?"] and answers(setup) == ["red"]
+

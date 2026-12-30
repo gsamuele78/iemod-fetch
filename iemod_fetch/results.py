@@ -159,6 +159,13 @@ def _runs(text: str, words: Words) -> list[_Run]:
         errors: list[str] = []                   # since the step that is running
         seen: set[str] = set()
         given_up: list[tuple[str, list[str]]] = []
+        after = ""                               # WeiDU's reason, said after the undoing
+
+        def segment() -> list[str]:
+            """The segment's lines; after the undoing a mod's own FAIL is
+            printed, else only where nothing else was said."""
+            own = after.startswith("ERROR: Failure(") or not errors
+            return [*errors, after][-MAX_ERRORS:] if after and own else errors[-MAX_ERRORS:]
         for line in block:
             if run is None and (command := _COMMAND.search(line)):
                 run = _Run(tp2_name(command["tp2"]), [])
@@ -170,7 +177,7 @@ def _runs(text: str, words: Words) -> list[_Run]:
                     reasons[after_skip] = line.strip()
                 after_skip = None
             if (step := installing.match(line)) or (step := _SKIPPING.match(line)):
-                errors, seen, undoing = [], set(), False
+                errors, seen, undoing, after = [], set(), False, ""
                 if len(taken) < len(numbers):
                     number = numbers[len(taken)]
                     skip = line.startswith("SKIPPING")
@@ -183,10 +190,14 @@ def _runs(text: str, words: Words) -> list[_Run]:
             elif (saved := _SAVED.match(line)) and run and tp2_name(saved["tp2"]) == run.tp2:
                 exact[saved["name"]] = int(saved["number"])
             elif line.startswith(STOPPED):
-                stopped, undoing = True, True    # what follows is the undoing
+                stopped = True
+            elif line.startswith(words.failing):
+                undoing = True                   # what follows is the undoing
             if gave := _GIVEN_UP.match(line):
-                given_up.append((gave["name"], errors[-MAX_ERRORS:]))
-                errors, seen, undoing = [], set(), False
+                given_up.append((gave["name"], segment()))
+                errors, seen, undoing, after = [], set(), False, ""
+            elif undoing and line.startswith("ERROR: "):
+                after = line
             elif not undoing and _ERROR_LINE.match(line) and line not in seen:
                 seen.add(line)
                 errors.append(line)
@@ -215,7 +226,7 @@ def _runs(text: str, words: Words) -> list[_Run]:
                 left.remove(match)
                 run.failures[match[0]] = said_of_it
         run.stopped = stopped or bool(given_up)
-        run.errors = errors[-MAX_ERRORS:] or (given_up[-1][1] if given_up else [])
+        run.errors = segment() or (given_up[-1][1] if given_up else [])
         out.append(run)
 
     for line in text.splitlines():
@@ -300,6 +311,15 @@ def results(planned: list[Key], log_before: str, log_after: str,
             out.append(Result(key, name, WARNINGS if status == WARNINGS else OK,
                               UNPLANNED))
     return out
+
+
+def says_stopped(line: str) -> bool:
+    """WeiDU says now that a component failed: its own words, in no mod's
+    translation, in a line of its output - not one repeated inside the block
+    mod_installer prints as a question."""
+    text = line.rstrip()
+    return bool(_OUTPUT.search(text)) and (STOPPED in text or
+                                           "Automatically Skipping [" in text)
 
 
 def shell_line(line: str) -> str:

@@ -6404,8 +6404,12 @@ unrecognised text - real questions of mods nothing knows would hang.
 
 - An unrecognised real question appears about 4 s later than before.
 - A failure slower than that still opens the window; it closes by itself.
-- After a failure, a real question that nothing recorded or recognised, printed
-  with no other line before it, gets that one Enter.
+- After a failure, and until WeiDU prints a line that is neither the undoing nor
+  the summing up, a real question that nothing recorded or recognised gets that
+  one Enter.
+- A stop's line counts only where WeiDU prints it, not where mod_installer
+  repeats it inside a question's block. An error a mod catches (`ACTION_TRY`)
+  prints it too.
 - With the command this program runs (no `--batch-mode`), mod_installer starts
   WeiDU with one component at a time (measured, 16.0.0).
 - A question followed by more output, with no failure, is still not put to
