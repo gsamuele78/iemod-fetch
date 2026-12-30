@@ -1,12 +1,15 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a b9fab1f. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a aff1aa8. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: dalla 4.5.0 il programma non è cambiato. Le due PR unite (#203, #204) riguardano le
-segnalazioni e una decisione. Oggi questo testo non basta per una release: aspettare almeno
-una modifica al programma.
+**Stato**: tre PR unite dopo la 4.5.0. Solo la #197 cambia il programma; la #203 riguarda le
+segnalazioni, la #204 è una decisione.
 
 ## Italiano
+
+**Più mod si scaricano da sole.** Il programma ora prende anche le mod pubblicate su gitlab.com,
+senza bisogno di un account: sette mod che prima non avevano un download adesso ce l'hanno. Se
+GitLab chiede di aspettare, quella mod si riprova più tardi e le altre vanno avanti.
 
 **Segnalare è più facile.** Se qualcosa va storto, o se tutto funziona, c'è un modulo per dirlo,
 in italiano o in inglese. La cosa più utile da allegare è lo zip di *Save diagnostic report...*:
@@ -16,6 +19,10 @@ volta sola. La guida per provare e scriverci è docs/TRY-IT.md.
 *Nessuna installazione completa di EET è ancora confermata su un gioco vero.*
 
 ## English
+
+**More mods download by themselves.** Mods published on gitlab.com are now fetched too, with no
+account: seven mods that had no download now have one. If GitLab asks to wait, that mod is left to
+be tried again later and the others go on.
 
 **Reporting is easier.** Whether something went wrong or all went well, there is a form for it, in
 English or Italian. The most useful thing to attach is the zip of *Save diagnostic report...*:
