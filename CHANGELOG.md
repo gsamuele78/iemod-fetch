@@ -9,9 +9,29 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
+  the mods on GitHub have no repository in it. For a copy downloaded from one
+  of those, a run reads the repository's tags from git itself
+  (no token, outside GitHub's limit of 60 requests an hour, kept a day) and
+  says a newer one as a tag, not a release. It is offered only to a copy that
+  came as a tag's archive - taken by its release when there is one, else by
+  the tag's archive; a copy from a release, or from a branch, is told of it,
+  and a prerelease tag is only told. A copy from a fork or from GitLab is read
+  by its own repository's tags. A GitLab copy pinned to a tag's archive (with
+  its sha256) is read the same way; the plain GitLab links of today are "not
+  compared".
+- **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
+  the download records the file's ETag, date and size; a later run asks the
+  site again and says "the file on the site has changed since your download",
+  "might have changed" (only its date, or only its ETag, differs), "the link
+  no longer answers" (a page, a 404) or "the site did not answer" (busy or
+  refusing: nothing said of the file). Never "a new version", and nothing is replaced. Copies downloaded
+  before are not compared.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+  Which interface goes with which mods, measured with the real WeiDU on a mock
+  game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
@@ -51,6 +71,8 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **A check of a mod's tags or site never fails the mod**: an error there is
+  logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a

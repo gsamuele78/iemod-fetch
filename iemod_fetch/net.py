@@ -145,6 +145,10 @@ class DownloadResult:
     size: int
     kind: Kind
     final_url: str
+    # the validators of the answer that gave the file, after its redirects:
+    # whether it has changed on its site is told by them later (ADR-0083)
+    etag: str | None = None
+    last_modified: str | None = None
 
 
 def _release(exc: urllib.error.HTTPError) -> None:
@@ -324,13 +328,20 @@ class HttpClient:
         return headers
 
     # -- transport ---------------------------------------------------------
-    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None):
+    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None, *,
+             credentials: bool = True, timeout: float | None = None):
+        """One request, no retry. `credentials=False` sends no token, for an
+        answer that is public (git's own, ADR-0083); `timeout` a shorter
+        wait than a download's."""
         self.check_url(url)
         url = ascii_url(url)
         headers = self.headers_for(url)
+        if not credentials:
+            for name in ("Authorization", "X-GitHub-Api-Version", "Accept"):
+                headers.pop(name, None)
         headers.update(extra_headers or {})
         req = urllib.request.Request(url, headers=headers, method=method)
-        return self._opener.open(req, timeout=self.timeout)
+        return self._opener.open(req, timeout=timeout if timeout is not None else self.timeout)
 
     def _with_retries(self, url: str, action: Callable[[], _T], cancel=None) -> _T:
         stop = cancel if cancel is not None else self.cancel
@@ -567,6 +578,7 @@ class HttpClient:
             try:
                 with self.open(url) as resp, open(part, "wb") as out:
                     final_url = resp.geturl()
+                    etag, modified = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
                     declared = resp.headers.get("Content-Length")
                     if declared and declared.isdigit() and int(declared) > self.max_bytes:
                         raise TooLarge(f"{url}: Content-Length {declared} exceeds "
@@ -607,7 +619,8 @@ class HttpClient:
                     raise ChecksumMismatch(url, expected_sha256, actual)
 
                 atomic.replace(part, dest_path)
-                return DownloadResult(dest_path, actual, total, kind, final_url)
+                return DownloadResult(dest_path, actual, total, kind, final_url,
+                                      etag=etag, last_modified=modified)
             finally:
                 if os.path.exists(part):
                     os.remove(part)

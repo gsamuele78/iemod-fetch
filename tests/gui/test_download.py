@@ -559,3 +559,92 @@ def test_components_a_take_changed_are_said_in_the_summary(qtbot, tmp_path):
         widget.newer_button.click()
     said = widget.summary.text()
     assert "ascension" in said and "Delete all NPCs" in said and "selection" in said
+
+
+# ----------------------------------- a tag, or a file changed on its site (ADR-0083)
+TAG_OFFER = dict(OFFER, kind="tag", path="archive", installed="v1.0", installed_from="tag")
+
+
+class Beyond(Fake):
+    """`ascension` has a newer tag; `ub`'s file has changed on its site."""
+
+    def __init__(self):
+        super().__init__(mods=("ascension", "ub"))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(TAG_OFFER) if rec["folder"] == "ascension" else None
+            rec["update_note"] = ("the file on the site has changed since your download"
+                                  if rec["folder"] == "ub" else None)
+        return result
+
+
+def test_a_newer_tag_says_tag_and_a_changed_file_has_no_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Beyond())
+    run(qtbot, widget)
+    tag, ub = widget.rows["ascension"], widget.rows["ub"]
+    assert "tag" in tag.text(4) and "release" not in tag.text(4)
+    assert "tag" in tag.toolTip(4) and "no release" in tag.toolTip(4)
+    assert tag.checkState(4) == Qt.CheckState.Unchecked             # a tag can be taken
+    assert "changed since your download" in ub.text(4)
+    assert ub.data(4, Qt.ItemDataRole.CheckStateRole) is None        # nothing to tick
+    assert "changed since your download" in ub.toolTip(4)
+
+
+def test_a_newer_tag_is_said_as_a_tag_in_the_summary_and_the_confirmation(qtbot, tmp_path):
+    """The review of #198 (M7): "GitHub has a newer release" and "their newer
+    GitHub release?" of a tag with no release."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append(title + text + details)
+        return False
+    widget = page(qtbot, tmp_path, Beyond(), confirm=confirm)
+    run(qtbot, widget)
+    said = widget.summary.text()
+    assert "newer tag" in said and "GitHub has a newer release" not in said
+    widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+    widget.newer_button.click()
+    assert "(tag, Gibberlings3/Ascension)" in asked[0]
+    assert "newer GitHub release?" not in asked[0]
+
+
+def test_take_newers_help_says_a_tag_too():
+    from iemod_fetch.cli import build_parser
+    helps = {a.dest: a.help for a in build_parser()._actions}
+    assert "tag" in helps["take_newer"]
+
+
+class TagWithRelease(Fake):
+    def __init__(self):
+        super().__init__(mods=("ascension",))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(TAG_OFFER, path="release")
+        return result
+
+
+def test_a_newer_tag_with_a_release_is_not_said_without_one(qtbot, tmp_path):
+    """The second review of #198 (N11): counted by kind, not by path."""
+    widget = page(qtbot, tmp_path, TagWithRelease())
+    run(qtbot, widget)
+    said = widget.summary.text()
+    assert "without a release" not in said and "newer release of 1 mod" in said
+
+
+def test_the_confirmation_says_source_archive_only_for_a_tag_without_a_release(qtbot, tmp_path):
+    """N11 for the confirmation: a tag with a release is taken as a release."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append(text)
+        return False
+    for fake, archive in ((TagWithRelease(), False), (Beyond(), True)):
+        widget = page(qtbot, tmp_path / str(archive), fake, confirm=confirm)
+        run(qtbot, widget)
+        widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+        widget.newer_button.click()
+        assert ("its source archive" in asked[-1]) is archive
