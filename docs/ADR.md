@@ -5831,10 +5831,24 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
    - `nightly.yml` starts 7.5 hours after its time (median).
 
    This one first asked for 4 a day, and its first, at 07:23 UTC on 2026-12-23, had
-   not started by 08:11. Whether asking for 12 gets more than 2 is not known. **To
-   be measured after a week (from 2026-12-30): how many scheduled runs of `macos.yml`
-   really start in a day.** If still about 2, asking for more is no use: back to
-   4, and the other sources below are weighed again. A run with nothing left to do
+   not started by 08:11. 
+   **Measured from 24 to 29 December 2026** (it was to be, after a week):
+   - `macos.yml`, 12 a day asked: 20 runs, **3.3 a day** (3 or 4 each day), 7.2 hours
+     between one and the next (median), 12.2 at most. In the same days
+     `release-macos.yml`, 4 asked, had 15: 2.5 a day. Three times the asking gave a
+     third more.
+   - How late one is cannot be told: GitHub does not say which time a run is for.
+   - Of the 20, 9 had nothing left to do; 4 brought at least one job to its end; 7
+     found no arm64 runner.
+   - Of main's 8 commits, 4 were left without at least one of the jobs asked for: 3
+     with no macOS test at all, from before Intel, and 1 without arm64's two. The
+     next commit took the place of each within 75 minutes, and the schedule looks at
+     the newest alone. Intel's job, asked for on the last 4, answered on all 4.
+
+   **It stays at 12**: the test set for going back to 4 was "still about 2". The
+   bottleneck is the arm64 runners, not the times asked for: one commit waited 44
+   hours for its last arm64 job, through 7 runs. These are six days of holidays, too
+   few to say it of other weeks. A run with nothing left to do
    costs one Linux job of some seconds.
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
