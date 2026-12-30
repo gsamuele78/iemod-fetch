@@ -1323,13 +1323,19 @@ def _iex_issues(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[str
         planned, present = ([(verdicts.tp2_name(path), number)
                              for (path, _language, number), _line in resume.components(text)]
                             for text in (_read(log), _game_log(game)))
-        copy = _in_folder(game, "IEX") or _in_folder(mods_dir, "IEX")
+        own = _in_folder(game, "IEX")
+        copy = own or _in_folder(mods_dir, "IEX")
+        # as it is made to be: its own names, put there by hand
+        kept = os.path.isfile(os.path.join(game, "IEX", "alias", "EEex.tp2"))
         out += launch.iex_issues(
             planned, present,
             [name for name in (launch.IEX_WINDOWS, launch.IEX_LINUX)
              if copy and _in_folder(copy, name)],
             [name for name in (*launch.WINDOWS_GAME, *launch.LINUX_GAME)
-             if _in_folder(game, name)])
+             if _in_folder(game, name)],
+            where="the game folder" if own else "the mods folder",
+            capitals=(sys.platform.startswith("linux") and not kept
+                      and _case(game) == "case-sensitive"))
     return out
 
 

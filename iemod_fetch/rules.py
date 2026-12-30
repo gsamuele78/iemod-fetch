@@ -37,6 +37,7 @@ from .contract import stable_id
 from .errors import ConfigError
 from .naming import normalize_key
 from .versions import is_newer
+from .weidu import IEX_CORE, STOOD_FOR
 
 ORDER, INCOMPATIBLE, DEPENDS = "order", "incompatible", "depends"
 
@@ -791,6 +792,20 @@ class Install:
         overlap = installed & set(spec.components)
         return overlap or None
 
+    def met(self, spec: ModSpec) -> tuple[str, set] | None:
+        """What satisfies a need of `spec`: (mod, components). IEX's core does
+        for EEex's component 0, or for EEex as a whole (ADR-0088)."""
+        found = self.matched(spec)
+        if found:
+            return spec.mod, found
+        mod, number = IEX_CORE
+        if spec.mod != STOOD_FOR[0] or number not in self.components.get(mod, ()):
+            return None
+        wanted = spec.components
+        stands = (wanted is None or wanted == {STOOD_FOR[1]}
+                  or (STOOD_FOR[1] in wanted and not spec.every))
+        return (mod, {number}) if stands else None
+
     def lines_of(self, spec: ModSpec, components: set) -> list[int]:
         """The log lines the given components of `spec` were installed at."""
         table = self.positions.get(spec.mod, {})
@@ -957,7 +972,7 @@ def check(install: Install, ruleset: RuleSet,
                 # requirement. Reporting 11 of those buries the one real
                 # missing prerequisite.
                 continue
-            if not any(install.matched(right) for right in rule.right):
+            if not any(install.met(right) for right in rule.right):
                 wanted = " or ".join(str(r) for r in rule.right)
                 phrase = ("can also integrate with" if rule.optional else "needs")
                 violations.append(Violation(

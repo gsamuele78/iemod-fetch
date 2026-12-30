@@ -10,7 +10,7 @@ InfinityLoader.exe (EEex.exe before v0.9) - "any attempt to start the game
 using the vanilla executable will result in a crash". It runs natively on
 Windows, through Proton or Wine on Linux and through CrossOver on macOS
 (its README's support table). Read at Bubb13/EEex a6d21ab, v1.3.1
-(MIT); Chriz Easy BG's `docs/curation/components/EEEX.md` L28-29 says the
+(no licence file there: facts only); Chriz Easy BG's `docs/curation/components/EEEX.md` L28-29 says the
 same. Its quick-menu core, #0, installs no loader and asks for nothing.
 
 IEX (ADR-0088): its core (`IEX.tp2` #0) copies IEXLauncher.exe into a Windows
@@ -103,26 +103,43 @@ _PRE_RELEASE = ("IEX is a pre-release: its author asks for a copy of the game or
 
 
 def iex_issues(planned: Collection[tuple[str, int]], present: Collection[tuple[str, int]],
-               copy: Collection[str], game: Collection[str]) -> list[str]:
+               copy: Collection[str], game: Collection[str],
+               where: str = "the mods folder", capitals: bool = False) -> list[str]:
     """
     What to say before installing IEX (ADR-0088). `planned` and `present`: the
     (tp2 file name, number) of the plan and of the game; `copy`: which of
     IEX_WINDOWS and IEX_LINUX the copy to install has; `game`: which of the
-    programs above the game folder has. What is not known is not said.
+    programs above the game folder has; `where` the copy is; `capitals`: the
+    mods are lower-cased for a file system that tells capitals apart. What is
+    not known is not said, nor of a core that is in the game already.
     """
-    if ("iex.tp2", 0) not in planned:
-        return []
+    core = ("iex.tp2", 0)
+    out = []
+    if core in planned and core not in present:
+        out += _before_iex(copy, game, where, capitals)
+    if core in (*planned, *present) and any(tp2 == "eeex.tp2"
+                                            for tp2, _number in (*planned, *present)):
+        out.append("EEex and IEX are both there, and each replaces the other: keep one of the "
+                   "two. IEX's installer refuses a game with EEex in it.")
+    return out
+
+
+def _before_iex(copy: Collection[str], game: Collection[str], where: str,
+                capitals: bool) -> list[str]:
     out = [_PRE_RELEASE]
     windows, linux = set(game) & set(WINDOWS_GAME), set(game) & set(LINUX_GAME)
     wanted = ("windows-x64" if windows and IEX_WINDOWS not in copy and IEX_LINUX in copy else
               "linux-x64" if linux and not windows and IEX_LINUX not in copy
               and IEX_WINDOWS in copy else "")
     if wanted:
-        out.append(f"The copy of IEX in the mods folder is for the other system: the game's "
+        out.append(f"The copy of IEX in {where} is for the other system: the game's "
                    f"program is {min(windows or linux)}, so it needs the archive "
                    f"IEX-...-{wanted}.zip of the same release. The game decides which, not the "
                    f"computer. With this one IEX's installer finds no program to copy.")
-    if any(tp2 == "eeex.tp2" for tp2, _number in (*planned, *present)):
-        out.append("EEex and IEX are both there, and each replaces the other: keep one of the "
-                   "two. IEX's installer refuses a game with EEex in it.")
+    if capitals:
+        out.append("On Linux the mods are lower-cased for mod_installer, and IEX's installer "
+                   "looks for some of its own files with their capitals: it does not make the "
+                   "stand-in for EEex, WeiDU says that all went well, and the mods that need it "
+                   "are then refused. This program cannot mend that yet: install IEX, and what "
+                   "needs it, by hand with WeiDU, as IEX's docs/INSTALL.md says.")
     return out

@@ -4,8 +4,12 @@ stand-in for EEex in WeiDU.log, its archive for one system, and never both.
 """
 import pytest
 
-from iemod_fetch import api, install_run, launch, resume, results
+from iemod_fetch import api, bio, casing, install_run, launch, resume, results
 from iemod_fetch.limits import engine_limits
+from iemod_fetch.ordering import EET_LOG
+from iemod_fetch.rules import DEPENDS, Install, RuleSet, check
+from iemod_fetch.simulate import simulate_install
+from iemod_fetch.tp2 import Tp2Component
 from iemod_fetch.weidu import parse_weidu_log
 
 HEADER = "// Log of Currently Installed WeiDU Mods\n"
@@ -44,7 +48,58 @@ def test_iexs_other_components_start_nothing():
 def test_a_log_with_the_stand_in_has_no_eeex():
     parsed = parse_weidu_log(HEADER + IEX + STAND_IN + NEXT)
     assert parsed.order == ["iex", "high_power"] and parsed.component_count == 2
-    assert len(parsed.warnings) == 1 and "not EEex" in parsed.warnings[0]
+    assert not parsed.warnings                 # nothing is wrong with the log
+    assert len(parsed.notes) == 1 and "not EEex" in parsed.notes[0]
+
+
+def test_a_share_code_of_a_game_with_iex_is_read():
+    """A warning of the parser refuses a code: this line is none (review of #201)."""
+    code = bio.BioModlist({"game_install": "BG2EE", "weidu_logs": {"bg2ee": HEADER + IEX + STAND_IN + NEXT}})
+    install, = code.to_selection().installs
+    assert [c.tp2.lower() for c in install.components] == ["iex/iex.tp2", "high_power/high_power.tp2"]
+
+
+def test_a_log_read_as_a_list_says_what_it_left_out(tmp_path):
+    path = tmp_path / "WeiDU.log"
+    path.write_text(HEADER + IEX + STAND_IN + NEXT, encoding="utf-8")
+    assert any("not EEex" in note for note in api.import_selection(str(path), "BG2EE")["notes"])
+
+
+def test_a_line_without_its_name_is_taken_for_eeex():
+    """Known: nothing else tells the two apart (EEex v0.11 was #0 too)."""
+    assert "eeex" in parse_weidu_log(IEX + "~EEEX/EEEX.TP2~ #0 #0\n").mods
+
+
+# ------------------------------------------------- what needs EEex, with IEX there
+def needing(what, text):
+    ruleset = RuleSet.from_mapping({"rules": [
+        {"rule": f"high_power(-):{what}", "severity": "error"}]}, DEPENDS, "test")
+    return check(Install.from_log(parse_weidu_log(text)), ruleset)
+
+
+@pytest.mark.parametrize("what", ["eeex(-)", "eeex(0)", "eeex(0,1)"])
+def test_iex_is_what_a_mod_needing_eeex_needs(what):
+    """Told to install EEex, the player would break both (review of #201)."""
+    assert needing(what, NEXT)                          # neither: said
+    assert needing(what, IEX + STAND_IN + NEXT) == []
+    assert needing(what, IEX + NEXT) == []              # a plan has no stand-in yet
+
+
+def test_iex_is_not_eeexs_other_components():
+    """REQUIRE_COMPONENT ~EEex.tp2~ 1 fails with it (its MODDERS.md)."""
+    assert needing("eeex(1)", IEX + NEXT)
+    assert needing("eeex(-)", "~IEX/IEX.TP2~ #0 #4 // Multiclasses\n" + NEXT)
+
+
+def test_the_simulator_and_the_plan_keep_what_needs_eeex():
+    needs = {number: Tp2Component(number=number, requires=[("eeex", number)], forbids=[],
+                                  games=[], not_games=[]) for number in (0, 1)}
+    known = {"highpower": needs}
+    ran = simulate_install({EET_LOG: [("iex", 0), ("highpower", 0), ("highpower", 1)]}, known)
+    assert ran.installed[EET_LOG] == [("iex", 0), ("highpower", 0)]
+    assert [r.component for r in ran.refused] == [1]
+    before = simulate_install({EET_LOG: [("highpower", 0), ("iex", 0)]}, known)
+    assert before.refused                               # IEX has to be there by then
 
 
 def test_eeexs_own_lines_stay():
@@ -88,6 +143,12 @@ def test_the_stand_in_lifts_no_limit(tmp_path):
 
 
 # ------------------------------------------------------------ before installing
+@pytest.fixture(autouse=True)
+def _not_linux(monkeypatch):
+    """Where names' case is as WeiDU's: Linux has its own tests below."""
+    monkeypatch.setattr(install_run.sys, "platform", "win32")
+
+
 def world(tmp_path, planned, copy=(), game=(), log=""):
     for name in ("game", "mods", "plan"):
         (tmp_path / name).mkdir()
@@ -137,5 +198,35 @@ def test_eeex_and_iex_together_are_said(tmp_path, planned, log):
     assert any("EEex and IEX" in issue and "one of the two" in issue for issue in said)
 
 
-def test_the_stand_in_is_not_eeex_there_either(tmp_path):
-    assert len(world(tmp_path, IEX + NEXT, log=IEX + STAND_IN)) == 1
+def test_eeex_planned_for_a_game_with_iex_is_said(tmp_path):
+    said, = world(tmp_path, EEEX, log=IEX + STAND_IN)
+    assert "EEex and IEX" in said
+
+
+def test_a_resumed_install_is_not_told_again_of_an_iex_that_is_in(tmp_path):
+    """The stand-in is not EEex there either."""
+    assert world(tmp_path, IEX + NEXT, [LINUX], ["Baldur.exe"], log=IEX + STAND_IN) == []
+
+
+def test_the_copy_that_is_wrong_is_named_where_it_is(tmp_path):
+    said = world(tmp_path, IEX, [WINDOWS], ["Baldur.exe", LINUX])
+    assert "in the game folder" in said[1] and "mods folder" not in said[1]
+
+
+def test_on_linux_its_names_need_their_capitals(tmp_path, monkeypatch):
+    """Reproduced with the real WeiDU in the review of #201: lower-cased for
+    mod_installer, IEX makes no stand-in, and WeiDU says it is installed."""
+    monkeypatch.setattr(install_run.sys, "platform", "linux")
+    monkeypatch.setattr(install_run, "_case", lambda _folder: "case-sensitive")
+    said = world(tmp_path, IEX, [LINUX], ["BaldursGateII"])
+    assert len(said) == 2 and "capitals" in said[1] and "by hand" in said[1]
+
+
+def test_not_where_the_file_system_minds_no_case(tmp_path, monkeypatch):
+    monkeypatch.setattr(install_run.sys, "platform", "linux")
+    monkeypatch.setattr(install_run, "_case", lambda _folder: "case-insensitive")
+    assert len(world(tmp_path, IEX, [LINUX], ["BaldursGateII"])) == 1
+
+
+def test_the_name_iex_looks_for_is_one_lower_casing_changes():
+    assert casing.lower("alias/EEex.tp2") != "alias/EEex.tp2"

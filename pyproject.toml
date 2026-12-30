@@ -17,7 +17,7 @@ version = "4.4.0"
 description = "Resolve, verify and stage Infinity Engine mods from a WeiDU log, and plan a rule-compliant install order"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 authors = [{ name = "gsamuele78" }]
 keywords = ["infinity-engine", "weidu", "baldurs-gate", "eet", "modding",
@@ -74,10 +74,13 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["iemod_fetch", "iemod_fetch_gui"]
 
+# Without /tests: it holds excerpts of mods under their own licences, some GPL,
+# some with none (docs/CREDITS.md), and this archive says MIT (ADR-0088). The
+# tests come with the git repository.
 [tool.hatch.build.targets.sdist]
-include = ["/iemod_fetch", "/iemod_fetch_gui", "/tests", "/docs", "/tools", "/legacy",
+include = ["/iemod_fetch", "/iemod_fetch_gui", "/docs", "/tools", "/legacy",
            "/build.py", "/packaging", "/aliases.json", "/README.md", "/LICENSE",
-           "/CHANGELOG.md"]
+           "/NOTICE", "/CHANGELOG.md"]
 
 
 # ------------------------------------------------------------------ pytest

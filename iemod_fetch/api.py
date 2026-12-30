@@ -973,6 +973,7 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
         kind, selection = "bio-code", bio.decode_share_code(head).to_selection()
     elif re.search(r"^\s*~[^~\r\n]+~\s*#\d+\s*#\d+", text, re.MULTILINE):
         parsed = parse_weidu_log(text, source=path)
+        notes += parsed.notes
         kind = "weidu-log"
         selection = selection_from_logs([(parsed.game or parsed.detect_game() or game,
                                           parsed)])
@@ -1890,9 +1891,9 @@ def _needs(installs, ruleset, context, chosen) -> list[dict]:
                 continue
             alternatives = []
             for spec in rule.right:
-                met = install.matched(spec)
+                met = install.met(spec)
                 if met:
-                    alternatives.append(_covered(spec.mod, sorted(met), False, chosen))
+                    alternatives.append(_covered(met[0], sorted(met[1]), False, chosen))
             alternatives = [a for a in alternatives if a]
             needing = _covered(rule.left.mod, sorted(hit), False, chosen)
             if alternatives and needing:

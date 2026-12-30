@@ -49,6 +49,12 @@ _STAND_IN = re.compile(r"^\s*~[^~]*\beeex\.tp2~\s*#\d+\s*#0\s*//\s*IEX compatibi
                        re.IGNORECASE)
 
 
+# What answers for EEex's component 0 to WeiDU once IEX's core is in, before the
+# stand-in is logged too. Not for its others: IEX's MODDERS.md says that
+# REQUIRE_COMPONENT ~EEex.tp2~ 1 fails.
+IEX_CORE, STOOD_FOR = ("iex", 0), ("eeex", 0)
+
+
 def is_stand_in(line: str) -> bool:
     """A WeiDU.log line that is IEX's stand-in for EEex, not EEex."""
     return _STAND_IN.match(line) is not None
@@ -84,6 +90,7 @@ class ParsedLog:
     mods: dict[str, InstalledMod] = field(default_factory=dict)
     order: list[str] = field(default_factory=list)   # install order, oldest first
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # left out, and nothing is wrong
     component_count: int = 0
     game: str | None = None
 
@@ -144,7 +151,7 @@ def parse_weidu_log(text: str, source: str = "<weidu.log>") -> ParsedLog:
         if not line or line.startswith("//"):
             continue
         if is_stand_in(line):
-            out.warnings.append(f"{source}:{lineno}: IEX's stand-in for EEex, not EEex: "
+            out.notes.append(f"{source}:{lineno}: IEX's stand-in for EEex, not EEex: "
                                 f"not counted as a mod")
             continue
         m = _LINE.match(line)
@@ -203,6 +210,7 @@ def parse_weidu_files(paths) -> ParsedLog:
         for mod in parsed.mods.values():
             mod.game = parsed.game
         merged.warnings.extend(parsed.warnings)
+        merged.notes.extend(parsed.notes)
         merged.component_count += parsed.component_count
         merged.game = merged.game or parsed.game
         for key in parsed.order:

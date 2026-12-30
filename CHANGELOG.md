@@ -15,14 +15,19 @@ Python API, which is internal.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
-  not go together, and when the copy is the archive for the other system. The
-  program never proposes it.
+  not go together, and when the copy is the archive for the other system. On Linux
+  it says that IEX has to be installed by hand for now. The program never proposes it.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 
 ### Fixed
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
-  engine's limits, and read as a mod from a WeiDU.log.
+  engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
+  longer said to miss it when IEX is there.
+
+### Changed
+- The source archive leaves the tests out: they hold excerpts of mods under their own
+  licences (docs/CREDITS.md). They are in the git repository, as before.
 
 ## [4.4.0] - 2026-12-30
 
