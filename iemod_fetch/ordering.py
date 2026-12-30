@@ -518,7 +518,7 @@ def _edges(units: list[Unit], rules: list,
                             rule)
     # "after any one of these": after one, the first by its own place that the
     # other rules do not put after it. None such: the check says it is broken
-    priorities = _priorities(units) if any(rule.any_of for rule in rules) else {}
+    priorities = _own_places(units) if any(rule.any_of for rule in rules) else {}
     for rule in (rule for rule in rules if rule.any_of):
         for members in by_log.values():
             for left in holders(members, rule.left):
@@ -543,6 +543,23 @@ def _follows(node: str, other: str, edges: Mapping[str, set[str]]) -> bool:
                 seen.add(before)
                 left.append(before)
     return False
+
+
+def _own_places(units: list[Unit]) -> dict[str, tuple[int, int, int, int]]:
+    """Each unit's place before anything moves it: krion64's, else the last one
+    known before it in the log. What "A or B" picks between them by; the
+    plan's own keys are _priorities', which need these edges first."""
+    priorities: dict[str, tuple[int, int, int, int]] = {}
+    inherited: dict[str, tuple[int, int, int]] = {}
+    for unit in units:
+        if unit.slot is not None:
+            base = (unit.slot.rank, unit.slot.ord, unit.slot.after)
+            if not unit.placed_by:
+                inherited[unit.target_log] = base
+        else:
+            base = inherited.get(unit.target_log, (-1, -1, 0))
+        priorities[unit.node] = (base[0], base[1], base[2], unit.seq)
+    return priorities
 
 
 def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
