@@ -2,13 +2,17 @@
 IEX, the other engine extender (ADR-0088): how the game starts with it, its
 stand-in for EEex in WeiDU.log, its archive for one system, and never both.
 """
+import io
+import os
+
 import pytest
 
 from iemod_fetch import api, bio, casing, install_run, launch, resume, results
 from iemod_fetch.limits import engine_limits
-from iemod_fetch.ordering import EET_LOG
-from iemod_fetch.rules import DEPENDS, Install, RuleSet, check
-from iemod_fetch.simulate import simulate_install
+from iemod_fetch.constraints import ModConstraints, tp2_rules
+from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order, tp2_key
+from iemod_fetch.rules import DEPENDS, ORDER, Install, RuleSet, check
+from iemod_fetch.simulate import simulate_install, steps_of
 from iemod_fetch.tp2 import Tp2Component
 from iemod_fetch.weidu import parse_weidu_log
 
@@ -65,6 +69,24 @@ def test_a_log_read_as_a_list_says_what_it_left_out(tmp_path):
     assert any("not EEex" in note for note in api.import_selection(str(path), "BG2EE")["notes"])
 
 
+def test_the_command_line_says_it_too(tmp_path):
+    """From -w and from a share code (review of #201)."""
+    path = tmp_path / "WeiDU.log"
+    path.write_text(HEADER + IEX + STAND_IN, encoding="utf-8")
+    out = io.StringIO()
+    settings = api.Settings(weidu_log=[str(path)], check_only=True, no_default_data=True,
+                            manifest=os.path.join(os.path.dirname(__file__), "data",
+                                                  "mod_downloads.json"),
+                            target=str(tmp_path / "Mods"))
+    api.run(settings, stream=out)
+    assert "not EEex" in out.getvalue()
+    code = tmp_path / "code.txt"
+    code.write_text(bio.encode_share_code(bio.BioModlist({
+        "format_version": 1, "game_install": "BG2EE",
+        "weidu_logs": {"bg2ee": HEADER + IEX + STAND_IN}})), encoding="utf-8")
+    assert any("not EEex" in note for note in api.load_bio_code(str(code)).notes())
+
+
 def test_a_line_without_its_name_is_taken_for_eeex():
     """Known: nothing else tells the two apart (EEex v0.11 was #0 too)."""
     assert "eeex" in parse_weidu_log(IEX + "~EEEX/EEEX.TP2~ #0 #0\n").mods
@@ -89,6 +111,64 @@ def test_iex_is_not_eeexs_other_components():
     """REQUIRE_COMPONENT ~EEex.tp2~ 1 fails with it (its MODDERS.md)."""
     assert needing("eeex(1)", IEX + NEXT)
     assert needing("eeex(-)", "~IEX/IEX.TP2~ #0 #4 // Multiclasses\n" + NEXT)
+
+
+# IEX logged last, as a player may tick it (review of #201: "VERIFIED", and left there)
+LATE = [("buffbot", 0), ("bubb_spell_menu_extended", 0), ("high_power", 0)]
+
+
+def planned(tmp_path, extender, rules, other=""):
+    path = tmp_path / "in.log"
+    path.write_text(HEADER + "".join(f"~{m}/{m}.tp2~ #0 #{n} // x\n" for m, n in LATE)
+                    + other + f"~{extender}/{extender}.tp2~ #0 #0 // x\n", encoding="utf-8")
+    index = OrderIndex.load(os.path.join(os.path.dirname(__file__), "data", "krion"))
+    plan = plan_order([(str(path), EET_LOG)], index, rules)
+    return plan, [u.key for u in plan.logs[EET_LOG]]
+
+
+BY_RULE = [{"rule": f"{mod}(-):eeex(-)", "direction": "after", "severity": "error"} for mod, _n in LATE]
+
+
+@pytest.mark.parametrize("extender", ["eeex", "iex"])
+def test_iex_takes_eeexs_place_in_the_order(tmp_path, extender):
+    rules = RuleSet.from_mapping({"rules": BY_RULE}, ORDER, "test")
+    plan, order = planned(tmp_path, extender, rules)
+    assert order[0] == extender and plan.verified
+
+
+def test_with_no_rule_it_is_where_krion64_puts_eeex(tmp_path):
+    tweak = "~cdtweaks/setup-cdtweaks.tp2~ #0 #2370 // x\n"      # krion64 places it later
+    for extender in ("eeex", "iex"):
+        _plan, order = planned(tmp_path, extender, None, other=tweak)
+        assert order.index(extender) < order.index("cdtweaks")
+
+
+@pytest.mark.parametrize("extender", ["eeex", "iex"])
+def test_what_each_tp2_requires_puts_iex_first_too(tmp_path, extender):
+    known = ModConstraints(by_mod={tp2_key(mod): {0: Tp2Component(0, requires=[("eeex", 0)])}
+                                   for mod, _number in LATE})
+    rules = RuleSet()
+    rules.rules = tp2_rules(known)
+    plan, order = planned(tmp_path, extender, rules)
+    assert order[0] == extender
+    ran = simulate_install({EET_LOG: steps_of(plan.logs[EET_LOG])}, known.by_mod)
+    assert ran.refused == []
+
+
+def test_a_log_with_iex_too_late_is_said():
+    rules = RuleSet.from_mapping({"rules": BY_RULE}, ORDER, "test")
+    late, early = parse_weidu_log(NEXT + IEX), parse_weidu_log(IEX + NEXT)
+    said, = check(Install.from_log(late), rules)
+    assert said.kind == ORDER and "IEX" in said.summary
+    assert check(Install.from_log(early), rules) == []
+
+
+def test_with_eeex_there_its_rules_are_its_own(tmp_path):
+    rules = RuleSet.from_mapping({"rules": BY_RULE}, ORDER, "test")
+    _plan, order = planned(tmp_path, "iex", rules, other="~eeex/eeex.tp2~ #0 #0 // x\n")
+    assert order.index("eeex") < order.index("buffbot")
+    both = parse_weidu_log(EEEX + NEXT + IEX)
+    assert check(Install.from_log(both), rules) == []
 
 
 def test_the_simulator_and_the_plan_keep_what_needs_eeex():
@@ -220,6 +300,7 @@ def test_on_linux_its_names_need_their_capitals(tmp_path, monkeypatch):
     monkeypatch.setattr(install_run, "_case", lambda _folder: "case-sensitive")
     said = world(tmp_path, IEX, [LINUX], ["BaldursGateII"])
     assert len(said) == 2 and "capitals" in said[1] and "by hand" in said[1]
+    assert "take IEX, and every mod that needs it, out of this plan" in said[1]
 
 
 def test_not_where_the_file_system_minds_no_case(tmp_path, monkeypatch):

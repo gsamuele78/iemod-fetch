@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import (Any, Protocol)
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from .contract import stable_id
 from .errors import ConfigError
@@ -799,12 +799,9 @@ class Install:
         if found:
             return spec.mod, found
         mod, number = IEX_CORE
-        if spec.mod != STOOD_FOR[0] or number not in self.components.get(mod, ()):
-            return None
-        wanted = spec.components
-        stands = (wanted is None or wanted == {STOOD_FOR[1]}
-                  or (STOOD_FOR[1] in wanted and not spec.every))
-        return (mod, {number}) if stands else None
+        if number in self.components.get(mod, ()) and _stands(spec):
+            return mod, {number}
+        return None
 
     def lines_of(self, spec: ModSpec, components: set) -> list[int]:
         """The log lines the given components of `spec` were installed at."""
@@ -910,12 +907,36 @@ def check_all(installs: Sequence[Install], ruleset: RuleSet,
     return _dedupe(out)
 
 
+def _stands(spec: ModSpec) -> bool:
+    """Whether IEX's core answers for what `spec` names (ADR-0088)."""
+    wanted = spec.components
+    return spec.mod == STOOD_FOR[0] and (
+        wanted is None or wanted == {STOOD_FOR[1]}
+        or (STOOD_FOR[1] in wanted and not spec.every))
+
+
+def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]]) -> list[Rule]:
+    """
+    `rules` as they hold where IEX's core is and EEex is not: an order rule on
+    EEex is one on IEX, which has to be there as early (ADR-0088). `components`:
+    what there is, {mod: numbers}.
+    """
+    mod, number = IEX_CORE
+    if number not in components.get(mod, ()) or components.get(STOOD_FOR[0]):
+        return rules
+
+    def of(spec: ModSpec) -> ModSpec:
+        return ModSpec(mod, "IEX, for EEex", frozenset({number})) if _stands(spec) else spec
+    return [replace(rule, left=of(rule.left), right=tuple(map(of, rule.right)))
+            if rule.kind == ORDER else rule for rule in rules]
+
+
 def check(install: Install, ruleset: RuleSet,
           context: Context | None = None) -> list[Violation]:
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in _applicable(ruleset, context):
+    for rule in order_rules_for(_applicable(ruleset, context), install.components):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue

@@ -23,7 +23,7 @@ Python API, which is internal.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
-  longer said to miss it when IEX is there.
+  longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own

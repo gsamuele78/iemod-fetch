@@ -32,7 +32,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from .errors import ConfigError
 from .kinds import KindHint, place
 from .naming import normalize_key
-from .rules import SORTING_ORDER, Install, RuleSet, check_all
+from .rules import SORTING_ORDER, Install, RuleSet, check_all, order_rules_for
+from .weidu import IEX_CORE, STOOD_FOR
 
 # The two logs an EET install is described by.
 EET_LOG = "WeiDU.log"
@@ -789,6 +790,8 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         in_sequence.setdefault((mod, None), at)
     for unit in units:
         unit.slot = index.get(unit.key)
+        if unit.slot is None and unit.key == IEX_CORE[0]:
+            unit.slot = index.get(STOOD_FOR[0])       # it takes EEex's place (ADR-0088)
         unit.target_log = unit.source_log
         disagree = ""
         if unit.slot is None and eet_build and unit.source_log == EET_LOG:
@@ -823,7 +826,10 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         if reassign_phase:
             unit.target_log = wanted
 
-    rules = _order_rules(ruleset, include_optional)
+    there: dict[str, set[int]] = {}
+    for unit in units:
+        there.setdefault(unit.key, set()).update(_numbers(unit))
+    rules = order_rules_for(_order_rules(ruleset, include_optional), there)
     plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in rules)
     units = _split(units, rules, index)
     edges, plan.edges = _edges(units, rules)

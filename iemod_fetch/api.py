@@ -269,7 +269,7 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
         return Outcome(1 if all(r.status == "failed" for r in results) else 0)
     _use_data(settings, stream, on_event)
     with tempfile.TemporaryDirectory(prefix="iemod-selection-") as workdir:
-        imported = _use_selection(settings, workdir)
+        imported = _use_selection(settings, workdir, stream)
         _emit_bio_code(settings, imported, stream)
         return _run(settings, stream, config, on_event, cancel, supplied)
 
@@ -2436,7 +2436,7 @@ def bio_code_of(selection: Selection, base: bio.BioModlist | None = None) -> str
     return bio.encode_share_code(bio.modlist_from_selection(selection, base, __version__))
 
 
-def _use_selection(settings, workdir: str) -> bio.BioModlist | None:
+def _use_selection(settings, workdir: str, stream) -> bio.BioModlist | None:
     """
     Turn --selection or --bio-code into the WeiDU.log inputs every planner
     already reads.
@@ -2456,6 +2456,8 @@ def _use_selection(settings, workdir: str) -> bio.BioModlist | None:
     if settings.bio_code:
         imported = load_bio_code(settings.bio_code)
         selection = imported.to_selection()
+        for note in imported.notes():
+            print(f"note: {note}", file=stream)
     elif settings.selection:
         with open(settings.selection, encoding="utf-8") as fh:
             selection = parse_selection(fh.read(), source=settings.selection)
@@ -3529,6 +3531,8 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
 
     if settings.weidu_log:
         installed = parse_weidu_files([split_log_spec(spec) for spec in settings.weidu_log])
+        for note in installed.notes:
+            print(f"note: {note}", file=stream)
     else:
         installed = ParsedLog()
         if not settings.all_manifest_entries:

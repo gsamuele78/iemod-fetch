@@ -140,6 +140,7 @@ def _before_iex(copy: Collection[str], game: Collection[str], where: str,
         out.append("On Linux the mods are lower-cased for mod_installer, and IEX's installer "
                    "looks for some of its own files with their capitals: it does not make the "
                    "stand-in for EEex, WeiDU says that all went well, and the mods that need it "
-                   "are then refused. This program cannot mend that yet: install IEX, and what "
-                   "needs it, by hand with WeiDU, as IEX's docs/INSTALL.md says.")
+                   "are then refused. This program cannot mend that yet: take IEX, and "
+                   "every mod that needs it, out of this plan, and install them by hand with "
+                   "WeiDU afterwards, as IEX's docs/INSTALL.md says.")
     return out

@@ -3,7 +3,11 @@
 A realistic two-phase EET setup for `tests/test_eet_mock.py`, built from the
 mods' **real** install-time constraints.
 
-`Mods/` holds excerpts: for each component used, only its `BEGIN` line and the
+`stratagems`, `cdtweaks`, `eefixpack`, `bg1ub` and `ub` were written for these tests:
+those mods may not be redistributed without their authors' consent. They ask for the same
+things, in other words, and hold no line of the mods.
+
+`Mods/` holds excerpts of the others: for each component used, only its `BEGIN` line and the
 flag lines WeiDU enforces (`DESIGNATED`, `REQUIRE_*`, `FORBID_COMPONENT`, a body
 `ABORT`), verbatim from the upstream repository at the commit named in each
 file's header. The generator re-parsed every excerpt and refused to write it

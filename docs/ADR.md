@@ -6787,11 +6787,14 @@ archives:
 - `launch.LOADERS` has its core, with the program for each system.
 - **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
   gives itself - EEex's own main component was number 0 too, until v1 - and the
-  log's readers leave it out. Reading a log as a list says so, as a note: a parser's
-  warning refuses a BIO share code.
+  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
+  and from a share code - as a note: a parser's warning refuses a share code.
 - **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
   rules, the simulator and what a selection needs: else a player with IEX was told to
   install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
+- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
+  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
+  verified, and WeiDU would have refused every mod before it.
 - **The limits stay as without an extender.** Nothing in its documents says that it
   lifts the 256 spell states as EEex does: said as not known. It does lift the
   kits, but WeiDU's ADD_KIT stops at the same number with it.
@@ -6804,17 +6807,23 @@ archives:
   mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
   name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
   refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
-  need them kept when a mod is lower-cased, and a second folder in the game: not tried,
-  so not done. It is said before the install, unless its folder is in the game already
-  with its own names.
+  need them kept when a mod is lower-cased, and a second folder in the game. That such a
+  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
+  mod_installer: so not done, and not advised. It is said before the install, with the
+  advice to take IEX and what needs it out of the plan, unless its folder is in the game
+  already with its own names.
 - **Never proposed.** It is said only when the player's plan has it.
 
 ### Consequences
 
 - An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
   of it without its name.
-- **The source archive no longer has the `tests` folder.** It holds excerpts of mods, some
-  under the GPL and some with no licence of their own, and the archive says MIT. Who
+- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
+  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
+  without consent. The tests give the same results, with the real WeiDU too. The old ones
+  stay in git's history: taking them out of it would rewrite every commit since.
+- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
+  under the GPL, and the archive says MIT. Who
   packages the program and wants the tests takes the git tag. The alternative, only the
   excerpts left out, would ship tests that fail.
 - Its download is by hand, or an entry that pins its release: with no "latest"

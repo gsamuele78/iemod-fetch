@@ -2,9 +2,10 @@
 
 This program stands on other people's work. Below, for each project: who made
 it, under what licence, what is used here and how, and the version it was read
-at. **None of their code is in the program.** The repository also holds short
-excerpts of mods and data for the tests: they are listed [below](#excerpts-kept-for-the-tests),
-each under its own licence. Three words are used:
+at. **None of the code of the projects in the first three tables is in the program**; what a
+release carries is in the fourth. The repository also holds short excerpts of mods
+and data for the tests: they are listed [below](#excerpts-kept-for-the-tests), each
+under its own licence. Three words are used:
 
 - **data at run time**: downloaded to the player's computer from its own
   repository, never copied into ours or into a release;
@@ -41,7 +42,6 @@ downloads and orders, and to the players who report what goes wrong.
 | [Infinity Mod Runner](https://github.com/Anprionsa/infinity-mod-runner) | Anprionsa | MIT | backups checked, an install resumed, WeiDU.log against what WeiDU said | docs/GUI-AUDIT.md |
 | [Chriz Easy BG](https://github.com/Chrizhermann/chriz-bg-collection) | Chrizhermann | MIT | an answer sent only when its question shows; the checks before an install; downloads done by hand | 508256a |
 | [Candlekeep](https://github.com/sad0/Candlekeep) | sad0 | PolyForm Noncommercial 1.0.0 | looking for what patch 2.7 breaks. Its catalogue is **not** used: it is under the same licence, which is not for every use this program allows, and the copy published for players (Candlekeep-releases) has no licence file. Permission has not been asked yet | a46513f |
-| [Sado Engine](https://github.com/sad0/SadoEngine-releases) | sad0 | no licence file | a switch for each mod, a window the player rearranges: ideas for a proposal (ADR-0090), none in the program | 8888dad |
 | [IEX](https://github.com/sad0/IEX) | sad0 | GPL-3.0 | facts on how it installs and starts, so that it is recognised (ADR-0088) | v0.6.13 |
 | [IESDP](https://github.com/Gibberlings3/iesdp) | the Gibberlings Three community | all rights reserved (its legal page) | the game's file formats, as facts; no text of it | docs/ADR.md |
 | [WeiDU Install Tool](https://github.com/InfinityTools/WeiduInstallTool) | Argent77 | Apache-2.0 | how another program starts WeiDU | docs/GUI-AUDIT.md |
@@ -67,25 +67,29 @@ Each is unmodified, and its licence is inside the release that carries it.
 
 ## Excerpts kept for the tests
 
-They are read by the tests and are in no download of the program. The source
-archive (`iemod_fetch-*.tar.gz`) leaves the `tests` folder out for this reason.
+They are read by the tests and are in none of the files this project builds: the source
+archive (`iemod_fetch-*.tar.gz`) leaves the `tests` folder out for this reason. GitHub's
+own "Source code" archives are the whole repository, tests included.
 
 | In the repository | From | Licence there |
 |---|---|---|
 | `tests/data/eetmock/Mods/eet`, `EET_end` | EET, Gibberlings3/EET at 6e51624 | GPL-3.0 (its readme) |
 | `.../DlcMerger` | A7-DlcMerger (Argent77) at 8899fdb | CC BY-SA 4.0 (its readme) |
-| `.../stratagems` | Sword Coast Stratagems (DavidW) at 447cfc8 | no licence file; its readme says |
-| `.../cdtweaks` | Tweaks Anthology (CamDawg and others) at 7649ced | no licence file; its readme says |
-| `.../eefixpack` | EE Fixpack (CamDawg and others) at 3776989 | no licence file; its readme says |
-| `.../ascension` | Ascension (David Gaider, DavidW and others) at 990b0f4 | no licence file; its readme says |
-| `.../bg1ub`, `.../ub` | BG1 Unfinished Business and Unfinished Business (Pocket Plane Group) at 80a2cab and 5f421f8 | no licence file; their readmes say |
+| `.../ascension` | Ascension (David Gaider, DavidW and others) at 990b0f4 | no licence file; its readme lets it be passed on, with credit |
 | `.../rules` | one rule of BigWorldSetup Next-Generation | GPL-3.0 |
 | `tests/data/krion`, `lcc-sample.json` | krion64's Forge; lcc-docs | MIT |
-| `tests/data/mod_installer-16.0.0-parser.toml` | mod_installer | GPL-3.0 |
+| `tests/data/italian_failure/setup.tra` | six lines of EET's Italian texts | GPL-3.0 (its readme) |
+| `tests/data/mod_installer-16.0.0-parser.toml` | mod_installer's default settings | GPL-3.0 |
 | `tests/data/winget` | winget-cli's manifest schemas (Microsoft) | MIT, its text beside them |
 
 The mods' are the few lines by which each says what it needs and refuses, as
-their authors wrote them. `packaging/appimage/excludelist` is
+their authors wrote them. Sword Coast Stratagems, Tweaks Anthology, EE Fixpack and the
+two Unfinished Business ask in their readmes not to be redistributed without their
+authors' consent: what stands for them in `eetmock` was written for these tests, and only
+the tp2's name, the component numbers and what each asks for are theirs. The program's
+own settings for mod_installer (`iemod_fetch/mi_parser.py`, `prompts.py`) repeat its short
+lists of default words ("choose", "enter", "installing"...), since a settings file
+replaces them all. `packaging/appimage/excludelist` is
 AppImageCommunity/pkg2appimage's (Simon Peter and contributors, MIT:
 `excludelist.LICENSE` beside it), used when the AppImage is built.
 
