@@ -35,7 +35,14 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.3.0** - the AppImage, the Windows installer and the
+**Current release: 4.4.0** - EET's core installs on Linux again and EET_end
+is found once EET is downloaded (ADR-0075); a failed install says what failed,
+in any language (ADR-0077); the wizard restores a backup and starts a project
+over (ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of
+the project's languages (ADR-0024), makes the install order easier to change,
+and offers newer releases for mods downloaded from GitHub (ADR-0079). **EET
+has not been tried on a real game with 4.4.0 yet**: what to try, and what to
+send, is in "Trying 4.4.0" below. 4.3.0: the AppImage, the Windows installer and the
 Flatpak are tested by using them, before and after each release, on a mock
 EET install with the real WeiDU (ADR-0066); the Flatpak's app ID is now
 `io.github.gsamuele78.iemod-fetch` (if you installed 4.2.0's, "On Linux, a
@@ -70,6 +77,22 @@ tool does not (M8, which since 2026-10-31 also holds ten ideas read in Chriz
 Easy BG, an MIT installer for one curated EET collection: items 62-71, of which 62 was measured and withdrawn and 63, 65-71 shipped in 4.1.0; 64 is left)
 ([`docs/GUI-AUDIT.md`](docs/GUI-AUDIT.md)). What changed in each
 release is in [`CHANGELOG.md`](CHANGELOG.md).
+
+### Trying 4.4.0
+
+On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
+rather than the originals: EET's core and EET_end are found and installed
+(EET_end offered once EET is downloaded); a failure says which component failed
+and why, in your language; *Restore a backup...* puts the games back as they
+were, and *Start over...* begins again in the same project; *Open the log
+folder* shows the log; the mods page with a language preference hides mods in
+none of your languages; the order page moves rows with *Up*, *Down* and *Move
+to...*; the download page offers a newer release of a mod downloaded from
+GitHub, and asks first. **None of this has been run on a real EET yet**: the EET
+fixes are measured on EET's own files and on mock installs. If something fails,
+send the diagnostic report (*Save diagnostic report...* on the install page, or
+`iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
+attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
