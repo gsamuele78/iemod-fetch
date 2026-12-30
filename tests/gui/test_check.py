@@ -14,12 +14,15 @@ pytest.importorskip("PySide6")
 
 def test_check_opens_the_window_and_says_ok(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
-               IEMOD_DATA_DIR=str(tmp_path / "data"))
+               IEMOD_DATA_DIR=str(tmp_path / "data"),
+               IEMOD_FETCH_LOG_DIR=str(tmp_path / "logs"))
     done = subprocess.run([sys.executable, "-m", "iemod_fetch_gui", "--check",
                            "--project", str(tmp_path)],
                           env=env, capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip().splitlines()[-1] == "ok"
+    # a crash would have been written here (ADR-0080, amendment)
+    assert (tmp_path / "logs" / "iemod-fetch-gui-crash.log").read_bytes() == b""
 
 
 def test_check_https_opens_no_window_and_touches_no_project(monkeypatch, capsys):

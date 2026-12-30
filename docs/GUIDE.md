@@ -450,6 +450,29 @@ half done. *Restore a backup...* gets the game back as it was, or use *Resume*
 when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
 
+## When an install stops by itself, or ends with less than you chose
+
+Measured with mod_installer 16.0.0 and WeiDU 251:
+
+- **A component fails with an error**: mod_installer stops there and ends with exit status
+  1. Nothing after it is tried; what went in before it stays. The page names the component,
+  WeiDU's own error and the likely cause. Mend it - most often, download the mod again -
+  and press *Install*: it resumes from there. If it cannot be mended, take the component
+  out of the selection: when the page then says it cannot resume, *Restore a backup...*
+  and install again.
+- **EET stops at its own core**: it checks the BG:EE mods it is about to import, and ends
+  with an error on one it does not know, or on two options it does not take. The page says
+  "EET will stop the install" before, and its button takes out the ones at fault. Once
+  they are in BG:EE, take them out and use *Restore a backup...*.
+- **A component number the mod does not have**, or no longer offers (`DEPRECATED` in its tp2),
+  stops the install as well.
+- **WeiDU refuses a component**, because it is for another game or something it needs is
+  not in: it is left out, the install goes on and ends with 0. The page says "Installed
+  without N component(s)" and names each; they were listed before installing too
+  (ADR-0092). Nothing is broken by it.
+- **A component its author does not offer with what you chose** is tried, and may do either.
+  Better to take it out before installing: if it fails, it stops all the rest.
+
 ## Going back to the game without mods, in the wizard
 
 1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on
@@ -492,16 +515,19 @@ need it.
 
 ---
 
-## Trying 4.4.0 on a real EET
+## Trying 4.5.0 on a real EET
 
-4.4.0's EET fixes are measured on EET's own files and on mock installs only: **it
-has not been run on a real EET yet**. On copies of BG:EE (with SoD) and BG2:EE at
-patch 2.7, worth checking: EET and EET_end are found and installed; a failure
-names the component and WeiDU's reason, in your language; *Restore a backup...*
-and *Start over...*; the log (*Open the log folder*); the mods page's language
-filter; the order page's *Up*, *Down* and *Move to...*; a newer release offered
-for a mod downloaded from GitHub. Whatever fails, send the diagnostic report
-(below). docs/GUIDA-TEST-REALE.md is the step-by-step test.
+4.5.0's EET fixes are measured on EET's own files and on mock installs only: **no
+complete EET install on a real game at patch 2.7 has been done yet**. On copies of
+BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking: before installing, what
+would stop the install and the components WeiDU would leave out, named with why,
+and at the end those left out; what patch 2.7 breaks in your interface mods; "A or
+B" choices on the mods page; the EE Fixpack on BG2:EE; BG2:EE alone. From 4.4.0:
+EET and EET_end found and installed; a failure named with WeiDU's reason, in your
+language; *Restore a backup...* and *Start over...*; the log; the language filter;
+the order page's *Up*, *Down* and *Move to...*; a newer release offered for a mod
+downloaded from GitHub. Whatever fails, send the diagnostic report (below).
+docs/GUIDA-TEST-REALE.md is the step-by-step test.
 
 ## Reporting a problem
 
@@ -770,15 +796,36 @@ every component WeiDU would refuse and the flag that refuses it:
 
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
-  14 component(s) would install, 1 would be refused, 0 unchecked (no tp2 read)
-  WOULD REFUSE - mod_installer stops at the first of these:
-    [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
+  13 component(s) would install, 2 would be refused
+  read: the requirements, games and conditions in the tp2s of 15 of them - not what a mod does once it runs
+  EET WILL STOP THE INSTALL - it checks the BG:EE mods it imports, and ends with an error on these; nothing after it is installed. Take them out of the BG:EE log. The rest is said as it is without them:
+    [WeiDU-BGEE.log] cdtweaks #2370: EET does not import this mod: it is not in its compatibility.tbl (EET's M flag overrides this, at your own risk)
+  WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
+    [WeiDU.log] eefixpack #0: refuses game EET (REQUIRE_PREDICATE NOT GAME_IS)
+    [WeiDU.log] cdtweaks #4010: needs game BG2EE/BG2/BGT, but the game is EET (REQUIRE_PREDICATE GAME_IS)
 ```
 
-(That is the test suite's mock EET install, `tests/data/eetmock`, as handed
+Two things stop the whole install, and are said first: a BG:EE mod or option EET does not
+import, and a component number the mod's files here do not have or no longer offer - often
+another version of the mod than the one the log was made with.
+
+`--plan-order` alone says it too when there is anything to say; `--simulate` always
+prints it, and makes the exit status 1. Mods whose files are not here are named: what
+WeiDU makes of them is not known. Components listed as *against their author's word* are
+tried all the same, and may fail or spoil something (ADR-0092).
+
+A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
+is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+accepted, when nothing else breaks there; removes it when no order on its side of the EET
+core would do; else leaves
+it in the plan and says so. What depends on a file or a variable of the mod is not known
+here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
+there*, each with what it asks for.
+
+(The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed
 over. While the EET core is refused the game stays BG2EE in the simulation, so
 the traps that only exist on EET show up once the merge is fixed;
-`--resolve-conflicts` re-simulates until nothing is refused, and on the mock
+`--resolve-conflicts` re-simulates until nothing more can be done, and on the mock
 ends at `12 component(s) would install, 0 would be refused`.)
 
 The usual EET traps it catches: a BGEE-only mod (DlcMerger) in the EET log; a
@@ -786,9 +833,9 @@ mod that refuses EET (EEFixPack's `!GAME_IS ~eet~`) after the core; a BG2EE-only
 component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
-already in. With `--resolve-conflicts` those components are removed from the
-plan, each with WeiDU's reason, until nothing is refused; the EET core itself
-is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
+already in. With `--resolve-conflicts` those components are moved, or removed from the
+plan where no order on their side of the EET core would do, each with WeiDU's reason; one that might have a place if
+others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 
 `--language-preference` is optional: each mod is set to the first listed

@@ -9,6 +9,27 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  a problem is ours, it is corrected and the reporter is told which version has it.
+
+## [4.5.0] - 2026-12-30
+
+A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
+once), and an EET install with nothing for BG:EE runs. What a mod needs is read in
+full, "A or B" included; before installing, the wizard says what would stop the
+whole install, which components WeiDU would leave out and why, and what the games'
+patch 2.7 breaks in the interface mods of your plan; at the end, which were left
+out. The EE Fixpack can go on BG2:EE as well. The wizard no longer closes by itself
+with a screen reader running, and a crash leaves a trace for the diagnostic report.
+Mods that krion64's scan does not cover are checked by their repository's tags, and
+a file downloaded off GitHub that changed on its site is said. IEX is recognised.
+No complete EET install on a real game at patch 2.7 has been done with this release
+yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
+
+### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
   of those, a run reads the repository's tags from git itself
@@ -20,6 +41,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -32,6 +56,8 @@ Python API, which is internal.
   native Linux was found; what to try first, and how. Nothing was tried in a game.
   Which interface goes with which mods, measured with the real WeiDU on a mock
   game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
+  A selection for EET 2.7 with Infinity UI++, three quest mods and SCS's AI, simulated
+  only. Of Baldur's Gate Graphical Overhaul a PC needs component 0 alone.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
@@ -44,12 +70,39 @@ Python API, which is internal.
   plan has, and which mod puts it right. It says too when a newer Infinity UI++ goes on
   2.6, EET before v15 on 2.7, and EET v15 on 2.6. No mod is changed. Read in the mods'
   files, not tried in a game.
-- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
-  what worked, with the diagnostic report as the main thing to attach, and
-  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
-  of a problem lacks; the zip attached to either is read and its list planned again. When
-  a problem is ours, it is corrected and the reporter is told which version has it.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
+- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
+  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
+  on the reference EET build. Now the simulation and the conflict check say "needs A
+  or B", and the mods page names the components and lets you choose one. What depends
+  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
+  ~sod~` too, which was taken for a refusal on BG:EE.
+  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
+  said, where 4.4.0 said none.
+- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
+  it needs, before what it refuses, after the EET core - instead of removing it. It is
+  removed only when no order on its side of the EET core would do; when others would
+  have to move too, it stays in the plan and is listed for you.
+- **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
+  installation page and the *Conflicts* tab name each component and the reason, with a
+  button to take them out; installing without them asks first, *No* being the default.
+  Until now it said nothing: WeiDU leaves them out and the install ends as if all
+  were well. Mods whose files are not here are named, and so is what each component asks
+  for that only the game can tell, a file or a variable (BGGO 1).
+- **A component its author does not offer with what you chose is warned of**: WeiDU does
+  not look at that condition when mod_installer runs it, and tries it all the same - it
+  may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.
+  `--simulate` lists them too.
+- **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
+  does not import - its core ends with an error there, and nothing after it is installed -
+  and a component number the mod's files do not have, or offer no more. The simulation
+  called the first a refusal of the EET core and of all that needs it. Taking components
+  out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
+- **An install that left components out says so** at the end, by name, with each and why.
+- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own
@@ -59,16 +112,42 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **The mods page can be read at the size the wizard opens at.** At 960x640 the
+  search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
+  the page forced the window wider than it asked for. The preset buttons and
+  *Resolve for this component* have a row of their own, the kinds and the columns
+  take the width of what they show. When there is not room for all, the details
+  shrink to a least width, then the columns after the version go out of view. A
+  width you drag is kept while the wizard is open. The list is about two rows
+  shorter.
 - **A check of a mod's tags or site never fails the mod**: an error there is
   logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**

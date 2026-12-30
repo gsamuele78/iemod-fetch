@@ -242,10 +242,10 @@ def test_keep_both_is_never_offered_within_one_mod_or_over_an_error_pair():
 def test_a_decided_order_survives_a_mods_own_ini():
     """Review of #72 (H2): the community's order rules give way to a mod's
     own ini; the player's "keep both" order does not."""
-    from iemod_fetch.rules import DECIDED_ORDER, Context, ModSpec, Rule, RuleSet, _applicable
+    from iemod_fetch.rules import DECIDED_ORDER, Context, ModSpec, Rule, RuleSet, applicable
     rule = Rule(kind="order", left=ModSpec("a", "a"), right=(ModSpec("b", "b"),),
                 direction="after", origin=DECIDED_ORDER)
-    assert _applicable(RuleSet(rules=[rule]), Context(mods_with_own_ini={"a"})) == [rule]
+    assert applicable(RuleSet(rules=[rule]), Context(mods_with_own_ini={"a"})) == [rule]
 
 
 def test_a_keep_both_decision_whose_finding_is_gone_makes_no_rule():

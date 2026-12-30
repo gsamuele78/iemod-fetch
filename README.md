@@ -35,14 +35,23 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.4.0** - EET's core installs on Linux again and EET_end
-is found once EET is downloaded (ADR-0075); a failed install says what failed,
-in any language (ADR-0077); the wizard restores a backup and starts a project
-over (ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of
-the project's languages (ADR-0024), makes the install order easier to change,
-and offers newer releases for mods downloaded from GitHub (ADR-0079). **EET
-has not been tried on a real game with 4.4.0 yet**: what to try, and what to
-send, is in "Trying 4.4.0" below. 4.3.0: the AppImage, the Windows installer and the
+**Current release: 4.5.0** - BG2:EE, or any single game but BG:EE, installs
+from the wizard again, and an EET install with nothing for BG:EE runs; what a
+mod needs is read in full, "A or B" included (ADR-0082); before installing, the
+wizard says what would stop the whole install and which components WeiDU would
+leave out, and why (ADR-0092), and what patch 2.7 breaks in the interface mods
+of your plan (ADR-0087); the EE Fixpack can go on BG2:EE too (ADR-0091); the
+wizard no longer closes by itself with a screen reader running, and a crash
+leaves a trace (ADR-0080); mods krion64's scan does not cover are checked by
+their tags, and a file that changed on its site is said (ADR-0083); IEX is
+recognised (ADR-0088). **No complete EET install on a real game at patch 2.7
+has been done with 4.5.0 yet**: what to try, and what to send, is in "Trying
+4.5.0" below. 4.4.0: EET's core installs on Linux again and EET_end is found
+once EET is downloaded (ADR-0075); a failed install says what failed, in any
+language (ADR-0077); the wizard restores a backup and starts a project over
+(ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of the
+project's languages (ADR-0024), makes the install order easier to change, and
+offers newer releases for mods downloaded from GitHub (ADR-0079). 4.3.0: the AppImage, the Windows installer and the
 Flatpak are tested by using them, before and after each release, on a mock
 EET install with the real WeiDU (ADR-0066); the Flatpak's app ID is now
 `io.github.gsamuele78.iemod-fetch` (if you installed 4.2.0's, "On Linux, a
@@ -78,17 +87,19 @@ Easy BG, an MIT installer for one curated EET collection: items 62-71, of which 
 ([`docs/GUI-AUDIT.md`](docs/GUI-AUDIT.md)). What changed in each
 release is in [`CHANGELOG.md`](CHANGELOG.md).
 
-### Trying 4.4.0
+### Trying 4.5.0
 
 On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
-rather than the originals: EET's core and EET_end are found and installed
-(EET_end offered once EET is downloaded); a failure says which component failed
-and why, in your language; *Restore a backup...* puts the games back as they
-were, and *Start over...* begins again in the same project; *Open the log
-folder* shows the log; the mods page with a language preference hides mods in
-none of your languages; the order page moves rows with *Up*, *Down* and *Move
-to...*; the download page offers a newer release of a mod downloaded from
-GitHub, and asks first. **None of this has been run on a real EET yet**: the EET
+rather than the originals: before installing, the installation page and the
+*Conflicts* tab name what would stop the install and each component WeiDU would
+leave out, with why, and at the end the summary names those left out; the mods
+page says what patch 2.7 breaks in your interface mods, offers "A or B" choices,
+and has a box for the EE Fixpack on BG2:EE; BG2:EE alone installs too. From
+4.4.0: EET's core and EET_end are found and installed; a failure says which
+component failed and why, in your language; *Restore a backup...* and *Start
+over...*; *Open the log folder*; the language filter; *Up*, *Down* and *Move
+to...* on the order page; a newer release offered, and asked first. **No
+complete EET install on a real game at patch 2.7 has been done yet**: the EET
 fixes are measured on EET's own files and on mock installs. If something fails,
 send the diagnostic report (*Save diagnostic report...* on the install page, or
 `iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
@@ -490,6 +501,10 @@ steps that are each yours.
    (GPL-2.0), checked against its sha256. What is wrong with one is said as is.
 2. *A backup of each game folder* (ADR-0042): *Back up now*, or one made before.
    Without it, *Install* stays off.
+   Above all this, what will stop the install (a BG:EE mod EET does not import), and what
+   WeiDU will leave out of your choice, by the mods' own files, with
+   the reason of each and a button to take them out (ADR-0092); and apart, what a mod's
+   author does not offer with what you chose, which WeiDU tries all the same.
 3. *Install*, after a last confirmation - which also names a known upstream fault
    the install will meet, without refusing it (today: EET's core and a Documents
    folder registered with a space, on Windows - EET's settings would go to a folder the
