@@ -24,14 +24,14 @@ def now(**fields):
 
 @pytest.mark.parametrize("seen, verdict", [
     (now(), "unchanged"),
-    (now(etag='"xyz"'), "changed"),                                   # a strong ETag decides
+    (now(etag='"xyz"', content_length=2000), "changed"),              # a strong ETag and size
     (now(etag='"abc"', content_length=2000), "unchanged"),            # ... even over the length
     (now(etag=None, content_length=2000), "changed"),                 # no ETag: the length
     (now(etag=None, last_modified="Tue, 02 Dec 2026 10:00:00 GMT"), "might have changed"),
     (now(etag='W/"weak"', content_length=1000,
          last_modified="Tue, 02 Dec 2026 10:00:00 GMT"), "might have changed"),  # a weak one: no
     (now(status=404), "no longer answers"),
-    (now(content_type="text/html; charset=utf-8"), "no longer answers"),  # a page, not the file
+    (now(etag=None, content_type="text/html; charset=utf-8"), "no longer answers"),  # a page
 ])
 def test_what_the_site_says_of_the_file(seen, verdict):
     assert file_verdict(KEPT, seen)[0] == verdict
@@ -53,7 +53,37 @@ def test_no_answer_is_not_compared_and_never_changed():
 
 
 def test_the_words_never_say_a_new_version():
-    for seen in (now(etag='"xyz"'), now(etag=None, last_modified="x"), now(status=404)):
+    for seen in (now(etag='"xyz"', content_length=2), now(etag=None, last_modified="x"),
+                 now(status=404)):
         _verdict, text = file_verdict(KEPT, seen)
         assert "version" not in text.lower() and "since your download" in text or \
             "no longer" in text
+
+
+# ------------------------------------------ the second review of #198 (N7, N9)
+@pytest.mark.parametrize("status", [401, 403, 408, 425, 429, 500, 502, 503])
+def test_a_site_busy_or_refusing_did_not_answer(status):
+    """N7: a 429 or a 503 was said "the link no longer answers with the
+    file" - it said nothing of the file."""
+    verdict, text = file_verdict(KEPT, now(status=status))
+    assert verdict == "not compared" and "did not answer" in text
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_a_link_gone_no_longer_answers(status):
+    assert file_verdict(KEPT, now(status=status))[0] == "no longer answers"
+
+
+def test_another_etag_with_the_same_size_and_date_only_might_have_changed():
+    """N9: a server's nodes each give their own ETag for one file."""
+    assert file_verdict(KEPT, now(etag='"xyz"'))[0] == "might have changed"
+    assert file_verdict(KEPT, now(etag='"xyz"', content_length=2000))[0] == "changed"
+    assert file_verdict(KEPT, now(etag='"xyz"', last_modified="Tue, 02 Dec 2026 10:00:00 GMT"))[
+        0] == "changed"
+
+
+def test_the_same_etag_is_the_same_file_whatever_type_it_is_said():
+    """N9: a site that says text/html of every file, with the same ETag."""
+    assert file_verdict(KEPT, now(content_type="text/html"))[0] == "unchanged"
+    assert file_verdict(KEPT, now(etag='"xyz"', content_type="text/html"))[0] == \
+        "no longer answers"

@@ -219,8 +219,10 @@ def tag_archive(url: str) -> tuple[str, str] | None:
 def _pinned_tag(source: ModSource) -> Resolution | None:
     """A tag's archive named by its address - a tag with no release, as
     --emit-pinned-manifest writes it (ADR-0083): taken as named, never read
-    back as its repository's latest release (review of #198)."""
-    found = tag_archive(source.url or "")
+    back as its repository's latest release (review of #198). Only with its
+    sha256, as that manifest writes it: a bare tag address is an ordinary
+    link, and gives way to `github` and to the catalogue (#194)."""
+    found = tag_archive(source.url or "") if source.sha256 else None
     if not found:
         return None
     repo, tag = found

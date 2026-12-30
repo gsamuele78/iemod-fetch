@@ -109,9 +109,16 @@ def test_cancel_during_a_long_answer_stops_reading_it(tmp_path):
     cancel = threading.Event()
 
     class Long(Resp):
-        def read(self, n=-1):
+        """A whole, valid answer - Cancel pressed while its first piece came."""
+
+        def __init__(self):
+            super().__init__(ANSWER)
+
+        def read1(self, n=-1):
             cancel.set()
-            return b"0" * min(n, 65536)
+            return super().read(min(n, 16))
+
+        read = read1
     scan = TagScan(Client({REFS: Long()}), str(tmp_path), cancel=cancel)
     assert scan.tags("github.com", "someone/questpack") == (None, "unverified")
 
@@ -172,7 +179,7 @@ def test_gitlab_is_read_at_its_own_addresses(tmp_path):
     client = Client({refs: ANSWER, release: b"{}"})
     scan = TagScan(client, str(tmp_path))
     assert scan.tags("gitlab.com", "morpheus562/crucible")[1] == "ok"
-    assert scan.release("gitlab.com", "morpheus562/crucible", "v2.0") == "release"
+    assert client.asked == [refs]
 
 
 def test_a_tag_that_could_leave_the_path_is_never_asked(tmp_path):
@@ -238,8 +245,9 @@ def test_a_site_busy_or_failing_is_not_kept(tmp_path, status):
     gone = Client({})
     scan = TagScan(gone, str(tmp_path / "g"))
     scan.file(FILE)
+    asked = len(gone.asked)                            # HEAD, then GET (a HEAD 404)
     scan.file(FILE)
-    assert len(gone.asked) == 1
+    assert len(gone.asked) == asked == 2
 
 
 def test_what_the_site_said_before_the_copy_was_downloaded_is_not_used(tmp_path):
@@ -270,3 +278,100 @@ def test_the_client_sends_no_token_where_told_and_waits_less():
     anonymous, api = sent
     assert "Authorization" not in anonymous[0] and anonymous[1] == 10
     assert api[0]["Authorization"] == "Bearer ghp_secret" and api[1] == client.timeout
+
+
+# ------------------------------------------ the second review of #198 (N4)
+def test_an_answer_trickling_in_stops_at_the_requests_own_limit(tmp_path, monkeypatch):
+    """N4: read(65536) waited for the whole piece - one byte each 0.5 s kept
+    timeout, limit and Cancel waiting past 25 s."""
+    import time
+
+    from iemod_fetch import tagscan
+    monkeypatch.setattr(tagscan, "_PER_REQUEST", 0.5)
+
+    class Trickle(Resp):
+        def read1(self, n=-1):
+            time.sleep(0.05)
+            return b"0"
+
+        read = read1
+    started = time.monotonic()
+    got = TagScan(Client({REFS: Trickle()}), str(tmp_path)).tags("github.com", "someone/questpack")
+    assert got == (None, "unverified") and time.monotonic() - started < 2
+
+
+def test_slow_headers_stop_at_the_requests_own_limit_and_at_cancel(tmp_path, monkeypatch):
+    import time
+
+    from iemod_fetch import tagscan
+    monkeypatch.setattr(tagscan, "_PER_REQUEST", 0.5)
+
+    class Slow(Client):
+        def open(self, url, *args, **kwargs):
+            time.sleep(3)                                  # the headers, one by one
+            return super().open(url, *args, **kwargs)
+    started = time.monotonic()
+    assert TagScan(Slow({REFS: ANSWER}), str(tmp_path)).tags(
+        "github.com", "someone/questpack") == (None, "unverified")
+    assert TagScan(Slow({FILE: Resp()}), str(tmp_path / "f")).file(FILE) is None
+    assert time.monotonic() - started < 2.5
+    monkeypatch.setattr(tagscan, "_PER_REQUEST", 30)
+    cancel = threading.Event()
+    threading.Timer(0.3, cancel.set).start()
+    started = time.monotonic()
+    assert TagScan(Slow({REFS: ANSWER}), str(tmp_path / "c"), cancel=cancel).tags(
+        "github.com", "someone/questpack") == (None, "unverified")
+    assert time.monotonic() - started < 1.5
+
+
+def test_each_check_is_given_the_short_timeout(tmp_path):
+    """A test that stayed green without it: the site's HEAD has the timeout."""
+    client = Client({FILE: Resp(b"", 200, {"ETag": '"a"'})})
+    TagScan(client, str(tmp_path)).file(FILE)
+    assert client.how[0]["timeout"] and client.how[0]["timeout"] <= 15
+
+
+# ------------------------------------------ the second review of #198 (N6, N12)
+def test_a_prerelease_is_read_from_the_release_itself(tmp_path):
+    """N6: GitHub's `prerelease: true` was not read - any 200 was "release"."""
+    import json as _json
+    assert TagScan(Client({RELEASE: _json.dumps({"prerelease": True}).encode()}),
+                   str(tmp_path / "p")).release("github.com", "someone/questpack",
+                                                "v2.0") == "prerelease"
+    assert TagScan(Client({RELEASE: _json.dumps({"prerelease": False}).encode()}),
+                   str(tmp_path / "r")).release("github.com", "someone/questpack",
+                                                "v2.0") == "release"
+    assert TagScan(Client({RELEASE: b"<html>"}), str(tmp_path / "u")).release(
+        "github.com", "someone/questpack", "v2.0") == "unverified"
+
+
+def test_after_the_api_refuses_once_it_is_not_asked_again_in_the_run(tmp_path):
+    """N12: a 403 or 429 is GitHub's limit - each later ask spends nothing but
+    time and says the same."""
+    other = "https://api.github.com/repos/someone/other/releases/tags/v2.0"
+    client = Client({RELEASE: 429, other: b"{}"})
+    scan = TagScan(client, str(tmp_path))
+    assert scan.release("github.com", "someone/questpack", "v2.0") == "unverified"
+    assert scan.release("github.com", "someone/other", "v2.0") == "unverified"
+    assert client.asked == [RELEASE]
+
+
+def test_gitlab_is_not_asked_for_a_release(tmp_path):
+    """N12: a GitLab copy is taken by its tag's archive whatever its release."""
+    client = Client({})
+    assert TagScan(client, str(tmp_path)).release(
+        "gitlab.com", "morpheus562/crucible", "v2.0") == "none"
+    assert client.asked == []
+
+
+def test_a_head_404_is_asked_again_by_get(tmp_path):
+    """N9: some sites answer HEAD with 404 and GET with the file."""
+    whole = Resp(b"x", 206, {"Content-Range": "bytes 0-0/1000", "ETag": '"abc"'})
+
+    class HeadMissing(Client):
+        def open(self, url, method="GET", *args, **kwargs):
+            if method == "HEAD":
+                raise urllib.error.HTTPError(url, 404, "no", {}, io.BytesIO(b""))
+            return super().open(url, method, *args, **kwargs)
+    seen = TagScan(HeadMissing({FILE: whole}), str(tmp_path)).file(FILE)
+    assert seen["status"] == 200 and seen["etag"] == '"abc"'

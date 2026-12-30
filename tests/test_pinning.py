@@ -62,6 +62,8 @@ def test_a_tags_archive_is_pinned_by_its_address_not_by_a_release_tag():
     entry = build_pinned_manifest(manifest(), records)["mods"][0]
     assert entry["url"] == url and entry["sha256"] == "ab" * 32
     assert "release_tag" not in entry and "asset" not in entry
+    # the mod's `github` is not this copy's: never asked for its latest release
+    assert "github" not in entry
 
 
 def test_a_dry_run_pins_the_tag_but_not_the_digest():

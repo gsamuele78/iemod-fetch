@@ -1080,9 +1080,11 @@ tag's source archive - by its release when it has one, else by the tag's own
 archive, checked as any download; a copy from a release is told of a tag
 without one and offered nothing; a branch's snapshot, which may be ahead of
 every tag, is told and never offered; a prerelease tag (`-rc1`, `-beta`) is
-told and never offered. A copy from GitLab is read the same way only once it
-is recorded as a tag's archive; a GitLab link the resolvers give today is a
-plain download ("direct") and is "not compared".
+told and never offered, as is a tag whose release GitHub calls a prerelease.
+A copy from a fork, or from GitLab, is read by its own repository's tags, not
+by the mod's release. A GitLab copy is a tag's archive when a manifest pins one
+(`gitlab.com/G/P/-/archive/TAG/...zip` with its sha256); a plain GitLab link
+the resolvers give today is a download ("direct") and is "not compared".
 GitHub not answering is "not verified", a repository gone "does not answer";
 neither is "up to date".
 
@@ -1090,7 +1092,9 @@ For a copy downloaded off GitHub (a forum, an author's site), the download
 records the file's ETag, Last-Modified and size, and a later run asks the site
 again (HEAD, kept a day): "the file on the site has changed since your
 download" when a strong ETag, else the size, differs; "might have changed"
-when only its date does; "the link no longer answers" for a page or an error.
+when only its date, or only its ETag with the same size and date, does; "the
+link no longer answers" for a page or a 404; "the site did not answer" for a
+busy or refusing site (429, 5xx, 401/403), which says nothing of the file.
 Never "a new version" - that is not known - and nothing is replaced: download
 it again yourself. A copy downloaded by an earlier version, or a link made anew
 for each download (Mediafire's), is not compared. In the wizard both say it in

@@ -16,14 +16,16 @@ Python API, which is internal.
   says a newer one as a tag, not a release. It is offered only to a copy that
   came as a tag's archive - taken by its release when there is one, else by
   the tag's archive; a copy from a release, or from a branch, is told of it,
-  and a prerelease tag is only told. A GitLab copy is read the same way once
-  it is recorded as a tag's archive; the plain GitLab links of today are "not
+  and a prerelease tag is only told. A copy from a fork or from GitLab is read
+  by its own repository's tags. A GitLab copy pinned to a tag's archive (with
+  its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
-  "might have changed" (only its date differs) or "the link no longer
-  answers". Never "a new version", and nothing is replaced. Copies downloaded
+  "might have changed" (only its date, or only its ETag, differs), "the link
+  no longer answers" (a page, a 404) or "the site did not answer" (busy or
+  refusing: nothing said of the file). Never "a new version", and nothing is replaced. Copies downloaded
   before are not compared.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and

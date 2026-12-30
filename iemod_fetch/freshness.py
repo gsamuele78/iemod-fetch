@@ -235,18 +235,33 @@ def file_verdict(kept: dict, seen: dict | None) -> tuple[str, str]:
         return "not compared", "downloaded before this was recorded: not compared"
     if seen is None:
         return "not compared", "the site did not answer: not compared"
-    if seen.get("status") not in (200, 206) or "html" in str(seen.get("content_type") or ""):
-        return "no longer answers", ("the link no longer answers with the file (a page or "
-                                     "an error now): not compared")
+    status = seen.get("status")
+    if status in (404, 410):
+        return "no longer answers", ("the link no longer answers with the file (gone from "
+                                     "the site): not compared")
+    if status not in (200, 206):           # busy, refusing, failing: nothing of the file
+        return "not compared", f"the site did not answer (HTTP {status}): not compared"
     changed = "the file on the site has changed since your download"
     strong = (etag and seen.get("etag") and not str(etag).startswith("W/")
               and not str(seen["etag"]).startswith("W/"))
-    if strong:
-        return ("unchanged", "the file on the site is the one you downloaded") \
-            if etag == seen["etag"] else ("changed", changed)
-    if length and seen.get("content_length") and int(length) != int(seen["content_length"]):
+    if strong and etag == seen["etag"]:    # the same file, whatever type the site says
+        return "unchanged", "the file on the site is the one you downloaded"
+    if "html" in str(seen.get("content_type") or ""):
+        return "no longer answers", ("the link no longer answers with the file (a page now): "
+                                     "not compared")
+    now_length = seen.get("content_length")
+    sized = bool(length and now_length)
+    if length and now_length and int(length) != int(now_length):
         return "changed", changed
-    if modified and seen.get("last_modified") and modified != seen["last_modified"]:
+    dated = bool(modified and seen.get("last_modified"))
+    if strong:
+        # another ETag: changed, unless size and date both say the same - a
+        # server's nodes each give their own ETag for one file (review of #198)
+        if dated and modified != seen["last_modified"] or not (sized and dated):
+            return "changed", changed
+        return "might have changed", ("the file on the site might have changed since your "
+                                      "download (only its ETag differs)")
+    if dated and modified != seen["last_modified"]:
         return "might have changed", ("the file on the site might have changed since your "
                                       "download (only its date differs)")
     return "unchanged", "the file on the site is the one you downloaded, as far as it tells"

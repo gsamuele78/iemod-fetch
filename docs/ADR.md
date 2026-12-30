@@ -6872,10 +6872,15 @@ never for the whole catalogue:
 - The download records the validators of the answer that gave the file,
   after its redirects - `etag`, `last_modified` - and its size
   (`content_length`); a later run asks the URL the download started from
-  (HEAD, a one-byte GET where HEAD is refused; kept a day).
-- A strong ETag on both sides decides; else a different size; Last-Modified
-  alone only "might have changed" (mirrors change it). A page or an error is
-  "the link no longer answers", never "changed". A copy recorded before, or a
+  (HEAD, a one-byte GET where HEAD is refused or says 404; kept a day, but
+  never an answer from before the copy's download, nor a 429 or a 5xx).
+- The same strong ETag on both sides is the same file, whatever type the site
+  says. Else a different size is "changed"; another strong ETag is "changed"
+  unless size and date both say the same, then only "might have changed" (a
+  server's nodes each give their own); Last-Modified alone only "might have
+  changed" (mirrors change it). A page or a 404/410 is "the link no longer
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403) "did not
+  answer" - neither is "changed". A copy recorded before, or a
   link made anew for each download (Mediafire's download hosts, a signed URL),
   is "not compared". Never "a new version": that is not known. Nothing is
   replaced.
@@ -6891,8 +6896,12 @@ Tags, on 2026-12-30, from this session's network, 6 at a time, 15 s each: the
 answered, 14 with 401; 537 mods' repositories had a tag (353 distinct
 repositories: several mods share one); answers of 569 bytes at the median,
 31,785 at most, 95 ms at the median. GitLab: 9 of 9, 6 with a tag. Of the 353
-repositories with tags, 336 have a highest tag and 17 cannot be compared; 302
-of the 543 rows hold a single tag.
+repositories with tags, the first `highest()` gave 336 a highest tag and 17
+none, but depended on the order of the tags. The one of the reviews of #198
+(the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
+typo such as Interplan's v81 beside v8.1 set aside; beta-/rc- before the number
+a prerelease) gives 325 a highest tag and 28 none, the same answer over 30
+orders of each set. 302 of the 543 rows hold a single tag.
 
 Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
 twice, 2 s apart: 133 could not be read here at all - this session's network
@@ -6916,9 +6925,11 @@ reaches them (a read-only CI job, the player's machine) is to come.
   "not compared" until downloaded again.
 - The field names of the copies' record (`etag`, `last_modified`,
   `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
-  sources' work. Until then a GitLab copy comes as origin "direct" and is
-  "not compared": the GitLab paths are in place, not yet reached (review of
-  #198).
+  sources' work. Until then a plain GitLab link comes as origin "direct" and
+  is "not compared"; the GitLab paths are reached by a manifest that pins a
+  GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
+  copy from GitLab of a mod the scan knows on GitHub - read by its own
+  repository's tags, as a fork's copy is (second review of #198).
 - A tag's archive is GitHub's zip of the tree, made on request: its bytes,
   and so its sha256, are not guaranteed the same over time (GitHub has
   changed its archiving before). An offered tag's archive carries no sha256 to

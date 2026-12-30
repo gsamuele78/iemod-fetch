@@ -306,7 +306,7 @@ class DownloadPage(QWidget):
                 if len(lines) > SHOWN else "")
         what = ("newer GitHub release or tag (a tag without a release: its source "
                 "archive)" if any((self.rows[f].data(NEWER, Qt.ItemDataRole.UserRole) or {})
-                                  .get("kind") == "tag" for f in ticked)
+                                  .get("path") == "archive" for f in ticked)
                 else "newer GitHub release")
         text = (f"Replace {len(ticked)} mod(s) in the project's mod folder with their "
                 f"{what}?\n\n" + "\n".join(lines[:SHOWN]) + more
@@ -475,7 +475,10 @@ class DownloadPage(QWidget):
         if result.get("cancelled"):
             text = "Cancelled: " + text
         offers = [record["newer"] for record in result["records"] if record.get("newer")]
-        tags = sum(1 for newer in offers if newer.get("kind") == "tag")
+        # a tag without a release is taken by its archive; one with a release
+        # is a release like any other (review of #198)
+        tags = sum(1 for newer in offers
+                   if newer.get("kind") == "tag" and newer.get("path") == "archive")
         if len(offers) > tags:
             text += (f". GitHub has a newer release of {len(offers) - tags} mod(s): tick it "
                      f"under \"Newer release\" to install it")

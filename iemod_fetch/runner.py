@@ -94,6 +94,16 @@ def _gitlab_repo(url: str | None) -> str | None:
     return "/".join(names).removesuffix(".git") if len(names) >= 2 else None
 
 
+def _came_elsewhere(kept: dict, repo: str) -> bool:
+    """Whether a copy came from a repository other than `repo`, the one the
+    scan compares the mod with: GitLab's, or another GitHub one."""
+    url, origin = kept.get("url") or "", kept.get("origin")
+    if host_of(url) == "gitlab.com":
+        return True
+    came = repo_of(url) if from_github(url, origin) else None
+    return bool(came) and came != repo.lower()
+
+
 def _epoch(stamp) -> float | None:
     """installed_at ("2026-12-01T10:00:00Z") as seconds; None when absent or
     malformed - then any answer of the day is used."""
@@ -622,6 +632,10 @@ class Runner:
         """
         pinned = _pinned(source) if source else ""
         known = self._release_of(folder, kept)
+        if known and _came_elsewhere(kept, known[0]):
+            # a fork's copy, or GitLab's: the mod's release is not its newer
+            # version - its own repository's tags are read (review of #198)
+            known = None
         if not known:
             try:
                 newer, note, read = (None, None, False) if pinned else self._by_tags(kept)
@@ -686,6 +700,11 @@ class Runner:
         best, note = highest(tags)
         if best is None:
             return None, f"{repo}: {note}" if note else None, bool(tags)
+        if origin in ("tag-snapshot", "source-snapshot") and kept.get("version") \
+                and kept["version"] not in tags:
+            # GitLab's archive address is the same for a branch: not a tag of
+            # the repository, it is a branch's snapshot (review of #198)
+            origin = "branch-snapshot"
         args = {"origin": origin, "copy_tag": kept.get("version")}
         first = tag_verdict(repo, best, release="unverified", **args)
         if first is None or not first.get("pending"):

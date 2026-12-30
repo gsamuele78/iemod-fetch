@@ -264,3 +264,16 @@ def test_a_download_after_an_order_by_hand_and_a_start_over(project, monkeypatch
     api.start_over(str(folder))
     api.save_selection(str(folder), "BGEE", [(DLC, 0)], data_dir=str(folder / "no-cache"))
     assert statuses(api.download_selection(str(folder))) == {"DlcMerger": "ok"}
+
+
+def test_what_is_told_of_a_copy_reaches_the_wizards_records(project, monkeypatch):
+    """The review of #198: update_note was in the run's record and nowhere
+    the wizard reads - a test that stayed green without it."""
+    from iemod_fetch.runner import Runner
+    folder, _stub = project
+    monkeypatch.setattr(Runner, "_compared",
+                        lambda self, folder, kept, source, count=True:
+                        (None, "o/r has tag v3, without a release: not offered"))
+    result = api.download_selection(str(folder))
+    notes = {r["folder"]: r["update_note"] for r in result["records"]}
+    assert notes["DlcMerger"] == "o/r has tag v3, without a release: not offered"

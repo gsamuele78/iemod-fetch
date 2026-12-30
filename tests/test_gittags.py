@@ -185,3 +185,66 @@ def test_a_tag_that_could_rewrite_the_screen_is_no_tag(name):
     in a tag would reach the terminal and the wizard as it is."""
     assert not valid_tag(name)
     assert highest([name, "v1.0"]) == ("v1.0", None)
+
+
+# ------------------------------------------ the second review of #198 (N2, N5)
+def test_two_spellings_of_one_version_are_one_version():
+    """N2: v1.4.3 and 1.4.3 tie (0), which counted as "cannot be compared"."""
+    assert highest(["v1.4.3", "1.4.3"])[0] in ("v1.4.3", "1.4.3")
+    assert highest(["v1.4.2", "v1.4.3", "1.4.3"])[0] in ("v1.4.3", "1.4.3")
+
+
+def test_a_number_without_its_dots_is_a_typo_not_a_higher_version():
+    """N2: Deratiseur/Interplan has v81 beside v8.1 - with the tie counted,
+    v81 beat v10.2. A dotless tag spelling a dotted one's digits is set aside."""
+    interplan = ["9.1.0", "V8.1.0", "v10", "v10.1", "v10.2", "v7.99", "v8", "v8.0", "v8.1",
+                 "v8.1.0", "v8.1.1", "v81", "v9", "v9.1", "v9.5", "v9.5.1"]
+    assert highest(interplan) == ("v10.2", None)
+    assert highest(["v15", "v16", "v1.5"])[0] == "v16"           # 16 spells no dotted tag
+
+
+@pytest.mark.parametrize("tags, best", [
+    (["beta-1.0", "v0.9"], "v0.9"),
+    (["rc1.2", "alpha2.0", "alfa3.0", "v1.0"], "v1.0"),
+    (["beta-1.0", "beta-2.0"], "beta-2.0"),                       # prereleases only: theirs
+])
+def test_a_prerelease_word_before_the_number_is_no_other_mod(tags, best):
+    """N2: beta-1.0 was a prefix "beta-": another mod, so nothing compared."""
+    assert highest(tags)[0] == best
+
+
+def test_the_winner_must_rank_above_every_other():
+    """Release3.1 cannot be ranked against v4.0 (region-of-terror): no winner,
+    where a sort would have given one."""
+    assert highest(["Release3.1", "v4.0", "v5.0"])[0] is None
+
+
+def test_a_stable_tag_comes_before_a_newer_prerelease():
+    assert highest(["v1.0-final", "v2.0-rc1"])[0] == "v1.0-final"
+
+
+def test_many_tags_are_ranked_in_time_and_too_many_are_said():
+    """N5: highest() compared every tag with every other - 2000 tags took
+    22 s, outside the checks' limit and Cancel."""
+    import time
+    tags = [f"v{a}.{b}.{c}" for a in range(5) for b in range(20) for c in range(20)]
+    started = time.monotonic()
+    assert highest(tags)[0] == "v4.19.19"
+    assert time.monotonic() - started < 2
+    best, note = highest([f"v1.{n}" for n in range(5000)])
+    assert best is None and "too many tags" in note
+
+
+def test_a_copy_tag_with_no_number_is_no_version_to_rank():
+    """The second review of #198 (N3): GitLab's /-/archive/master/ read as
+    tag "master" - and offered v2.0, against H4's call."""
+    for origin in ("tag-snapshot", "source-snapshot", "release-asset"):
+        got = verdict(origin, "release", copy_tag="master")
+        assert got["offer"] is None and "master" in got["note"]
+
+
+def test_a_tag_whose_release_is_a_prerelease_is_told_never_offered():
+    """N6: GitHub says the release of v2.0 is a prerelease."""
+    for origin in ("source-snapshot", "tag-snapshot", "release-asset"):
+        got = verdict(origin, "prerelease")
+        assert got["offer"] is None and "prerelease" in got["note"]

@@ -83,14 +83,23 @@ _SPLIT = re.compile(r"^(?P<pre>(?:.*?[^A-Za-z0-9])??(?:[A-Za-z]*?))(?P<ver>[vV]?
 _DATE = re.compile(r"^(?:19|20)\d\d[-._]?(?:0[1-9]|1[0-2])[-._]?(?:0[1-9]|[12]\d|3[01])$")
 
 
-def _split(tag: str) -> tuple[str, str, str] | None:
+# a word before the number that says a prerelease, not another mod (review of #198)
+_PRE_WORDS = frozenset({"alpha", "alfa", "beta", "rc", "pre", "dev"})
+_MAX_TAGS = 3000                         # more is no mod's history: said, not ranked
+
+
+def _split(tag: str) -> tuple[str, str, str, bool] | None:
+    """(prefix, version, suffix, whether the prefix says a prerelease)."""
     found = _SPLIT.match(tag)
     if not found:
         return None
     pre = found.group("pre")
-    if pre.lower().rstrip("-_. ") in ("v", "ver", "version", "release", "rel"):
+    word = pre.lower().rstrip("-_. ")
+    if word in ("v", "ver", "version", "release", "rel"):
         pre = ""                             # a word that only says "version"
-    return pre.lower(), found.group("ver"), found.group("suf")
+    elif word in _PRE_WORDS:
+        return "", found.group("ver"), found.group("suf"), True
+    return pre.lower(), found.group("ver"), found.group("suf"), False
 
 
 def highest(tags: list[str]) -> tuple[str | None, str | None]:
@@ -107,26 +116,38 @@ def highest(tags: list[str]) -> tuple[str | None, str | None]:
         return None, None
     note = (f"its tags ({', '.join(sorted(tags)[:3])}{', ...' if len(tags) > 3 else ''}) "
             "cannot be compared as versions")
-    parts: dict[str, tuple[str, str, str]] = {}
+    parts: dict[str, tuple[str, str, str, bool]] = {}
     for t in sorted(set(tags)):
         split = _split(t) if valid_tag(t) and not _WORDS.match(t) else None
         if split is not None:
             parts[t] = split
     if not parts:
         return None, note
+    if len(parts) > _MAX_TAGS:
+        return None, f"{len(parts)} tags, too many tags to rank as one mod's versions"
     dated = {t for t, p in parts.items() if _DATE.match(p[1].lstrip("vV"))}
     if dated and len(dated) < len(parts):
         parts = {t: p for t, p in parts.items() if t not in dated}
     if len({p[0] for p in parts.values()}) > 1:
         return None, note                    # two prefixes: two mods, or not versions
+    # a number without the dots of a tag beside it is a typo of it: v81 by v8.1
+    # (Deratiseur/Interplan), never a version above v10.2
+    dotted = {p[1].lstrip("vV").replace(".", "") for p in parts.values() if "." in p[1]}
+    parts = {t: p for t, p in parts.items() if "." in p[1] or p[1].lstrip("vV") not in dotted}
     plain = [t for t, p in parts.items() if not p[2]]
     pool = plain or list(parts)
-    stable = [t for t in pool if not _is_prerelease(t)] or pool
-    winners = [t for t in stable
-               if all(t == o or (compare_published(t, o) or -2) >= 0 for o in stable)]
-    if not winners:
+    stable = sorted(t for t in pool if not (parts[t][3] or _is_prerelease(t))) or sorted(pool)
+    # two passes, not every pair (2000 tags took 22 s): the highest by one
+    # pass over the tags in their sorted order, then it must rank at or above
+    # every other - a tie (v1.4.3, 1.4.3) is one version
+    best = stable[0]
+    for t in stable[1:]:
+        if compare_published(t, best) == 1:
+            best = t
+    ranks = [compare_published(best, o) for o in stable]
+    if any(rank not in (0, 1) for rank in ranks):
         return None, note
-    return min(winners), None
+    return min(t for t, rank in zip(stable, ranks, strict=True) if rank == 0), None
 
 
 # What a newer tag means for the copy in the project (ADR-0083). A copy that
@@ -168,6 +189,10 @@ def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: st
         installed, kind = copy_tag, "tag" if origin in _ARCHIVES else "release"
         if not copy_tag:
             return None
+        if not re.search(r"\d", copy_tag):     # master, main: a branch, not a version
+            return {"offer": None,
+                    "note": f"{repo} has tag {best}; this copy is {copy_tag}, no version to "
+                            "rank it by: not offered"}
     else:
         return None
     ranked = compare_published(best, installed)
@@ -184,6 +209,9 @@ def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: st
         return {"offer": None, "pending": True,
                 "note": f"{repo} has tag {best}, newer than this copy's {installed}; whether it "
                         "has a release was not verified (GitHub did not answer)"}
+    if release == "prerelease":         # GitHub says so: never taken (review of #198)
+        return {"offer": None,
+                "note": f"{repo} has tag {best}, whose release is a prerelease: not offered"}
     if release != "release" and origin == "release-asset":
         return {"offer": None,
                 "note": f"{repo} has tag {best}, without a release (this copy is release "

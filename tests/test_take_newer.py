@@ -749,6 +749,32 @@ def test_a_tag_archive_address_resolves_to_itself():
         assert candidate.version == "v2.0" and candidate.sha256 == "ab" * 32
 
 
+def test_a_tag_archive_without_a_sha256_is_no_pin():
+    """The second review of #198 (N1): a tag's address with no sha256 is not
+    what --emit-pinned-manifest writes - it won over `github` (the old tag
+    installed) and over #194's fallback to the catalogue (a 404 "failed")."""
+    from iemod_fetch.manifest import ModSource
+    from iemod_fetch.resolvers import LandingPageResolver, _pinned_tag
+
+    class Asked:
+        def __init__(self):
+            self.calls = []
+
+        def get_json(self, url, *a, **kw):
+            self.calls.append(url)
+            return {"tag_name": "v3.0", "assets": [
+                {"name": "EndlessBG1-v3.0.zip", "browser_download_url": OLD}]}
+    source = ModSource(key="m", name="m", url=TAG_ZIP, github="Gibberlings3/EndlessBG1")
+    assert _pinned_tag(source) is None
+    from iemod_fetch.resolvers import GitHubResolver
+    asked = Asked()
+    got = GitHubResolver(asked).resolve(source)
+    assert got.candidate is None or got.candidate.origin != "tag-snapshot"
+    assert asked.calls                                   # the repository was asked
+    direct = LandingPageResolver(None).resolve(ModSource(key="m", name="m", url=TAG_ZIP))
+    assert direct.candidate.origin == "direct"
+
+
 def test_a_gitlab_tag_is_never_asked_of_github(tmp_path):
     """Review of #198 (H2): an offer from gitlab.com with a release went to
     the GitHub resolver - group/project there may be someone else's."""
@@ -894,4 +920,56 @@ def test_a_repository_gone_is_said_so_and_not_compared(tmp_path):
             "origin": "tag-snapshot", "version": "v1.0"}
     newer, note = runner._compared("questpack", kept, None)
     assert newer is None and "someone/questpack does not answer" in note
+    assert runner.release_stats["not_compared"] == 1
+
+
+def test_a_tag_archive_of_a_name_the_repository_has_no_tag_of_is_a_branch(tmp_path):
+    """N3: a tag-snapshot is a tag only when it is one of the repository's
+    tags - GitLab's archive address is the same for a branch."""
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=FakeTags(["v1.0", "v2.0"]))
+    kept = {"url": "https://gitlab.com/morpheus562/crucible/-/archive/v1.5/crucible-v1.5.zip",
+            "origin": "tag-snapshot", "version": "v1.5"}
+    newer, note = runner._compared("crucible", kept, None)
+    assert newer is None and "branch" in note
+
+
+# ------------------------------------------ the second review of #198 (N8)
+class Scanned:
+    archived, tag, date, url = False, "v1.0", None, None
+
+
+@pytest.mark.parametrize("kept, host", [
+    # from a fork the scan does not have: its own tags, not the mod's release
+    ({"url": "https://github.com/forker/questpack/archive/refs/tags/v1.0.zip",
+      "origin": "tag-snapshot", "version": "v1.0"}, "github.com"),
+    # from GitLab, a mod the scan knows on GitHub
+    ({"url": "https://gitlab.com/someone/questpack/-/archive/v1.0/questpack-v1.0.zip",
+      "origin": "tag-snapshot", "version": "v1.0"}, "gitlab.com"),
+])
+def test_a_copy_from_another_repository_is_read_by_its_own_tags(tmp_path, kept, host):
+    """N8: counted "compared" against the mod's release, whose repository it
+    did not come from - nothing was compared."""
+    from iemod_fetch.runner import Options, Runner
+    tags = FakeTags(["v1.0", "v2.0"])
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=tags,
+                    releases={"questpack": ("someone/questpack", Scanned())},
+                    release_cache={"someone/questpack": Scanned()})
+    newer, note = runner._compared("questpack", kept, None)
+    assert tags.asked and tags.asked[0][0] == host
+    assert newer and newer["version"] == "v2.0" and newer["host"] == host
+    assert runner.release_stats["by_tags"] == 1
+
+
+def test_a_copy_from_another_repository_without_tags_to_read_is_not_compared(tmp_path):
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)),
+                    releases={"questpack": ("someone/questpack", Scanned())})
+    kept = {"url": "https://github.com/forker/questpack/releases/download/v1.0/q.zip",
+            "origin": "release-asset", "version": "v1.0"}
+    assert runner._compared("questpack", kept, None) == (None, None)
+    assert runner.release_stats["compared"] == 0
     assert runner.release_stats["not_compared"] == 1

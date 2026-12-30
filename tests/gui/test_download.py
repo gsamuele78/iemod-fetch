@@ -614,3 +614,22 @@ def test_take_newers_help_says_a_tag_too():
     from iemod_fetch.cli import build_parser
     helps = {a.dest: a.help for a in build_parser()._actions}
     assert "tag" in helps["take_newer"]
+
+
+class TagWithRelease(Fake):
+    def __init__(self):
+        super().__init__(mods=("ascension",))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(TAG_OFFER, path="release")
+        return result
+
+
+def test_a_newer_tag_with_a_release_is_not_said_without_one(qtbot, tmp_path):
+    """The second review of #198 (N11): counted by kind, not by path."""
+    widget = page(qtbot, tmp_path, TagWithRelease())
+    run(qtbot, widget)
+    said = widget.summary.text()
+    assert "without a release" not in said and "newer release of 1 mod" in said
