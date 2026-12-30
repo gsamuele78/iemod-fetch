@@ -17,7 +17,6 @@ Python API, which is internal.
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
   not go together, and when the copy is the archive for the other system. On Linux
   it says that IEX has to be installed by hand for now. The program never proposes it.
-- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 - **What the games' patch breaks is said before installing** (ADR-0087). Patch 2.7 renamed
   the function the interface asks its texts with, and components of LeUI, EEUITweaks,
   Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older
@@ -32,6 +31,7 @@ Python API, which is internal.
   a problem is ours, it is corrected and the reporter is told which version has it.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own
@@ -55,6 +55,8 @@ Python API, which is internal.
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a
   translation, it is taken, and said.
+- **The diagnostic report says which component failed**: its table had `#None`
+  for every number. The zip's `results.json` had them right.
 
 ## [4.4.0] - 2026-12-30
 

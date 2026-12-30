@@ -220,11 +220,21 @@ def test_leaving_with_a_thread_still_running_is_said_in_the_output(tmp_path, cap
     app._say_left(str(tmp_path / "none"))                # no plan: said, no crash
 
 
-def test_the_wait_on_quitting_is_one_limit_for_all_threads(qtbot):
-    release = threading.Event()
-    threads = [_in_thread(release.wait, lambda _r: None, lambda _m: None, lambda: None)
-               for _ in range(3)]
-    start = time.monotonic()
-    assert wait_for_loaders(600) is False and time.monotonic() - start < 1.5
-    release.set()
-    assert all(thread.wait(10000) for thread in threads)
+def test_the_wait_on_quitting_is_one_limit_for_all_threads(monkeypatch):
+    """By a clock of its own: how long each is waited for, not how fast the
+    machine is."""
+    from iemod_fetch_gui.pages import mods
+    now, given = [100.0], []
+
+    class Stuck:
+        def wait(self, limit_ms):
+            given.append(limit_ms)
+            now[0] += min(limit_ms, 250) / 1000              # the first two give up early
+            return False
+
+    class Clock:
+        monotonic = staticmethod(lambda: now[0])
+    monkeypatch.setattr(mods, "time", Clock)
+    monkeypatch.setattr(mods, "_RUNNING", [Stuck(), Stuck(), Stuck(), Stuck()])
+    assert wait_for_loaders(600) is False
+    assert [round(limit, -1) for limit in given] == [600, 350, 100, 0]
