@@ -7061,6 +7061,52 @@ command (`skills-and-abilities`, `fight-the-heavens`).
 
 ---
 
+## ADR-0096 — BWS-NG's records are the third source of components
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A mod could be chosen only when its components were known: from its own tp2 once
+downloaded, or from krion64. For EET 435 of 1,151 listed mods had neither, so
+they could be neither chosen nor downloaded (measured with the real lists).
+BWS-NG's per-mod records carry components, translated names and SUBCOMPONENT
+groups for 268 of them. On the 695 mods krion64 and BWS-NG both list, the numbers
+are identical for 569, a subset on one side for 98, different for 28.
+
+A record names the tp2 (`sadoee`), not its file. On 716 krion64 mods the folder
+is the name, but the file is `x.tp2` 432 times and `setup-x.tp2` 279, and
+mod_installer looks for the exact name.
+
+### Decision
+
+- Order of sources: the mod's own tp2, then krion64, then BWS-NG. The mods page
+  says which in "Components from". Read at run time from the data cache; nothing
+  is copied into the repository (GPL-3.0, docs/CREDITS.md).
+- `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
+  the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
+  the saved ticks, the install plan and the command line's logs. With no file, or
+  two, the install plan stops and says so.
+- A LABEL is not shown as a name: without a translation the row says BWS-NG has
+  none.
+- A number the downloaded tp2 does not have is said before installing (ADR-0092).
+
+### Consequences
+
+- BWS-NG's lists can be older than the mod: a number can have moved, and one
+  that still exists can mean something else. Names are BWS-NG's until download.
+- A mod whose folder is not its tp2's name is not found by the realignment and
+  the plan stops.
+- Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### Validation
+
+`tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
+download.
+
+---
+
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted

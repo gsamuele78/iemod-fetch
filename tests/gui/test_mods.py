@@ -1240,3 +1240,10 @@ def test_one_games_copy_refused_is_said_and_unticked_alone(qtbot, tmp_path):
     assert widget._in_conflict() == {mod["key"] for mod in widget.mods if mod.get("bg2ee_too")}
     widget.panel.buttons["refused:eefixpack#0@BG2:EE"].click()
     assert widget.chosen() == [(FIXPACK, 0)]
+
+
+def test_a_choice_made_before_the_download_ticks_the_file_that_came(qtbot, tmp_path):
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [{"tp2": "eefixpack/eefixpack.tp2", "component": 2}]}]}))
+    widget = page(qtbot, tmp_path, both_mods())        # the list has setup-eefixpack.tp2
+    assert widget.chosen() == [(FIXPACK, 2)]

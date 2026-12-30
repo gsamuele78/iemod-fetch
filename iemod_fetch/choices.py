@@ -20,12 +20,13 @@ krion64 its `g` (mutex group) with `scn` as the subgroup's name. A component
 removed from the mod (`gone`) or that WeiDU hides (DEPRECATED) is not offered.
 """
 from dataclasses import dataclass, field
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from .naming import normalize_key, where_shipped
 
 TP2 = "tp2"
 KRION = "krion64"
+BWS = "bws-ng"
 
 
 @dataclass
@@ -179,10 +180,69 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
     return {key: list(tp2s.values()) for key, tp2s in out.items()}
 
 
-def merged(staged: dict[str, list[ModTp2]],
-           krion: dict[str, list[ModTp2]]) -> dict[str, list[ModTp2]]:
-    """Per mod folder, the staged tp2s if the mod is staged, else krion64's."""
-    out = dict(krion)
+def from_bws(records: Iterable[dict],
+             preferences: Sequence[str] = ()) -> dict[str, list[ModTp2]]:
+    """
+    BigWorldSetup-NG's per-mod records (ADR-0096): folder key -> its tp2. A
+    record names the tp2, not its file: `x/x.tp2` is presumed until the mod is
+    in Mods, where the real one is read. Names are the record's translations,
+    the first of `preferences` it has, else English; its LABELs are no names.
+    A "muc" entry is a SUBCOMPONENT group: its choices exclude each other.
+    """
+    out: dict[str, list[ModTp2]] = {}
+    for record in records:
+        name = record.get("tp2") if isinstance(record, dict) else None
+        listed = record.get("components") if isinstance(record, dict) else None
+        if not isinstance(name, str) or not name or "/" in name or not isinstance(listed, dict):
+            continue
+        texts = _bws_texts(record.get("translations"), preferences)
+        components: list[Component] = []
+        for key, entry in listed.items():
+            if not isinstance(entry, dict) or entry.get("type") == "dwn":
+                continue                    # a download, not a WeiDU component
+            if entry.get("type") == "muc":
+                numbers = entry.get("components")
+                raw = entry.get("labels")
+                labels: dict = raw if isinstance(raw, dict) else {}
+                group, exclusive = _text(texts.get(key)) or key, f"muc:{key}"
+                wanted = [(n, labels.get(n)) for n in numbers] \
+                    if isinstance(numbers, list) else []
+            else:
+                group, exclusive, wanted = "", "", [(key, entry.get("label"))]
+            for number, label in wanted:
+                if not (isinstance(number, str) and number.isascii() and number.isdigit()
+                        and len(number) < 10):
+                    continue
+                said = _text(texts.get(number))
+                if not said:
+                    called = _text(label) or f"#{number}"
+                    said = f"{called} (BWS-NG has no name for it)"
+                components.append(Component(int(number), said, subgroup=group,
+                                            exclusive=exclusive))
+        if components:
+            components.sort(key=lambda c: c.number)
+            out.setdefault(folder_key(name), [ModTp2(f"{name}/{name}.tp2", BWS, components)])
+    return out
+
+
+def _bws_texts(translations, preferences: Sequence[str]) -> dict:
+    """A record's component texts: English's, overlaid by the preferred language's."""
+    found = translations if isinstance(translations, dict) else {}
+    preferred = next((code for code in preferences if isinstance(found.get(code), dict)), None)
+    out: dict = {}
+    for code in ("en_US", preferred):
+        entry = found.get(code)
+        if isinstance(entry, dict) and isinstance(entry.get("components"), dict):
+            out.update(entry["components"])
+    return out
+
+
+def merged(staged: dict[str, list[ModTp2]], krion: dict[str, list[ModTp2]],
+           bws: dict[str, list[ModTp2]] | None = None) -> dict[str, list[ModTp2]]:
+    """Per mod folder, the staged tp2s if the mod is staged, else krion64's,
+    else BWS-NG's (ADR-0096)."""
+    out = dict(bws or {})
+    out.update(krion)
     out.update(staged)
     return out
 

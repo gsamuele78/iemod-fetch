@@ -135,6 +135,7 @@ class Settings:
     # inputs
     manifest: str | None = DEFAULT_MANIFEST       # None: the catalogue only
     weidu_log: list[str] = field(default_factory=list)     # "PATH" or "PATH:GAME"
+    selection_logs: list[str] = field(default_factory=list)  # written from a selection
     selection: str | None = None
     bio_code: str | None = None         # a file holding a BIO-MODLIST-V1 code
     pi_list: str | None = None          # "PATH:GAME": a Project Infinity list
@@ -782,10 +783,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
     staged_languages = _staged_languages(on_disk)
-    records = os.path.join(krion, "mods") if krion else None
-    krion_tp2s = (choices.from_krion(_json_records(records))
-                  if records and os.path.isdir(records) else {})
-    tp2s = choices.merged(staged, krion_tp2s)
+    tp2s = choices.merged(staged, _krion_tp2s(krion), _bws_tp2s(mod_db, preferences))
     wanted = (game or "").lower()
     out = []
     for mod in mods:
@@ -819,6 +817,82 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["bg2ee_too"] = True          # offered for BG2:EE as well (ADR-0091)
         out.append(entry)
     return out
+
+
+def _krion_tp2s(krion: str | None) -> dict:
+    records = os.path.join(krion, "mods") if krion else None
+    return (choices.from_krion(_json_records(records))
+            if records and os.path.isdir(records) else {})
+
+
+def _bws_tp2s(mod_db: str | None, preferences: Sequence[str] = ()) -> dict:
+    if not mod_db or not os.path.isdir(mod_db):
+        return {}
+    codes = parse_preferences(preferences) if preferences else []
+    return choices.from_bws(_json_records(mod_db), codes)
+
+
+def _presumed_tp2s(mod_db: str | None, krion: str | None) -> set[str]:
+    """The tp2 paths, lower-cased, that only BWS-NG's guess gives (ADR-0096)."""
+    listed = _krion_tp2s(krion)
+    return {tp2.tp2.lower() for key, tp2s in _bws_tp2s(mod_db).items() if key not in listed
+            for tp2 in tp2s}
+
+
+def _tp2_on_disk(target: str, tp2: str) -> list[str]:
+    """The files under `target` that are `tp2` as WeiDU would take it: in its
+    mod's folder, named `x.tp2` or `setup-x.tp2`, any case."""
+    folder, _slash, name = tp2.replace("\\", "/").rpartition("/")
+    stem = tp2_key(name)
+    try:
+        real = next(e for e in os.listdir(target) if e.lower() == folder.lower())
+        entries = os.listdir(os.path.join(target, real))
+    except (OSError, StopIteration):
+        return []
+    return sorted(f"{real}/{e}" for e in entries
+                  if e.lower().endswith(".tp2") and tp2_key(e) == stem)
+
+
+def _real_tp2(target: str, tp2: str, presumed: set[str]) -> tuple[str, str | None]:
+    """(`tp2` as the mod in `target` has it, why it cannot be known or None).
+    A presumed name never stands for itself: one file must be there."""
+    found = _tp2_on_disk(target, tp2)
+    if tp2.lower() in presumed:
+        if len(found) == 1:
+            return found[0], None
+        mod = tp2.split("/")[0]
+        return tp2, (f"{mod}: two tp2 files could be it ({', '.join(found)})" if found else
+                     f"{mod}: not in the mods folder, and its tp2's file name is not known "
+                     f"until it is - download it first")
+    if len(found) == 1 and found[0].lower() != tp2.lower():
+        return found[0], None
+    return tp2, None
+
+
+def _realigned(target: str | None, chosen: Sequence[tuple[str, int]], labels: dict | None,
+               presumed: set[str]) -> tuple[list[tuple[str, int]], dict, list[str]]:
+    """`chosen` and `labels` with each tp2 as the mods folder has it, and what
+    could not be settled (ADR-0096)."""
+    out, named, problems, known = [], {}, [], {}
+    for given, number in chosen:
+        tp2, copy = choices.split_bg2ee(given)
+        if tp2 not in known:
+            real, problem = (_real_tp2(target, tp2, presumed) if target
+                             else (tp2, None))
+            known[tp2] = real
+            if problem:
+                problems.append(problem)
+        real = choices.on_bg2ee(known[tp2]) if copy else known[tp2]
+        out.append((real, number))
+        if labels and (given, number) in labels:
+            named[real, number] = labels[given, number]
+    return out, named, problems
+
+
+def same_mod_file(tp2: str) -> tuple[str, str]:
+    """What two spellings of one tp2 share: its folder and its name without
+    `setup-` - a choice saved before the download finds the file that came."""
+    return choices.folder_key(tp2), tp2_key(tp2)
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:
@@ -2052,6 +2126,9 @@ def _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
     mod_db = mod_db or cached.mod_db
     order_catalogue = order_catalogue or cached.order_catalogue
     index = _order_index(data_dir, order_catalogue)
+    # before anything reads them: a presumed tp2 name is the real one, or said
+    chosen, labels, _unsettled = _realigned(
+        target, chosen, labels, _presumed_tp2s(mod_db, order_catalogue))
     selection = _wizard_selection(game, chosen, labels, index)
     with tempfile.TemporaryDirectory(prefix="iemod-selection-") as work:
         logs = []
@@ -2239,6 +2316,13 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
     order_file = os.path.join(folder, INSTALL_ORDER_FILE)
     project = load_project(folder)
     target = target or project_settings(folder).target
+    cached = datasync.data_paths(data_dir or datasync.default_data_dir())
+    # a presumed tp2 name never reaches a log mod_installer reads (ADR-0096)
+    _chosen, _labels, unsettled = _realigned(
+        target, chosen, labels, _presumed_tp2s(mod_db or cached.mod_db,
+                                               order_catalogue or cached.order_catalogue))
+    if unsettled:
+        raise ConfigError("; ".join(unsettled))
     with _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                              order_catalogue, fetch_metadata, order_file if os.path.isfile(order_file)
                              else None, load_decisions(folder)) as (
@@ -2725,7 +2809,31 @@ def _use_selection(settings, workdir: str, stream) -> bio.BioModlist | None:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(log.text)
         settings.weidu_log.append(f"{path}:{log.game}")
+        settings.selection_logs.append(path)
     return imported
+
+
+def _realign_selection_logs(settings) -> None:
+    """The logs written from a selection, with each tp2 as the mods folder has
+    it now: a presumed name (ADR-0096) never goes into an installer script."""
+    if not settings.selection_logs:
+        return
+    presumed = _presumed_tp2s(settings.mod_db, settings.order_catalogue)
+    unsettled: list[str] = []
+    for path in settings.selection_logs:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+
+        def real(match: re.Match) -> str:
+            given = str(match[1]).replace("\\", "/")
+            found, problem = _real_tp2(settings.target, given, presumed)
+            if problem:
+                unsettled.append(problem)
+            # untouched unless the file is another one: the line is the player's
+            return str(match[0]) if problem or found == given else f"~{found}~"
+        write_text(path, re.sub(r"^~([^~]+)~", real, text, flags=re.MULTILINE))
+    if unsettled and settings.plan_order:
+        raise ConfigError("; ".join(dict.fromkeys(unsettled)))
 
 
 def _pi_selection(settings) -> Selection:
@@ -3764,6 +3872,9 @@ def _measure_game(folder: str):
 
 def _analyse(settings, installed, stream):
     """Rule check, order plan and conflict report, over what is staged now."""
+    if settings.selection_logs:       # what was downloaded is on disk now
+        _realign_selection_logs(settings)
+        installed = parse_weidu_files([split_log_spec(spec) for spec in settings.weidu_log])
     analysis = _check_rules(settings, installed, stream)
     order_plan = _plan_order(settings, analysis, stream)
     return analysis.findings, order_plan, _conflict_report(settings, analysis, order_plan)

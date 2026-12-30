@@ -675,6 +675,14 @@ class ModsPage(QWidget):
         self._carry = None
         # compared case-insensitively: a saved key may be lower-cased
         saved = {(tp2.lower(), number) for tp2, number in chosen}
+        # A choice saved under another name of the same file - BWS-NG's presumed
+        # one, before the download - ticks the file the mod came with (ADR-0096)
+        listed = {t["tp2"].lower() for mod in mods for t in mod.get("tp2s") or ()}
+        renamed = {(api.same_mod_file(tp2), number) for tp2, number in saved
+                   if tp2 not in listed}
+        saved |= {(t["tp2"].lower(), c["number"]) for mod in mods
+                  for t in mod.get("tp2s") or () for c in t["components"]
+                  if (api.same_mod_file(t["tp2"]), c["number"]) in renamed}
         self._fixpack = {t["tp2"] for mod in mods if mod.get("bg2ee_too")
                          for t in mod.get("tp2s") or ()}
         self._copy = None
@@ -756,6 +764,11 @@ class ModsPage(QWidget):
                 child = QTreeWidgetItem([f"#{component['number']}  {name}", "", ""])
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 child.setData(0, ROLE, ("component", key, component))
+                if tp2["origin"] == "bws-ng":
+                    child.setToolTip(0, qtext.plain_tip(
+                        "From BWS-NG's list, which can be older than the mod. Its tp2 file's "
+                        "name is presumed until the mod is downloaded; then the mod's own "
+                        "files decide."))
                 if tp2.get("refused"):
                     child.setDisabled(True)
                     child.setToolTip(0, qtext.plain_tip(tp2["refused"]))
