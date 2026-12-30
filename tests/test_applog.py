@@ -189,6 +189,7 @@ def test_start_over_never_moves_the_folder_the_log_is_in(tmp_path, monkeypatch):
     (mods / "logs").mkdir(parents=True)
     (tmp_path / "project" / "selection.json").write_text("{}")
     monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(mods / "logs"))
+    monkeypatch.setattr(api.gamelock, "running_executables", list)   # not this machine's
     api.start_log("test")
     try:
         with pytest.raises(ConfigError, match="the program's log"):

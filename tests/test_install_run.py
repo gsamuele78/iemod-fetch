@@ -206,7 +206,7 @@ def test_a_failed_component_is_a_failed_install(setup, monkeypatch):
     install, events = run(setup, monkeypatch, {})
     outcome = install.run()
     assert outcome.returncode == 1 and not outcome.ok and not outcome.cancelled
-    assert any("not installed due to errors" in e.text for e in events if e.kind == "line")
+    assert any("Weidu command failed" in e.text for e in events if e.kind == "line")
 
 
 # ------------------------------------------------------- before it starts

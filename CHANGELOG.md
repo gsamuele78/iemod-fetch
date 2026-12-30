@@ -28,6 +28,14 @@ Python API, which is internal.
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, the rules not used, your choices, the mods your languages hide.
 
 ### Changed
 - **The wizard's window can be made small, and remembers its place.** It could not go
