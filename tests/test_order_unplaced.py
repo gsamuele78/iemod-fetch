@@ -112,3 +112,86 @@ def test_what_krion_places_does_not_move_for_its_ini(tmp_path, index):
     _plan, order = planned(tmp_path, index, ["eet", "quest", "scs", "eetend"],
                            authored("quest", "Portraits"))
     assert order == ["eet", "quest", "scs", "eetend"]
+
+
+# ------------------------------------------------- review of #205
+def sorting(*mods):
+    """The player's Sorting Order, as the run reads it: each before the next."""
+    from iemod_fetch.rules import ORDER, SORTING_ORDER, ModSpec, Rule
+    ruleset = RuleSet()
+    for first, then in zip(mods, mods[1:], strict=False):
+        ruleset.rules.append(Rule(ORDER, ModSpec(first, first, None),
+                                  (ModSpec(then, then, None),), severity="warning",
+                                  direction="before", origin=SORTING_ORDER))
+    return ruleset
+
+
+@pytest.mark.parametrize("ruleset", [
+    sorting("mystery", "eet", "scs", "eetend"),              # a saved install-order.txt
+    authored("mystery", before=("eet",)),
+    authored("mystery", "Portraits", before=("eet",)),
+    sorting("mystery", "eet"),                               # a partial Sorting Order
+], ids=["saved order", "ini Before", "ini Before and Type", "partial order"])
+def test_what_must_precede_the_core_does_not_drag_it_late(tmp_path, index, ruleset):
+    plan, order = planned(tmp_path, index,
+                          ["mystery", "quest", "npcmod", "eet", "scs", "eetend"], ruleset)
+    assert order[:2] == ["mystery", "eet"], order
+    assert not plan.verified
+    assert any("mystery" in line and "before the EET core" in line for line in plan.early)
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_what_belongs_before_the_core_is_no_finding(tmp_path, index):
+    plan, _order = planned(tmp_path, index, ["eet", "quest", "eetend"])
+    assert plan.verified and plan.early == []
+
+
+@pytest.mark.parametrize("after, expected", [
+    (("questmods",), "npcmod"), (("tweaksmods",), "scs"),
+])
+def test_after_a_family_of_categories_is_after_its_last(tmp_path, after, expected):
+    from iemod_fetch.kinds import ini_categories
+    named = ini_categories("", after)
+    assert named[-1] == {"questmods": "QUEST MODS ToB",      # the caller takes the last
+                         "tweaksmods": "POST-TACTICAL TWEAKS"}[after[0]]
+
+
+@pytest.mark.parametrize("word, category", [
+    ("Tweak_late", "POST-TACTICAL TWEAKS"), ("Stories", "QUEST MODS BG2"),
+    ("Class", "KIT & CLASS MODS"), ("Spells", "SPELL MODS"),
+])
+def test_the_other_words_authors_write(word, category):
+    from iemod_fetch.kinds import ini_categories
+    assert ini_categories(word, ()) == [category]
+
+
+def test_a_quest_for_bgee_goes_with_bg1s(tmp_path, index):
+    from iemod_fetch.kinds import ini_categories
+    assert ini_categories("Quest", (), games=("BGEE",)) == ["QUEST MODS BG1"]
+
+
+def test_a_mod_in_the_plan_wins_over_a_category_of_its_name(tmp_path, index):
+    _plan, order = planned(tmp_path, index, ["eet", "items", "mystery", "eetend"],
+                           authored("mystery", after=("items",)))
+    assert order.index("items") < order.index("mystery")
+
+
+def test_without_the_core_in_the_plan_nothing_is_said_of_it(tmp_path, index):
+    plan, order = planned(tmp_path, index, ["mystery", "quest"])
+    assert order[0] == "mystery" and "EET core" not in reason(plan, "mystery")
+
+
+def test_listed_after_the_core_it_is_not_said_to_have_been_before(tmp_path, index):
+    plan, order = planned(tmp_path, index, ["eet", "mystery", "quest", "eetend"])
+    assert order[:2] == ["eet", "mystery"]
+    assert "was before" not in reason(plan, "mystery")
+    assert reason(plan, "mystery").startswith("position not known")
+
+
+def test_an_ini_with_only_a_type_is_kept_before_the_download(tmp_path):
+    from iemod_fetch.premeta import MetadataCache, Wanted
+    wanted = Wanted("m", "m/m.tp2", "o/m")
+    cache = MetadataCache(str(tmp_path))
+    cache.entries["m:m"] = {"repo": "o/m", "path": "m/m.ini",
+                            "text": "[Metadata]\nType = Portraits\n"}
+    assert cache.get(wanted).type == "Portraits"

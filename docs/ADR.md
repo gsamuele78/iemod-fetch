@@ -6772,8 +6772,10 @@ decides no category, so it took the place of its line in the selection.
 
 Measured on 2026-12-30 (lcc-docs, BWS-NG, krion64):
 
-- 2016 mods in the catalogues; krion64 places 784. Of the other 1232, chosen
-  first of all, 684 would be planned before the core.
+- 2016 mods in the catalogues (lcc-docs 2ffbc4b, krion64 932d204, BWS-NG
+  473044d); krion64 places 784. Of the other 1232, chosen first of all, 684
+  were planned before the core; with this decision 4, and 666 take the default
+  place.
 - Of 1288 catalogue mods with a GitHub repository, 426 have a Project Infinity
   ini. `Type` is free text (`NPC`, `Quest`, `Quests`, `NPC-Related`,
   `Tweak_early`, ...); 5 inis name categories in `After`; HPS writes
@@ -6800,6 +6802,18 @@ there. Order rules and the Sorting Order decide over all of it.
 Reading `Type` and category names as krion64's categories is this tool's own
 reading, not Project Infinity's.
 
+A category name in `After` means after all of that family (`Quest Mods` is BG1,
+BG2 and ToB): the last of them the catalogue has. A quest's `Type` follows the
+games, as its kind does. Names in `Before` are not read. A name that is also a
+mod in the plan, or one krion64 knows, is that mod.
+
+**The EET core is not held back.** What a rule, an ini or the player's order
+puts before the core, and has no place before it, is installed first: with a
+later place it would hold the core, and whatever is ready meanwhile would
+install before EET. Anything before the core that nothing allows there (a
+pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
+not said VERIFIED.
+
 ### Consequences
 
 - A mod's ini that ships only inside its release (HPS) is read once the mod is
@@ -6807,6 +6821,8 @@ reading, not Project Infinity's.
 - The table is kept by hand. A row is worth adding when a mod's readme says
   something no catalogue does; krion64 placing the mod makes the row unused.
 - A mod unknown to every source may still be in the wrong place: it says so.
+- Planning a plan again is less stable than before: a default place depends on
+  where the line was.
 
 ### Validation
 

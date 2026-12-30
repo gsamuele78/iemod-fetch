@@ -148,7 +148,17 @@ INI_PLACES = {
     "item": "ITEM ADDITION MODS", "kit": "KIT & CLASS MODS",
     "tweakearly": "EXPERIENCE TWEAKS", "earlytweak": "EXPERIENCE TWEAKS",
     "tweak": "PRE-TACTICAL TWEAKS",          # where krion64 files Tweaks Anthology
-    "latetweak": "POST-TACTICAL TWEAKS", "portrait": "PORTRAITS",
+    "latetweak": "POST-TACTICAL TWEAKS", "tweaklate": "POST-TACTICAL TWEAKS",
+    "storie": "QUEST MODS BG2", "clas": "KIT & CLASS MODS", "spell": "SPELL MODS",
+    "portrait": "PORTRAITS",
+}
+# `After = Quest Mods` is after all of them: the whole family, of which the
+# last the catalogue has is taken. Names in `Before` are not read (ADR-0085).
+_QUESTS = ("QUEST MODS BG1", "QUEST MODS BG2", "QUEST MODS ToB")
+INI_AFTER = {
+    "quest": _QUESTS, "story": _QUESTS, "storie": _QUESTS,
+    "npc": ("NEW NPC MODS", "NPC EXPANSIONS", "NPC CROSSMOD"),
+    "tweak": ("EXPERIENCE TWEAKS", "PRE-TACTICAL TWEAKS", "POST-TACTICAL TWEAKS"),
 }
 
 
@@ -159,7 +169,19 @@ def ini_word(text: str) -> str:
     return word.removesuffix("s")
 
 
-def ini_categories(type_: str, after: Iterable[str]) -> list[str]:
-    """The krion64 categories an ini's `Type` and `After` name, if any."""
-    words = [*re.split(r",|/|&|\band\b", type_ or "", flags=re.IGNORECASE), *after]
-    return [INI_PLACES[word] for word in map(ini_word, words) if word in INI_PLACES]
+def ini_categories(type_: str, after: Iterable[str],
+                   games: Iterable[str] = ()) -> list[str]:
+    """The krion64 categories an ini's `Type` and `After` name, if any. A
+    quest's `Type` follows the games the sources list, as `place` does."""
+    games = tuple(games)
+    named = []
+    for word in map(ini_word, re.split(r",|/|&|\band\b", type_ or "", flags=re.IGNORECASE)):
+        category = INI_PLACES.get(word)
+        if category == PLACES["quest"][0] and "BGEE" in games and "BG2EE" not in games:
+            category = BG1_QUESTS
+        if category:
+            named.append(category)
+    for word in map(ini_word, after):
+        one = INI_PLACES.get(word)
+        named.extend(INI_AFTER.get(word) or ((one,) if one else ()))
+    return named

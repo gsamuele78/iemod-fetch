@@ -2021,7 +2021,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
             with contextlib.suppress(FileNotFoundError):
                 os.remove(os.path.join(plan_dir, stale))
         logs = plan.write(plan_dir)
-        violations = [v.summary for v in plan.residual]
+        violations = [v.summary for v in plan.residual] + plan.early
         cycles = [list(c) for c in plan.cycles]
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
             "violations": violations, "cycles": cycles}
@@ -2133,7 +2133,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
-                "violations": [v.summary for v in plan.residual],
+                "violations": [v.summary for v in plan.residual] + plan.early,
                 "planned": True, "custom": custom}, analysis.findings
 
 
