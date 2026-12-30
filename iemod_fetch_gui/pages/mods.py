@@ -465,6 +465,7 @@ class ModsPage(QWidget):
         self.tree.setItemDelegate(ticks)
         # what was ticked, and the Fixpack's copy, before the row being ticked
         self._row_before: tuple[set[Key], set[Key] | None] | None = None
+        self._counting = True
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
         self.details = QTextBrowser()
@@ -962,9 +963,13 @@ class ModsPage(QWidget):
             return
         self._tick_only(before)
         self._copy, self.brought = copy, brought
-        for key in self._checked_in_order():
-            if key in mine:             # as the player would, one by one: asked about once
-                self.items[key].setCheckState(0, Qt.CheckState.Unchecked)
+        self._counting = False          # each count reads the whole list: 8 s for 279 of them
+        try:
+            for key in self._checked_in_order():
+                if key in mine:         # as the player would, one by one: asked about once
+                    self.items[key].setCheckState(0, Qt.CheckState.Unchecked)
+        finally:
+            self._counting = True
         self._count()
 
     def _tick_only(self, wanted: set[Key]) -> None:
@@ -1362,6 +1367,8 @@ class ModsPage(QWidget):
         self._count()
 
     def _count(self) -> None:
+        if not self._counting:
+            return
         # a copy unlike the ticks is shown: nothing else in the tree says it
         theirs = ", ".join(f"#{number}" for _tp2, number in sorted(self._copy or ()))
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
@@ -1475,10 +1482,10 @@ class ModsPage(QWidget):
             self._updating = False
         self._count()
 
-    def _mod_items(self, key: str, numbers: list[int]) -> dict[int, QTreeWidgetItem]:
+    def _mod_items(self, key: str, numbers: list[int] | None) -> dict[int, QTreeWidgetItem]:
         """
-        The choosable components `numbers` of the tp2 an option's key names,
-        as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
+        The choosable components `numbers` (None: all) of the tp2 an option's key
+        names, as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
         folder; a mod's own key only when no tp2 has that key.
         """
         tp2s = [t for m in self.mods for t in m.get("tp2s") or [] if t.get("key") == key]
@@ -1489,7 +1496,8 @@ class ModsPage(QWidget):
                 return {}               # which of its tp2s is meant is not known
         found: dict[int, QTreeWidgetItem] = {}
         for tp2 in tp2s:
-            for number in numbers:
+            for number in (sorted(n for name, n in self.items if name == tp2["tp2"])
+                           if numbers is None else numbers):
                 item = self.items.get((tp2["tp2"], number))
                 if item is not None and not item.isDisabled():
                     found.setdefault(number, item)
@@ -1503,8 +1511,7 @@ class ModsPage(QWidget):
         its only one, or the first of the mod that finishes another (EET_end,
         ADR-0075); [] when which is the player's to say, None when the list
         does not have it."""
-        numbers = sorted(number for (tp2, number), item in self.items.items()
-                         if self.tp2_keys.get(tp2) == key and not item.isDisabled())
+        numbers = sorted(self._mod_items(key, None))
         if not numbers:
             return None
         finishes = any(item.data(0, ROLE)[2].get("finished_by") == key
@@ -1513,8 +1520,7 @@ class ModsPage(QWidget):
 
     def _find(self, key: str) -> None:
         """Show the mod a rule names in the list, whatever hides it now."""
-        item = next((item for (tp2, _number), item in self.items.items()
-                     if self.tp2_keys.get(tp2) == key), None)
+        item = next(iter(self._mod_items(key, None).values()), None)
         if item is None:
             return
         self.search.clear()
