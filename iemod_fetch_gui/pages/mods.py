@@ -44,7 +44,7 @@ import time
 from typing import Any
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
@@ -69,6 +69,8 @@ MAYBE = "maybe updated"
 KIND_COLUMN = 3
 # the least of a name and of the details shown, in average letters
 NAME_LETTERS, DETAILS_LETTERS = 24, 26
+# as wide as a kind gets: a longer one may be cut, and does not hold the window wide
+WIDEST_KIND = "portraits and sound (1000)"
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
 # what a language verdict says in the row (api.language_verdict)
@@ -471,9 +473,13 @@ class ModsPage(QWidget):
         split.addWidget(self.tabs)
         self._split = split
         self._sharing = False
-        self._dragged = False       # the player set a width: theirs from then on
+        for part in range(3):       # the list takes what a wider window adds
+            split.setStretchFactor(part, int(part == 1))
+        self._shown: tuple[int, list[int]] | None = None    # what _measure found
+        # the part beside each handle the player moved -> its width: theirs from then on
+        self._dragged: dict[int, int] = {}
         self._sized = False         # the same, for the list's columns
-        split.splitterMoved.connect(lambda _at, _index: setattr(self, "_dragged", True))
+        split.splitterMoved.connect(self._handle_moved)
         self.tree.header().sectionResized.connect(self._column_sized)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>2. Mod selection</h2>"))
@@ -486,36 +492,71 @@ class ModsPage(QWidget):
         if not self._sharing and column != self.tree.columnCount() - 1:
             self._sized = True
 
+    def _handle_moved(self, _at: int, handle: int) -> None:
+        now = self._split.sizes()       # one handle may have pushed the other
+        for part in {*self._dragged, 0 if handle == 1 else 2}:
+            self._dragged[part] = now[part]
+        self._share_room()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange and self._shown is not None:
+            self._measure()
+            self._share_room()
+
+    def _measure(self) -> None:
+        """
+        What the kinds and the list's columns need, once for each list and
+        font: of every row, as Qt measures only those not hidden, and the
+        widths must not depend on what is searched when the window is resized.
+        """
+        letter = self.fontMetrics().averageCharWidth()
+        bar = self.tree.verticalScrollBar().sizeHint().width()
+        hidden = [item for item in self._top_items().values() if item.isHidden()]
+        for item in hidden:
+            item.setHidden(False)
+        # the name takes what the others leave; a long cell is elided
+        others = [max(self.tree.header().sectionSizeHint(i),
+                      min(self.tree.sizeHintForColumn(i), most * letter))
+                  for i, most in ((1, 24), (2, 16), (3, 17), (4, 17))]
+        for item in hidden:
+            item.setHidden(True)
+        beside = bar + 2 * self.categories.frameWidth()
+        kinds = self.categories.sizeHintForColumn(0) + beside
+        self.categories.setMinimumWidth(min(
+            kinds, self.categories.fontMetrics().horizontalAdvance(WIDEST_KIND)
+            + 2 * letter + beside))
+        self._shown = (kinds, others)
+
     def _share_room(self) -> None:
         """
-        The width, by what each part has to show: the kinds their names, the
-        list its columns, and the details what is left, up to a third. A width
-        the player dragged is not touched again.
+        The width, by what each part has to show: the kinds their names, up to
+        a third, the list its columns, and the details what is left, up to a
+        third. A width the player dragged is kept, and comes back when the
+        window is wide enough again.
         """
         total = self._split.width()
         if self._sharing or total <= 0:
             return
         self._sharing = True
         try:
+            if self._shown is None:
+                self._measure()
+            assert self._shown is not None
+            kinds, others = self._shown
             letter = self.fontMetrics().averageCharWidth()
-            bar = self.tree.verticalScrollBar().sizeHint().width()
-            header = self.tree.header()
-            # the name takes what the others leave; a long cell is elided
-            others = [max(header.sectionSizeHint(i),
-                          min(self.tree.sizeHintForColumn(i), most * letter))
-                      for i, most in ((1, 24), (2, 16), (3, 17), (4, 17))]
-            edges = bar + 2 * self.tree.frameWidth()
+            edges = (self.tree.verticalScrollBar().sizeHint().width()
+                     + 2 * self.tree.frameWidth())
             least = NAME_LETTERS * letter
-            if not self._dragged:
-                kinds = (self.categories.sizeHintForColumn(0) + bar
-                         + 2 * self.categories.frameWidth())
-                self.categories.setMinimumWidth(kinds)
-                left = total - kinds - 2 * self._split.handleWidth()
-                rest = left - edges - least
-                details = max(self.tabs.minimumSizeHint().width(),
-                              min(DETAILS_LETTERS * letter, rest - others[0]),
-                              min(rest - sum(others), total // 3))
-                self._split.setSizes([kinds, left - details, details])
+            # what was dragged, and not what a narrow window squeezed it to
+            kinds = self._dragged.get(0, min(kinds, total // 3))
+            left = total - kinds - 2 * self._split.handleWidth()
+            rest = left - edges - least
+            details = self._dragged.get(2, max(
+                self.tabs.minimumSizeHint().width(),
+                min(DETAILS_LETTERS * letter, rest - others[0]),
+                min(rest - sum(others), total // 3)))
+            self._split.setSizes([kinds, max(0, left - details), details])
             if not self._sized:
                 for i, width in enumerate(others, start=1):
                     self.tree.setColumnWidth(i, width)
@@ -619,6 +660,7 @@ class ModsPage(QWidget):
             item.setData(ROLE, category)
             self.categories.addItem(item)
         self.categories.setCurrentRow(0)
+        self._measure()                 # before a filter hides rows
         self._share_room()
         self._updating = False
         self.apply_filter()

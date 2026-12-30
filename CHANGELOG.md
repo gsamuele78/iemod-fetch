@@ -61,8 +61,10 @@ Python API, which is internal.
   search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
   the page forced the window wider than it asked for. The preset buttons and
   *Resolve for this component* have a row of their own, the kinds and the columns
-  take the width of what they show, and the details give up room first. A width
-  you drag is kept while the wizard is open. The list is about two rows shorter.
+  take the width of what they show. When there is not room for all, the details
+  shrink to a least width, then the columns after the version go out of view. A
+  width you drag is kept while the wizard is open. The list is about two rows
+  shorter.
 - **A check of a mod's tags or site never fails the mod**: an error there is
   logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**
