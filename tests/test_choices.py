@@ -382,7 +382,8 @@ def test_a_mod_says_whether_the_eet_list_has_it_and_from_which_version(
                            data_dir=eet_data(tmp_path, minimum))
     by = {m["key"]: m for m in mods}
     assert by["bg1ub"]["eet_list"] == {"listed": True, "section": "native",
-                                       "minimum": minimum, "copy": said}
+                                       "minimum": minimum, "copy": said,
+                                    "said": f"v{minimum} or above"}
     others = [m["eet_list"] for k, m in by.items() if k != "bg1ub"]
     assert others and all(o == {"listed": False} for o in others)     # nothing hidden
 
@@ -410,4 +411,28 @@ def test_of_two_mods_one_entry_reaches_only_the_named_one_is_said(tmp_path):
             "</li></ul>")
         mods = api.mod_choices("EET", catalogues=[str(catalogue)],
                                data_dir=str(tmp_path / "data"))
-        assert {m["key"] for m in mods if m["eet_list"]["listed"]} == said
+        assert {m["key"] for m in mods if (m["eet_list"] or {}).get("listed")} == said
+        # the other may be the one listed: nothing is said, not "not found"
+        assert all(m["eet_list"] is None for m in mods if m["key"] not in said)
+
+
+def test_every_link_is_asked_of_the_list_and_unsure_says_nothing(tmp_path):
+    data = tmp_path / "data" / "eet-list"
+    data.mkdir(parents=True)
+    (data / "EET-Compatibility-List.html").write_text(
+        '<a id="bgee"></a><ul><li><a href="https://x.example/q">Other</a></li></ul>'
+        '<a id="native"></a><ul>'
+        '<li><a href="https://two.example/page">Listed Under Another Name</a> v1 or above'
+        ' "both games"</li>'
+        '<li><a href="https://x.example/one">First Of Two</a></li>'
+        '<li><a href="https://x.example/two">Second Of Two</a></li></ul>')
+    path = tmp_path / "mods.json"
+    path.write_text(json.dumps({"mods": [
+        {"tp2": "second", "name": "Second Link", "games": ["EET"],
+         "urls": ["https://one.example/page", "https://two.example/page"]},
+        {"tp2": "unsure", "name": "Second Of Two", "games": ["EET"],
+         "urls": ["https://x.example/one"]}]}))
+    mods = api.mod_choices("EET", catalogues=[str(path)], data_dir=str(tmp_path / "data"))
+    by = {m["key"]: m["eet_list"] for m in mods}
+    assert by["second"]["listed"] and by["second"]["said"] == 'v1 or above "both games"'
+    assert by["unsure"] is None

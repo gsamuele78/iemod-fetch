@@ -312,7 +312,7 @@ def check_https(url: str = "https://github.com/robots.txt") -> tuple[bool, str]:
 def update_data(settings: Settings | None = None, force: bool = False,
                 stream=None, on_event=None) -> list[datasync.SyncResult]:
     """
-    Refresh the cached community data (lcc-docs, BWS-NG, krion64).
+    Refresh the cached community data (lcc-docs, BWS-NG, krion64, the EET list).
 
     Without `force`, a source checked within `settings.data_max_age` hours is
     left alone. A source that cannot be refreshed keeps its last good copy and
@@ -791,7 +791,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
         if own is not None and (own[0] or own[1]):
             codes, free = own
             entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
-        entry["eet_list"] = _in_eet_list(listed, matched.get(mod.key), own_versions.get(
+        entry["eet_list"] = None if mod.key in matched and matched[mod.key] is None else \
+            _in_eet_list(listed, matched.get(mod.key), own_versions.get(
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
@@ -820,19 +821,26 @@ def _eet_list(path: str | None) -> eetlist.Listed | None:
 
 
 def _eet_matches(listed, mods) -> dict:
-    """{mod key: the list's entry}. An entry several mods reach (two of one
-    repository) is said only of those its name agrees with."""
+    """{mod key: the list's entry, or None when it may be in the list and
+    which entry is not sure: nothing is said of it}; a mod not here is not
+    found. An entry several mods reach (two of one repository) is said only of
+    those its name agrees with."""
     if listed is None:
         return {}
     reached: dict[int, list[tuple[str, bool, eetlist.Entry]]] = {}
+    out: dict = {}
     for mod in mods:
-        found = listed.match(urls=[*(f"https://github.com/{r}" for r in mod.repos),
-                                   *([mod.page] if mod.page else [])],
-                             names=[mod.name, mod.tp2])
+        urls = [*(f"https://github.com/{r}" for r in mod.repos), *mod.links]
+        names = [mod.name, mod.tp2]
+        found = listed.match(urls=urls, names=names)
         if found:
             reached.setdefault(id(found[0]), []).append((mod.key, found[1], found[0]))
-    return {key: entry for hits in reached.values() for key, named, entry in hits
-            if named or len(hits) == 1}
+        elif listed.reaches(urls=urls, names=names):
+            out[mod.key] = None
+    for hits in reached.values():
+        for key, named, entry in hits:
+            out[key] = entry if named or len(hits) == 1 else None
+    return out
 
 
 def _in_eet_list(listed, found, version: str | None) -> dict | None:
@@ -848,7 +856,8 @@ def _in_eet_list(listed, found, version: str | None) -> dict | None:
     if found.minimum and version:
         ranked = compare_published(version, found.minimum)
         copy = "unknown" if ranked is None else "older" if ranked < 0 else "ok"
-    return {"listed": True, "section": found.section, "minimum": found.minimum, "copy": copy}
+    return {"listed": True, "section": found.section, "minimum": found.minimum, "copy": copy,
+            "said": found.said}
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:

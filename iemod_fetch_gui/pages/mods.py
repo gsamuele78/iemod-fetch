@@ -147,14 +147,17 @@ def _eet_lines(mod: dict) -> list[str]:
     if said is None:
         return []
     if not said.get("listed"):
-        return [("<b>Not in the official EET list:</b> that does not mean incompatible - "
-                 "it names fewer than a third of the mods made for EET.")]
+        return [("<b>Not found in the official EET list</b> (it may be there under "
+                 "another name): that does not mean incompatible - it names fewer than a "
+                 "third of the mods made for EET.")]
     e = html.escape
     minimum = said.get("minimum")
     where = (", installed on BG:EE before EET" if said.get("section") == "bgee" else "")
     lines = ["<b>In the official EET list</b>"
              + (f", from v{e(str(minimum))} up" if minimum else "") + where
              + ". The list is older than EET v15 and the 2.7 patch."]
+    if said.get("said"):
+        lines.append(f"The list says: \u201c{e(str(said['said']))}\u201d")
     if said.get("copy") == "older":
         lines.append(f"<b>Warning:</b> your copy is older than v{e(str(minimum))}, the "
                      "oldest the EET list gives for it.")

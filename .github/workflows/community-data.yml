@@ -69,6 +69,9 @@ jobs:
           print(f"lcc-docs : {len(lcc)} mods")
           print(f"BWS-NG   : {len(bws)} rules, {len(bws.warnings)} warnings")
           print(f"krion64  : {len(krion)} rules, {len(krion.notes)} known issues")
+          # ADR-0084: the old EEex note is put right only as it was written
+          if not any(n.mod == "eeex" and n.summary.startswith("EEex 1.1.0") for n in krion.notes):
+              print("::warning::krion64's note on EEex and 2.7 has changed: the correction in rules.py no longer applies")
           print(f"ordering : {len(index)} mods, {len(index.categories)} categories")
           # The guard measured each copy before accepting it (ADR-0032).
           from iemod_fetch.datasync import load_manifest

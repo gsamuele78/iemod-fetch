@@ -171,6 +171,10 @@ class Runner:
         self._lock = threading.Lock()
         # one archive for the mods that share it (ADR-0084)
         self._sharing: set[str] = set()
+        self._shared_dir = ""
+        self._groups: dict[str, str] = {}             # folder -> the source it shares
+        self._waiting: dict[str, int] = {}            # source -> mods still to come
+        self._kept_by: dict[str, set[str]] = {}       # source -> addresses kept for it
         self._kept: dict[str, tuple[str, DownloadResult]] = {}
         self._url_locks: dict[str, threading.Lock] = {}
         self._stream = stream
@@ -254,6 +258,8 @@ class Runner:
             extra["cancel"] = self.cancel
             if folder in self._sharing:
                 archive, result = self._shared(candidate, archive, extra)
+                with self._lock:
+                    self._kept_by.setdefault(self._groups[folder], set()).add(candidate.url)
             else:
                 result = self.client.download(candidate.url, archive,
                                               expected_sha256=candidate.sha256, **extra)
@@ -272,12 +278,19 @@ class Runner:
         with self._lock:
             once = self._url_locks.setdefault(candidate.url, threading.Lock())
         with once:
+            if self.cancel.is_set():          # stopped while waiting for the other
+                raise Cancelled("cancelled")
             kept = self._kept.get(candidate.url)
             if kept and candidate.sha256 in (None, "", kept[1].sha256):
                 return kept
-            keep = os.path.join(self.options.target_dir, ".staging", "shared",
-                                str(len(self._kept)) + "-" + os.path.basename(archive))
-            os.makedirs(os.path.dirname(keep), exist_ok=True)
+            with self._lock:
+                if not self._shared_dir:
+                    staging = os.path.join(self.options.target_dir, ".staging")
+                    os.makedirs(staging, exist_ok=True)
+                    # this run's own: another run's end does not take it away
+                    self._shared_dir = tempfile.mkdtemp(prefix="shared-", dir=staging)
+            keep = os.path.join(tempfile.mkdtemp(dir=self._shared_dir),
+                                os.path.basename(archive))
             result = self.client.download(candidate.url, keep,
                                           expected_sha256=candidate.sha256, **extra)
             self._kept[candidate.url] = (keep, result)
@@ -292,16 +305,36 @@ class Runner:
             named = ((source.github or source.url) if source else None) or (
                 entry and (entry.github or next(iter(entry.http_urls), None)))
             if named:
-                by_source.setdefault(named.lower(), []).append(item.folder)
-        return {folder for folders in by_source.values() if len(folders) > 1
-                for folder in folders}
+                # "o/r" and any address of that repository are one source
+                by_source.setdefault((repo_from_url(named) or named).lower(),
+                                     []).append(item.folder)
+        self._groups = {folder: key for key, folders in by_source.items() if len(folders) > 1
+                        for folder in folders}
+        self._waiting = {key: len(by_source[key]) for key in set(self._groups.values())}
+        self._kept_by = {}
+        return set(self._groups)
+
+    def _done_with_shared(self, folder: str) -> None:
+        """The last mod of a source has had its turn: its archives go now."""
+        key = self._groups.get(folder)
+        if key is None:
+            return
+        with self._lock:
+            self._waiting[key] -= 1
+            urls = self._kept_by.pop(key, set()) if not self._waiting[key] else set()
+            gone = [self._kept.pop(url)[0] for url in urls if url in self._kept]
+        for path in gone:
+            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
     def process(self, item: WorkItem) -> Record:
         if self.cancel.is_set():
             return Record(item.folder, Status.CANCELLED, "the run was stopped before it",
                           error_code=Cancelled.code)
         self._emit("mod_started", folder=item.folder)
-        return self._process(item)
+        try:
+            return self._process(item)
+        finally:
+            self._done_with_shared(item.folder)
 
     def _process(self, item: WorkItem) -> Record:
         folder, source = item.folder, item.source
@@ -1001,7 +1034,9 @@ class Runner:
                     raise
         finally:
             # also when the run is broken off: a shared archive is EET's 205 MB
-            shutil.rmtree(os.path.join(staging, "shared"), ignore_errors=True)
+            if self._shared_dir:
+                shutil.rmtree(self._shared_dir, ignore_errors=True)
+                self._shared_dir = ""
         report.cancelled = self.cancel.is_set()
         self._emit("run_finished", cancelled=report.cancelled, counts=report.counts())
 

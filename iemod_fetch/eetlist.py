@@ -19,13 +19,16 @@ from .urls import repo_from_url
 MAX_BYTES = 2 * 1024 * 1024            # the page is 59 KB
 MAX_ENTRIES, MAX_TEXT = 5000, 400
 BEFORE, AFTER = "bgee", "native"       # the page's own names for its two lists
+_MARKS = ("a", "span", "s", "strike", "del")
 
-# "v1.1 or above", "v14 [BETA] or above", "1.5 or above", "(since v1.2)". A
-# bare "v1.07" is the version listed, not a minimum.
+# "v1.1 or above", "v14 [BETA] or above", "1.5 or above", "(since v1.2)": read
+# only where the whole of what follows the name is understood. A bare "v1.07"
+# is the version listed; "v4 RC8", "Pre-Release 1.1" or "v7 dated 17020" are
+# left in the list's own words, never compared.
 _MINIMUM = re.compile(
-    r"(?<![\w.])(?:v\.?\s*)?(?P<version>\d[\w.]*(?:-(?:alpha|beta)\d*)?)"
-    r"\s*(?:\(experimental\)|\[beta\]|beta|rc\d*)?\s*(?:or above|or later|and above)"
-    r"|since\s+v\.?\s*(?P<since>\d[\w.]*)", re.IGNORECASE)
+    r"(?:v\.?\s*)?(?P<version>\d[\w.]*(?:-(?:alpha|beta)\d*)?)"
+    r"\s*(?:\(experimental\)|\[beta\]|beta)?\s*(?:or above|or later|and above)"
+    r"\s*(?:\([^)]*\))?|\(since\s+v\.?\s*(?P<since>\d[\w.]*)\)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class _Page(HTMLParser):
         self.entries: list[Entry] = []
         self.sections: set[str] = set()
         self._item: dict | None = None
-        self._inside: list[str] = []        # "a" or "struck", innermost last
+        self._inside: list[tuple[str, str]] = []   # (tag, "a"/"struck"/""), innermost last
 
     def handle_starttag(self, tag, attrs):
         given = dict(attrs)
@@ -53,27 +56,40 @@ class _Page(HTMLParser):
             self.section = str(given["id"])
             self.sections.add(self.section)
         if tag == "li" and self.section:
+            self._finish()                  # the one before may not be closed
             self._item = {"url": "", "name": "", "struck": "", "said": ""}
         if self._item is None:
             return
         if tag == "a":
-            self._inside.append("a")
             self._item["url"] = self._item["url"] or str(given.get("href") or "")
-        if "line-through" in str(given.get("style") or ""):
-            self._inside.append("struck")
+        if tag in _MARKS:
+            struck = tag in ("s", "strike", "del") or "line-through" in str(
+                given.get("style") or "")
+            self._inside.append((tag, "struck" if struck else "a" if tag == "a" else ""))
 
     def handle_endtag(self, tag):
-        if tag in ("a", "span") and self._inside:
-            self._inside.pop()
-        if tag == "li" and self._item is not None:
+        if tag in _MARKS:
+            for at in range(len(self._inside) - 1, -1, -1):
+                if self._inside[at][0] == tag:      # its own tag, not another's
+                    del self._inside[at]
+                    break
+        if tag in ("li", "ul", "ol"):
+            self._finish()
+
+    def _finish(self):
+        if self._item is not None:
             self._close(self._item)
-            self._item, self._inside = None, []
+        self._item, self._inside = None, []
+
+    def close(self):
+        super().close()
+        self._finish()
 
     def handle_data(self, data):
         if self._item is None:
             return
-        where = ("struck" if "struck" in self._inside else
-                 "name" if "a" in self._inside else "said")
+        kinds = {kind for _tag, kind in self._inside}
+        where = "struck" if "struck" in kinds else "name" if "a" in kinds else "said"
         if len(self._item[where]) < MAX_TEXT:
             self._item[where] += data
 
@@ -83,7 +99,7 @@ class _Page(HTMLParser):
         said = " ".join((item["said"] + (item["name"] if struck else "")).split())
         if not name or len(self.entries) >= MAX_ENTRIES:
             return
-        found = None if struck else _MINIMUM.search(said)
+        found = None if struck else _MINIMUM.fullmatch(said)
         url = item["url"] if item["url"].startswith(("https://", "http://")) else ""
         self.entries.append(Entry(
             self.section, name[:MAX_TEXT], url, said[:MAX_TEXT],
@@ -106,7 +122,10 @@ def parse(text: str) -> list[Entry]:
 
 def _page_of(url: str) -> str:
     """A link without what varies between two ways of writing it."""
-    parts = urllib.parse.urlsplit(url or "")
+    try:
+        parts = urllib.parse.urlsplit(url or "")
+    except ValueError:                  # "https://[bad/x": no link at all
+        return ""
     host = (parts.hostname or "").removeprefix("www.")
     path = parts.path.rstrip("/").removesuffix("/releases").lower()
     query = parts.query.rstrip("/").lower()
@@ -114,11 +133,21 @@ def _page_of(url: str) -> str:
 
 
 _COMING_AND_GOING = ("the", "mod", "a", "an")
+_DESCRIBING = frozenset(("mod", "item", "items", "bg", "bg1", "bg2", "bgee", "bg2ee",
+                         "sod", "soa", "tob", "eet", "ee", "and"))
+
+
+def _parenthesis(found: re.Match) -> str:
+    """"(SoD Mod)" and "(Kenshei, Amazon)" describe; "(thief)" tells two mods
+    apart ("Warlock Kit"), and stays."""
+    said = found[1]
+    words = re.findall(r"[a-z0-9]+", said)
+    return " " if "," in said or all(w in _DESCRIBING for w in words) else f" {said} "
 
 
 def _plain(name: str) -> str:
     """A mod's name without case, punctuation and the words that come and go."""
-    bare = re.sub(r"\(.*?\)", " ", name.lower().replace("'", "").replace("’", ""))
+    bare = re.sub(r"\((.*?)\)", _parenthesis, name.lower().replace("'", "").replace("’", ""))
     words = re.findall(r"[a-z0-9]+", bare)
     short = "".join(w for w in words if w not in _COMING_AND_GOING)
     # too little left to tell mods apart ("Mod NPC", "NPC_EE"): every word
@@ -141,7 +170,10 @@ class Listed:
     def _keys(urls: Iterable[str], names: Iterable[str]) -> list[str]:
         found = []
         for url in urls:
-            repo = repo_from_url(url)
+            try:
+                repo = repo_from_url(url)
+            except ValueError:
+                continue
             found.append(f"repo:{repo.lower()}" if repo else f"page:{_page_of(url)}")
         found += [f"name:{_plain(name)}" for name in names if len(_plain(name)) > 2]
         return [key for key in found if not key.endswith(":")]
@@ -161,6 +193,12 @@ class Listed:
         if len(reached) != 1:
             return None
         return self.entries[next(iter(reached))], bool(named)
+
+    def reaches(self, urls: Iterable[str] = (), names: Iterable[str] = ()) -> bool:
+        """Whether any key is in the list at all: with no one `match`, the mod
+        may be one of them, and nothing is to be said."""
+        return any(key in self._by for key in
+                   self._keys(urls, []) + self._keys([], names))
 
     def find(self, urls: Iterable[str] = (), names: Iterable[str] = ()) -> Entry | None:
         found = self.match(urls, names)

@@ -6,11 +6,15 @@ import contextlib
 import io
 import json
 import sys
+import threading
 import zipfile
 
 import pytest
 
 from iemod_fetch import runner
+from iemod_fetch.errors import Cancelled
+from iemod_fetch.manifest import ModSource
+from iemod_fetch.resolvers import LandingPageResolver, for_another_system
 from test_discovery_end_to_end import DiscoveryStub, make, run
 
 ASSET = "https://github.com/o/EET/releases/download/v1/EET.zip"
@@ -55,7 +59,7 @@ def test_two_mods_of_one_release_download_it_once(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the link is this system's own there")
-@pytest.mark.parametrize("name", ["m_WIN.zip", "m.exe"])
+@pytest.mark.parametrize("name", ["m_WIN.zip"])
 def test_another_systems_direct_link_waits_for_the_others(tmp_path, monkeypatch, name):
     windows = f"https://x.example/{name}"
     stub = DiscoveryStub({}, {"o/m": {"tag_name": "v1", "assets": [
@@ -99,7 +103,7 @@ def test_nothing_is_kept_when_the_run_is_broken_off(tmp_path, monkeypatch, stop)
     with contextlib.suppress(stop):
         run(ARGS)
     assert stub.downloaded == [ASSET]
-    assert not (tmp_path / "Mods" / ".staging" / "shared").exists()
+    assert not list((tmp_path / "Mods").rglob("*.zip"))
 
 
 def test_nothing_is_kept_after_a_cancel(tmp_path, monkeypatch):
@@ -118,4 +122,89 @@ def test_nothing_is_kept_after_a_cancel(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runner.Runner, "_shared", then_cancel)
     run(ARGS)
-    assert not (tmp_path / "Mods" / ".staging" / "shared").exists()
+    assert not list((tmp_path / "Mods").rglob("*.zip"))
+
+
+# ------------------------------------------------- review of #199
+def two_releases(tmp_path, monkeypatch, urls, mods):
+    """`mods`: (folder, address); `urls`: address -> archive bytes."""
+    stub = DiscoveryStub({}, {}, urls)
+    make(tmp_path, monkeypatch, stub,
+         "".join(f"~{f}\\{f}.tp2~ #0 #0 // x\n" for f, _u in mods),
+         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
+    catalogue(tmp_path, *[(f, [u]) for f, u in mods])
+    return stub
+
+
+def test_two_archives_of_one_name_fetched_at_once_stay_apart(tmp_path, monkeypatch):
+    """`mod.zip` from two places, downloading together: one path, mixed files."""
+    one, two = "https://a.example/mod.zip", "https://b.example/mod.zip"
+    stub = two_releases(tmp_path, monkeypatch, {one: zip_of("a", "b"), two: zip_of("c", "d")},
+                        [("a", one), ("b", one), ("c", two), ("d", two)])
+    both, paths = threading.Barrier(2, timeout=20), []
+    real = stub.download
+
+    def together(url, dest, **kwargs):
+        paths.append(dest)
+        both.wait()
+        return real(url, dest, **kwargs)
+
+    stub.download = together
+    code, out = run(ARGS, ["--workers", "4"])
+    assert code == 0, out
+    assert len(set(paths)) == 2 and len(paths) == 2
+
+
+def test_a_shared_archive_goes_when_its_last_mod_has_it(tmp_path, monkeypatch):
+    one, two = "https://a.example/mod.zip", "https://b.example/mod.zip"
+    stub = two_releases(tmp_path, monkeypatch, {one: zip_of("a", "b"), two: zip_of("c", "d")},
+                        [("a", one), ("b", one), ("c", two), ("d", two)])
+    real, seen = stub.download, []
+
+    def look(url, dest, **kwargs):
+        seen.append(len(list((tmp_path / "Mods" / ".staging").rglob("*-mod.zip")))
+                    + len(list((tmp_path / "Mods" / ".staging").rglob("shared-*/*/*"))))
+        return real(url, dest, **kwargs)
+
+    stub.download = look
+    code, out = run(ARGS, ["--workers", "1"])
+    assert code == 0, out
+    assert seen == [0, 0]
+
+
+def test_the_repository_said_two_ways_is_one(tmp_path, monkeypatch):
+    stub = DiscoveryStub({}, {"o/EET": RELEASE}, {ASSET: zip_of("EET", "EET_end")})
+    make(tmp_path, monkeypatch, stub,
+         "~EET\\EET.tp2~ #0 #0 // x\n~EET_end\\EET_end.tp2~ #0 #0 // y\n",
+         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
+    catalogue(tmp_path, ("EET", ["https://github.com/o/EET"]),
+              ("EET_end", ["https://github.com/o/EET/releases"]))
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert stub.downloaded == [ASSET]
+
+
+def test_a_cancel_while_waiting_for_the_other_download_fetches_nothing(tmp_path):
+    client = type("C", (), {"download": lambda *a, **k: pytest.fail("downloaded")})()
+    run_ = runner.Runner.__new__(runner.Runner)
+    run_.client, run_._lock, run_._url_locks, run_._kept = client, threading.Lock(), {}, {}
+    run_.cancel = threading.Event()
+    run_.cancel.set()
+    run_.options = type("O", (), {"target_dir": str(tmp_path)})()
+    candidate = type("Cd", (), {"url": "https://a.example/m.zip", "sha256": None})()
+    with pytest.raises(Cancelled):
+        run_._shared(candidate, "m.zip", {})
+
+
+@pytest.mark.parametrize("name, other", [
+    ("mac_and_cheese.zip", False), ("m.exe", True), ("Mod_WIN.zip", True), ("osx-EET-v15.0.zip", True),
+])
+def test_a_word_that_is_the_mods_own_is_no_system(name, other):
+    assert for_another_system(f"https://x.example/{name}", "linux") is other
+
+
+def test_a_pages_link_for_this_system_comes_before_another_systems():
+    html = (b'<a href="/f/m_WIN.zip">download</a> <a href="/f/m.zip">download</a>')
+    res = LandingPageResolver(None, platform="linux")._from_html(
+        ModSource(key="m", name="m"), "https://x.example/p", html.decode())
+    assert res.candidate.url == "https://x.example/f/m.zip"

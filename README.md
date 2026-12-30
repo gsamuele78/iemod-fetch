@@ -130,8 +130,8 @@ attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 ## From WeiDU logs to a running EET game
 
 ```bash
-# 0. nothing to clone: lcc-docs, BigWorldSetup-NG and krion64 are fetched into a
-#    cache and kept current automatically when a run starts (ADR-0032)
+# 0. nothing to clone: lcc-docs, BigWorldSetup-NG, krion64 and K4thos's EET list are
+#    fetched into a cache and kept current when a run starts (ADR-0032, ADR-0084)
 
 # 1. fetch and verify every mod the logs name
 python3 -m iemod_fetch -m mod_downloads.json \

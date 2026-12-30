@@ -22,9 +22,11 @@ def item(tail, name="Some Mod", url="https://github.com/o/some-mod/releases"):
 @pytest.mark.parametrize("tail, minimum", [
     (" v1.1 or above", "1.1"), (" V4.0 or above", "4.0"), (" v14 [BETA] or above", "14"),
     (" v2.3 beta or above", "2.3"), (" v.8 or above", "8"), (" 1.5 or above", "1.5"),
-    (" Pre-Release 1.1 or above", "1.1"), (" v3.0 or later", "3.0"), (" v2.1 and above", "2.1"),
+    (" Pre-Release 1.1 or above", None), (" v3.0 or later", "3.0"), (" v2.1 and above", "2.1"),
     (" (since v1.2)", "1.2"), (" v5.2.1-alpha or above (can be installed last)", "5.2.1-alpha"),
-    (" v7 (experimental) or above", "7"), (" v1.07", None), (" vBeta or above", None),
+    (" v7 (experimental) or above", "7"),
+    (" v7 dated 17020 or above", None), (" v4 RC8 or above", None),
+    (" v2 for BG1, v3 or above", None), (" v1.07", None), (" vBeta or above", None),
     (" vEAOB or above", None), ("", None),
 ])
 def test_a_minimum_is_only_what_the_list_says_is_one(tail, minimum):
@@ -118,3 +120,53 @@ def test_krion64s_note_that_eeex_does_not_work_on_2_7_is_put_right(tmp_path):
     put_right = notes["EEex 1.1.0 or"]
     assert put_right.severity == "note" and "2.6.6" not in put_right.workaround
     assert "README" in put_right.summary and notes["Another thing"].severity == "warning"
+
+
+# ------------------------------------------------- review of #199
+def test_a_broken_link_is_no_link(tmp_path):
+    """One bad address in the list, or in lcc-docs, closed the mods page."""
+    bad = "https://[bad/x"
+    listed = eetlist.Listed(eetlist.parse(page(native=item("", "Broken", bad) + item(""))))
+    assert listed.find(urls=[bad], names=[]) is None
+    assert listed.find(names=["Some Mod"]) is not None
+    from iemod_fetch.datasync import EET_LIST, check_eet_list
+    (tmp_path / EET_LIST).write_text(page(native=item("", "Broken", bad)))
+    assert check_eet_list(str(tmp_path))[0] == {"mods": 1}
+
+
+def test_parentheses_that_differ_are_two_mods():
+    listed = eetlist.Listed(eetlist.parse(page(native=item("", "Warlock Kit (thief)"))))
+    assert listed.find(names=["Warlock Kit"]) is None
+    assert listed.find(names=["Warlock Kit (Thief)"]) is not None
+
+
+def test_struck_tags_spans_in_links_and_open_items():
+    got = eetlist.parse(page(native=
+        '<li><s>Old v1</s> <a href="https://a.example/1">One <span>two</span> three</a>'
+        ' v2 or above'
+        '<li><a href="https://a.example/2">Next</a></ul><ul>'))
+    assert [(e.name, e.superseded) for e in got] == [("Old v1", True), ("Next", False)]
+    got = eetlist.parse(page(native=
+        '<li><a href="https://a.example/1">One <span>two</span> three</a> v2 or above'
+        '<li><del>x</del><a href="https://a.example/2">Next</a></li>'))
+    assert (got[0].name, got[0].minimum) == ("One two three", "2")
+
+
+def test_an_entry_two_keys_disagree_on_is_unsure_not_absent():
+    listed = eetlist.Listed(eetlist.parse(page(native=
+        item("", "IWD One", "https://a.example/1") + item("", "IWD Two", "https://a.example/2"))))
+    assert listed.reaches(urls=["https://a.example/1"], names=["IWD Two"])
+    assert not listed.reaches(names=["Nothing like it"])
+
+
+def test_only_the_note_known_to_be_old_is_put_right(tmp_path):
+    """A new note that says "Until EEex is updated" about 2.8 stays a warning."""
+    import json
+
+    from iemod_fetch.rules import RuleSet
+    new = "Patch 2.8 breaks EEex. Until EEex is updated, do not install it."
+    (tmp_path / "eeex.json").write_text(json.dumps({"t": "EEex", "co": [], "conflicts": [],
+                                                    "ki": [{"severity": "critical",
+                                                            "description": new}]}))
+    note, = RuleSet.load([str(tmp_path)]).notes
+    assert note.summary == new and note.severity != "note"

@@ -990,7 +990,7 @@ def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
 def eet_mods():
     mods = json.loads(json.dumps(MODS))
     mods[0]["eet_list"] = {"listed": True, "section": "native", "minimum": "18",
-                           "copy": "older"}
+                           "copy": "older", "said": "v18 or above <CAUTION> both games"}
     mods[1]["eet_list"] = {"listed": False}
     return mods
 
@@ -1000,9 +1000,10 @@ def test_the_card_says_what_the_eet_list_says_and_the_filter_keeps_its_mods(qtbo
     widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
     card = widget.details.toPlainText()
     assert "In the official EET list, from v18 up" in card and "older than v18" in card
+    assert "\u201cv18 or above <CAUTION> both games\u201d" in card
     widget._show(widget.tree.topLevelItem(1))       # a row with no components
     card = widget.details.toPlainText()
-    assert "Not in the official EET list" in card and "does not mean incompatible" in card
+    assert "Not found in the official EET list" in card and "under another name" in card
     widget.filter.setCurrentText("In the EET list")
     assert [widget.tree.topLevelItem(i).isHidden() for i in range(2)] == [False, True]
 

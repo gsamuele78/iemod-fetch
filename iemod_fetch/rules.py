@@ -363,7 +363,10 @@ _KRION_NOTE_SEVERITY = {"critical": "error", "error": "error",
 # krion64's note on EEex was written before patch 2.7 came out, and tells the
 # player to stay on 2.6.6: EEex's own README lists 2.7 since v1.1.0 (read on
 # 2026-12-30, ADR-0084). Only that note is put right.
-_EEEX_BEFORE_2_7 = "Until EEex is updated"
+# the note's own sentence, whole: a later note that says "until EEex is
+# updated" of another patch is left as it is
+_EEEX_BEFORE_2_7 = ("Until EEex is updated, ALL EEex-dependent mods will be non-functional "
+                    "on v2.7")
 _EEEX_SINCE_2_7 = ("EEex 1.1.0 or newer works on patch 2.7, older ones do not (EEex's own "
                    "README). krion64 still records the warning written before the patch.")
 

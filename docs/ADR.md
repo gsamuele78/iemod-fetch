@@ -6771,8 +6771,9 @@ measured on 2026-12-30 (`656d316`):
 
 - before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
   after it: 378, 290 with a minimum version;
-- 338 of the 378 are found in lcc-docs by link or name, 337 of those marked
-  EET there; lcc-docs marks 1187 records EET, 841 of them not in the list;
+- 332 of the 378 are matched to a mod of lcc-docs by its links or name, all of
+  them marked EET there (all of a mod's links are asked); of the 1105 mods
+  lcc-docs marks for EET, 751 are not found in the list;
 - EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
   matched, and the struck ones' mods too.
 
@@ -6784,9 +6785,14 @@ needs a new release is older than EEex's own "2.7 since v1.1.0".
 - **Fetched at run time** with the other community data, never copied into this
   project (it has no licence). Read with a real HTML parser, size and entry
   limits; a page that is not the list leaves the last copy.
-- **A minimum is only what the list says is one** ("or above", "or later",
-  "and above", "since"). A bare "v1.07" is the version listed.
-- **Matched by repository or page, and by name.** Nothing is said where the two
+- **A minimum is only what the list says is one**, and only where the whole of
+  what follows the name is understood ("or above", "or later", "and above",
+  "since"): 279 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
+  "Pre-Release 1.1", "v7 dated 17020" are not compared. The list's own words
+  are shown, quoted: its head says versions below those stated are not
+  compatible, and some lines carry a warning of their own.
+- **Matched by repository or page, and by name.** A mod no key reaches is said
+  "not found, it may be there under another name". Nothing is said where the two
   reach different entries (lcc-docs' Isra), where two entries share what was
   tried, or where several mods reach one entry and a name does not agree (two
   mods of one repository).
@@ -6803,7 +6809,9 @@ mods. A built-in copy - no licence allows it.
 
 ### Consequences
 
-- 40 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- 46 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- The list is one `Source` entry in `datasync.py`: removing it turns the
+  feature off, should its author ask.
 - The warning is on the mods page; the command line says nothing, as it does
   not know the project's game.
 - A change of the page's layout stops the updates until the parser is changed.
@@ -6813,7 +6821,8 @@ mods. A built-in copy - no licence allows it.
 
 - **One archive for the mods that share it** (EET and EET_end were 205 MB
   twice): where several mods of a run name the same repository or link first,
-  the file is downloaded once and removed as the run ends. 26 such groups are
+  the file is downloaded once and removed when the last of them has had it, or
+  the run ends; each run keeps its own directory. 26 such groups are
   in lcc-docs for EET.
 - **Another system's direct link comes after the repository and the pages.**
   lcc-docs has two (`*_WIN.zip`), both with another link.
