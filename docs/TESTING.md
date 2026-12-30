@@ -113,6 +113,12 @@ code honestly reaches turns into tests written to touch lines.
 points the real client at it: real `urllib`, real `http.client`, real sockets.
 Still offline — nothing leaves the loopback interface.
 
+No test may go out: a connection or a name outside this computer is refused, and the
+test that asked fails with its address, even where the program takes the refusal in its
+stride (`tests/offline/sitecustomize.py`, put in place by `tests/conftest.py`). The
+Python programs a test starts are held to it too, but not one started with `-I` or with
+an environment of its own, nor a program that is not Python.
+
 Every other network test uses a hand-written double, and a double encodes what
 its author *believes* the library does. The first loopback run disproved one
 such belief: `http.client`'s `read(n)` does **not** raise on a body cut short
