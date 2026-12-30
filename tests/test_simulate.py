@@ -179,3 +179,24 @@ def test_what_must_not_be_there_is_not_said_to_be_missing():
     result = run([("cdtweaks", 2100), ("xmod", 0)], constraints=dict(CONSTRAINTS, xmod={0: asked}))
     assert refused(result)["xmod", 0].startswith("needs no cdtweaks #2100, which is not so by then")
     assert "WeiDU leaves these out, and the install goes on without them" in result.render()
+
+
+def test_the_first_of_a_group_failing_refuses_the_others():
+    """WeiDU looks at the group's lowest number and skips the choice with it."""
+    tp2 = ("BEGIN ~b~ DESIGNATED 11 SUBCOMPONENT ~g~\n"
+           "BEGIN ~a~ DESIGNATED 10 SUBCOMPONENT ~g~\n"
+           "REQUIRE_PREDICATE GAME_IS ~tutu~ ~why~\n"
+           "BEGIN ~alone~ DESIGNATED 12\n")
+    constraints = {"m": {c.number: c for c in parse_components(tp2)}}
+    result = simulate_install({EET_LOG: [("m", 11), ("m", 12)]}, constraints)
+    [refusal] = result.refused
+    assert refusal.component == 11 and "first component #10" in refusal.reason
+
+
+def test_a_required_file_is_not_known_and_a_game_nobody_plans_for_is_named():
+    tp2 = ("BEGIN ~file~ DESIGNATED 0\nREQUIRE_FILE ~nothing.itm~ ~no~\n"
+           "BEGIN ~iwd~ DESIGNATED 1\nREQUIRE_PREDICATE GAME_IS ~iwd-in-bg2~ ~why~\n")
+    constraints = {"m": {c.number: c for c in parse_components(tp2)}}
+    result = simulate_install({EET_LOG: [("m", 0), ("m", 1)]}, constraints)
+    assert [n for _log, _mod, n, _asked in result.not_known] == [0]
+    assert "needs game IWD-in-BG2" in result.refused[0].reason

@@ -1272,6 +1272,14 @@ component first. Neither simulates the install.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
+**Amendment (2026-12-30): three things WeiDU skips that were accepted.**
+Measured with WeiDU 251/252. A component of a `SUBCOMPONENT` group is skipped
+when the group's **first** component (lowest number) fails its requirements,
+whatever its own say (tpwork.ml; SCS #3501, skipped for #3500): the same here.
+A predicate written after `SUBCOMPONENT` does not skip a component asked for by
+number. `REQUIRE_FILE` and `FORBID_FILE` are a test of a file, so "not known",
+never a silent yes.
+
 ---
 
 ## ADR-0026 — Verified game folders, reorder before removing, and the real WeiDU as the test oracle

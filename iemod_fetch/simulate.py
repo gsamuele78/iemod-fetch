@@ -186,6 +186,12 @@ def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
 
 def _check(component: Tp2Component, game: str, installed: set[Step],
            labels: Mapping[tuple[str, str], int]) -> tuple[str, tuple[Step, ...]] | None:
+    if component.lead is not None:
+        first = _check(component.lead, game, installed, labels)
+        if first is not None or component.lead.deprecated:
+            why, wanted = first or ("it is DEPRECATED", ())
+            return (f"its group's first component #{component.lead.number} fails its "
+                    f"requirements, and WeiDU skips the group with it: {why}"), wanted
     answers = _games_of(game)
     if component.games and not answers & set(component.games):
         return (f"needs game {'/'.join(component.games)}, but the game is "

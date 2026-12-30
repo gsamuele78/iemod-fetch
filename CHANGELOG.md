@@ -92,6 +92,10 @@ Python API, which is internal.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **More of what WeiDU skips is said**: a component whose group's first component
+  fails its requirements (Sword Coast Stratagems' "Add BG2 spells", and others)
+  was accepted. A required or forbidden file is now said to be unknown, and a
+  refusal for IWD-in-BG2 names the game instead of "(none)".
 - **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
   given both games' logs and BG:EE's was not written, so it ended with
   "FileNotFoundError" and nothing was installed. It is now written with its header
