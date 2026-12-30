@@ -7327,7 +7327,7 @@ What was found reading and running today's code:
    another, or one not known, the wizard says "checked with SCS 35.21; you have 35.22".
    **A try written in a file is what its author says, not a fact**: the level is read from
    the preset in the package that has the same `id`, `revision` and list, never from the
-   project's file. For any other: "whoever wrote this file says: ...".
+   project's file. For any other the tries are not shown at all.
    Each try has the sha256 of what was tried:
    - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
      mods page saves in the catalogue's. Another list is "customised", with no level.
