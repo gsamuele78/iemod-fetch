@@ -8,6 +8,16 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Fixed
+- **A mod nobody places no longer lands before the EET core** (ADR-0085). The
+  HPS Portraits Project, whose readme says to install it after EET_end, was
+  planned first of all. A mod krion64 does not place now goes by its readme (a
+  short list, with the source), by its own ini (`Type`, and category names in
+  `After`), by its kind; else, if your list had it before the core, after the
+  content mods and before the tweaks, said as *position not known*. Measured: of
+  2016 catalogue mods krion64 places 784; chosen first of all, 684 of the others
+  would have preceded the core, now 4. On a real 146-mod EET log only HPS moved.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says

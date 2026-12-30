@@ -1934,7 +1934,7 @@ def _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                             eet_sequence=cached.eet_sequence)
         installed = parse_weidu_files([split_log_spec(spec) for spec in logs])
         analysis = _check_rules(settings, installed, _Silent())
-        ruleset = analysis.ruleset or RuleSet()
+        ruleset = RuleSet() if analysis.ruleset is None else analysis.ruleset
         plan = None
         if index is not None and logs:
             unread: list[str] = []
@@ -2927,7 +2927,7 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():
-        ruleset.add_metadata_order(name, meta.before, meta.after,
+        ruleset.add_metadata_order(name, meta.before, meta.after, type_=meta.type,
                                    origin=f"{name}'s own ini ({meta.source})")
     ruleset.rules.extend(sorting)
     if not settings.quiet and (authors or sorting):
@@ -3373,9 +3373,11 @@ def _rule_context(settings, installed, ruleset, stream):
         if info and info.version:
             context.installed_versions[folder_key] = info.version
         meta = find_metadata(mod_dir, mod.folder)
-        if meta and meta.has_order_hints:
-            context.mods_with_own_ini.add(folder_key)
-            ruleset.add_metadata_order(mod.folder, meta.before, meta.after)
+        if meta and (meta.has_order_hints or meta.type):
+            if meta.has_order_hints:
+                context.mods_with_own_ini.add(folder_key)
+            ruleset.add_metadata_order(mod.folder, meta.before, meta.after,
+                                       type_=meta.type)
         forge = os.path.join(mod_dir, "mod-forge.json")
         if os.path.isfile(forge) and os.path.getsize(forge) <= _MAX_TEXT_BYTES:
             # The author's own conflicts and known issues (Infinity Mod Forge's

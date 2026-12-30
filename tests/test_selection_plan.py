@@ -5,6 +5,7 @@ kept as a Project Infinity Sorting Order file the command line reads too.
 """
 import json
 import os
+import shutil
 
 import pytest
 
@@ -29,8 +30,18 @@ def chosen_of(*logs):
 CHOSEN = chosen_of(os.path.join(MOCK, "WeiDU-BGEE.log"), os.path.join(MOCK, "WeiDU.log"))
 
 
+def dlc_merger_first(folder):
+    """The test catalogue with DlcMerger before the EET core, which these tests
+    drag rows under. Without a place it would be put after the core (ADR-0085)."""
+    copy = f"{folder}-krion"
+    shutil.copytree(KRION, copy, dirs_exist_ok=True)
+    with open(os.path.join(copy, "mods", "dlcmerger.json"), "w", encoding="utf-8") as fh:
+        json.dump({"t": "DlcMerger", "c": "EET STARTS HERE", "ord": 0}, fh)
+    return copy
+
+
 def plan(folder, chosen=CHOSEN, **extra):
-    extra.setdefault("order_catalogue", KRION)
+    extra.setdefault("order_catalogue", dlc_merger_first(folder))
     return api.selection_plan("EET", chosen, folder=str(folder),
                               rules=extra.pop("rules", [os.path.join(MOCK, "rules")]),
                               target=os.path.join(MOCK, "Mods"),

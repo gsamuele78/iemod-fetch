@@ -19,6 +19,7 @@ never makes a disagreement (review of #65).
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from collections.abc import Iterable, Mapping
@@ -133,3 +134,32 @@ def place(hint: KindHint) -> tuple[str | None, str]:
     (category, why), = places.items()
     said = ", ".join(hint.sources)
     return category, f"placed by kind: {why}" + (f" ({said})" if said else "")
+
+
+# ---------------------------------------------- an install place by a mod's ini
+# ADR-0085. A Project Infinity ini's `Type`, and the category names some
+# authors write in `After` ("Quest Mods, NPC Mods"). Project Infinity documents
+# `After` as tp2 names only, and `Type` not at all: reading them as krion64's
+# categories is this tool's own, used only for a mod krion64 does not place.
+# The words are the ones found in 426 real inis.
+INI_PLACES = {
+    "quest": "QUEST MODS BG2", "story": "QUEST MODS BG2",
+    "npc": "NEW NPC MODS", "npcrelated": "NPC EXPANSIONS",
+    "item": "ITEM ADDITION MODS", "kit": "KIT & CLASS MODS",
+    "tweakearly": "EXPERIENCE TWEAKS", "earlytweak": "EXPERIENCE TWEAKS",
+    "tweak": "PRE-TACTICAL TWEAKS",          # where krion64 files Tweaks Anthology
+    "latetweak": "POST-TACTICAL TWEAKS", "portrait": "PORTRAITS",
+}
+
+
+def ini_word(text: str) -> str:
+    """`Tweaks Mods`, `tweaksmods` and `Tweak` are one word."""
+    word = re.sub(r"[^a-z]", "", text.lower())
+    word = re.sub(r"mods?$", "", word)
+    return word.removesuffix("s")
+
+
+def ini_categories(type_: str, after: Iterable[str]) -> list[str]:
+    """The krion64 categories an ini's `Type` and `After` name, if any."""
+    words = [*re.split(r",|/|&|\band\b", type_ or "", flags=re.IGNORECASE), *after]
+    return [INI_PLACES[word] for word in map(ini_word, words) if word in INI_PLACES]
