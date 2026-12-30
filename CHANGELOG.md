@@ -17,6 +17,10 @@ Python API, which is internal.
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
 
+### Fixed
+- **The `.pyz` carries its own `LICENSE` and `NOTICE`**, as the other downloads already did; of
+  the libraries inside it the licences were there.
+
 ## [4.5.0] - 2026-12-30
 
 A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
