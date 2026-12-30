@@ -76,7 +76,6 @@ source_modules =
     iemod_fetch.resume
     iemod_fetch.results
     iemod_fetch.launch
-    iemod_fetch.eetlist
     iemod_fetch.redact
 forbidden_modules =
     iemod_fetch.net
@@ -180,7 +179,7 @@ layers =
     iemod_fetch.limits
     iemod_fetch.ordering
     iemod_fetch.rules
-    iemod_fetch.resume | iemod_fetch.results | iemod_fetch.launch | iemod_fetch.eetlist
+    iemod_fetch.resume | iemod_fetch.results | iemod_fetch.launch
     iemod_fetch.available | iemod_fetch.bio | iemod_fetch.pi | iemod_fetch.choices | iemod_fetch.premeta | iemod_fetch.prompts
     iemod_fetch.manifest | iemod_fetch.catalogues | iemod_fetch.moddb | iemod_fetch.selection | iemod_fetch.freshness | iemod_fetch.kinds | iemod_fetch.decisions
     iemod_fetch.weidu | iemod_fetch.tp2 | iemod_fetch.modmeta | iemod_fetch.versions
@@ -256,7 +255,6 @@ forbidden_modules =
     iemod_fetch.resume
     iemod_fetch.results
     iemod_fetch.launch
-    iemod_fetch.eetlist
     iemod_fetch.report
     iemod_fetch.resolution
     iemod_fetch.resolvers

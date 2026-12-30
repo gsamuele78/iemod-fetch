@@ -9,23 +9,37 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
-- **The official EET compatibility list on the mods page** (ADR-0084), for an
-  EET project: each mod says whether K4thos's list names it and from which
-  version, a copy older than that is warned about, and the filter *In the EET
-  list* shows only those. Advice only: a mod not in the list is not
-  incompatible, and nothing is hidden or refused. The list is older than EET
-  v15; it is fetched with the other community data, never bundled.
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
+  Over gitlab.com's request limit a mod is left to be tried again, with the time,
+  and the others go on.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
 
+### Changed
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is confirmed on
+  real 2.7 games only by their files' names.
+
 ### Fixed
-- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
-  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
-- **EET's archive is downloaded once** for EET and EET_end, and so is any
-  archive several mods of a run come from.
-- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
-  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **A pinned manifest names the release's tag, not the mod's VERSION** (from
+  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
+  resolve again.
+- A manifest or catalogue link to one file of a GitHub release still takes the
+  latest release, and now says so when that is not the file named.
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm. An answer to a question that cannot be asked before the
+  install is not used, and stays in the file.
+- **A release's source code is not taken when it has a package of the mod**
+  (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
+  over, it is named in a warning. With nothing else, or only a manual or a
+  translation, it is taken, and said.
 
 ## [4.4.0] - 2026-12-30
 

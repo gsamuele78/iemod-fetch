@@ -66,7 +66,6 @@ class AvailableMod:
     latest: Candidate | None = None
     update_available: bool | None = None
     page: str | None = None               # lcc-docs' first link for it
-    links: list[str] = field(default_factory=list)       # every link lcc-docs gives
     release: dict | None = None           # what krion64's scan saw of its repository
     notes: list[tuple[str, str]] = field(default_factory=list)   # krion64's
     fetched: str | None = None            # the day this tool fetched the player's copy
@@ -207,7 +206,6 @@ def available_mods(manifest: Manifest | None = None,
                 # 114 of 2,134 entries list an archive first)
                 mod.page = mod.page or next((url for url in entry.http_urls
                                              if url not in entry.direct_urls), None)
-                mod.links += [u for u in entry.http_urls if u not in mod.links]
                 mod.blocking = mod.blocking or entry.blocking
                 mod.advisories.extend(a for a in entry.advisories()
                                       if a not in mod.advisories)

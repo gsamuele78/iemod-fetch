@@ -499,19 +499,6 @@ filter; the order page's *Up*, *Down* and *Move to...*; a newer release offered
 for a mod downloaded from GitHub. Whatever fails, send the diagnostic report
 (below). docs/GUIDA-TEST-REALE.md is the step-by-step test.
 
-## The official EET list
-
-For an EET project the mods page reads K4thos's
-[EET compatibility list](https://github.com/K4thos/EET-Compatibility-List),
-fetched with the other community data (ADR-0084). A mod's details say whether
-the list names it, from which version, and warn when your copy is older. It is
-advice: the list dates from before EET v15 and the 2.7 patch and names fewer
-than a third of the mods made for EET, so "not in the list" does not mean
-incompatible. What may be installed on BG:EE before EET is still decided by
-EET's own `compatibility.tbl`.
-
----
-
 ## Reporting a problem
 
 The program keeps a log of what it did (ADR-0080): windows and their answers,
@@ -924,8 +911,10 @@ EET) - and held to what EET's readme asks for:
 | BG:EE without Siege of Dragonspear | EET needs BG:EE + SoD (`movies/sodcin05.wbm`) |
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
-Not checked, and printed as such: the patch level (EET v15 wants v2.7.3.0 of
-both games, v14.1 v2.6.6.0) and whether the game data is intact.
+Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned of, not
+refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
+the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
+whether the game data is intact.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls

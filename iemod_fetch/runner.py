@@ -1,10 +1,8 @@
 """Per-mod pipeline and concurrent orchestration."""
 import logging
-import contextlib
 import os
 import re
 import shutil
-import time
 import tempfile
 import threading
 import unicodedata
@@ -18,7 +16,7 @@ from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
-                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
+                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed, TRY_LATER)
 from .install import State, install_from_archive, verify_mod_dir
 from .tp2 import read_mod_tp2
 from .manifest import ModSource
@@ -28,7 +26,7 @@ from .plan import Plan, WorkItem
 from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
                         repo_from_url,
-                        for_another_system, unpinnable_branch)
+                        unpinnable_branch)
 from .urls import is_forum_post
 from .freshness import from_github, release_offer, repo_of
 
@@ -136,23 +134,6 @@ class Options:
     supplied: dict = field(default_factory=dict)
 
 
-_LEFT_AFTER = 24 * 3600          # seconds: longer than any run
-
-
-def _drop_old_shared(staging: str) -> None:
-    """The shared archives of a run that was killed (nothing else removes
-    them). A recent one may be another run's, at work now."""
-    try:
-        entries = list(os.scandir(staging))
-    except OSError:
-        return
-    for entry in entries:
-        with contextlib.suppress(OSError):
-            if (entry.name.startswith("shared-") and entry.is_dir()
-                    and time.time() - entry.stat().st_mtime > _LEFT_AFTER):
-                shutil.rmtree(entry.path, ignore_errors=True)
-
-
 class Runner:
     """
     Fetch every mod of a plan, several at a time.
@@ -188,14 +169,6 @@ class Runner:
                                            allow_exe=options.allow_exe)
         self.state = State.load(options.target_dir)
         self._lock = threading.Lock()
-        # one archive for the mods that share it (ADR-0084)
-        self._sharing: set[str] = set()
-        self._shared_dir = ""
-        self._groups: dict[str, str] = {}             # folder -> the source it shares
-        self._waiting: dict[str, int] = {}            # source -> mods still to come
-        self._users: dict[str, set[str]] = {}         # address -> sources using it
-        self._kept: dict[str, tuple[str, DownloadResult]] = {}
-        self._url_locks: dict[str, threading.Lock] = {}
         self._stream = stream
         self._on_event = on_event
         self.cancel = cancel if cancel is not None else threading.Event()
@@ -275,11 +248,8 @@ class Runner:
                 extra["progress"] = lambda done, total: self._emit(
                     "download_progress", folder=folder, bytes=done, total=total)
             extra["cancel"] = self.cancel
-            if folder in self._sharing:
-                archive, result = self._shared(folder, candidate, archive, extra)
-            else:
-                result = self.client.download(candidate.url, archive,
-                                              expected_sha256=candidate.sha256, **extra)
+            result = self.client.download(candidate.url, archive,
+                                          expected_sha256=candidate.sha256, **extra)
             self._emit("mod_extracting", folder=folder)
             outcome = install_from_archive(archive, self.options.target_dir, folder,
                                            force=self.options.force or force,
@@ -289,76 +259,12 @@ class Runner:
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    def _shared(self, folder: str, candidate, archive: str, extra: dict):
-        """(the file, its download) for an archive several mods come from (EET
-        and EET_end): fetched by the first, kept until the run ends."""
-        with self._lock:
-            once = self._url_locks.setdefault(candidate.url, threading.Lock())
-        with once:
-            if self.cancel.is_set():          # stopped while waiting for the other
-                raise Cancelled("cancelled")
-            with self._lock:
-                # said before the copy is looked at: nobody removes it now
-                self._users.setdefault(candidate.url, set()).add(self._groups[folder])
-                kept = self._kept.get(candidate.url)
-            if kept and candidate.sha256 in (None, "", kept[1].sha256):
-                return kept
-            with self._lock:
-                if not self._shared_dir:
-                    staging = os.path.join(self.options.target_dir, ".staging")
-                    os.makedirs(staging, exist_ok=True)
-                    # this run's own: another run's end does not take it away
-                    self._shared_dir = tempfile.mkdtemp(prefix="shared-", dir=staging)
-            keep = os.path.join(tempfile.mkdtemp(dir=self._shared_dir),
-                                os.path.basename(archive))
-            result = self.client.download(candidate.url, keep,
-                                          expected_sha256=candidate.sha256, **extra)
-            self._kept[candidate.url] = (keep, result)
-            return keep, result
-
-    def _shared_folders(self, items) -> set[str]:
-        """The mods whose first source is another's too."""
-        by_source: dict[str, list[str]] = {}
-        for item in items:
-            entry = self._entry(item.folder, item.source)
-            source = item.source
-            named = ((source.github or source.url) if source else None) or (
-                entry and (entry.github or next(iter(entry.http_urls), None)))
-            if named:
-                # "o/r" and any address of that repository are one source
-                by_source.setdefault((repo_from_url(named) or named).lower(),
-                                     []).append(item.folder)
-        self._users = {}
-        self._groups = {folder: key for key, folders in by_source.items() if len(folders) > 1
-                        for folder in folders}
-        self._waiting = {key: len(by_source[key]) for key in set(self._groups.values())}
-        return set(self._groups)
-
-    def _done_with_shared(self, folder: str) -> None:
-        """The last mod of a source has had its turn: its archives go now."""
-        key = self._groups.get(folder)
-        if key is None:
-            return
-        gone = []
-        with self._lock:
-            self._waiting[key] -= 1
-            if not self._waiting[key]:
-                for url, users in self._users.items():
-                    users.discard(key)
-                    if not users and url in self._kept:     # no other source's
-                        gone.append(self._kept.pop(url)[0])
-        for path in gone:
-            shutil.rmtree(os.path.dirname(path), ignore_errors=True)
-
     def process(self, item: WorkItem) -> Record:
         if self.cancel.is_set():
             return Record(item.folder, Status.CANCELLED, "the run was stopped before it",
                           error_code=Cancelled.code)
         self._emit("mod_started", folder=item.folder)
-        try:
-            return self._process(item)
-        finally:
-            self._done_with_shared(item.folder)
+        return self._process(item)
 
     def _process(self, item: WorkItem) -> Record:
         folder, source = item.folder, item.source
@@ -409,7 +315,9 @@ class Runner:
 
         resolution, discovered = self._resolve(source, folder)
         if not resolution.ok:
-            return Record(folder, Status.MANUAL, resolution.reason,
+            # a server's limit passes: that mod is tried again, not fetched by hand
+            status = Status.FAILED if TRY_LATER in resolution.reason else Status.MANUAL
+            return Record(folder, status, resolution.reason,
                           source_key=source.key, url=source.url,
                           advisories=advisories, warnings=list(resolution.warnings),
                           error_code=Unresolved.code)
@@ -420,6 +328,9 @@ class Runner:
                           f"would download {candidate.origin} {candidate.filename}",
                           source_key=source.key, url=candidate.url,
                           version=candidate.version, origin=candidate.origin,
+                          tag=candidate.version,
+                          asset=(candidate.filename if candidate.origin == "release-asset"
+                                 else None),
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 
@@ -547,7 +458,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         # Prefer the version the mod declares over the release tag it shipped in.
         shown = outcome.version or candidate.version
         detail = f"installed {outcome.tp2_file} ({result.size:,} bytes"
@@ -562,6 +475,9 @@ class Runner:
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       tp2_file=outcome.tp2_file,
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
@@ -804,7 +720,9 @@ class Runner:
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         changed = _changed_components(before, self._components(
@@ -819,6 +737,9 @@ class Runner:
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
                       tp2_file=outcome.tp2_file, origin=candidate.origin,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       bytes=result.size, advisories=advisories,
                       warnings=list(resolution.warnings))
 
@@ -974,11 +895,9 @@ class Runner:
         # a repository PAGE is covered by entry.github; a direct file link is not
         pages = [u for u in entry.http_urls if u not in direct and not repo_from_url(u)]
 
-        # another system's file (Mod_WIN.zip) waits for the other links
-        elsewhere = [u for u in direct if for_another_system(u)]
         for url in direct:
-            if url not in elsewhere and not is_forum_post(url) and (
-                    probe := from_url(url, "direct download ", "direct")):
+            if not is_forum_post(url) and (probe := from_url(url, "direct download ",
+                                                             "direct")):
                 return probe, None
 
         if entry.github and ("github", entry.github) not in skip:
@@ -993,19 +912,11 @@ class Runner:
         for url in pages:
             if not is_forum_post(url) and (probe := from_url(url, "", "page")):
                 return probe, None
-        for url in elsewhere:
-            if not is_forum_post(url) and (
-                    probe := from_url(url, "direct download ", "direct")):
-                return probe, None
         for url in direct:
-            if url not in elsewhere and is_forum_post(url) and (
-                    probe := from_url(url, "forum attachment ", "direct")):
+            if is_forum_post(url) and (probe := from_url(url, "forum attachment ", "direct")):
                 return probe, None
         for url in pages:
             if is_forum_post(url) and (probe := from_url(url, "forum thread ", "page")):
-                return probe, None
-        for url in elsewhere:
-            if is_forum_post(url) and (probe := from_url(url, "forum attachment ", "direct")):
                 return probe, None
         return None
 
@@ -1030,7 +941,6 @@ class Runner:
     def run(self, plan: Plan) -> RunReport:
         report = RunReport(warnings=list(plan.warnings))
         os.makedirs(os.path.join(self.options.target_dir, ".staging"), exist_ok=True)
-        _drop_old_shared(os.path.join(self.options.target_dir, ".staging"))
 
         targets = list(plan.items)
         if self.has_fallbacks:
@@ -1043,30 +953,22 @@ class Runner:
                     "detail": "no entry in mod_downloads.json for this WeiDU mod folder",
                     "suggestions": hints})
         report.suggestions = [vars(s) for s in plan.suggestions]
-        self._sharing, self._kept = self._shared_folders(targets), {}
 
         workers = max(1, min(self.options.workers, len(targets) or 1))
         self._emit("run_started", mods=len(targets))
-        staging = os.path.join(self.options.target_dir, ".staging")
-        try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                futures = {pool.submit(self.process, item): item for item in targets}
-                try:
-                    for future in as_completed(futures):
-                        self._collect(report, futures[future], future)
-                except KeyboardInterrupt:
-                    # Stop the downloads in flight at their next chunk instead of
-                    # waiting for each to finish; what completed is still recorded.
-                    self.cancel.set()
-                    for future in futures:
-                        future.cancel()
-                    report.cancelled = True
-                    raise
-        finally:
-            # also when the run is broken off: a shared archive is EET's 205 MB
-            if self._shared_dir:
-                shutil.rmtree(self._shared_dir, ignore_errors=True)
-                self._shared_dir = ""
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(self.process, item): item for item in targets}
+            try:
+                for future in as_completed(futures):
+                    self._collect(report, futures[future], future)
+            except KeyboardInterrupt:
+                # Stop the downloads in flight at their next chunk instead of
+                # waiting for each to finish; what completed is still recorded.
+                self.cancel.set()
+                for future in futures:
+                    future.cancel()
+                report.cancelled = True
+                raise
         report.cancelled = self.cancel.is_set()
         self._emit("run_finished", cancelled=report.cancelled, counts=report.counts())
 
@@ -1074,6 +976,7 @@ class Runner:
             self.state.save()
         except OSError as exc:
             report.warnings.append(f"could not write state file: {exc}")
+        staging = os.path.join(self.options.target_dir, ".staging")
         if os.path.isdir(staging) and not os.listdir(staging):
             os.rmdir(staging)
         report.records.sort(key=lambda r: (r.status.value, r.folder.lower()))

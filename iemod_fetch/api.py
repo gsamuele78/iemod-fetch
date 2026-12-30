@@ -47,7 +47,7 @@ from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
 from .versions import compare_published
-from . import eetlist, gamedir
+from . import gamedir
 from . import mi_parser
 from .gamedir import verify_eet
 from .install import State, find_tp2_files
@@ -106,6 +106,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
+           "outdated_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
            "save_install_order", "reset_install_order",
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
@@ -312,7 +313,7 @@ def check_https(url: str = "https://github.com/robots.txt") -> tuple[bool, str]:
 def update_data(settings: Settings | None = None, force: bool = False,
                 stream=None, on_event=None) -> list[datasync.SyncResult]:
     """
-    Refresh the cached community data (lcc-docs, BWS-NG, krion64, the EET list).
+    Refresh the cached community data (lcc-docs, BWS-NG, krion64).
 
     Without `force`, a source checked within `settings.data_max_age` hours is
     left alone. A source that cannot be refreshed keeps its last good copy and
@@ -665,12 +666,16 @@ def check_game_folders(game: str, bgee_dir: str | None = None,
                        bg2ee_dir: str | None = None) -> dict:
     """
     Whether the folders are what `game` needs, as WeiDU's GAME_IS sees them:
-    {"ok", "games": {"bgee", "bg2ee"}, "sod", "problems", "notes"}.
+    {"ok", "games": {"bgee", "bg2ee"}, "sod", "patches": {"bgee", "bg2ee"},
+    "problems", "warnings", "notes"}: a problem makes "ok" false, a warning (two
+    games at different patch levels) does not.
     """
     report = gamedir.check_folders(game, bgee_dir, bg2ee_dir)
     return {"game": game.upper(), "ok": not report.problems,
             "games": {"bgee": report.games[0], "bg2ee": report.games[1]},
             "sod": report.sod, "problems": list(report.problems),
+            "patches": {"bgee": report.patches[0], "bg2ee": report.patches[1]},
+            "warnings": list(report.warnings),
             "notes": list(report.notes)}
 
 
@@ -764,16 +769,12 @@ def mod_choices(game: str | None = None, target: str | None = None,
     on_disk = (describe_mods(target, preferences)
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
-    own_versions = {choices.folder_key(d["tp2"]): d.get("version")
-                    for d in on_disk if d.get("version")}
-    listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = os.path.join(krion, "mods") if krion else None
     krion_tp2s = (choices.from_krion(_json_records(records))
                   if records and os.path.isdir(records) else {})
     tp2s = choices.merged(staged, krion_tp2s)
     wanted = (game or "").lower()
-    matched = _eet_matches(listed, mods)
     out = []
     for mod in mods:
         if wanted and mod.games and wanted not in {g.lower() for g in mod.games}:
@@ -791,9 +792,6 @@ def mod_choices(game: str | None = None, target: str | None = None,
         if own is not None and (own[0] or own[1]):
             codes, free = own
             entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
-        entry["eet_list"] = None if mod.key in matched and matched[mod.key] is None else \
-            _in_eet_list(listed, matched.get(mod.key), own_versions.get(
-            choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -806,58 +804,6 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["tp2s"].append(described)
         out.append(entry)
     return out
-
-
-def _eet_list(path: str | None) -> eetlist.Listed | None:
-    """K4thos's list from the cache; None when it is not there or not read."""
-    if not path:
-        return None
-    try:
-        with open(path, "rb") as fh:
-            data = fh.read(eetlist.MAX_BYTES + 1)
-        return eetlist.Listed(eetlist.parse(data.decode("utf-8", errors="replace")))
-    except (OSError, ConfigError):
-        return None
-
-
-def _eet_matches(listed, mods) -> dict:
-    """{mod key: the list's entry, or None when it may be in the list and
-    which entry is not sure: nothing is said of it}; a mod not here is not
-    found. An entry several mods reach (two of one repository) is said only of
-    those its name agrees with."""
-    if listed is None:
-        return {}
-    reached: dict[int, list[tuple[str, bool, eetlist.Entry]]] = {}
-    out: dict = {}
-    for mod in mods:
-        urls = [*(f"https://github.com/{r}" for r in mod.repos), *mod.links]
-        names = [mod.name, mod.tp2]
-        found = listed.match(urls=urls, names=names)
-        if found:
-            reached.setdefault(id(found[0]), []).append((mod.key, found[1], found[0]))
-        elif listed.reaches(urls=urls, names=names):
-            out[mod.key] = None
-    for hits in reached.values():
-        for key, named, entry in hits:
-            out[key] = entry if named or len(hits) == 1 else None
-    return out
-
-
-def _in_eet_list(listed, found, version: str | None) -> dict | None:
-    """What K4thos's list says of a mod (ADR-0084), None with no list: whether
-    it names it, from which version, and of the player's copy "older", "ok",
-    "unknown" (the two cannot be ranked) or None (no copy, or no minimum).
-    Advice only: nothing is hidden or refused for it."""
-    if listed is None:
-        return None
-    if found is None:
-        return {"listed": False}
-    copy = None
-    if found.minimum and version:
-        ranked = compare_published(version, found.minimum)
-        copy = "unknown" if ranked is None else "older" if ranked < 0 else "ok"
-    return {"listed": True, "section": found.section, "minimum": found.minimum, "copy": copy,
-            "said": found.said}
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:
@@ -1444,12 +1390,72 @@ def load_install_answers(folder: str) -> dict[str, dict[str, str | None]]:
             for component, given in answers.items() if isinstance(given, dict)}
 
 
-def save_install_answers(folder: str, answers: dict[str, dict[str, str | None]]) -> str:
-    """Keep the questionnaire's answers in `folder` (load_install_answers)."""
+def save_install_answers(folder: str, answers: dict[str, dict[str, str | None]],
+                         components: Sequence[dict] = ()) -> str:
+    """Keep the questionnaire's answers in `folder` (load_install_answers), and
+    beside each the question as it read: `components` are install_questions',
+    with only the questions the player was shown - an answer to another was
+    given to whatever it read then. Of such a one, what was kept stays while
+    the answer is the same."""
     path = os.path.join(folder, INSTALL_ANSWERS_FILE)
-    write_text(path, json.dumps({"v": 1, "answers": answers}, indent=1, sort_keys=True,
-                                ensure_ascii=False) + "\n")
+    before, said = load_install_answers(folder), _kept_questions(folder)
+    # of two with one key the window shows the first
+    now = {answer_key(c): {q["key"]: _as_read(q) for q in reversed(c["questions"])}
+           for c in components}
+    questions: dict[str, dict[str, str]] = {}
+    for component, given in answers.items():
+        for key, answer in given.items():
+            text = now.get(component, {}).get(key)
+            if text is None and before.get(component, {}).get(key) == answer:
+                text = said.get(component, {}).get(key)
+            if text is not None:
+                questions.setdefault(component, {})[key] = text
+    write_text(path, json.dumps({"v": 1, "answers": answers, "questions": questions}, indent=1,
+                                sort_keys=True, ensure_ascii=False) + "\n")
     return path
+
+
+def _as_read(question: dict) -> str:
+    """A question as the player reads it: with what led to it, and one space
+    where it has a line end (WeiDU's text is the same whatever the wrapping)."""
+    return " ".join(f"{question.get('context') or ''} {question['text']}".split())
+
+
+def _kept_questions(folder: str) -> dict[str, dict[str, str]]:
+    try:
+        with open(os.path.join(folder, INSTALL_ANSWERS_FILE), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    kept = data.get("questions") if isinstance(data, dict) else None
+    return {str(c): {str(k): str(v) for k, v in given.items()} for c, given in kept.items()
+            if isinstance(given, dict)} if isinstance(kept, dict) else {}
+
+
+def outdated_answers(folder: str, components: Sequence[dict]) -> dict[str, dict[str, dict]]:
+    """
+    The answers kept in `folder` that were given to a question that reads
+    otherwise now: {component: {question key: {"answer", "text"}}}, `text`
+    the question then. A question is keyed by its .tra reference, the same in
+    every language and version of the mod, but what may be answered is not:
+    `s` for an Italian `[s]i` is no answer to `[y]es` (ADR-0049, amendment).
+    `text` is None for an answer kept before the question was: it may fit, so
+    it is to be confirmed. One whose key is its own text is outdated only by
+    what led to it (`context`), the part the key has not.
+    """
+    kept, said = load_install_answers(folder), _kept_questions(folder)
+    out: dict[str, dict[str, dict]] = {}
+    for component in components:
+        name = answer_key(component)
+        reads: dict[str, set[str]] = {}
+        for question in component["questions"]:
+            reads.setdefault(question["key"], set()).add(_as_read(question))
+        for key, now in reads.items():
+            answer, then = kept.get(name, {}).get(key), said.get(name, {}).get(key)
+            if answer is None or then in now or (then is None and not key.startswith("@")):
+                continue
+            out.setdefault(name, {})[key] = {"answer": answer, "text": then}
+    return out
 
 
 def answer_key(component: dict) -> str:

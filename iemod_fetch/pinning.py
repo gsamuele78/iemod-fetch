@@ -21,7 +21,7 @@ from .atomic import write_text
 from .errors import ManifestError
 from .manifest import KNOWN_FIELDS, Manifest
 from .report import Record, Status
-from .urls import commit_zipball, repo_from_url
+from .urls import commit_zipball, gitlab_archive, repo_from_url
 
 # api.github.com/repos/O/R/zipball/v1 (or tarball, refs/tags/ or not)
 _SNAPSHOT_TAG = re.compile(r"/(?:zip|tar)ball/(?:refs/tags/)?([^?#]+)$")
@@ -32,6 +32,8 @@ def _asset_name(record: Record) -> str | None:
     """Only a real release asset has a stable filename worth pinning."""
     if record.origin != "release-asset" or not record.url:
         return None
+    if record.asset:
+        return record.asset
     name = posixpath.basename(urllib.parse.urlparse(record.url).path)
     return name or None
 
@@ -69,13 +71,22 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             entry["notes"] = source.notes
 
         pinned_from = by_key.get(key)
-        tag = (pinned_from.version if pinned_from else None) or source.release_tag
+        # the tag it came as, not the VERSION the mod's tp2 declares
+        # A file that is no release has no tag. A record with nothing fetched
+        # (skipped) leaves the manifest's own pin: the copy on disk may be older.
+        came_as = None
+        if pinned_from and pinned_from.origin not in ("supplied", "direct", "page-link"):
+            came_as = pinned_from.tag or pinned_from.version
+        tag = came_as or source.release_tag
         sha = (pinned_from.sha256 if pinned_from else None) or source.sha256
-        asset = ((_asset_name(pinned_from) if pinned_from else None)
-                 or source.asset)
+        asset = (_asset_name(pinned_from) if pinned_from else None) or source.asset
         if not sha and key in state:
+            # one copy's digest, tag and name together
             stored = state[key]
             sha, tag = stored.get("sha256", sha), stored.get("version", tag)
+            asset = stored.get("asset") or asset
+            if stored.get("origin") in ("supplied", "direct", "page-link"):
+                tag = source.release_tag
 
         # What was fetched: this run's record, else what the state kept of it.
         fetched: dict = state.get(key, {})
@@ -88,6 +99,17 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
             # a moving branch: its sha256 would refuse it at the next push
             tag, sha, asset = source.release_tag, source.sha256, source.asset
             moving = unquote(url.partition("/zipball/")[2])
+        elif origin in ("branch-snapshot", "source-snapshot") and url and gitlab_archive(url):
+            # GitLab (ADR-0081): the commit's address says all a pin needs
+            project = gitlab_archive(url)[0]  # type: ignore[index]
+            # pinned once already: the address is the archive, and says nothing
+            where = (f"https://gitlab.com/{project}"
+                     if not source.url or gitlab_archive(source.url) else source.url)
+            note = f"source page: {where}"
+            if "source page: " not in (entry.get("notes") or ""):
+                entry["notes"] = " | ".join(filter(None, [entry.get("notes"), note]))
+            entry["url"] = url
+            tag = asset = None
         elif origin == "branch-snapshot" and url:
             # no release to name: the commit's own address, beside what was there
             found = commit_zipball(url)

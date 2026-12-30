@@ -275,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
     sec.add_argument("--retries", type=int, default=3, metavar="N")
 
     data = parser.add_argument_group(
-        "community data (lcc-docs, BWS-NG, krion64, the EET list; ADR-0032, 0084)",
+        "community data (lcc-docs, BWS-NG, krion64; ADR-0032)",
         "Kept in a cache and refreshed automatically when a run starts, at most "
         "once per --data-max-age hours; used for --catalogue, --rules, --mod-db "
         "and --order-catalogue whenever those are not given")
