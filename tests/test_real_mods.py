@@ -968,3 +968,12 @@ def test_a_mod_with_nothing_compared_is_said_to_prove_nothing():
                         "compared": 0, "verdicts": {"BGEE: refused": 3},
                         "ours": {"BGEE: WeiDU decides": 3}}])
     assert "nothing compared: hgo" in text
+
+
+def test_a_predicate_on_the_games_scripts_is_left_to_weidu():
+    """cdtweaks #3340-3347: VALID_SCRIPT_TRIGGERS reads the game's
+    TRIGGER.IDS, which a folder with no game lacks."""
+    text = ("BEGIN @333001 DESIGNATED 3340\n"
+            "REQUIRE_PREDICATE (NOT GAME_IS ~pstee~ && VALID_SCRIPT_TRIGGERS ~NextTriggerObject(Player1)~) @25\n"
+            "BEGIN ~b~ DESIGNATED 3350\nREQUIRE_PREDICATE VALID_SCRIPT_ACTIONS ~X()~ @1\n")
+    assert rm.game_readers(text) == {3340, 3350}

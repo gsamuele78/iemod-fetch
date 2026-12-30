@@ -110,7 +110,8 @@ _LIST_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<comp>-?\d+)\
 _REQUIRE_FILE = re.compile(r"^\s*REQUIRE_FILE\b", re.IGNORECASE | re.MULTILINE)
 # what a condition reads of the game itself, which a folder with no game lacks
 _GAME_READS = re.compile(r"\b(?:FILE_EXISTS_IN_GAME|FILE_EXISTS|FILE_CONTAINS(?:_EVALUATED)?|"
-                         r"RESOURCE_CONTAINS|GAME_INCLUDES|DIRECTORY_EXISTS|FILE_SIZE|FILE_MD5)\b",
+                         r"RESOURCE_CONTAINS|GAME_INCLUDES|DIRECTORY_EXISTS|FILE_SIZE|FILE_MD5|"
+                         r"VALID_SCRIPT_TRIGGERS|VALID_SCRIPT_ACTIONS)\b",
                          re.IGNORECASE)
 _STOPS = re.compile(r"\b(?:FAIL|ABORT)\b")
 _WORDS = re.compile(r"~[^~]*~|\"[^\"]*\"")
