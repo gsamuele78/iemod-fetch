@@ -1367,6 +1367,10 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
             out.append(f"| {md(r['mod'], 60)} | {_n(r.get('compared'))} | "
                        f"{sum(n for k, n in mine.items() if k.endswith(DECIDES))} | "
                        f"{sum(n for k, n in v.items() if k.endswith(NOT_TRIED))} |")
+    for r in tried:
+        if not _n(r.get("compared")):
+            out.append(f"- nothing compared: {md(r['mod'])} - every verdict was left to WeiDU "
+                       "or not had: it proves nothing")
     differ = [(r["mod"], d) for r in mods for d in r.get("differ", [])]
     names = [(r["mod"], d) for r in mods for d in r.get("names_differ", [])]
     out += ["", f"Ours and WeiDU's verdict differ: {len(differ)}; names differ: {len(names)}."]

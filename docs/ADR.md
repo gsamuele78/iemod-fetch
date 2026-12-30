@@ -6991,7 +6991,10 @@ job gets only what it needs:
      which runs before each. A check on the game beside an unrelated FAIL, or
      a FAIL on a file being there (cdtweaks and bgqe stop if the SoD archive
      is still unmerged), is no reason: such a reading made 1,016 of
-     cdtweaks's 1,377 components WeiDU's, and hid its #1310. The words WeiDU says in the mod's language are read
+     cdtweaks's 1,377 components on a game WeiDU's (290 now), and hid its
+     #1310. A check through a function (DlcMerger's LAF that looks for the
+     SoD archive, then an ABORT on its answer) is not seen: such a
+     difference is the missing game's, and is named. The words WeiDU says in the mod's language are read
      from that language's .tra files, its LANGUAGE over as many lines as it
      takes; names, output and files are compared as bytes.
    An unpacked archive is opened where its main tp2 says - the one named for
@@ -7095,10 +7098,34 @@ job gets only what it needs:
   with 12 real mods, plans A and C1 and hostile tp2s: the box held. The image
   with unzip could not be built there (its network does not reach Debian's
   mirrors): it is built on the runner, and not yet tried.
+- The third review measured, here, the 12 mods of the second one -
+  tools/real_mods_measured.json names each archive by its commit and gives
+  its sha256 and its main tp2's, those of the reviewer's copies - before
+  (9b0bd14) and after, in the box with WeiDU 251, on the same archives, in
+  the image without apt (python slim and, for measuring only, a stand-in
+  for unzip). The game's folder, for GitHub's archive, its contents alone
+  and a release's <mod>/ alone: before, wrong for EET in all three, and for
+  DlcMerger, HiddenGameplayOptions, cdtweaks, eefixpack, SCS and tod as a
+  release; after, right in all 36. Per mod, the three games summed - tried,
+  refused by WeiDU, differences, left to WeiDU by us - before -> after:
+  EET 3/0/0/0 (one tp2, its checker's) -> 18/16/0/2; cdtweaks 1323/557/0/1016
+  -> 1323/557/3/290 (#1310 on each game); bgqe 54/18/0/36 -> 54/18/0/0;
+  EEUITweaks 183/181/54/126 -> 183/181/0/180; tod 12/10/0/11 -> 12/10/0/9;
+  SCS 423/263/23/230 the same (#100, #3501, #3551, #3552, #4146, #4161-4164,
+  #4171-4174, #4217, #4218 - #100 aborts itself with no game's files);
+  DlcMerger 12/9/0/7 -> 12/9/1/6 (#1 on BG:EE: aborts for want of the SoD
+  archive, the check through a function above); HiddenGameplayOptions
+  132/132/0/107, LeUI 9/0/0/0, eefixpack 9/7/0/6, remastered_spell_icons
+  6/0/0/0 and c#sb_silber 3/1/0/0 the same. Every HiddenGameplayOptions
+  component asks for ui.menu, which a folder with no game lacks: WeiDU
+  refuses all, and what is compared (25) are the ones our own check refuses
+  too - a mod with nothing compared is said to prove nothing. GitHub's
+  archives are made on demand: the same commit may one day give other
+  bytes, never other files.
 
 ### Verification
 
-`tests/test_real_mods.py` (66 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (76 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7108,8 +7135,12 @@ through a link; a folder 0555; a call that floods or never ends; the box's
 answer checked and cut, taken only with its secret and a box ended well;
 a lone surrogate and a deep JSON; a group going on after our own error; a mod
 with nothing read or not put back neither tried nor kept; an archive's outer
-folder; the census resolving tonight's groups only, and GitHub's hour waited
-for; LANGUAGE over lines; names as bytes; a condition on the game's files;
+folder, and the game's folder from the main tp2 in each form an archive
+comes in; what WeiDU decides - a stop that hangs on the game and fires
+with none of its files, a SUBCOMPONENT group's predicate, and cdtweaks's
+ALWAYS no reason; the box not dumpable; the census resolving tonight's
+groups only, and GitHub's hour waited for; LANGUAGE over lines, and seven
+.tra in one; names as bytes; a condition on the game's files;
 robots.txt without its redirects; a mod bigger than the box; the workflow's
 guards (`cache-mode`, `permissions`); the plans in their order and their
 languages; the summary escaped; and, where Docker runs, a hostile mod in a

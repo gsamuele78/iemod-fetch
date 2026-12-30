@@ -958,3 +958,13 @@ def test_a_language_with_many_tra_files_reads_them_all():
            + "".join(f"         ~{n}~ // {i}\n" for i, n in enumerate(names)) + "BEGIN ~a~\n")
     files = {n: n.upper() for n in names}
     assert rm.language_tras(tp2, 1, files.get) == [n.upper() for n in names]
+
+
+def test_a_mod_with_nothing_compared_is_said_to_prove_nothing():
+    """HGO: every component asks for ui.menu, which a folder with no game
+    lacks - WeiDU refused all 132, and what we left to it was not compared.
+    A mod tried with nothing compared is said so, not counted as agreeing."""
+    text = rm.summary([{"mod": "hgo", "status": "tried", "calls": 1, "seconds": 1.0,
+                        "compared": 0, "verdicts": {"BGEE: refused": 3},
+                        "ours": {"BGEE: WeiDU decides": 3}}])
+    assert "nothing compared: hgo" in text
