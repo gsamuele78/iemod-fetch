@@ -1175,6 +1175,10 @@ says which, with the defects named.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
 tool guess is rejected, however convenient it is.
 
+## How it's made
+
+iemod-fetch is made with the help of an AI, Claude. The last word is the owner's.
+
 ## Documentation
 
 [`docs/INDEX.md`](docs/INDEX.md) — guide, architecture, testing strategy,

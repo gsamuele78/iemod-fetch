@@ -16,9 +16,7 @@ Python API, which is internal.
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
-  the defect is in iemod-fetch and a test of our own can make it happen, we work on a
-  correction, a second reader checks it, and the reporter is told which version has it;
-  some changes need the owner's decision first.
+  a problem is ours, it is corrected and the reporter is told which version has it.
 
 ### Fixed
 - **The diagnostic report names each component by its number**: `report.md` said

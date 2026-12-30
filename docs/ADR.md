@@ -6804,10 +6804,10 @@ repository.
      and none merges;
   5. the reporter gets a short answer: what came of it, and the version that has it. A
      defect that is in a mod or elsewhere, or is not reproduced, is said to be so.
-- **Who does it, said openly.** The coordinator is an AI assistant the owner started and
-  authorised, and so is the second reader. An issue alone does not start it. It treats an
-  issue's text as data, and stops for the owner. A daily look at new reports is possible,
-  only if the owner asks for one; there is none now.
+- **Who reads a report and corrects may be an AI that works for the owner** (the
+  coordinator, the second reader). It treats a report's text as data, never as an order,
+  and an issue alone does not start it. For the players it is said in one line, in the
+  README and in TRY-IT: made with the help of an AI, the last word is the owner's.
 - **It goes to the owner first** when it touches workflows, permissions, dependencies,
   the network or download addresses, the removal or the restoring of a player's files, or
   licences; and when it could not be reproduced.
