@@ -29,6 +29,8 @@ Python API, which is internal.
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a
   translation, it is taken, and said.
+- **The diagnostic report says which component failed**: its table had `#None`
+  for every number. The zip's `results.json` had them right.
 
 ## [4.4.0] - 2026-12-30
 
