@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable, Sequence
 
 from .errors import ConfigError
-from .urls import is_url, repo_from_url
+from .urls import repo_from_url
 from .naming import normalize_key
 
 # LCC `safe` ratings, from its settings.py
@@ -77,8 +77,7 @@ class CatalogueEntry:
         # only produce a confusing 404 for something already known to be gone.
         if "missing" in self.status:
             return ()
-        return tuple(u for u in self.urls
-                     if u.startswith(("https://", "http://")) and is_url(u))
+        return tuple(u for u in self.urls if u.startswith(("https://", "http://")))
 
     @property
     def direct_urls(self) -> tuple:

@@ -499,19 +499,6 @@ filter; the order page's *Up*, *Down* and *Move to...*; a newer release offered
 for a mod downloaded from GitHub. Whatever fails, send the diagnostic report
 (below). docs/GUIDA-TEST-REALE.md is the step-by-step test.
 
-## The official EET list
-
-For an EET project the mods page reads K4thos's
-[EET compatibility list](https://github.com/K4thos/EET-Compatibility-List),
-fetched with the other community data (ADR-0084). A mod's details say whether
-the list names it, from which version, and warn when your copy is older. It is
-advice: the list dates from before EET v15 and the 2.7 patch and names fewer
-than a third of the mods made for EET, so "not in the list" does not mean
-incompatible. What may be installed on BG:EE before EET is still decided by
-EET's own `compatibility.tbl`.
-
----
-
 ## Reporting a problem
 
 The program keeps a log of what it did (ADR-0080): windows and their answers,
@@ -643,6 +630,9 @@ INSTALL ORDER PLAN
 | `not in the catalogue` | neither database knows this mod | it kept its current place; verify by hand |
 | `placed by BWS-NG's EET sequence` | krion64 does not place the mod; BWS-NG's EET order does - right after the component before it there that krion64 places | check it; a rule or your Sorting Order still wins |
 | `placed by kind` | krion64 does not place the mod; lcc-docs' or BWS-NG's kind decides its category (interface, cosmetic, kit, NPC, smith, a quest by its games), after krion64's own mods there | check it; a rule or your Sorting Order still wins |
+| `placed by what the mod says` | krion64 does not place the mod; its readme (a short list, with the source), else its own ini (`Type`, the categories `After` names, `After = EET_end`) does (ADR-0085) | check it; a rule or your Sorting Order still wins |
+| `would install before the EET core` | your order, a rule or the mod's own ini puts it above EET, which wants a clean game | move it below EET, or remove what puts it above |
+| `position not known` | nothing places the mod and its place in your list was before the EET core: it goes after the content mods, before the tweaks and tactical mods | move it to where its readme says |
 | `no place: ...` (under `not in the catalogue`) | its kind decides nothing (gameplay, tactics, ...) or its kinds disagree | it kept its current place; verify by hand |
 
 ### 9.4 The component conflict report

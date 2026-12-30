@@ -9,12 +9,6 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
-- **The official EET compatibility list on the mods page** (ADR-0084), for an
-  EET project: each mod says whether K4thos's list names it and from which
-  version, a copy older than that is warned about, and the filter *In the EET
-  list* shows only those. Advice only: a mod not in the list is not
-  incompatible, and nothing is hidden or refused. The list is older than EET
-  v15; it is fetched with the other community data, never bundled.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
@@ -25,12 +19,17 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
-- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
-  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
-- **EET's archive is downloaded once** for EET and EET_end, and so is any
-  archive several mods of a run come from.
-- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
-  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **A mod nobody places no longer lands before the EET core** (ADR-0085). The
+  HPS Portraits Project, whose readme says to install it after EET_end, was
+  planned first of all. A mod krion64 does not place now goes by its readme (a
+  short list, with the source), by its own ini (`Type`, and category names in
+  `After`), by its kind; else, if your list had it before the core, after the
+  content mods and before the tweaks, said as *position not known*. Measured: of
+  2016 catalogue mods krion64 places 784; chosen first of all, 684 of the others
+  would have preceded the core, now 4. On a real 146-mod EET log only HPS moved.
+- **The plan says when something would install before the EET core** and may
+  not, instead of "verified"; a mod your order or its ini puts above EET no
+  longer drags the core late with other mods ahead of it.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
