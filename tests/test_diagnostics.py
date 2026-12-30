@@ -349,3 +349,17 @@ def test_the_applications_log_goes_in_without_the_players_names(world):
     assert b"iemod_fetch.command" in said and b"<USER> asked" in said
     assert b"question" in said or b"install: " in said
     assert leaks(said, world["home"]) == []
+
+
+def test_the_report_names_what_weidu_left_out(world):
+    """mod_installer ends with 0 all the same (measured)."""
+    install(world)
+    path = world["plan"] / "results.json"
+    data = json.loads(path.read_text())
+    data["components"].append({"tp2": "b.tp2", "component": 7, "name": "B", "status": "skipped",
+                               "note": "needs a gui"})
+    path.write_text(json.dumps(data))
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    report = entries(world["out"])["report.md"].decode()
+    assert "WeiDU left out 1 planned component(s)" in report
+    assert "- b.tp2 #7 B: needs a gui" in report

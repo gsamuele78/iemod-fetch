@@ -20,7 +20,7 @@ import pytest
 
 from iemod_fetch import api
 from iemod_fetch.errors import ConfigError
-from iemod_fetch.install_run import command, preflight
+from iemod_fetch.install_run import _write_rest, command, preflight, resume_state
 from iemod_fetch.prompts import OutputReader, question_line, recorded_answers, wlb_inputs
 
 HERE = os.path.dirname(__file__)
@@ -400,6 +400,7 @@ def test_a_stopped_eet_install_resumes_with_only_what_is_left(setup, monkeypatch
     progress = api.install_progress(setup["plan"], setup["games"])
     assert progress["state"] == "partial" and (progress["done"], progress["total"]) == (2, 3)
     assert [p["next"] for p in progress["phases"]] == [None, "ub/setup-ub.tp2 #0"]
+    assert progress["skipped"] == 0 and progress["phases"][1]["in"] == [["eet", 0]]
 
     monkeypatch.delenv("FAKE_FAIL")
     install, events = run(setup, monkeypatch, {}, resume=True)
@@ -1121,3 +1122,16 @@ def test_a_question_after_a_caught_error_is_put_to_the_player(setup, monkeypatch
     assert install.run().ok
     assert asked == ["Which colour?"] and answers(setup) == ["red"]
 
+
+
+def test_resuming_with_nothing_for_bgee_runs_the_eet_game_alone(setup):
+    header = "// Log of Currently Installed WeiDU Mods\n"
+    plan, games = Path(setup["plan"]), setup["games"]
+    (plan / "WeiDU-BGEE.log").write_text(header)
+    Path(games["EET"], "WeiDU.log").write_text(
+        header + "~EET/EET.TP2~ #0 #0 // EET core (resource importation): v14.0\n")
+    state = resume_state(str(plan), games)
+    assert (state.state, state.done, state.total) == ("partial", 1, 2)
+    rest, left = _write_rest(str(plan), games, state)
+    assert list(left) == ["EET"]
+    assert not Path(rest, "WeiDU-BGEE.log").exists()

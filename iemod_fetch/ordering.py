@@ -476,8 +476,20 @@ def _edges(units: list[Unit], rules: list,
 
     edges: dict[str, set[str]] = {}
     count = 0
+
+    def tie(first: Unit, second: Unit, rule) -> None:
+        nonlocal count
+        bucket = edges.setdefault(second.node, set())
+        if why is not None:
+            behind = why.setdefault((second.node, first.node), [])
+            if rule not in behind:
+                behind.append(rule)
+        if first.node not in bucket:
+            bucket.add(first.node)
+            count += 1
+
     for rule in rules:
-        for members in by_log.values():
+        for members in by_log.values() if not rule.any_of else ():
             lefts = holders(members, rule.left)
             if not lefts:
                 continue
@@ -486,17 +498,35 @@ def _edges(units: list[Unit], rules: list,
                     for right in holders(members, spec):
                         if right is left:
                             continue
-                        first, second = ((left, right) if rule.direction == "before"
-                                         else (right, left))
-                        bucket = edges.setdefault(second.node, set())
-                        if why is not None:
-                            behind = why.setdefault((second.node, first.node), [])
-                            if rule not in behind:
-                                behind.append(rule)
-                        if first.node not in bucket:
-                            bucket.add(first.node)
-                            count += 1
+                        tie(*((left, right) if rule.direction == "before" else (right, left)),
+                            rule)
+    # "after any one of these": after one, the first by its own place that the
+    # other rules do not put after it. None such: the check says it is broken
+    priorities = _priorities(units) if any(rule.any_of for rule in rules) else {}
+    for rule in (rule for rule in rules if rule.any_of):
+        for members in by_log.values():
+            for left in holders(members, rule.left):
+                those = [u for spec in rule.right for u in holders(members, spec)]
+                if any(u is left for u in those):      # in its own run, as the mod has them
+                    continue
+                first = next((u for u in sorted(those, key=lambda u: priorities[u.node])
+                              if not _follows(u.node, left.node, edges)), None)
+                if first is not None:
+                    tie(first, left, rule)
     return edges, count
+
+
+def _follows(node: str, other: str, edges: Mapping[str, set[str]]) -> bool:
+    """Whether the edges put `node` after `other`, however far."""
+    seen, left = set(), [node]
+    while left:
+        for before in edges.get(left.pop(), ()):
+            if before == other:
+                return True
+            if before not in seen:
+                seen.add(before)
+                left.append(before)
+    return False
 
 
 def _priorities(units: list[Unit]) -> dict[str, tuple[int, int, int, int]]:

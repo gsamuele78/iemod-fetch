@@ -88,6 +88,9 @@ class Rule:
     also: tuple[ModSpec, ...] = ()      # applies only if these are installed too
     # what a finding's id takes for `origin`, where the file may change
     id_origin: str = ""
+    # ORDER, direction "after": after any one of `right` that is installed,
+    # not after each (a tp2's "A or B", ADR-0082)
+    any_of: bool = False
 
 
 @dataclass
@@ -961,11 +964,21 @@ def check(install: Install, ruleset: RuleSet,
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in order_rules_for(_applicable(ruleset, context), install.components):
+    for rule in order_rules_for(applicable(ruleset, context), install.components):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
-        for right in rule.right:
+        rights = rule.right
+        if rule.any_of:
+            # broken when all of them come later: said of the nearest
+            lines = {spec: install.lines_of(spec, install.matched(spec) or set())
+                     for spec in rights}
+            found = [spec for spec in rights if lines[spec]]
+            mine = min(install.lines_of(rule.left, left_hit), default=0)
+            if not found or min(min(lines[spec]) for spec in found) < mine:
+                continue
+            rights = (min(found, key=lambda spec: min(lines[spec])),)
+        for right in rights:
             right_hit = install.matched(right)
 
             if rule.kind == DEPENDS:
@@ -1040,7 +1053,7 @@ SORTING_ORDER = "SortingOrder"
 DECIDED_ORDER = "decisions.json"
 
 
-def _applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
+def applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
     """
     Drop community ordering rules for mods that ship their own.
 
