@@ -214,6 +214,9 @@ class RuleSet:
     age_days: int | None = None
     undirected: int = 0                    # order-sensitive pairs with no direction
     _newest: float | None = None
+    # a mod's own ini: (Type, After), by folder - where to put a mod that no
+    # catalogue places (ADR-0085)
+    ini_places: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self.rules)
@@ -306,8 +309,9 @@ class RuleSet:
         return combined
 
     def add_metadata_order(self, folder: str, before, after,
-                           origin: str = "mod ini") -> None:
+                           origin: str = "mod ini", type_: str | None = None) -> None:
         """Fold a mod's own Before/After lists into the rule set."""
+        self.ini_places[normalize_key(folder)] = (type_ or "", tuple(after or ()))
         me = ModSpec(normalize_key(folder), folder, None)
         for other in before or ():
             self.rules.append(Rule(
@@ -360,17 +364,6 @@ _KRION_NOTE_SEVERITY = {"critical": "error", "error": "error",
                         "warning": "warning", "info": "note"}
 
 
-# krion64's note on EEex was written before patch 2.7 came out, and tells the
-# player to stay on 2.6.6: EEex's own README lists 2.7 since v1.1.0 (read on
-# 2026-12-30, ADR-0084). Only that note is put right.
-# the note's own sentence, whole: a later note that says "until EEex is
-# updated" of another patch is left as it is
-_EEEX_BEFORE_2_7 = ("Until EEex is updated, ALL EEex-dependent mods will be non-functional "
-                    "on v2.7")
-_EEEX_SINCE_2_7 = ("EEex 1.1.0 or newer works on patch 2.7, older ones do not (EEex's own "
-                   "README). krion64 still records the warning written before the patch.")
-
-
 def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
     me = record.get("t")
     if not isinstance(me, str) or not me:
@@ -385,17 +378,13 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
         numbers = entry.get("components")
         components = (frozenset(int(n) for n in numbers)
                       if isinstance(numbers, list) and numbers else None)
-        said = entry
-        if normalize_key(me) == "eeex" and _EEEX_BEFORE_2_7 in summary:
-            said = {**entry, "severity": "info", "workaround": "", "evidenceLevel": ""}
-            summary = _EEEX_SINCE_2_7
         out.append(ComponentNote(
             mod=normalize_key(me), display=me, components=components,
             severity=_KRION_NOTE_SEVERITY.get(
-                str(said.get("severity") or ""), "warning"),
-            summary=summary, workaround=said.get("workaround") or "",
-            evidence=said.get("evidenceLevel") or "",
-            forum=said.get("forum") or "", origin=origin))
+                str(entry.get("severity") or ""), "warning"),
+            summary=summary, workaround=entry.get("workaround") or "",
+            evidence=entry.get("evidenceLevel") or "",
+            forum=entry.get("forum") or "", origin=origin))
     return out
 
 

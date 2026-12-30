@@ -5,6 +5,7 @@ kept as a Project Infinity Sorting Order file the command line reads too.
 """
 import json
 import os
+import shutil
 
 import pytest
 
@@ -29,8 +30,18 @@ def chosen_of(*logs):
 CHOSEN = chosen_of(os.path.join(MOCK, "WeiDU-BGEE.log"), os.path.join(MOCK, "WeiDU.log"))
 
 
+def dlc_merger_first(folder):
+    """The test catalogue with DlcMerger before the EET core, which these tests
+    drag rows under. Without a place it would be put after the core (ADR-0085)."""
+    copy = f"{folder}-krion"
+    shutil.copytree(KRION, copy, dirs_exist_ok=True)
+    with open(os.path.join(copy, "mods", "dlcmerger.json"), "w", encoding="utf-8") as fh:
+        json.dump({"t": "DlcMerger", "c": "EET STARTS HERE", "ord": 0}, fh)
+    return copy
+
+
 def plan(folder, chosen=CHOSEN, **extra):
-    extra.setdefault("order_catalogue", KRION)
+    extra.setdefault("order_catalogue", dlc_merger_first(folder))
     return api.selection_plan("EET", chosen, folder=str(folder),
                               rules=extra.pop("rules", [os.path.join(MOCK, "rules")]),
                               target=os.path.join(MOCK, "Mods"),
@@ -578,3 +589,20 @@ def test_the_digest_follows_the_staged_mods_and_their_inis(tmp_path):
     assert again != with_ini
     (data / "mod-metadata.json").write_text("{}")               # the inis' cache
     assert digest() != again
+
+
+def test_an_unknown_mod_above_eet_in_a_saved_order_does_not_hold_the_core_back(tmp_path):
+    """Review of #205: the wizard saved `mystery` above EET (main put unknown
+    mods first); mods ticked later were then installed before the core."""
+    units, = [p["units"] for p in plan(
+        tmp_path, chosen=[("mystery/mystery.tp2", 0), ("eet/eet.tp2", 0)])["phases"]]
+    units.sort(key=lambda u: u["key"] != "mystery")          # the row dragged up
+    api.save_install_order(str(tmp_path), [units])
+    saved = tmp_path / api.INSTALL_ORDER_FILE
+    lines = saved.read_text(encoding="utf-8")
+    result = plan(tmp_path, chosen=[("mystery/mystery.tp2", 0), ("eet/eet.tp2", 0),
+                                    ("stratagems/setup-stratagems.tp2", 5900)])
+    order = [u["key"] for p in result["phases"] for u in p["units"]]
+    assert order == ["mystery", "eet", "stratagems"], lines
+    assert any("mystery" in line and "before the EET core" in line
+               for line in result["violations"])

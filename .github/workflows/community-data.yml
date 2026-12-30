@@ -4,7 +4,7 @@
 # runs the real thing: --update-data from nothing, then again (it must find the
 # cache current and download nothing), then parses what it fetched with the
 # floors that say "the upstream schema moved". It runs on a pull request that
-# changes the refresh, and every night, because the four repositories change
+# changes the refresh, and every night, because the three repositories change
 # under us.
 name: Community data
 
@@ -12,8 +12,7 @@ on:
   pull_request:
     paths: ["iemod_fetch/datasync.py", "iemod_fetch/kinds.py", "iemod_fetch/ordering.py",
             "iemod_fetch/available.py", "iemod_fetch/catalogues.py", "iemod_fetch/moddb.py",
-            "tools/places_check.py", ".github/workflows/community-data.yml",
-            "iemod_fetch/eetlist.py", "iemod_fetch/rules.py"]
+            "tools/places_check.py", ".github/workflows/community-data.yml"]
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
@@ -23,7 +22,7 @@ permissions:
 
 jobs:
   refresh:
-    name: Refresh the community data from GitHub, then parse it
+    name: Refresh lcc-docs, BWS-NG and krion64 from GitHub, then parse them
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -42,7 +41,7 @@ jobs:
       - name: From nothing
         run: |
           python -m iemod_fetch --update-data --no-gh-cli --no-git-credential | tee first.txt
-          test "$(grep -c 'updated to' first.txt)" = 4        # one per source
+          test "$(grep -c 'updated to' first.txt)" = 3
 
       - name: Again - nothing changed upstream in a minute, so nothing is fetched
         run: |
@@ -62,17 +61,9 @@ jobs:
           bws = RuleSet.load([paths.rules[0]])
           krion = RuleSet.load([paths.rules[1]])
           index = OrderIndex.load(paths.order_catalogue)
-          from iemod_fetch import eetlist
-          with open(paths.eet_list, encoding="utf-8") as fh:
-              listed = eetlist.parse(fh.read())
-          print(f"eet-list : {len(listed)} entries")
-          assert len(listed) > 250, "the EET list collapsed - format change?"
           print(f"lcc-docs : {len(lcc)} mods")
           print(f"BWS-NG   : {len(bws)} rules, {len(bws.warnings)} warnings")
           print(f"krion64  : {len(krion)} rules, {len(krion.notes)} known issues")
-          # ADR-0084: the old EEex note is put right only as it was written
-          if not any(n.mod == "eeex" and n.summary.startswith("EEex 1.1.0") for n in krion.notes):
-              print("::warning::krion64's note on EEex and 2.7 has changed: the correction in rules.py no longer applies")
           print(f"ordering : {len(index)} mods, {len(index.categories)} categories")
           # The guard measured each copy before accepting it (ADR-0032).
           from iemod_fetch.datasync import load_manifest

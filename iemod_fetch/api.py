@@ -47,7 +47,7 @@ from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
 from .versions import compare_published
-from . import eetlist, gamedir
+from . import gamedir
 from . import mi_parser
 from .gamedir import verify_eet
 from .install import State, find_tp2_files
@@ -313,7 +313,7 @@ def check_https(url: str = "https://github.com/robots.txt") -> tuple[bool, str]:
 def update_data(settings: Settings | None = None, force: bool = False,
                 stream=None, on_event=None) -> list[datasync.SyncResult]:
     """
-    Refresh the cached community data (lcc-docs, BWS-NG, krion64, the EET list).
+    Refresh the cached community data (lcc-docs, BWS-NG, krion64).
 
     Without `force`, a source checked within `settings.data_max_age` hours is
     left alone. A source that cannot be refreshed keeps its last good copy and
@@ -769,16 +769,12 @@ def mod_choices(game: str | None = None, target: str | None = None,
     on_disk = (describe_mods(target, preferences)
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
-    own_versions = {choices.folder_key(d["tp2"]): d.get("version")
-                    for d in on_disk if d.get("version")}
-    listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = os.path.join(krion, "mods") if krion else None
     krion_tp2s = (choices.from_krion(_json_records(records))
                   if records and os.path.isdir(records) else {})
     tp2s = choices.merged(staged, krion_tp2s)
     wanted = (game or "").lower()
-    matched = _eet_matches(listed, mods)
     out = []
     for mod in mods:
         if wanted and mod.games and wanted not in {g.lower() for g in mod.games}:
@@ -796,9 +792,6 @@ def mod_choices(game: str | None = None, target: str | None = None,
         if own is not None and (own[0] or own[1]):
             codes, free = own
             entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
-        entry["eet_list"] = None if mod.key in matched and matched[mod.key] is None else \
-            _in_eet_list(listed, matched.get(mod.key), own_versions.get(
-            choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -811,58 +804,6 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["tp2s"].append(described)
         out.append(entry)
     return out
-
-
-def _eet_list(path: str | None) -> eetlist.Listed | None:
-    """K4thos's list from the cache; None when it is not there or not read."""
-    if not path:
-        return None
-    try:
-        with open(path, "rb") as fh:
-            data = fh.read(eetlist.MAX_BYTES + 1)
-        return eetlist.Listed(eetlist.parse(data.decode("utf-8", errors="replace")))
-    except (OSError, ConfigError):
-        return None
-
-
-def _eet_matches(listed, mods) -> dict:
-    """{mod key: the list's entry, or None when it may be in the list and
-    which entry is not sure: nothing is said of it}; a mod not here is not
-    found. An entry several mods reach (two of one repository) is said only of
-    those its name agrees with."""
-    if listed is None:
-        return {}
-    reached: dict[int, list[tuple[str, bool, eetlist.Entry]]] = {}
-    out: dict = {}
-    for mod in mods:
-        urls = [*(f"https://github.com/{r}" for r in mod.repos), *mod.links]
-        names = [mod.name, mod.tp2]
-        found = listed.match(urls=urls, names=names)
-        if found:
-            reached.setdefault(id(found[0]), []).append((mod.key, found[1], found[0]))
-        elif listed.reaches(urls=urls, names=names):
-            out[mod.key] = None
-    for hits in reached.values():
-        for key, named, entry in hits:
-            out[key] = entry if named or len(hits) == 1 else None
-    return out
-
-
-def _in_eet_list(listed, found, version: str | None) -> dict | None:
-    """What K4thos's list says of a mod (ADR-0084), None with no list: whether
-    it names it, from which version, and of the player's copy "older", "ok",
-    "unknown" (the two cannot be ranked) or None (no copy, or no minimum).
-    Advice only: nothing is hidden or refused for it."""
-    if listed is None:
-        return None
-    if found is None:
-        return {"listed": False}
-    copy = None
-    if found.minimum and version:
-        ranked = compare_published(version, found.minimum)
-        copy = "unknown" if ranked is None else "older" if ranked < 0 else "ok"
-    return {"listed": True, "section": found.section, "minimum": found.minimum, "copy": copy,
-            "said": found.said}
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:
@@ -2058,7 +1999,7 @@ def _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                             eet_sequence=cached.eet_sequence)
         installed = parse_weidu_files([split_log_spec(spec) for spec in logs])
         analysis = _check_rules(settings, installed, _Silent())
-        ruleset = analysis.ruleset or RuleSet()
+        ruleset = RuleSet() if analysis.ruleset is None else analysis.ruleset
         plan = None
         if index is not None and logs:
             unread: list[str] = []
@@ -2145,7 +2086,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
             with contextlib.suppress(FileNotFoundError):
                 os.remove(os.path.join(plan_dir, stale))
         logs = plan.write(plan_dir)
-        violations = [v.summary for v in plan.residual]
+        violations = [v.summary for v in plan.residual] + plan.early
         cycles = [list(c) for c in plan.cycles]
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
             "violations": violations, "cycles": cycles}
@@ -2257,7 +2198,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
-                "violations": [v.summary for v in plan.residual],
+                "violations": [v.summary for v in plan.residual] + plan.early,
                 "planned": True, "custom": custom}, analysis.findings
 
 
@@ -3051,7 +2992,7 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():
-        ruleset.add_metadata_order(name, meta.before, meta.after,
+        ruleset.add_metadata_order(name, meta.before, meta.after, type_=meta.type,
                                    origin=f"{name}'s own ini ({meta.source})")
     ruleset.rules.extend(sorting)
     if not settings.quiet and (authors or sorting):
@@ -3497,9 +3438,11 @@ def _rule_context(settings, installed, ruleset, stream):
         if info and info.version:
             context.installed_versions[folder_key] = info.version
         meta = find_metadata(mod_dir, mod.folder)
-        if meta and meta.has_order_hints:
-            context.mods_with_own_ini.add(folder_key)
-            ruleset.add_metadata_order(mod.folder, meta.before, meta.after)
+        if meta and (meta.has_order_hints or meta.type):
+            if meta.has_order_hints:
+                context.mods_with_own_ini.add(folder_key)
+            ruleset.add_metadata_order(mod.folder, meta.before, meta.after,
+                                       type_=meta.type)
         forge = os.path.join(mod_dir, "mod-forge.json")
         if os.path.isfile(forge) and os.path.getsize(forge) <= _MAX_TEXT_BYTES:
             # The author's own conflicts and known issues (Infinity Mod Forge's

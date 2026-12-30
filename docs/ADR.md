@@ -6825,81 +6825,78 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0084 — The official EET compatibility list, as advice
+## ADR-0085 — Where a mod goes that krion64 does not place
 
-**Status:** accepted
+**Status:** accepted; amends ADR-0041 decision 2
 **Date:** 2026-12-30
 
 ### Context
 
-The player asked whether the EET mod list is used to see which mods work with
-EET. It was not. K4thos's list (`K4thos/EET-Compatibility-List`, an HTML page,
-no licence, last changed 2026-06-27: before EET v15 and the 2.7 patch),
-measured on 2026-12-30 (`656d316`):
+A player asked why the HPS Portraits Project was "not inserted". It was: first
+of all, before the EET core. Its readme (v1.3.2) says to install it as late as
+possible, after EET_end, and its component 6 gives portraits only to the mods
+already installed. krion64 does not know it, its lcc-docs kind (portraits)
+decides no category, so it took the place of its line in the selection.
 
-- before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
-  after it: 378, 290 with a minimum version;
-- 348 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
-  name, all of a mod's links asked and a forum thread compared by its number;
-  of the 1105 mods lcc-docs marks for EET, 733 are not found in the list;
-- EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
-  matched, and the struck ones' mods too.
+Measured on 2026-12-30 (lcc-docs, BWS-NG, krion64):
 
-Nothing citable names a mod broken by patch 2.7: krion64's note that EEex
-needs a new release is older than EEex's own "2.7 since v1.1.0".
+- 2016 mods in the catalogues (lcc-docs 2ffbc4b, krion64 932d204, BWS-NG
+  473044d); krion64 places 784. Of the other 1232, chosen first of all, 684
+  were planned before the core; with this decision 4, and 666 take the default
+  place.
+- Of 1288 catalogue mods with a GitHub repository, 426 have a Project Infinity
+  ini. `Type` is free text (`NPC`, `Quest`, `Quests`, `NPC-Related`,
+  `Tweak_early`, ...); 5 inis name categories in `After`; HPS writes
+  `Type = Portraits`, `After = Quest Mods, NPC Mods, Tweaks Mods, PPE`.
+- Project Infinity's wiki documents `Before`/`After` as tp2 names only and does
+  not document `Type`. The program is an encrypted PowerShell package: **what it
+  does with a category name was not verified**.
+- After EET_end is said by: krion64's `POST EET` category (9 mods and a few
+  components), inis with `After = EET_end` (2), BWS-NG's sequence
+  (BP-BGT-Worldmap; krion64's note says before or after), and readmes (HPS).
+  lcc-docs gives no order.
 
 ### Decision
 
-- **Fetched at run time** with the other community data, never copied into this
-  project (it has no licence). Read with a real HTML parser, size and entry
-  limits; a page that is not the list leaves the last copy.
-- **A minimum is only what the list says is one**, and only where the whole of
-  what follows the name is understood ("or above", "or later", "and above",
-  "since"): 270 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
-  "Pre-Release 1.1", "v4 Beta", "v.90", "v7 dated 17020" are not compared:
-  compared, they called newer copies older. The list's own words
-  are shown, quoted: its head says versions below those stated are not
-  compatible, and some lines carry a warning of their own.
-- **Matched by repository or page, and by name.** A mod no key reaches is said
-  "not found, it may be there under another name". Nothing is said where the two
-  reach different entries (lcc-docs' Isra), where two entries share what was
-  tried, or where several mods reach one entry and a name does not agree (two
-  mods of one repository).
-- **krion64's note that EEex needs a release for 2.7 is put right** where it is
-  read, and only that one: shown as a note saying EEex 1.1.0 or newer works.
-- **Shown, never enforced**, and only for an EET project: the mod's details,
-  a warning for an older copy (ADR-0079's comparison; "cannot be compared"
-  said), and a filter offered only while the list is there. A struck entry is
-  a superseded version, never a ban.
-- **EET's `compatibility.tbl` still decides** what goes on BG:EE before EET.
+For a unit of the EET install that krion64 does not place, in this order:
+BWS-NG's sequence (ADR-0041 2a); `READMES`, a table in `ordering.py` with one
+row per statement and its source; its own ini (`Type` and the category names in
+`After`, the latest of them; `After = EET_end` is `POST EET`); its kind
+(ADR-0041). With none, a unit whose line would put it before the EET core goes
+before `PRE-TACTICAL TWEAKS` and the plan says *position not known*; one listed
+after the core stays where it was. What BWS-NG installs before the core is left
+there. Order rules and the Sorting Order decide over all of it.
 
-**Alternatives**: hiding what is not listed - it names under a third of the EET
-mods. A built-in copy - no licence allows it.
+Reading `Type` and category names as krion64's categories is this tool's own
+reading, not Project Infinity's.
+
+A category name in `After` means after all of that family (`Quest Mods` is BG1,
+BG2 and ToB): the last of them the catalogue has. A quest's `Type` follows the
+games, as its kind does. Names in `Before` are not read. A name that is also a
+mod in the plan, or one krion64 knows, is that mod.
+
+**The EET core is not held back.** What a rule, an ini or the player's order
+puts before the core, and has no place before it, is installed first: with a
+later place it would hold the core, and whatever is ready meanwhile would
+install before EET. Anything before the core that nothing allows there (a
+pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
+not said VERIFIED. Where rules contradict each other around the core and its
+place is the earliest of them, it waits for none of them: the contradiction is
+reported and one rule is left unmet. A mod krion64 files before EET, chosen in
+the EET log before the core, is still said VERIFIED, as before this decision.
 
 ### Consequences
 
-- 30 listed mods are not matched to lcc-docs (renamed, split or absent there).
-- The list is one `Source` entry in `datasync.py`: removing it turns the
-  feature off, should its author ask.
-- The warning is on the mods page; the command line says nothing, as it does
-  not know the project's game.
-- A change of the page's layout stops the updates until the parser is changed.
-- No list of mods broken by patch 2.7.
-
-### Also decided with it, on the same install
-
-- **One archive for the mods that share it** (EET and EET_end were 205 MB
-  twice): where several mods of a run name the same repository or link first,
-  the file is downloaded once and removed when the last of them has had it, or
-  the run ends; each run keeps its own directory. 26 such groups are
-  in lcc-docs for EET.
-- **Another system's direct link comes after the repository and the pages.**
-  lcc-docs has two (`*_WIN.zip`), both with another link.
-
-`tests/test_shared_download.py`.
+- A mod's ini that ships only inside its release (HPS) is read once the mod is
+  downloaded: before that, only the table can place it.
+- The table is kept by hand. A row is worth adding when a mod's readme says
+  something no catalogue does; krion64 placing the mod makes the row unused.
+- A mod unknown to every source may still be in the wrong place: it says so.
+- Planning a plan again is less stable than before: a default place depends on
+  where the line was.
 
 ### Validation
 
-`tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,
-`tests/gui/test_mods.py`; the figures above, from the real list and lcc-docs.
-
+`tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
+without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
+(146 mods), before and after: only HPS moves.
