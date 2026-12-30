@@ -7920,7 +7920,7 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
 
 ## ADR-0097 — A mod whose components are not known is downloaded to see them
 
-**Status:** proposed; nothing of it is in the program
+**Status:** accepted; the first of its three steps is built, nothing of it is on the page yet
 **Date:** 2026-12-30
 
 ### Context
@@ -7966,6 +7966,11 @@ where this was written.
   the selection. The mod stays in the project's `Mods` folder, and the page says so.
 - **When it cannot be downloaded, the reason is said beside the buttons**, with the page to open when
   one is known; when none is, only the saved file is offered.
+- **When a server's request limit is what stopped it, the page says when to try again**: the local time
+  GitHub or gitlab.com gives (`try_after`). A refusal that may be anything else is not called a
+  limit.
+- **Seen and then chosen, it is not downloaded again**: its record is the one a download of the
+  selection writes, and the download page finds it there and verified.
 - **One at a time, and nothing else meanwhile**: `Next`, `Back`, presets, *Start over...* and
   *Restore a backup...* wait, as during a download. Closing the window stops it at its next chunk.
 - **A download that is not recognised is said, not guessed.** The archive must hold the mod's tp2, as
@@ -8004,9 +8009,12 @@ has the first two.
   to the same checks; a mod in `Mods` that is not chosen is in no plan and, with the real
   mod_installer and WeiDU on a made-up game, is not installed.
 - On the real data: how many of the 113 can be had, by kind of source, from a computer that reaches
-  GitHub. That number goes here before this is accepted.
+  GitHub. **Not measured yet**; it is written here when it is.
+- `tests/test_download_mod.py` has the first step: that mod alone, no selection read or written, the
+  same record, a file saved by hand, the limit's time, cancelled, its row alone read again, in
+  no plan. gitlab.com's limit was met for real, and its time came out right.
 
-### Open
+### Left out
 
-- Whether to tell the size first, when the source says it. Proposed: show it as it comes, do not ask.
-- Whether a mod looked at and not chosen should be removable from here. Proposed: not now.
+- The size is shown as it comes, and not asked about first.
+- No button to remove a mod looked at and not chosen, for now.
