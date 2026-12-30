@@ -82,3 +82,17 @@ def test_both_logs_install_it_the_eet_one_before_the_core(tmp_path):
     assert "eefixpack" in logs["WeiDU-BGEE.log"]
     assert logs["WeiDU.log"].index("eefixpack") < logs["WeiDU.log"].index("eet.tp2")
     assert result["violations"] == []
+
+
+def test_a_preset_of_both_resaved_untouched_keeps_the_bg2ee_copy(tmp_path):
+    """The case that was lost: load it, save it, touch nothing."""
+    order = data(tmp_path)["order_catalogue"]
+    preset = tmp_path / "preset.json"
+    preset.write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "BGEE", "components": [{"tp2": FIX, "component": 0}]},
+        {"game": "EET", "components": [{"tp2": FIX, "component": 0},
+                                       {"tp2": EET, "component": 0}]}]}))
+    got = api.import_selection(str(preset), "EET", known_tp2s=[FIX, EET])
+    saved = api.save_selection(str(tmp_path / "p"), "EET",
+                               [tuple(pair) for pair in got["chosen"]], order_catalogue=order)
+    assert installs(saved) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}
