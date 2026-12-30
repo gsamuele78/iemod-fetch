@@ -47,7 +47,7 @@ def position(lines, needle):
 def test_a_tweak_installed_on_bgee_makes_eet_refuse_the_merge(tmp_path):
     code, text = run(tmp_path)
     assert code == 1
-    assert "EET refuses the merge" in text and "cdtweaks" in text
+    assert "EET WILL STOP THE INSTALL" in text and "cdtweaks" in text
     assert "compatibility.tbl" in text
 
 
@@ -71,7 +71,7 @@ def test_the_tweak_eet_cannot_import_leaves_the_bgee_phase(resolved):
     _code, text, tmp = resolved
     bgee = planned(tmp, "WeiDU-BGEE.log")
     assert not any("cdtweaks" in line for line in bgee)
-    assert "EET cannot import it" in text
+    assert "EET does not import this mod" in text
     # DlcMerger merges SoD first; EEFixPack and BG1UB stay on BG:EE
     assert "DlcMerger" in bgee[0]
     assert any("eefixpack" in line for line in bgee)

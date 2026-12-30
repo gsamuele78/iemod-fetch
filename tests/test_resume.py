@@ -87,5 +87,5 @@ def test_a_component_weidu_skipped_is_passed_over_when_resuming():
     game = "~M/M.TP2~ #0 #0 // c0\n~M/M.TP2~ #0 #2 // c2\n"
     assert resume.progress(plan, game).problem
     found = resume.progress(plan, game, {("m.tp2", 1), ("m.tp2", 3)})
-    assert found.problem is None and found.done == 4
+    assert found.problem is None and (found.done, found.skipped) == (4, 2)
     assert found.rest().splitlines()[-1].endswith("// c4") and "c2" not in found.rest()

@@ -505,3 +505,40 @@ def test_what_weidu_will_leave_out_is_above_the_conflicts_and_can_be_unticked(qt
     assert "cdtweaks: cdtweaks 200 (#200) - needs game BGEE" in said(widget)
     click(qtbot, widget, "refused:cdtweaks#200")
     assert set(widget.chosen()) == set() and "leave out" not in widget.panel.summary.text()
+
+
+class Warning_(Checker):
+    """One stops the install, one its author does not offer here, one that is
+    not in the list (nothing to untick)."""
+    def __call__(self, game, chosen, labels, project_dir):
+        result = super().__call__(game, chosen, labels, project_dir)
+
+        def item(n, reason, pairs):
+            return {"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": "", "log": "WeiDU.log",
+                    "chosen": pairs, "reason": reason}
+        result["refusals"] = {
+            "stops": [item(100, "EET does not import this mod", [[TW, 100]])], "refused": [],
+            "advised": [item(200, "its author does not offer it", [[TW, 200]]),
+                        item(9, "its author does not offer it", [])], "problem": "RuntimeError: x"}
+        return result
+
+
+def test_what_stops_the_install_and_what_is_not_offered_are_listed_and_counted(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Warning_())
+    choose(qtbot, widget, (TW, 100), (TW, 200))
+    waiting = len([f for f in widget.conflicts["findings"] if not f["decision"]])
+    text = widget.panel.summary.text()
+    assert text.startswith("The install will stop because of 1 component(s); 2 component(s) their")
+    assert "could not be checked (RuntimeError: x)" in text
+    assert widget.tabs.tabText(1) == f"Conflicts ({waiting + 3})"
+    titles = [box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    assert "Error: the install will stop because of 1 component(s)" in titles
+    assert "Warning: 2 component(s) not meant for this install" in titles
+    assert not widget.panel.buttons["refused:cdtweaks#9"].isEnabled()
+    assert widget.panel.buttons["refused:cdtweaks#200"].isEnabled()
+
+
+def test_the_conflicts_filter_shows_the_mods_the_tab_counts(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Refusing())
+    choose(qtbot, widget, (TW, 200))
+    assert widget.tabs.tabText(1) == "Conflicts (1)" and widget._in_conflict() == {"cdtweaks"}

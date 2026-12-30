@@ -704,3 +704,54 @@ def test_a_component_that_fails_stops_the_install_and_is_named(tmp_path):
     assert [(r.key[1], r.name, r.status) for r in outcome.results] == [
         (0, "Before", "installed"), (1, "Fails", "not installed (errors)"), (2, "", "not reached")]
     assert "missing.bam" in outcome.results[1].errors[0]
+
+
+def installed_eet(tmp_path, bgee, eet, core):
+    """An EET install of made-up mods on made-up games, as the wizard runs it."""
+    from test_real_weidu import make_game
+    games, mods, plan = {}, tmp_path / "mods", tmp_path / "plan"
+    for name, kind in (("BGEE", "BGEE"), ("EET", "BG2EE")):
+        games[name] = str(tmp_path / name)
+        make_game(games[name], kind)
+    head = LOWER.split("BEGIN")[0]
+    for name, body in (("eet", core.replace("{bgee}", games["BGEE"])),
+                       ("drizztsaga", "BEGIN ~As it was~\nPRINT ~x~\nBEGIN ~Harder~\nPRINT ~y~\n"),
+                       ("after", "BEGIN ~After~\nPRINT ~z~\n")):
+        (mods / name).mkdir(parents=True)
+        (mods / name / f"{name}.tp2").write_text(head.replace("{mod}", name) + body)
+    plan.mkdir()
+    for log, steps in (("WeiDU-BGEE.log", bgee), ("WeiDU.log", eet)):
+        (plan / log).write_text("".join(
+            f"~{mod}\\{mod}.tp2~ #0 #{number} // x\n" for mod, number in steps))
+    outcome = api.start_install(str(plan), games, str(mods), MOD_INSTALLER, WEIDU,
+                                ask=lambda q, b: None).run()
+    return outcome, [(r.key[0], r.key[1], r.status) for r in outcome.results]
+
+
+# EET.tp2's own check of the BG:EE log, in its shape: PATCH_FAIL, not a requirement
+MERGE_CHECK = """BEGIN ~core~
+COPY + ~{bgee}/WeiDU.log~ ~%TEMP_FOLDER%~
+  COUNT_REGEXP_INSTANCES "^~DRIZZTSAGA[/\\\\]DRIZZTSAGA\\.TP2~ #[0-9]+ #1 " n
+  PATCH_IF (n > 0) BEGIN
+    PATCH_FAIL ~wrong Drizzt Saga component~
+  END
+"""
+
+
+def test_what_eet_does_not_import_stops_the_install_at_its_core(tmp_path):
+    """ADR-0092: not one of those the install goes on without."""
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 1)], [("eet", 0), ("after", 0)],
+                                     MERGE_CHECK)
+    assert not outcome.ok and outcome.returncode == 1
+    assert came_to == [("drizztsaga.tp2", 1, "installed"), ("eet.tp2", 0, "not installed (errors)"),
+                       ("after.tp2", 0, "not reached")]
+    (tmp_path / "ok").mkdir()
+    assert installed_eet(tmp_path / "ok", [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
+                         MERGE_CHECK)[0].ok
+
+
+def test_a_number_the_mod_does_not_have_stops_the_install(tmp_path):
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)],
+                                     [("eet", 0), ("after", 77), ("after", 0)], MERGE_CHECK)
+    assert not outcome.ok and outcome.returncode == 1
+    assert came_to[-2:] == [("after.tp2", 77, "not reached"), ("after.tp2", 0, "not reached")]

@@ -34,7 +34,12 @@ Python API, which is internal.
   not look at that condition when mod_installer runs it, and tries it all the same - it
   may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.
   `--simulate` lists them too.
-- **An install that left components out says so** at the end, with each and why.
+- **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
+  does not import - its core ends with an error there, and nothing after it is installed -
+  and a component number the mod's files do not have. The simulation called the first a
+  refusal of the EET core and of all that needs it. Taking components out also names what
+  needs them.
+- **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed

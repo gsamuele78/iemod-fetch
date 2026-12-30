@@ -6972,8 +6972,16 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
   warning and no question for them; five are shown and a button lists all. On the
   reference EET plan they are 70 of 796 components, of 22 mods.
-- **What was read is said, not promised**: "None of the 669 components read here is refused:
-  their requirements, games and conditions, not what a mod does once it runs". The
+- **What stops the install is its own kind, first of all**: EET.tp2 checks the BG:EE log
+  and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
+  That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
+  ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
+  number the tp2 does not have (WeiDU ends with 6). The button takes out the BG:EE
+  components at fault, never the core; the rest is judged as it is without them. ADR-0025
+  counted the core, and all that needs it, among the refused.
+- **What was read is said, not promised**: "Nothing refused among the 602 components that
+  could be checked: their requirements, games and conditions, not what a mod does once it
+  runs", those WeiDU decides and those not offered there not counted. The
   simulation's "0 unchecked" sounded like a promise that all goes in.
 - **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
   exit status stays `--simulate`'s to change, so that no script breaks.
@@ -6985,6 +6993,15 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
 - **The Conflicts tab shows both** above its findings, when the mods are already here,
   each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
   an error finding names already - a requirement missing - is not said twice.
+- **Taking out says what goes with it**: the components that need the ones taken out are
+  named in the question. What an install that stopped has put in already is not taken out
+  by the button, and the page says why: the game would not match the plan, and could not
+  resume.
+- **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
+  the question before installing, beside the mods not checked; `--plan-order` warns.
+  With `--simulate`, which asks for the check, it is an error.
+- **The page scrolls as a whole**, the warnings at its top at their full height: at 960x640
+  a list with a scroll of its own had 68 pixels, and its button was out of sight.
 - **An install that left components out is not said to be whole**: "Installed without 2
   component(s), which WeiDU left out:", with each and why. The page only counted them
   ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
@@ -6998,8 +7015,8 @@ not see files. Taking them out by itself - the selection is the player's.
 - Entering the page plans once more, on a thread, with "Checking which components WeiDU
   will accept..." in its place. Measured on the reference EET selection (793 components,
   107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
-  gap is 0.19 s, once. No Cancel: leaving the page, or entering it again, drops the
-  answer. A slow disk makes it longer, not the window slower.
+  gap is 0.19 s, once. No Cancel: entering the page again drops the older answer; leaving
+  it does not, and the answer is there on the way back. A slow disk makes it longer, not the window slower.
 - **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
   fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
   (ADR-0077), and what was not reached.
@@ -7014,5 +7031,7 @@ not see files. Taking them out by itself - the selection is the player's.
 On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
 said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
 WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
-out, the other two in. The page itself was run once with both programs on a made-up
+out, the other two in; and a made-up EET with EET.tp2's check in its shape: stopped at the
+core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
+BG:EE is the one component named, and nothing more is refused. The page itself was run once with both programs on a made-up
 BG:EE. Not tried in an install on a real game.

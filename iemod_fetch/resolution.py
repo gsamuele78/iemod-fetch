@@ -604,7 +604,7 @@ def resolve_refusals(plan, constraints, games=None, ruleset=None,
     component WeiDU would refuse - wrong game, a requirement not installed by
     then, a FORBID tripped - is removed, with WeiDU's reason: that is the
     outcome WeiDU would produce anyway, minus the aborted run. When EET would
-    refuse the merge, the BG:EE mods its compatibility.tbl cannot import (and
+    stop at the merge, the BG:EE mods its compatibility.tbl cannot import (and
     the wrong options it names) are removed from the BG:EE plan instead - EET's
     own table decides that, not this tool. The EET core itself is never
     removed: refused for any other reason, it is left for the operator.
@@ -649,6 +649,13 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
     core_said = False
     while True:             # each round removes something, or moves what it had not
         simulation = simulate()
+        if simulation.stops:       # EET would end the install on these (ADR-0092)
+            for fault in simulation.stops:
+                numbers, labels = _drop(plan, fault.log, fault.mod, {fault.component})
+                if numbers:
+                    result.removed.append(Removal(fault.log, fault.mod, numbers, labels,
+                                                  because=fault.reason))
+            continue
         moved = False
         # the last first: what it needs may be one of them, later on
         for judged in reversed(simulation.refused):
@@ -692,20 +699,6 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
         for refusal in hopeless:
             step = (refusal.mod, refusal.component)
             if step == _EET_CORE and refusal.log == EET_LOG:
-                if constraints.eet is not None and refusal.reason.startswith(
-                        "EET refuses the merge"):
-                    for mod, number in steps_of(plan.logs.get(PRE_EET_LOG, [])):
-                        unknown = normalize_key(mod) not in constraints.eet.allowed
-                        if unknown or (mod, number) in constraints.eet.wrong_components:
-                            numbers, labels = _drop(plan, PRE_EET_LOG, mod, {number})
-                            if numbers:
-                                changed = True
-                                result.removed.append(Removal(
-                                    PRE_EET_LOG, mod, numbers, labels,
-                                    because=("EET cannot import it: not in EET's "
-                                             "compatibility.tbl" if unknown else
-                                             "EET fails the merge on this option")))
-                    break                             # re-simulate before going on
                 if not core_said:
                     core_said = True
                     result.left_for_operator.append(Unresolved(

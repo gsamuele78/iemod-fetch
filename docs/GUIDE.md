@@ -456,6 +456,11 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   and press *Install*: it resumes from there. If it cannot be mended, take the component
   out of the selection: when the page then says it cannot resume, *Restore a backup...*
   and install again.
+- **EET stops at its own core**: it checks the BG:EE mods it is about to import, and ends
+  with an error on one it does not know, or on two options it does not take. The page says
+  "EET will stop the install" before, and its button takes out the ones at fault. Once
+  they are in BG:EE, take them out and use *Restore a backup...*.
+- **A component number the mod does not have** stops the install as well.
 - **WeiDU refuses a component**, because it is for another game or something it needs is
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
@@ -783,11 +788,18 @@ every component WeiDU would refuse and the flag that refuses it:
 
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
-  14 component(s) would install, 1 would be refused
+  13 component(s) would install, 2 would be refused
   read: the requirements, games and conditions in the tp2s of 15 of them - not what a mod does once it runs
+  EET WILL STOP THE INSTALL - it checks the BG:EE mods it imports, and ends with an error on these; nothing after it is installed. Take them out of the BG:EE log. The rest is said as it is without them:
+    [WeiDU-BGEE.log] cdtweaks #2370: EET does not import this mod: it is not in its compatibility.tbl (EET's M flag overrides this, at your own risk)
   WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
-    [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
+    [WeiDU.log] eefixpack #0: refuses game EET (REQUIRE_PREDICATE NOT GAME_IS)
+    [WeiDU.log] cdtweaks #4010: needs game BG2EE/BG2/BGT, but the game is EET (REQUIRE_PREDICATE GAME_IS)
 ```
+
+Two things stop the whole install, and are said first: a BG:EE mod or option EET does not
+import, and a component number the mod's files here do not have - often another version of
+the mod than the one the log was made with.
 
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
