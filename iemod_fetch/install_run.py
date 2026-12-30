@@ -332,6 +332,8 @@ class _Phase:
         names = [match[1].split(" // @")[0].rsplit(": ", 1)[0].strip() for match in
                  re.finditer(r"^\s*~[^~]+~\s+#\d+\s+#\d+(?:[^\n]*?//)?([^\n]*)", self.plan_text,
                              re.MULTILINE)]
+        if len(names) != len(self.planned):       # a line only one of the two reads
+            names = [""] * len(self.planned)
         return list(zip(self.planned, names, strict=True))
 
     def results(self) -> list[verdicts.Result]:
@@ -584,7 +586,12 @@ class InstallRun:
         now: read at the end of a WeiDU, which writes its log then."""
         for phase in self._phases:
             if nth <= len(phase.planned):
-                return key in verdicts.log_keys(_read(phase.log))
+                try:
+                    with open(phase.log, "rb") as fh:
+                        text = fh.read().decode("utf-8", "replace")
+                except OSError:
+                    return None                # not there, or not to be read: not a no
+                return key in verdicts.log_keys(text)
             nth -= len(phase.planned)
         return None
 
@@ -687,6 +694,7 @@ class InstallRun:
                 env.update(extra)
             except OSError:
                 self.parser_phrases = []   # its defaults: as without the config
+        planned = self._planned()             # before there is a program to leave alone
         try:
             process = childenv.popen(  # the player's own mod_installer
                 self.argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -696,7 +704,7 @@ class InstallRun:
             # it never started: an earlier run's record must not stay (review of #98)
             save_answered(self.asked_file, [])
             save_results(self.results_file, [])
-            self.journal.not_started(exc.strerror or str(exc), self._planned())
+            self.journal.not_started(exc.strerror or str(exc), planned)
             raise
         self._process = process
         try:
@@ -710,10 +718,10 @@ class InstallRun:
                     with contextlib.suppress(OSError):
                         pipe.close()
             process.wait()
-            self.journal.not_started(exc.strerror or str(exc), self._planned())
+            self.journal.not_started(exc.strerror or str(exc), planned)
             raise
         self.journal.timeline.in_game = self._in_game
-        self.journal.start(self._planned())   # it is running: the output rotates
+        self.journal.start(planned)           # it is running: the output rotates
         state = "interrupted"
         _LOG.info("install: %s; game folders %s", self.argv,
                   {name: f"{folder} ({_case(folder)})" for name, folder in self.games.items()})

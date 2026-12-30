@@ -9,6 +9,19 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
+  Over gitlab.com's request limit a mod is left to be tried again, with the time,
+  and the others go on.
+- **Decided: snapshots of the game, installations side by side, a mod taken out by
+  rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  a problem is ours, it is corrected and the reporter is told which version has it.
 - **What an install did and when, in a file of its own** (ADR-0086):
   `install-plan/timeline.log` has each component's start, end, duration and outcome, the
   questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
@@ -17,6 +30,13 @@ Python API, which is internal.
 - **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
   `--plan-order`: each mod moved with the rule and who says it, what was left out or is
   still against a rule, the rules not used, your choices, the mods your languages hide.
+
+### Fixed
+- **A pinned manifest names the release's tag, not the mod's VERSION** (from
+  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
+  resolve again.
+- A manifest or catalogue link to one file of a GitHub release still takes the
+  latest release, and now says so when that is not the file named.
 
 ## [4.5.0] - 2026-12-30
 

@@ -364,3 +364,25 @@ def test_the_report_names_what_weidu_left_out(world):
     report = entries(world["out"])["report.md"].decode()
     assert "WeiDU left out 1 planned component(s)" in report
     assert "- b.tp2 #7 B: needs a gui" in report
+
+
+def test_the_reports_first_sentence_names_no_one(world):
+    """It comes from run.json, before the body: redacted on its own (ADR-0086)."""
+    install(world)
+    path = world["plan"] / "run.json"
+    run = json.loads(path.read_text())
+    run.update(state="not started", why=f"{world['home']}/mod_installer: no such file, {USER}")
+    path.write_text(json.dumps(run))
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    report = entries(world["out"])["report.md"]
+    assert b"**mod_installer did not start" in report and leaks(report, world["home"]) == []
+
+
+def test_the_second_look_reads_the_reports_first_sentence(world, monkeypatch):
+    install(world)
+    real = redact.Redactor.text
+    monkeypatch.setattr(diagnostics, "_where", lambda _run, _plan: f"It stopped, {USER}")
+    monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
+        text if text.startswith("It stopped") else real(self, text)))
+    with pytest.raises(diagnostics.LeftOver, match="report.md: "):
+        api.write_diagnostics(str(world["out"]), str(world["project"]))

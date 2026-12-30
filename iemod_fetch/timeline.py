@@ -13,15 +13,18 @@ the mods' (results.Words): where they are not known, the game's WeiDU.log says
 whether a component went in. A file that cannot be written is said once, and
 the install goes on.
 """
+import contextlib
 import datetime as dt
+import functools
+import logging
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from . import results as verdicts
 from .atomic import replace
 from .prompts import Key
-import contextlib
 
 FILE, PREVIOUS = "timeline.log", "timeline.previous.log"
 SAID_AT = (60.0, 300.0, 600.0)       # seconds of silence; then every THEN_EVERY
@@ -30,6 +33,26 @@ LONGEST = 240                        # of a mod's text on one line
 NOT_IN = "not installed"
 _SOURCES = {"player": "from the player", "recorded": "recorded in the plan",
             "by question": "given before the install", "EET": "BG:EE's folder"}
+
+
+_LOG = logging.getLogger("iemod_fetch.install")
+
+
+def _harmless[**P, R](call: Callable[P, R]) -> Callable[P, R | None]:
+    """The install goes on whatever goes wrong in here: said once in the
+    program's log, and the timeline ends there."""
+    @functools.wraps(call)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> R | None:
+        own: Any = args[0]
+        if own.broken:
+            return None
+        try:
+            return call(*args, **kwargs)
+        except Exception as exc:
+            _LOG.exception("%s stops here", FILE)
+            own.fault(exc)
+            return None
+    return guarded
 
 
 def open_file(path: str):
@@ -41,11 +64,20 @@ def stamp(when: float) -> str:
     return dt.datetime.fromtimestamp(when).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
 
 
+_PATH_START = re.compile(r"(?:^|[^\w/\\.])((?:[A-Za-z]:)?[/\\]+(?=[^\s/\\]))")
+
+
 def plain(text: object, limit: int = LONGEST) -> str:
     """A mod's text on one line: no control character, no mark that turns the
     reading, not longer than `limit`."""
     said = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
-    return said if len(said) <= limit else said[:limit - 3] + "..."
+    if len(said) <= limit:
+        return said
+    # nothing is left in part: half a path, or half a name, is not known any more
+    # by what takes the player's out of the diagnostic zip
+    said = said[:limit - 3]
+    paths = [match.start(1) for match in _PATH_START.finditer(said)]
+    return (said[:paths[-1]] if paths else said.rpartition(" ")[0]).rstrip() + "..."
 
 
 def clean(line: str) -> str:
@@ -54,9 +86,10 @@ def clean(line: str) -> str:
 
 
 def lasted(seconds: float) -> str:
+    seconds = max(0.0, seconds)                 # a clock may be put back meanwhile
     minutes = int(seconds // 60)
     if not minutes:
-        return f"{max(0.0, seconds):.0f} s"
+        return f"{seconds:.0f} s"
     hours, minutes = divmod(minutes, 60)
     return " ".join([f"{hours} h"] * bool(hours) + [f"{minutes} min"] * bool(minutes))
 
@@ -64,6 +97,25 @@ def lasted(seconds: float) -> str:
 def clock_time(seconds: float) -> str:
     whole = int(seconds)
     return f"{whole // 3600:02}:{whole // 60 % 60:02}:{whole % 60:02}"
+
+
+def _why(errors: Sequence[str]) -> str:
+    """The errors that ended a component on one line: the first may be one the
+    mod caught, the last ones are what stopped it (results.shown_errors)."""
+    return " / ".join(plain(line) for line in verdicts.shown_errors(list(errors), 2))
+
+
+def _stopped_at(found: Sequence[verdicts.Result], begun: int) -> verdicts.Result | None:
+    """The component an install that failed stopped at: the last WeiDU gave
+    up on; else the last of the `begun` ones, when nothing says how it ended;
+    else the first not reached after all that were."""
+    failed = [r for r in found if r.status == verdicts.ERRORS]
+    if failed:
+        return failed[-1]
+    if 0 < begun <= len(found) and found[begun - 1].status == verdicts.NOT_REACHED:
+        return found[begun - 1]
+    reached = max((n for n, r in enumerate(found) if r.status != verdicts.NOT_REACHED), default=-1)
+    return found[reached + 1] if reached + 1 < len(found) else None
 
 
 class Timeline:
@@ -77,6 +129,7 @@ class Timeline:
         # lists it; None: not known
         self.in_game: Callable[[Key, int], bool | None] = lambda _key, _nth: None
         self.words = verdicts.Words()
+        self.broken = False
         self.now: dict[str, Any] = {}
         self._file: Any = None
         self._labels: dict[Key, str] = {}
@@ -86,7 +139,8 @@ class Timeline:
         self._unsure: list[Key] = []         # ended, WeiDU's word on it not understood
         self._step = False                   # the current one's "Installing" was read
         self._verdict = ""
-        self._errors: list[str] = []
+        self._errors: list[str] = []             # the current one's
+        self._said: dict[Key, list[str]] = {}    # each one's, once it ended
         self._last, self._since, self._asked = "", 0.0, 0.0
         self._silence = 0.0
 
@@ -104,9 +158,21 @@ class Timeline:
 
     def _failed(self, exc: Exception) -> None:
         self.close()
-        why = getattr(exc, "strerror", None) or str(exc)
+        why = getattr(exc, "strerror", None) or str(exc) or type(exc).__name__
         self.complain(f"warning: {FILE} cannot be written ({why}): the install goes on "
                       f"without it")
+
+    def fault(self, exc: Exception) -> None:
+        """A mistake of this program's: no more of this file, and it says so.
+        Each step by itself: what is wrong may be what one of them uses."""
+        self.broken, self.now = True, {}           # what was going on may no longer be
+        with contextlib.suppress(Exception):
+            self._put(f"!!! This file stops here, for a fault of this program "
+                      f"({type(exc).__name__}). The install goes on: see output.log")
+        with contextlib.suppress(Exception):
+            self._failed(exc)
+        with contextlib.suppress(Exception):
+            self.changed()
 
     def _put(self, line: str) -> None:
         if self._file is None:
@@ -123,10 +189,12 @@ class Timeline:
             with contextlib.suppress(OSError):
                 file.close()
 
+    @_harmless
     def note(self, kind: str, text: str) -> None:
         self._put(f"{stamp(self.clock())}  {kind:<9} {text}")
 
     # ----------------------------------------------------------- what happens
+    @_harmless
     def begin(self, planned: Sequence[tuple[Key, str]], resumed: bool = False) -> None:
         """`planned`: every component of this run and what the plan calls it.
         A resume goes on in the same file; an install begins a new one, the
@@ -143,6 +211,7 @@ class Timeline:
         name = plain(self._labels.get(key, ""), 80)
         return f"{plain(key[0], 80)} #{key[1]}" + (f" ({name})" if name else "")
 
+    @_harmless
     def batch(self, batch: Sequence[Key]) -> None:
         self._close_batch()
         self._todo = list(batch)
@@ -159,6 +228,7 @@ class Timeline:
         self.now = {"component": self.label(self._current), "since": self._since}
         self.changed()
 
+    @_harmless
     def output(self, text: str) -> None:
         """A line of WeiDU's, as it came."""
         if self._quiet:
@@ -185,21 +255,23 @@ class Timeline:
         key, self._current = self._current, None
         if key is None:
             return
+        self._said[key] = self._errors
+        why = f": {_why(self._errors)}" if self._errors else ""
         took = f"after {lasted(self.clock() - self._since)}"
         if listed and self._verdict not in (verdicts.OK, verdicts.WARNINGS):
             self._verdict = verdicts.OK
         elif listed is False and self._verdict not in (verdicts.SKIPPED, verdicts.ERRORS):
             self._verdict = verdicts.ERRORS if self._errors else NOT_IN
         if cut and not listed:
-            self.note("cut off", f"{self.label(key)}, {took}")
+            self.note("cut off", f"{self.label(key)}, {took}{why}")
         elif not self._verdict:
             self._unsure.append(key)
-            self.note("end", f"{self.label(key)}, {took}")
+            self.note("end", f"{self.label(key)}, {took}{why}")
         else:
             went_in = self._verdict in (verdicts.OK, verdicts.WARNINGS)
             kind = "done" if went_in else "skipped" if self._verdict == verdicts.SKIPPED else "FAILED"
-            why = f": {plain(self._errors[0])}" if self._errors and not went_in else ""
-            self.note(kind, f"{self.label(key)}: {self._verdict}, {took}{why}")
+            self.note(kind, f"{self.label(key)}: {self._verdict}, {took}"
+                            + ("" if went_in else why))
 
     def _close_batch(self, cut: bool = False) -> None:
         if self._current is not None:
@@ -215,6 +287,7 @@ class Timeline:
                 self.note("done", f"{self.label(key)}: {verdicts.OK}")
         self._unsure, self._todo = [], []
 
+    @_harmless
     def asked(self, question: str, player: bool, key: Key | None = None) -> None:
         self._asked = self.clock()
         said, key = plain(question), key or self._current
@@ -224,6 +297,7 @@ class Timeline:
             self.now = {**self.now, "question": said, "asked": self._asked}
             self.changed()
 
+    @_harmless
     def answered(self, answer: str | None, source: str) -> None:
         """None: the question was not one, WeiDU had failed."""
         waited = f", after {lasted(self.clock() - self._asked)}" if source == "player" else ""
@@ -233,6 +307,7 @@ class Timeline:
             self.now = {k: v for k, v in self.now.items() if k not in ("question", "asked")}
             self.changed()
 
+    @_harmless
     def silent(self, seconds: float) -> None:
         """No output for `seconds`: said when its turn comes."""
         self._silence = seconds
@@ -245,17 +320,18 @@ class Timeline:
         self.note("quiet", f"{who}: still at work or stuck, no output for {lasted(seconds)}; "
                            f"the last line: {plain(self._last) or '(none yet)'}")
 
+    @_harmless
     def end(self, run: Mapping[str, Any], found: Sequence[verdicts.Result]) -> dict | None:
         """The install ended as `run` (run.json) says: the last lines, and what
         stopped it: {"component", "why"}, None when nothing did."""
         cancelled = str(run.get("state", "")).startswith("cancelled")
         self._close_batch(cut=cancelled)
-        bad = next((r for r in found if r.status in (verdicts.ERRORS, verdicts.NOT_REACHED)), None)
         stopped = None
-        if bad is not None:
+        if run.get("returncode") and (bad := _stopped_at(found, self._count)) is not None:
             stopped = {"component": self.label(bad.key),
-                       "why": plain(bad.errors[0]) if bad.errors else
-                       plain(self._errors[0]) if self._errors else ""}
+                       "why": _why(bad.errors or self._said.get(bad.key, []))}
+            if not self._count:                  # mod_installer's own end: no WeiDU ran
+                stopped = {"component": "the start, before any component", "why": ""}
         tally: dict[str, int] = {}
         for result in found:
             tally[result.status] = tally.get(result.status, 0) + 1
@@ -268,6 +344,7 @@ class Timeline:
         self.close()
         return stopped
 
+    @_harmless
     def not_started(self, why: str) -> None:
         self._put(sentence({"state": "not started", "why": why}))
         self.close()

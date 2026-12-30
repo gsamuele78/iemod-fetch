@@ -411,13 +411,13 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
             cut.append((source.name, dropped))
 
     components, source_of = _components(plan, games)
-    where = _where(run, plan)
+    where = redactor.text(_where(run, plan))
     body = redactor.text(_report(run, redactor.data(components), source_of, error))
     # the names in the zip are this program's own words: never redacted
     listed = "\n## Files\n\n" + "".join(
         f"- `{n}` ({len(t.encode('utf-8')):,} bytes)\n" for n, t in entries)
     header = (CHECK_FIRST + "\n\n# iemod-fetch diagnostic report\n\n"
-              + f"**{redactor.text(where)}**\n\n## Versions\n\n"
+              + f"**{where}**\n\n## Versions\n\n"
               + "".join(f"- {name}: {value}\n" for name, value in seen.items()) + "\n")
     reasons = redactor.data([why for _name, why in excluded])
     manifest = {
@@ -431,7 +431,7 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
 
     # look again, everywhere: what was read, the report and the versions
     left = [f"{name}: {rule}" for name, text in entries for rule in redactor.residue(text)]
-    left += [f"report.md: {rule}" for rule in redactor.residue(redactor.text(where) + body)]
+    left += [f"report.md: {rule}" for rule in redactor.residue(f"{where}\n{body}")]
     left += [f"manifest.json: {rule}" for rule in redactor.residue("\n".join(reasons))]
     left += [f"the versions: {rule}"
              for rule in version_redactor.residue("\n".join(seen.values()))]

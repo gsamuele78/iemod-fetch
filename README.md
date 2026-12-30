@@ -103,7 +103,9 @@ complete EET install on a real game at patch 2.7 has been done yet**: the EET
 fixes are measured on EET's own files and on mock installs. If something fails,
 send the diagnostic report (*Save diagnostic report...* on the install page, or
 `iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
-attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
+attach it. **How to try it and what to send: [`docs/TRY-IT.md`](docs/TRY-IT.md)**,
+in English and Italian, whether it worked or not; docs/GUIDA-TEST-REALE.md walks
+through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
@@ -111,7 +113,7 @@ attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 | **Import** | reads a Project Infinity / Infinity Mod Forge list (`LABEL;description`), each LABEL resolved from the mods' own tp2s | `--pi-list list.txt:EET` |
 | **Choose** | every mod lcc-docs, BWS-NG and krion64 know, with games, status, quality and the newest version any of them names; with a WeiDU.log, which installed mods have an update | `--list-mods PATH` |
 | **Name** | each staged mod's components named exactly as WeiDU names them, in your language, from its tp2 and `.tra` files | `--describe-mods PATH` |
-| **Fetch** | resolves each mod from its catalogue entry, GitHub release or trusted owner; refuses an HTML page served as an archive | *(default)* |
+| **Fetch** | resolves each mod from its catalogue entry, GitHub or GitLab release, or trusted owner; refuses an HTML page served as an archive | *(default)* |
 | **Verify** | magic bytes, size and ratio limits, path-traversal checks, the mod's own `.tp2`, pinned `sha256` | *(always)* |
 | **Order** | sorts every component against the BWS-NG and krion64 rule data, then re-checks the result | `--plan-order DIR` |
 | **Order** at component level | splits a mod across the install where krion64 or a component rule places its parts apart | *(with `--plan-order`)* |
@@ -459,9 +461,10 @@ name. *Use the computed order* forgets it. WeiDU's prompts are answered at insta
 question got is recorded in `install-plan/answers.json` (ADR-0045), and what
 each component came to in `install-plan/results.json` (ADR-0053): installed,
 installed with warnings, skipped (with WeiDU's reason), not installed because of
-errors, or not reached. `install-plan/timeline.log` has the time of each, and
-`install-plan/why.txt` the reasons for the plan (ADR-0086). The outcomes come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
-WeiDU.log before and after the run. Where the two disagree, the log wins.
+errors, or not reached. The outcomes come from WeiDU's own `WSETUP.DEBUG`, checked
+against the game's WeiDU.log before and after the run. Where the two disagree, the log
+wins. `install-plan/timeline.log` has the time of each, and `install-plan/why.txt` the
+reasons for the plan (ADR-0086).
 Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 
 **Phase 4, download and extraction** (ADR-0039): *Download* fetches every mod
@@ -1225,6 +1228,10 @@ says which, with the defects named.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
 tool guess is rejected, however convenient it is.
+
+## How it's made
+
+iemod-fetch is made with the help of an AI, Claude. The last word is the owner's.
 
 ## Documentation
 

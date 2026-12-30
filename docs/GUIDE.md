@@ -482,6 +482,10 @@ folder (ADR-0086). Its last lines are the latest:
   nothing tells that from being stuck but the time and the processor's use. *Cancel* stops
   it; what is in stays, and the next *Install* resumes, or says why it cannot.
 - `FAILED`: with WeiDU's own error.
+- `!!! This file stops here`: a fault of this program's; the install went on. Please report it.
+
+These files may have your name and folders in them. To ask for help, attach the diagnostic
+report's zip, which has them with those taken out, not the files themselves.
 
 `install-plan/why.txt` says why each mod is where it is, by which rule and whose, what was
 left out, and which rules were not used.
