@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a 072139b. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a 129d1ad. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #217 e #218 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #217 e #218 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -14,6 +14,9 @@ GitLab chiede di aspettare, quella mod si riprova più tardi e le altre vanno av
 **La lista ufficiale di EET, accanto alle tue mod.** In un progetto EET ogni mod dice se è nella
 lista di K4thos e da quale versione; se la tua copia è più vecchia, te lo dice. È solo un
 consiglio: una mod che non c'è non è per forza incompatibile, e la lista è più vecchia di EET v15.
+
+**Mod mai viste, al posto giusto.** In un progetto EET, una mod che nessuna lista sa dove mettere non
+finisce più prima del cuore di EET.
 
 **La pagina dell'ordine resta dove sei.** Spostando una mod dopo aver fatto scorrere la lista, non
 torni più ogni volta alla riga scelta.
@@ -44,6 +47,9 @@ be tried again later and the others go on.
 **The official EET list, beside your mods.** In an EET project each mod says whether it is in
 K4thos's list and from which version; if your copy is older, it tells you. It is only advice: a mod
 that is not there is not always incompatible, and the list is older than EET v15.
+
+**Mods nobody knows, in the right place.** In an EET project, a mod that no list places no longer lands
+before EET's core.
 
 **The order page stays where you are.** When you move a mod after scrolling the list, you are no
 longer taken back to the selected row each time.
