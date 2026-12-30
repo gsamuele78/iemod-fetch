@@ -524,3 +524,97 @@ def test_the_components_changed_reach_the_wizards_record(tmp_path, monkeypatch):
 def test_a_title_spelled_otherwise_is_not_a_changed_component(before, after):
     from iemod_fetch.runner import _changed_components
     assert _changed_components(before, after) == ""
+
+
+# ----------------------------------- a newer tag, for a repository the scan lacks (ADR-0083)
+import urllib.error  # noqa: E402
+
+from test_gittags import pkt  # noqa: E402
+
+REFS = "https://github.com/Gibberlings3/EndlessBG1/info/refs?service=git-upload-pack"
+TAG_API = "https://api.github.com/repos/Gibberlings3/EndlessBG1/releases/tags/v2.0"
+TAG_ZIP = "https://github.com/Gibberlings3/EndlessBG1/archive/refs/tags/v2.0.zip"
+SNAPSHOT = "https://api.github.com/repos/Gibberlings3/EndlessBG1/zipball/v1.0"
+
+
+class TagStub(DiscoveryStub):
+    """GitHub's API for the first download; git's answer and the release by
+    its tag through open(), as TagScan asks them."""
+
+    def __init__(self, releases, blobs, pages):
+        super().__init__(owners={}, releases=releases, blobs=blobs)
+        self.pages, self.opened = pages, []
+
+    def open(self, url, method="GET", extra_headers=None):
+        self.opened.append(url)
+        got = self.pages.get(url, 404)
+        if isinstance(got, int):
+            raise urllib.error.HTTPError(url, got, "no", {}, io.BytesIO(b""))
+        return io.BytesIO(got)
+
+
+def tags_answer(*tags):
+    return (pkt("# service=git-upload-pack") + b"0000"
+            + pkt(*("a" * 40 + f" refs/tags/{t}" for t in tags)) + b"0000")
+
+
+def snapshot_copy(tmp_path, monkeypatch, release_of_v2=404):
+    stub = TagStub(
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [],
+                                               "zipball_url": SNAPSHOT}},
+        blobs={SNAPSHOT: mod_zip("v1.0"), TAG_ZIP: mod_zip("v2.0")},
+        pages={REFS: tags_answer("v1.0", "v2.0"), TAG_API: release_of_v2})
+    setup(tmp_path, monkeypatch, stub, cache={})          # the scan has no release of it
+    return stub
+
+
+def test_a_newer_tag_is_offered_for_a_copy_that_came_as_a_tags_archive(tmp_path, monkeypatch):
+    stub = snapshot_copy(tmp_path, monkeypatch)
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    newer = record(tmp_path)["newer"]
+    assert newer["version"] == "v2.0" and newer["kind"] == "tag" and newer["path"] == "archive"
+    assert "has a newer tag: v2.0, with no release" in out
+    assert "GitHub has a newer release" not in out       # a tag, not a release
+    assert "1 by its repository's tags" in out
+    assert stub.downloaded == [SNAPSHOT]                  # nothing taken unasked
+
+
+def test_take_newer_takes_the_tags_archive_when_it_has_no_release(tmp_path, monkeypatch):
+    stub = snapshot_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+    assert stub.downloaded == [SNAPSHOT, TAG_ZIP]
+    state = json.loads((tmp_path / "Mods" / ".iemod-fetch-state.json").read_text())
+    entry = {k.lower(): v for k, v in state["mods"].items()}["endlessbg1"]
+    assert entry["origin"] == "tag-snapshot" and entry["version"] == "v2.0"
+
+
+def test_a_copy_from_a_release_is_told_of_a_tag_without_one(tmp_path, monkeypatch):
+    stub = TagStub(
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [
+            {"name": "m.zip", "browser_download_url": OLD}]}},
+        blobs={OLD: mod_zip("v1.0")},
+        pages={REFS: tags_answer("v1.0", "v2.0")})
+    setup(tmp_path, monkeypatch, stub, cache={})
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"]
+    assert "tag v2.0, without a release" in out
+
+
+def test_github_not_answering_for_the_release_is_not_verified(tmp_path, monkeypatch):
+    snapshot_copy(tmp_path, monkeypatch, release_of_v2=403)
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"] and "not verified" in out

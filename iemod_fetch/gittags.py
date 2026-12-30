@@ -140,8 +140,8 @@ def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: st
                 "note": f"{repo}'s tag {best} and this copy's {installed} cannot be compared"}
     if not newer_release(best, installed):
         return None
-    if release == "unverified":
-        return {"offer": None,
+    if release == "unverified":         # "pending": asking would tell (TagScan.release)
+        return {"offer": None, "pending": True,
                 "note": f"{repo} has tag {best}, newer than this copy's {installed}; whether it "
                         "has a release was not verified (GitHub did not answer)"}
     if release != "release" and origin == "release-asset":

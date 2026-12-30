@@ -86,3 +86,15 @@ def test_a_tag_that_could_leave_the_path_is_never_asked(tmp_path):
     assert TagScan(client, str(tmp_path)).release(
         "github.com", "someone/questpack", "../x") == "unverified"
     assert client.asked == []
+
+
+def test_an_error_of_the_tools_own_is_not_verified_not_a_crash(tmp_path):
+    """A URL the client refuses raises the tool's own error, not OSError: it
+    failed the whole mod with "internal error"."""
+    from iemod_fetch.errors import InsecureURL
+
+    class Refusing(Client):
+        def open(self, url, method="GET", extra_headers=None):
+            raise InsecureURL(url)
+    assert TagScan(Refusing({}), str(tmp_path)).tags(
+        "github.com", "someone/questpack") == (None, "unverified")

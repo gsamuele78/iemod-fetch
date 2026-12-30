@@ -20,6 +20,7 @@ import urllib.parse
 from collections.abc import Callable
 
 from .atomic import write_text
+from .errors import ModFetchError
 from .gittags import parse_refs, valid_tag
 
 CACHE = ".iemod-fetch-tags.json"
@@ -56,8 +57,8 @@ class TagScan:
         except urllib.error.HTTPError as exc:
             exc.close()
             return None, exc.code
-        except (OSError, ValueError):
-            return None, 0
+        except (OSError, ValueError, ModFetchError):
+            return None, 0                 # no answer, or a URL this client refuses
 
     def _cached(self, key: str) -> dict | None:
         with self._lock:

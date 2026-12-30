@@ -119,7 +119,7 @@ def update_available(installed: str | None, newest: Candidate | None) -> bool | 
 # ------------------------------------------- a newer release, offered (ADR-0079)
 # Where a copy fetched from GitHub came from: a release's asset or source
 # snapshot; a branch's snapshot or head is no release, compared with none.
-_RELEASE_ORIGINS = frozenset({"release-asset", "source-snapshot"})
+_RELEASE_ORIGINS = frozenset({"release-asset", "source-snapshot", "tag-snapshot"})
 _GITHUB_ORIGINS = _RELEASE_ORIGINS | {"branch-snapshot", "branch-head"}
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
                            "codeload.github.com", "objects.githubusercontent.com",

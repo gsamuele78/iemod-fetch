@@ -227,6 +227,7 @@ forbidden_modules =
     iemod_fetch.errors
     iemod_fetch.freshness
     iemod_fetch.gittags
+    iemod_fetch.tagscan
     iemod_fetch.gamedir
     iemod_fetch.backup
     iemod_fetch.install
