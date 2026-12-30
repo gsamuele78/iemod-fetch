@@ -35,7 +35,8 @@ artifact. The results hold the mod's name, version, sha256, each component's
 number and, where ours and WeiDU's differ, its name and one line of why in
 our words; WeiDU's output stays in memory. The tp2s are third parties' code:
 WeiDU runs them with an empty environment, a timeout, in a folder thrown
-away; no token reaches it.
+away; no token reaches it - and, with --isolate, as a user with no sudo and
+none of the job's files, with no network. BGGO is left out (LEFT_OUT).
 """
 from __future__ import annotations
 
@@ -72,6 +73,11 @@ CALL_TIMEOUT = 60
 NEVER = ("gibberlings3.net/forums", "www.gibberlings3.net", "gibberlings3.net",
          "nexusmods.com", "www.nexusmods.com", "www.shsforums.net", "shsforums.net")
 PAUSE = 1.0                                           # seconds between two asks of a host
+# mods left out by name, and why (the owner's call, ADR-0094)
+LEFT_OUT = {"bggo": "left out, waiting for the owner"}
+# the user WeiDU runs as, when set (--isolate): no sudo, no network, no access
+# to the job's files - tp2s are third parties' code
+ISOLATE: str | None = None
 # the code our verdict comes from: a mod tried with another of it is tried again
 JUDGE = ("iemod_fetch/simulate.py", "iemod_fetch/tp2.py", "iemod_fetch/tra.py",
          "tools/real_mods.py")
@@ -251,7 +257,9 @@ def census(entries, resolve: Callable, size_of: Callable, polite: Polite) -> lis
         line.source = ("github" if entry.github else
                        "gitlab" if any("gitlab.com" in u for u in urls) else
                        "other site" if urls else "none")
-        if line.games == "classic only":
+        if tp2_identity(entry.tp2) in LEFT_OUT:
+            line.why = f"not tried: {LEFT_OUT[tp2_identity(entry.tp2)]}"
+        elif line.games == "classic only":
             line.why = "for the classic games only: counted, not tried"
         elif line.games == "IWDEE/PSTEE only":
             line.why = "for IWDEE or PSTEE only: no game folder for them here"
@@ -291,7 +299,7 @@ def counted(lines: list[Line], tried: Iterable[str] = ()) -> list[str]:
            f"- the rest: {len(rest)} (" + ", ".join(
                f"{n} {k}" for k, n in sorted(Counter(ln.games for ln in rest).items())) + ")"]
     why = Counter(re.sub(r"\d[\d,.]*", "N", ln.why.split(":")[0]) for ln in ee if ln.why)
-    out += [f"  - not tried: {n} - {k}" for k, n in why.most_common()]
+    out += [f"  - not tried: {n} - {md(k)}" for k, n in why.most_common()]
     big = [ln for ln in ee if ln.size and ln.size > MAX_BYTES]
     if big:
         out.append(f"- over {MAX_BYTES // 2**20} MB: {len(big)} (their tp2s only, from git)")
@@ -317,6 +325,18 @@ def make_game(root: str, game: str) -> None:
     open(os.path.join(root, "override", MARKER[game]), "wb").close()
     if game == "EET":
         open(os.path.join(root, "override", "EET.flag"), "wb").close()
+
+
+def open_up(root: str) -> None:
+    """Writable by the user WeiDU runs as (--isolate): it has no other way
+    into the folder, and the job none into its files but this."""
+    if not ISOLATE:
+        return
+    for dirpath, dirs, files in os.walk(root):
+        for name in dirs + files:
+            # the folder alone, for WeiDU's own user (ADR-0094)
+            os.chmod(os.path.join(dirpath, name), 0o777 if name in dirs else 0o666)  # noqa: S103
+    os.chmod(root, 0o777)  # noqa: S103
 
 
 def snapshot(root: str) -> dict[str, tuple[int, int]]:
@@ -349,12 +369,24 @@ def restore(root: str, pristine: str, before: dict[str, tuple[int, int]]) -> Non
                 os.rmdir(path)
 
 
-def weidu_run(weidu: str, cwd: str, args: list[str], timeout: int = CALL_TIMEOUT) -> tuple[str, bool]:
+def weidu_run(weidu: str, cwd: str, args: list[str], timeout: int = CALL_TIMEOUT,
+              isolate: str | None = None) -> tuple[str, bool]:
     """WeiDU with an empty environment (no token, no HOME of the runner's),
-    no input, a timeout. Its output is returned, never printed."""
+    no input, a timeout. Its output is returned, never printed. With
+    `isolate` (a user's name): as that user - no sudo, none of the job's
+    files - in a network namespace with no network, what it creates left
+    writable for the job to put the folder back."""
     env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": cwd}
+    command = [weidu, *args]
+    user = isolate if isolate is not None else ISOLATE
+    if user:
+        command = ["sudo", "-n", "unshare", "--net", "--",
+                   "setpriv", f"--reuid={user}", f"--regid={user}", "--clear-groups", "--",
+                   "env", "-i", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", f"HOME={cwd}",
+                   "sh", "-c", 'umask 000; exec "$0" "$@"', *command]
+        env = {"PATH": "/usr/bin:/bin"}
     try:
-        proc = subprocess.run([weidu, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        proc = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
@@ -427,6 +459,7 @@ def try_mod(weidu: str, mod_dir: str, scratch: str, result: ModResult,
             shutil.rmtree(folder, ignore_errors=True)
             shutil.copytree(mod_dir, folder, symlinks=False)
             make_game(folder, game)
+            open_up(folder)
             pristine = folder + ".pristine"           # what a run changed is put back from
             shutil.rmtree(pristine, ignore_errors=True)
             shutil.copytree(folder, pristine, symlinks=False)
@@ -507,6 +540,19 @@ def cached(cache: dict, line: dict, judge: str) -> dict | None:
     return None
 
 
+def pick_cache(listing: dict, group: int) -> int | None:
+    """The run whose `real-mods-cache-<group>` is the newest unexpired one
+    made on main: each group is tried once a week, so the last run's own
+    artifact is another group's, or none."""
+    name = f"real-mods-cache-{group}"
+    found = [a for a in listing.get("artifacts") or []
+             if a.get("name") == name and not a.get("expired")
+             and (a.get("workflow_run") or {}).get("head_branch") == "main"]
+    if not found:
+        return None
+    return max(found, key=lambda a: a.get("created_at") or "")["workflow_run"]["id"]
+
+
 # ---------------------------------------------------------------- the plans
 def plan_steps(plan: dict) -> list[tuple[str, str, int, int]]:
     """(game, tp2, component, language) in the plan's order; language 0
@@ -524,13 +570,18 @@ def try_plan(weidu: str, plan: dict, mods: dict[str, str], scratch: str,
     folders: dict[str, str] = {}
     for game, tp2, number, language in plan_steps(plan):
         out["steps"] += 1
+        mod = tp2.replace("\\", "/").split("/")[0].lower()
+        if tp2_identity(mod) in LEFT_OUT:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": LEFT_OUT[tp2_identity(mod)]})
+            continue
         folder = folders.get(game)
         if folder is None:
             folder = folders[game] = os.path.join(scratch, f"plan-{plan['name']}-{game}")
             shutil.rmtree(folder, ignore_errors=True)
             os.makedirs(folder)
             make_game(folder, game)
-        mod = tp2.replace("\\", "/").split("/")[0].lower()
+            open_up(folder)
         source = mods.get(mod)
         if source is None:
             out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
@@ -543,6 +594,7 @@ def try_plan(weidu: str, plan: dict, mods: dict[str, str], scratch: str,
                     shutil.copytree(src, dest, dirs_exist_ok=True)
                 elif not os.path.exists(dest):
                     shutil.copy2(src, dest)
+            open_up(folder)
         path = locate_tp2(folder, tp2)
         if path is None:
             out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
@@ -624,6 +676,19 @@ def _installed(folder: str) -> set[tuple[str, int]]:
 
 
 # ---------------------------------------------------------------- the summary
+_MD = re.compile(r"([\\`*_\[\]<>|#!~{}()])")
+
+
+def md(text, limit: int = 160) -> str:
+    """Text from third parties - a mod's name, its tp2's path, a server's
+    word - as plain text in the summary's markdown, on one line, cut."""
+    flat = " ".join(str(text).split())
+    if len(flat) > limit:
+        flat = flat[:limit - 1] + "…"
+    return _MD.sub(r"\\\1", flat)
+
+
+
 def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     """The job's summary: counts, and each difference by name and number -
     nothing of a mod's files."""
@@ -651,19 +716,21 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     names = [(r["mod"], d) for r in mods for d in r.get("names_differ", [])]
     out += ["", f"Ours and WeiDU's verdict differ: {len(differ)}; names differ: {len(names)}."]
     for mod, d in differ[:200]:
-        out.append(f"- {mod} {d.get('tp2', '')} #{d.get('component', '?')} on {d.get('game', '?')}: "
-                   f"ours {d.get('ours', '-')}, WeiDU {d.get('weidu', '-')} ({d.get('why', '')})")
+        out.append(f"- {md(mod)} {md(d.get('tp2', ''))} #{md(d.get('component', '?'))} on "
+                   f"{md(d.get('game', '?'))}: ours {md(d.get('ours', '-'))}, WeiDU "
+                   f"{md(d.get('weidu', '-'))} ({md(d.get('why', ''))})")
     for mod, d in names[:200]:
-        out.append(f"- name: {mod} {d.get('tp2', '')} #{d.get('component', '?')}: {d['why']}")
+        out.append(f"- name: {md(mod)} {md(d.get('tp2', ''))} #{md(d.get('component', '?'))}: "
+                   f"{md(d['why'])}")
     for r in mods:
         if r.get("status") not in ("tried", "tp2 only"):
-            out.append(f"- not tried: {r['mod']}: {r.get('why', '?')}")
+            out.append(f"- not tried: {md(r['mod'])}: {md(r.get('why', '?'))}")
     for plan in (r for r in results if "plan" in r):
-        out += ["", (f"### Plan {plan['plan']}: {plan['steps']} steps, {plan['same']} the same, "
+        out += ["", (f"### Plan {md(plan['plan'])}: {plan['steps']} steps, {plan['same']} the same, "
                      f"{len(plan['differ'])} different, {len(plan['not_tried'])} not tried")]
-        out += [f"- {d['tp2']} #{d['component']} on {d['game']}: ours {d['ours']}, "
-                f"WeiDU {d['weidu']} ({d['why']})" for d in plan["differ"]]
-        out += [f"- not tried: {d['tp2']} #{d['component']} on {d['game']}: {d['why']}"
+        out += [f"- {md(d['tp2'])} #{d['component']} on {d['game']}: ours {d['ours']}, "
+                f"WeiDU {d['weidu']} ({md(d['why'])})" for d in plan["differ"]]
+        out += [f"- not tried: {md(d['tp2'])} #{d['component']} on {d['game']}: {md(d['why'])}"
                 for d in plan["not_tried"]]
     out += ["", ("No game was used: a component accepted by its condition then failing "
                  "is the missing game's files, not the mod. IEX and EEex are not started: "
@@ -766,6 +833,12 @@ def main(argv=None) -> int:
     t.add_argument("--cache")
     t.add_argument("--out", required=True)
     t.add_argument("--minutes", type=float, default=300)
+    t.add_argument("--isolate", metavar="USER",
+                   help="run WeiDU as USER, with no network (sudo, unshare, setpriv)")
+    t.add_argument("--scratch", help="where the mods and fake games go (outside the job's home)")
+    k = sub.add_parser("pick-cache", help="the run of a group's newest cache, from the "
+                                          "artifacts' listing on standard input")
+    k.add_argument("--group", type=int, required=True)
     s = sub.add_parser("summary")
     s.add_argument("results", nargs="+")
     s.add_argument("--census")
@@ -779,6 +852,12 @@ def main(argv=None) -> int:
             json.dump({"skipped by the loader": skipped,
                        "mods": [ln.to_json() for ln in lines]}, fh, indent=1)
         print("\n".join(counted(lines)))
+        return 0
+
+    if args.command == "pick-cache":
+        run_id = pick_cache(json.load(sys.stdin), args.group)
+        if run_id:
+            print(run_id)
         return 0
 
     if args.command == "summary":
@@ -805,7 +884,13 @@ def main(argv=None) -> int:
             cache = json.load(fh)
     judge = judge_version()
     client = _client(None)
-    scratch = tempfile.mkdtemp(prefix="real-mods-")
+    global ISOLATE  # noqa: PLW0603 - one setting for the whole run, read by weidu_run
+    ISOLATE = args.isolate
+    if ISOLATE:
+        os.umask(0)                     # what the job makes, WeiDU's user may change
+    scratch = tempfile.mkdtemp(prefix="real-mods-", dir=args.scratch)
+    if ISOLATE:
+        os.chmod(scratch, 0o777)  # noqa: S103 - WeiDU's own user writes in it
     results: list[dict] = []
     try:
         if args.plans:

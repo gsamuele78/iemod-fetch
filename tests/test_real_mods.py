@@ -398,3 +398,78 @@ def test_a_plan_step_is_run_in_its_language(tmp_path):
                                    {"game": "BGEE", "tp2": "mymod/mymod.tp2", "components": [1]}]}
     rm.try_plan("weidu", plan, {"mymod": mod}, str(tmp_path / "s"), run=run)
     assert seen == ["6", "0"]
+
+
+# ------------------------------------------- the coordinator's review of the workflow
+def artifact(name, run, branch="main", expired=False, created="2026-12-30T01:00:00Z"):
+    return {"name": name, "expired": expired, "created_at": created,
+            "workflow_run": {"id": run, "head_branch": branch}}
+
+
+def test_the_groups_cache_is_found_by_its_name_not_by_the_last_run():
+    """1: the last successful run tried two other groups - its artifact of
+    this group was a week older, or none. The newest unexpired one of this
+    group's name, from main, whatever the rest of its run did."""
+    listing = {"artifacts": [
+        artifact("real-mods-cache-3", 10, created="2026-12-23T01:00:00Z"),
+        artifact("real-mods-cache-3", 30, created="2026-12-30T01:00:00Z", expired=True),
+        artifact("real-mods-cache-3", 20, created="2026-12-29T01:00:00Z", branch="wip/x"),
+        artifact("real-mods-cache-3", 25, created="2026-12-28T01:00:00Z"),
+        artifact("real-mods-cache-4", 40, created="2026-12-30T02:00:00Z")]}
+    assert rm.pick_cache(listing, 3) == 25
+    assert rm.pick_cache(listing, 5) is None
+    assert rm.pick_cache({"artifacts": []}, 3) is None
+
+
+def test_weidu_runs_as_another_user_with_no_network(monkeypatch):
+    """3: an empty environment is not enough against a hostile tp2 - on the
+    runner the job's user has sudo and can read the job's files. WeiDU runs as
+    a user without them, in a network namespace with no network, PATH minimal,
+    and what it creates stays writable for the job to put back."""
+    seen = {}
+
+    def fake_run(command, **kw):
+        seen["command"], seen["env"] = command, kw.get("env")
+
+        class P:
+            stdout = b"SKIPPING: [x]\n"
+        return P()
+    monkeypatch.setattr(rm.subprocess, "run", fake_run)
+    monkeypatch.setenv("GITHUB_TOKEN", "ghs_x")
+    output, late = rm.weidu_run("/opt/weidu/weidu", "/srv/real-mods/BGEE",
+                                ["--force-install", "0", "m/m.tp2"], isolate="realmods")
+    command = seen["command"]
+    assert command[:4] == ["sudo", "-n", "unshare", "--net"]
+    assert "setpriv" in command and "--reuid=realmods" in command and "--clear-groups" in command
+    assert "umask 000" in " ".join(command)
+    assert command[-4:] == ["/opt/weidu/weidu", "--force-install", "0", "m/m.tp2"]
+    assert "ghs_x" not in " ".join(command) and "GITHUB_TOKEN" not in (seen["env"] or {})
+    assert output == "SKIPPING: [x]\n" and not late
+
+
+def test_what_third_parties_name_is_escaped_in_the_summary():
+    """3: mods' names and their tp2s come from third parties; the summary is
+    markdown rendered by GitHub."""
+    results = [{"mod": "<img src=x onerror=alert(1)>|**bold**", "status": "not tried",
+                "why": "not downloaded: " + "x" * 500},
+               {"mod": "m", "status": "tried", "differ": [
+                   {"tp2": "a/[link](http://evil)", "component": 1, "game": "EET",
+                    "ours": "refused", "weidu": "accepted", "why": "`code` <b>"}]}]
+    text = rm.summary(results)
+    import re
+    assert not re.search(r"(?<!\\)[<>]", text)        # no tag GitHub would render
+    assert "\\<img" in text and not re.search(r"(?<!\\)\[link\]\(", text)
+    assert "\\|" in text and "\\*\\*bold" in text
+    assert max(len(line) for line in text.splitlines()) < 400
+
+
+def test_bggo_is_left_out_waiting_for_the_owner():
+    """BGGO: left out of everything, by name, counted as not tried."""
+    lines = rm.census([Entry("BGGO"), Entry("ok")], lambda e: ("https://x/y.zip", "v1", "o/r"),
+                      lambda url: 1, rm.Polite(Client(), pause=0))
+    by = {line.mod: line for line in lines}
+    assert "waiting for the owner" in by["BGGO"].why and not by["ok"].why
+    plan = {"name": "B", "steps": [{"game": "EET", "tp2": "bggo/bggo.tp2", "components": [0]}]}
+    got = rm.try_plan("weidu", plan, {}, "/nonexistent", run=lambda *a, **k: ("", False))
+    assert got["not_tried"] == [{"tp2": "bggo/bggo.tp2", "component": 0, "game": "EET",
+                                 "why": "left out, waiting for the owner"}]

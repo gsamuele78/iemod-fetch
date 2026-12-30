@@ -15,8 +15,10 @@
 # as that. The game is tried on a player's machine (F5).
 #
 # Nothing of a mod is kept: the results and the cache hold names, numbers,
-# versions, sha256 and one line of why. WeiDU runs third parties' code: with an
-# empty environment, a timeout, on this runner only - never on a pull request.
+# versions, sha256 and one line of why. WeiDU runs third parties' code: as a
+# user with no sudo and no way into the job's files, with no network, an empty
+# environment and a timeout, on this runner only - never on a pull request.
+# BGGO is left out, waiting for the owner.
 # A difference goes to the job's summary; no issue is opened.
 name: Real mods
 
@@ -105,11 +107,19 @@ jobs:
           echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
           chmod +x "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
+      # WeiDU runs third parties' code: as a user with no sudo and no way into
+      # the job's files, with no network (ADR-0094)
+      - name: A user for WeiDU, and the job's files closed to it
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin realmods
+          sudo install -d -m 0777 /srv/real-mods
+          sudo install -m 0755 "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" /usr/local/bin/weidu
+          chmod 0700 "$HOME"
       - name: The plans (no token here)
         run: |
-          df -h "$RUNNER_TEMP" | tail -1
-          python tools/real_mods.py test --census census.json \
-            --weidu "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" \
+          df -h /srv | tail -1
+          python tools/real_mods.py test --census census.json --weidu /usr/local/bin/weidu \
+            --isolate realmods --scratch /srv/real-mods \
             --plans tools/real_mods_plans.json --out results-plans.json --minutes 100
           python tools/real_mods.py summary results-plans.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -122,7 +132,9 @@ jobs:
 
   mods:
     name: Group ${{ matrix.group }}, each mod alone
-    needs: census
+    # after the plans: two jobs at most at a time, with the census's
+    needs: [census, plans]
+    if: ${{ !cancelled() && needs.census.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     strategy:
@@ -138,16 +150,18 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: real-mods-census }
-      # What the last successful run tried in this group: names, versions,
-      # sha256 and verdicts, never a mod's file.
+      # What this group's last run tried: names, versions, sha256 and
+      # verdicts, never a mod's file. Found by the artifact's name - the last
+      # run tried other groups - from main, unexpired, whatever its run did.
       - name: The previous results of this group
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          GROUP: ${{ matrix.group }}
         run: |
-          run=$(gh api "repos/$REPO/actions/workflows/real-mods.yml/runs?status=success&per_page=1" \
-            --jq '.workflow_runs[0].id // empty' || true)
+          run=$(gh api "repos/$REPO/actions/artifacts?name=real-mods-cache-$GROUP&per_page=100" \
+            | python tools/real_mods.py pick-cache --group "$GROUP" || true)
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.previous.outputs.run != ''
@@ -163,14 +177,22 @@ jobs:
           echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
           chmod +x "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
+      # WeiDU runs third parties' code: as a user with no sudo and no way into
+      # the job's files, with no network (ADR-0094)
+      - name: A user for WeiDU, and the job's files closed to it
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin realmods
+          sudo install -d -m 0777 /srv/real-mods
+          sudo install -m 0755 "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" /usr/local/bin/weidu
+          chmod 0700 "$HOME"
       - name: Each mod alone, downloaded, tried and deleted (no token here)
         env:
           GROUP: ${{ matrix.group }}
         run: |
-          df -h "$RUNNER_TEMP" | tail -1
+          df -h /srv | tail -1
           [ -f cache.json ] || echo '{}' > cache.json
-          python tools/real_mods.py test --census census.json \
-            --weidu "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" \
+          python tools/real_mods.py test --census census.json --weidu /usr/local/bin/weidu \
+            --isolate realmods --scratch /srv/real-mods \
             --group "$GROUP" --of "$GROUPS" --cache cache.json \
             --out "results-$GROUP.json" --minutes 300
           python tools/real_mods.py summary "results-$GROUP.json" --census census.json \
