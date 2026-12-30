@@ -9,6 +9,30 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, the rules not used, your choices, the mods your languages hide.
+
+## [4.5.0] - 2026-12-30
+
+A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
+once), and an EET install with nothing for BG:EE runs. What a mod needs is read in
+full, "A or B" included; before installing, the wizard says what would stop the
+whole install, which components WeiDU would leave out and why, and what the games'
+patch 2.7 breaks in the interface mods of your plan; at the end, which were left
+out. The EE Fixpack can go on BG2:EE as well. The wizard no longer closes by itself
+with a screen reader running, and a crash leaves a trace for the diagnostic report.
+Mods that krion64's scan does not cover are checked by their repository's tags, and
+a file downloaded off GitHub that changed on its site is said. IEX is recognised.
+No complete EET install on a real game at patch 2.7 has been done with this release
+yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
+
+### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
   of those, a run reads the repository's tags from git itself
@@ -81,14 +105,6 @@ Python API, which is internal.
   left nothing in the log. The next start puts the trace in it, names removed, and the
   diagnostic report has it.
 - **An install that left components out says so** at the end, by name, with each and why.
-- **What an install did and when, in a file of its own** (ADR-0086):
-  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
-  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
-  more. A program killed leaves it. The diagnostic report opens with where the install
-  stopped, since when, and why when that is known.
-- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
-  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
-  still against a rule, the rules not used, your choices, the mods your languages hide.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
