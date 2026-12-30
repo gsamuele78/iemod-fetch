@@ -61,8 +61,11 @@ class _Redacted(logging.Formatter):
             path = given          # relative with the working folder gone: as given
             with contextlib.suppress(OSError):
                 path = os.path.abspath(given)
-            found = diagnostics.identity({label: path})
-            who = replace(who, roots=tuple(dict.fromkeys((*found.roots, *who.roots))))
+            # also as given: Windows' abspath adds a drive the text may not hold
+            forms = [path, given] if given.startswith(("/", "\\")) else [path]
+            for form in forms:
+                found = diagnostics.identity({label: form})
+                who = replace(who, roots=tuple(dict.fromkeys((*found.roots, *who.roots))))
         self.redactor = redact.Redactor(who)
 
     def format(self, record: logging.LogRecord) -> str:

@@ -143,3 +143,25 @@ def test_no_failure_shown_on_a_page_is_left_out_of_the_log():
                     and "_LOG." not in ast.unparse(node)):
                 missing.append(f"{path.name}:{node.lineno}")
     assert missing == []
+
+
+def test_a_rooted_folder_with_no_drive_is_removed_on_windows_too(qtbot, tmp_path,
+                                                                  monkeypatch):
+    """Windows, since Python 3.13: "/x" is not absolute, and abspath gives it
+    the current drive - a text that holds it as typed must lose it all the same."""
+    import ntpath
+    import os
+
+    from PySide6.QtWidgets import QFileDialog
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path))
+    api.start_log("test")
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a: "")
+    monkeypatch.setattr(os.path, "isabs", ntpath.isabs)
+    absolute = os.path.abspath
+    monkeypatch.setattr(os.path, "abspath",
+                        lambda p: "D:" + p if p.startswith("/mnt") else absolute(p))
+    qtext.choose_folder(None, "Where?", "/mnt/AnnaDoe/BG2")
+    monkeypatch.undo()
+    logging.getLogger("iemod_fetch").handlers[-1].flush()
+    said = (tmp_path / applog.NAME).read_text(encoding="utf-8")
+    assert "Where?" in said and "AnnaDoe" not in said
