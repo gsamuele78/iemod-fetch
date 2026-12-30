@@ -16,7 +16,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
@@ -1226,11 +1226,34 @@ def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
     many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
     page._show_refusals(many)
     assert "and 55 more" in page.refused_text.text()
-    from iemod_fetch_gui import room                   # the window's area, which scrolls it
-    area = room.scrolled(page)
-    qtbot.addWidget(area)
-    area.show()
-    assert area.minimumSizeHint().height() < 640                # the window's height
+
+
+@pytest.mark.parametrize("size", [(960, 640), (800, 600)])
+def test_what_weidu_will_leave_out_is_in_sight_after_next(qtbot, world, tmp_path, size):
+    """In the wizard itself, entered with Next: the page scrolls in a small
+    window, and this has to be at its top and stay there."""
+    from iemod_fetch_gui.window import MainWindow
+    refusing(world, {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]})
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "BG2EE"
+    main.mods.chosen = lambda: CHOSEN
+    main.mods.labels = dict
+    main.download.is_complete = lambda: True
+    main.stack.setCurrentIndex(3)
+    main.resize(*size)
+    main.show()
+    main._refresh()
+    main.next.setFocus()
+    qtbot.mouseClick(main.next, Qt.MouseButton.LeftButton)
+    page = main.install
+    assert main.current == 4
+    settled(qtbot, page)
+    qtbot.waitUntil(lambda: page.refused_box.isVisible(), timeout=10000)
+    qtbot.wait(50)
+    view = main.page_area.viewport()
+    at = page.refused_box.mapTo(view, page.refused_box.rect().topLeft())
+    assert view.rect().contains(page.refused_box.rect().translated(at))
 
 
 def test_nothing_refused_is_one_line_and_no_box(qtbot, world):

@@ -87,7 +87,9 @@ class StartOverDialog(QDialog):
         layout.addLayout(game)
         layout.addWidget(self.status)
         whole = QVBoxLayout(self)
-        whole.addWidget(room.scrolled(inside), 1)
+        area = room.scrolled(inside)
+        room.Follow(area)
+        whole.addWidget(area, 1)
         whole.addWidget(room.Buttons([self.start_button, self.cancel_button], last=2))
         self.cancel_button.setDefault(True)             # Enter changes nothing
         room.fit(self, 680, 480, self.inside)

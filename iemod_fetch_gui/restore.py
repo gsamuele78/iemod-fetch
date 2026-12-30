@@ -97,6 +97,7 @@ class RestoreDialog(QDialog):
         self._cancel = threading.Event()
         self._writing = False            # files are being moved: closing would cut it
         self._closing = self._again = False
+        self._closed = ""                # said with the question, when it could not be seen
         self._last = 0.0
         self._bridge = _Bridge()
         self._bridge.progress.connect(self._show_progress)
@@ -139,7 +140,9 @@ class RestoreDialog(QDialog):
         layout.addWidget(self.bar)
         layout.addWidget(self.details, 1)
         whole = QVBoxLayout(self)
-        whole.addWidget(room.scrolled(inside), 1)
+        area = room.scrolled(inside)
+        room.Follow(area)
+        whole.addWidget(area, 1)
         whole.addWidget(room.Buttons([self.plan_button, self.restore_button, self.forget_button,
                                       self.cancel_button, self.close_button]))
         room.fit(self, 720, 520, self.inside)
@@ -273,7 +276,7 @@ class RestoreDialog(QDialog):
         no = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(no)
         box.setEscapeButton(no)
-        room.hold(box, WARNINGS.get(yes_text, "")).exec()
+        room.hold(box, WARNINGS.get(yes_text, "") + self._closed).exec()
         return box.clickedButton() is yes
 
     def restore(self) -> None:
@@ -285,6 +288,7 @@ class RestoreDialog(QDialog):
         except Exception:
             _LOG.exception("whether the game runs could not be seen")
             unseen = "this program could not tell whether it can see the game running"
+        self._closed = " Going on confirms that the game is closed." if unseen else ""
         folders = "\n".join(f"  {name}: {self.games[name]}" for name in picks)
         both = ("" if not (len(self.pick) > len(picks)) else
                 "The other game is left as it is: for EET, both normally go back together.\n\n")
@@ -330,6 +334,7 @@ class RestoreDialog(QDialog):
         if self.working():
             return
         games, names, forget = dict(self.games), self.unfinished(), self.services.forget
+        self._closed = ""
         sure = all(self._hopeless(name) for name in names)
         what = ", ".join(names)
         why = (f"The restore of {what} was interrupted and its backup is damaged: it cannot be "

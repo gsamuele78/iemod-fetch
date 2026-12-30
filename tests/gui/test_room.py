@@ -3,6 +3,7 @@ The wizard's windows and the screen: how small they get, what they remember,
 and that none is larger than the screen. Real screens are played by Qt's
 offscreen platform in a program of its own (room_child.py).
 """
+import base64
 import configparser
 import json
 import os
@@ -18,7 +19,8 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import QRect, QSize, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPlainTextEdit  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QLineEdit, QMessageBox,  # noqa: E402
+                               QPlainTextEdit, QWidget)
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import room  # noqa: E402
@@ -27,6 +29,7 @@ from iemod_fetch_gui.pages.install import _Ask, _Questionnaire  # noqa: E402
 from iemod_fetch_gui.pages.mods import wait_for_loaders  # noqa: E402
 from iemod_fetch_gui.pages.order import FixDialog, MoveDialog  # noqa: E402
 from iemod_fetch_gui.restore import RestoreDialog, RestoreServices  # noqa: E402
+from iemod_fetch_gui.scroll import SteadyScrollArea  # noqa: E402
 from iemod_fetch_gui.startover import StartOverDialog, StartOverServices  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
 from .test_mods import no_check  # noqa: E402
@@ -225,7 +228,7 @@ def test_a_much_narrower_screen_keeps_the_size_and_maximized(tmp_path):
 
 @pytest.mark.parametrize("broken", [
     {"geometry": "AdnQ"}, {"geometry": "not base64!"}, {"geometry": ""}, {"width": "3"},
-    {"height": "-700"}, {"width": "9" * 40}, {"width": "wide"}])
+    {"height": "-700"}, {"width": "9" * 40}, {"width": "9" * 5000}, {"width": "wide"}])
 def test_a_kept_place_that_is_not_whole_opens_a_usable_window(tmp_path, broken):
     child(tmp_path, "resize:1100,700")
     place(tmp_path, **broken)
@@ -236,6 +239,22 @@ def test_a_size_too_small_to_use_is_not_taken_to_another_screen(tmp_path):
     child(tmp_path, "resize:1100,600", screens=((0, 0, 2560, 1400),))
     place(tmp_path, width="3", height="4")
     assert child(tmp_path, screens=((0, 0, 1366, 728),))["size"] == [1093, 640]
+
+
+def test_a_number_beyond_qts_is_no_size(tmp_path):
+    child(tmp_path, "resize:1100,700")
+    place(tmp_path, width="9" * 40)
+    assert child(tmp_path)["size"] == [1100, 700]          # Qt's own record is whole
+
+
+def test_a_place_cut_short_opens_a_usable_window(tmp_path):
+    """Qt takes 58 of its 66 bytes for a window of 0 by 0."""
+    child(tmp_path, "resize:1100,700")
+    whole = base64.b64decode(place(tmp_path)["geometry"])
+    for length in (30, 52, 58, len(whole) - 1):
+        place(tmp_path, geometry=base64.b64encode(whole[:length]).decode())
+        assert child(tmp_path)["size"] == [1100, 700], length
+        place(tmp_path, width="1100", height="700", maximized="no")
 
 
 def test_a_place_that_cannot_be_read_or_kept_is_no_error(tmp_path):
@@ -362,6 +381,83 @@ def test_the_current_row_of_a_list_is_in_sight_when_tab_comes_to_it(qtbot, tmp_p
     assert main.page_area.viewport().rect().contains(at)
 
 
+def test_coming_back_to_the_window_moves_nothing(qtbot, tmp_path):
+    """Qt gives the focus back to its widget: the page jumped to it, and what
+    WeiDU will leave out was not in sight any more."""
+    main = loaded(qtbot, tmp_path, (640, 420))
+    main.stack.setCurrentIndex(4)
+    qtbot.wait(20)
+    page = main.install
+    page.report_button.setEnabled(True)
+    main.log_button.setFocus()
+    page.report_button.setFocus()
+    main.page_area.to_top()
+    other = QWidget()
+    edit = QLineEdit(other)
+    qtbot.addWidget(other)
+    other.show()
+    other.activateWindow()
+    edit.setFocus()
+    qtbot.waitUntil(lambda: QApplication.focusWidget() is edit, timeout=2000)
+    main.activateWindow()
+    qtbot.waitUntil(lambda: QApplication.focusWidget() is page.report_button, timeout=2000)
+    assert main.page_area._area.verticalScrollBar().value() == 0
+    dialog = QMessageBox(QMessageBox.Icon.Warning, "T", "t", parent=main)
+    dialog.open()
+    qtbot.waitUntil(lambda: QApplication.focusWidget() is not page.report_button, timeout=2000)
+    dialog.close()
+    main.activateWindow()                       # as a desktop does
+    qtbot.waitUntil(lambda: QApplication.focusWidget() is page.report_button, timeout=2000)
+    assert main.page_area._area.verticalScrollBar().value() == 0
+
+
+def test_a_button_disabled_under_the_focus_moves_nothing(qtbot, tmp_path):
+    main = loaded(qtbot, tmp_path, (640, 420))
+    main.stack.setCurrentIndex(4)
+    qtbot.wait(20)
+    main.install.report_button.setEnabled(True)
+    bar = main.page_area._area.verticalScrollBar()
+    for start in (0, bar.maximum()):            # what comes next is at one end
+        bar.setValue(start)
+        main.next.setEnabled(True)
+        main.next.setFocus()
+        main.next.setEnabled(False)             # Next, on the last page
+        assert main.page_area.widget().isAncestorOf(QApplication.focusWidget())
+        assert bar.value() == start
+
+
+@pytest.mark.parametrize("which", ["restore", "start over"])
+def test_tab_in_a_dialog_that_scrolls_goes_to_what_is_in_sight(qtbot, tmp_path, which):
+    dialog = dialogs(str(tmp_path))[which]
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.resize(560, 300)
+    dialog.activateWindow()
+    qtbot.wait(20)
+    area = dialog.findChild(SteadyScrollArea)
+    reached = set()
+    for back in (False, True):
+        for _step in range(12):
+            QTest.keyClick(QApplication.focusWidget() or dialog, Qt.Key.Key_Tab,
+                           Qt.KeyboardModifier.ShiftModifier if back
+                           else Qt.KeyboardModifier.NoModifier)
+            now = QApplication.focusWidget()
+            assert now is not area._area
+            if area.widget().isAncestorOf(now):
+                reached.add(now)
+                view = area.viewport()
+                at = QRect(now.mapTo(view, now.rect().topLeft()), now.size())
+                assert at.intersected(view.rect()).height() > 0.6 * min(at.height(), view.height())
+    assert len(reached) > 1
+
+
+def test_a_page_made_again_scrolls_too(qtbot, tmp_path):
+    """After Start over the installation page is a new one."""
+    main = window(qtbot, tmp_path, (800, 420))
+    main._started_over({"aside": "", "mods": ""})
+    assert main.install.view is main.page_area
+
+
 def test_a_click_moves_nothing(qtbot, tmp_path, monkeypatch):
     main = loaded(qtbot, tmp_path, (800, 330))
     main.page_area.to_top()
@@ -378,8 +474,8 @@ def test_the_area_shows_what_was_asked_once_it_is_laid_out(qtbot, tmp_path):
     qtbot.wait(20)
     page = main.install
     page.needs.setText("\n".join(["a line"] * 60))
-    page.view.ensure_later(page.cancel_button, page.output)
-    qtbot.wait(30)
+    page.view.ensure_laid_out(page.cancel_button, page.output)
+    qtbot.wait(30)                      # what was not laid out then is by now
     assert shown_part(main, page.output) > 0.95
 
 
@@ -456,6 +552,13 @@ def test_the_buttons_of_a_narrow_dialog_go_on_more_rows(qtbot, tmp_path):
     for n, place in enumerate(places):
         assert dialog.rect().contains(place)
         assert not any(place.intersects(other) for other in places[n + 1:])
+
+
+def test_the_restores_window_grows_for_the_backups_it_finds(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 1600, 1400))
+    dialog = dialogs(str(tmp_path))["restore"]
+    qtbot.addWidget(dialog)
+    assert dialog.height() > 520
 
 
 def test_a_dialog_grows_for_what_comes_and_stays_as_large_as_it_was_made(qtbot, tmp_path):
@@ -536,13 +639,19 @@ def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monk
             assert label.height() >= label.heightForWidth(label.width())
             return
         said = " ".join(label.text() for label in below)
-        assert question in said and warning in said
+        assert warning in said
+        area = box.findChild(QPlainTextEdit)
+        read_above = room.AT_END in said
+        assert question in (area.toPlainText() if read_above else said)
         for label in (*below, *box.buttons()):
             at = QRect(label.mapTo(box, label.rect().topLeft()), label.size())
             assert label.isVisible() and box.rect().contains(at), label.text()
             if isinstance(label, QLabel):
                 assert label.height() >= label.heightForWidth(label.width())
-        area = box.findChild(QPlainTextEdit)
+        if read_above:                      # it opens there
+            assert area.toPlainText().endswith(question)
+            assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
+            question = ""
         whole = area.toPlainText() + "\n\n" + question
         assert whole.replace("\n", "").strip().startswith(box.text().replace("\n", "").strip()[:200])
         assert area.toPlainText().split() == box.text().removesuffix(question).split()
@@ -568,6 +677,57 @@ def test_stopping_a_restore_is_asked_the_same_way(qtbot, tmp_path, monkeypatch):
     box, _below = held(monkeypatch, asked(str(tmp_path))["stop the restore"][0])
     qtbot.addWidget(box)
     assert len(given) == 1 and "half restored" in given[0]
+
+
+@pytest.mark.parametrize("screen, bigger", [((640, 420), 1.0), ((640, 420), 2.0),
+                                            ((800, 600), 1.5), ((800, 600), 2.0)])
+@pytest.mark.parametrize("words", [10, 120, 400])
+@pytest.mark.parametrize("details", ["", LONG])
+def test_no_message_is_larger_than_the_screen_whatever_it_asks(
+        qtbot, monkeypatch, qapp, screen, bigger, words, details):
+    """A question of many lines too, and the details unfolded."""
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, *screen))
+    usual, font = qapp.font(), qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    try:
+        for before in (0, 30, 45, 60, 80, 300):
+            box = QMessageBox(QMessageBox.Icon.Warning, "T", "some " * before + "\n\n"
+                              + "word " * words + "?", QMessageBox.StandardButton.Yes
+                              | QMessageBox.StandardButton.No)
+            qtbot.addWidget(box)
+            if details:
+                box.setDetailedText(details)
+            room.hold(box, "A warning.").show()
+            for button in box.buttons():
+                if box.buttonRole(button) == QMessageBox.ButtonRole.ActionRole:
+                    button.click()
+            QApplication.processEvents()
+            QApplication.processEvents()
+            assert box.width() <= screen[0] and box.height() <= screen[1] - room.FRAME.height()
+            box.close()
+    finally:
+        qapp.setFont(usual)
+
+
+def test_a_restore_that_cannot_see_the_game_says_so_with_its_question(
+        qtbot, tmp_path, monkeypatch):
+    from iemod_fetch_gui.restore import WARNINGS
+    dialog = RestoreDialog(None, str(tmp_path), RestoreServices(
+        games=lambda _p: {}, choices=lambda _g: {}, unseen=lambda: "it cannot be seen"))
+    qtbot.addWidget(dialog)
+    wait_for_loaders()
+    QApplication.processEvents()
+    dialog.games = {"EET": "/g"}
+    dialog.pick = {"EET": QComboBox()}
+    dialog.pick["EET"].addItem("one", "/b")
+    dialog.planned = {"steps": [1], "games": {"EET": {"put_back": [], "aside": 0,
+                                                      "cannot_restore": []}}}
+    given = []
+    monkeypatch.setattr(room, "hold", lambda box, warning="": given.append(warning) or box)
+    box, _below = held(monkeypatch, dialog.restore)
+    qtbot.addWidget(box)
+    assert given[0].startswith(WARNINGS["Restore"]) and "game is closed" in given[0]
 
 
 def test_a_short_message_is_qts_own(qtbot):

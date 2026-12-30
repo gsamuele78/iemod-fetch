@@ -21,12 +21,14 @@ import logging
 import os
 import re
 from collections.abc import Callable, Sequence
+from typing import cast
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QResizeEvent, QWheelEvent
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFrame, QGridLayout, QLabel,
-                               QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
-                               QStackedWidget, QStyle, QTreeView, QVBoxLayout, QWidget)
+from PySide6.QtGui import QGuiApplication, QResizeEvent, QTextCursor, QWheelEvent
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame,
+                               QGridLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
+                               QSplitter, QStackedWidget, QStyle, QTreeView, QVBoxLayout,
+                               QWidget)
 
 from iemod_fetch import api
 
@@ -38,10 +40,13 @@ WINDOW_FILE, SECTION = "window.ini", "window"
 PART, LEAST, MOST = 0.8, QSize(960, 640), QSize(1600, 1000)
 SANE = QSize(300, 200)              # a kept size below this is not one a player chose
 DIALOG_SIDES, DIALOG_BELOW = 40, 70     # around what scrolls in a dialog: the buttons below
+LARGEST = 100_000
 FRAME = QSize(16, 40)               # a window's borders and title, not known before it shows
 # a message: the width Qt gives a long one, what of the box is not text, and
 # what the button of its details adds
 MORE = "There is more above: scroll to read all of it."
+AT_END = "The question is at the end of the text above."
+BOX_GAP, BOX_ICON = 6, 90
 BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 120, 130
 
 
@@ -89,7 +94,8 @@ def open_at(window: QWidget) -> None:
     window.resize(first_size(screen))
     kept = _kept()
     try:
-        size = QSize(int(kept["width"]), int(kept["height"]))
+        # as many digits as a file has would not go into Qt's sizes
+        size = QSize(*(max(0, min(int(kept[side]), LARGEST)) for side in ("width", "height")))
         geometry = base64.b64decode(kept["geometry"], validate=True)
     except (KeyError, ValueError, binascii.Error, OverflowError):
         if kept:
@@ -209,12 +215,28 @@ class Body(QSplitter):
         self.share()
 
 
-def show_focus(area: SteadyScrollArea, widget: QWidget | None) -> None:
-    """The widget the keyboard came to, in sight; of a list, its current row."""
-    inside = area.widget()
-    if widget is None or inside is None or not inside.isAncestorOf(widget):
-        return
-    area.ensure_whole(widget)           # of a list taller than the area, Qt shows the row
+class Follow(QObject):
+    """Brings what the keyboard comes to into the area's sight, for as long as
+    the area lives; the area itself is then no stop of Tab's, with nothing to
+    show for it. Not after a click, where the player looks already; nor when
+    the focus was in no window or another one - the player came back from
+    another program, a dialog closed - or left a button just disabled: then
+    nobody moved, and the page would jump by itself."""
+
+    def __init__(self, area: SteadyScrollArea) -> None:
+        super().__init__(area)
+        self._area = area
+        area.no_tab_stop()
+        cast(QApplication, QApplication.instance()).focusChanged.connect(self._moved)
+
+    def _moved(self, old: QWidget | None, new: QWidget | None) -> None:
+        inside = self._area.widget() if self._area.alive() else None
+        if (old is None or new is None or inside is None or not inside.isAncestorOf(new)
+                or old.window() is not new.window() or not old.isEnabled()
+                or not old.isVisible()
+                or QApplication.mouseButtons() != Qt.MouseButton.NoButton):
+            return
+        self._area.ensure_whole(new)    # of a list taller than the area, Qt shows the row
 
 
 def least_rows(view: QAbstractItemView, rows: int) -> None:
@@ -331,19 +353,17 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     """
     `box` as it is when the screen holds it. Otherwise its text scrolls, all of
     it, and below, always in sight, are `warning` - what must not be missed -
-    and the question. Called when the box has all it will have: Qt lays it out
+    and the question; one too long for that stays in the text, which opens at
+    its end. Called when the box has all it will have: Qt lays it out
     again for each thing added.
     """
     room = available(box.parentWidget()).size() - FRAME
     width = min(BOX_WIDTH, room.width() - BOX_SIDES)
     metrics = box.fontMetrics()
 
-    def tall(text: str) -> int:
-        # half the screen where that is less: Qt's own width, when it lays it out
-        return int(metrics.boundingRect(QRect(0, 0, width, 1 << 24),
-                                        int(Qt.TextFlag.TextWordWrap), text).height())
     rest = BOX_REST + metrics.height() * 2 + (BOX_DETAILS if box.detailedText() else 0)
-    narrow = min(width, room.width() // 2)
+    # Qt makes the box, its icon counted, half the screen wide where that is less
+    narrow = max(100, min(BOX_WIDTH, room.width() // 2) - BOX_ICON)
     needed = metrics.boundingRect(QRect(0, 0, narrow, 1 << 24),
                                   int(Qt.TextFlag.TextWordWrap), box.text()).height()
     if needed + rest <= room.height():
@@ -353,29 +373,45 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         _LOG.warning("a message could not be made to scroll")
         return box
     body, question = _question(box)
-    below = [line for line in (MORE, warning, question) if line]
+    least, space = 2 * metrics.lineSpacing() + 12, room.height() - rest
+    for lines in ((MORE, warning, question), (warning, question), (warning, AT_END)):
+        below = [_said(line, width, box) for line in lines if line]
+        if least + _high(below) <= space or lines[-1] is AT_END:
+            break
+    at_end = lines[-1] is AT_END        # a question of many lines: read above
+    if at_end:
+        body = f"{body}\n\n{question}"
     area = QPlainTextEdit(body)
     area.setReadOnly(True)
     area.setTabChangesFocus(True)
     area.setAccessibleName("The whole message")
+    area.setFixedHeight(max(least, space - _high(below)))
     inside = QWidget()
     inside.setFixedWidth(width)
     column = QVBoxLayout(inside)
     column.setContentsMargins(0, 0, 0, 0)
-    column.addWidget(area)
-    taken = 0
-    for line in below:
-        said = QLabel(line)
-        said.setObjectName("always_seen")
-        said.setTextFormat(Qt.TextFormat.PlainText)
-        said.setWordWrap(True)
-        font = said.font()
-        font.setBold(True)
-        said.setFont(font)
-        said.setFixedWidth(width)
-        taken += max(tall(line), said.heightForWidth(width)) + column.spacing()
-        column.addWidget(said)
-    area.setFixedHeight(max(2 * metrics.lineSpacing() + 12, room.height() - rest - taken))
+    column.setSpacing(BOX_GAP)
+    for part in (area, *below):
+        column.addWidget(part)
     grid.replaceWidget(label, inside)
     label.hide()
+    if at_end:
+        area.moveCursor(QTextCursor.MoveOperation.End)
     return box
+
+
+def _said(line: str, width: int, box: QMessageBox) -> QLabel:
+    said = QLabel(line)
+    said.setObjectName("always_seen")
+    said.setTextFormat(Qt.TextFormat.PlainText)
+    said.setWordWrap(True)
+    font = box.font()
+    font.setBold(True)
+    said.setFont(font)
+    said.setFixedWidth(width)
+    said.setFixedHeight(said.heightForWidth(width))
+    return said
+
+
+def _high(lines: Sequence[QLabel]) -> int:
+    return sum(line.height() + BOX_GAP for line in lines)

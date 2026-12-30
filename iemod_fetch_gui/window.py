@@ -6,11 +6,10 @@ before it is complete; leaving it saves what it decided.
 
 import contextlib
 import os
-from typing import cast
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
@@ -79,9 +78,8 @@ class MainWindow(QMainWindow):
         self.stack = room.Stack()
         self._make_pages()
         self.page_area = room.scrolled(self.stack)
-        self.page_area.no_tab_stop()
+        room.Follow(self.page_area)
         self.install.view = self.page_area
-        cast(QApplication, QApplication.instance()).focusChanged.connect(self._focus_moved)
 
         self.back = QPushButton("< Back")
         self.next = QPushButton("Next >")
@@ -130,12 +128,6 @@ class MainWindow(QMainWindow):
     def _page_changed(self, _index: int) -> None:
         self.page_area.to_top()
         self.page_area.horizontalScrollBar().setValue(0)
-
-    def _focus_moved(self, _old: QWidget | None, new: QWidget | None) -> None:
-        """Tab from Back, Next or the log's button enters the page anywhere. A
-        click is where the player looks already: nothing moves under it."""
-        if QApplication.mouseButtons() == Qt.MouseButton.NoButton:
-            room.show_focus(self.page_area, new)
 
     def open_log_folder(self) -> None:
         where = api.log_folder()

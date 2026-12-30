@@ -898,7 +898,7 @@ class InstallPage(QWidget):
         self._why, self._in_install = "", True
         self._run(run, self._installed)
         if self.view is not None:               # the buttons and what is said changed
-            self.view.ensure_later(self.cancel_button, self.output)
+            self.view.ensure_laid_out(self.cancel_button, self.output)
 
     def _not_installed(self, refusals: dict, why: str) -> None:
         """The player said no to what the plan just written would meet: shown."""

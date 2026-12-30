@@ -10,8 +10,9 @@ whatever is in it. The bars seen are beside it, moved with it.
 """
 from PySide6.QtCore import QEvent, QRect, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFrame, QGridLayout, QScrollArea, QScrollBar, QWidget
+from shiboken6 import isValid
 
-ROUNDS = 10         # four were needed by a text grown on the installation page
+ROUNDS = 10         # up to four were needed by a text grown on the installation page
 
 
 class SteadyScrollArea(QWidget):
@@ -93,6 +94,10 @@ class SteadyScrollArea(QWidget):
             self._area.ensureVisible(at.x(), at.y(), min(part.width() // 2 + 1, 50),
                                      part.height() // 2 + 4)
 
+    def alive(self) -> bool:
+        """Not while its window is being destroyed: the focus still moves then."""
+        return bool(isValid(self) and isValid(self._area))
+
     def ensure_whole(self, widget: QWidget) -> None:
         """All of `widget` where it fits: of a text, Qt's own shows no more
         than its cursor."""
@@ -101,15 +106,13 @@ class SteadyScrollArea(QWidget):
         else:
             self._area.ensureWidgetVisible(widget)
 
-    def ensure_later(self, *widgets: QWidget) -> None:
-        """Once what was just changed is laid out again: asked at once, the
-        area scrolls by the sizes of before and may stop short."""
-        def shown() -> None:
-            for _round in range(ROUNDS):        # each layout asks the one around it
-                QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
-            for widget in widgets:
-                self.ensure_whole(widget)
-        QTimer.singleShot(0, self, shown)
+    def ensure_laid_out(self, *widgets: QWidget) -> None:
+        """What was just changed on the page is laid out first: by the sizes
+        of before, the area would stop short."""
+        for _round in range(ROUNDS):            # each layout asks the one around it
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        for widget in widgets:
+            self.ensure_whole(widget)
 
     def no_tab_stop(self) -> None:
         """Reached by Tab it showed nothing: its widgets are reached instead."""
