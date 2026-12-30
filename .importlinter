@@ -5,8 +5,8 @@
 #
 #   core     naming, errors, versions, weidu, weidu_lex, tp2, modmeta, manifest,
 #            catalogues, moddb, rules, ordering, conflicts, resolution,
-#            installer, languages, langcodes, plan, report,
-#            config, pinning, selection, available, contract, tra, freshness, gittags, kinds,
+#            installer, languages, langcodes, plan, report, gittags,
+#            config, pinning, selection, available, contract, tra, freshness, kinds,
 #            decisions, bio, pi, limits, choices, prompts, resume, results, launch, readln
 #            -> pure. Parse, compare, decide. No sockets, no subprocesses.
 #   shell    net, etagcache, childenv, auth, archives, install, orgindex, resolvers, tagscan, datasync, runner,

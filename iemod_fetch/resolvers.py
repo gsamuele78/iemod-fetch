@@ -191,17 +191,6 @@ class Resolution:
 
 
 
-def _pinned_commit(source: ModSource) -> Resolution | None:
-    """A branch pin: the commit's archive, taken as named, no question asked."""
-    found = None if source.release_tag else commit_zipball(source.url or "")
-    if not found:
-        return None
-    repo, commit = found
-    return Resolution(candidate=Candidate(
-        source.url or "", f"{repo.replace('/', '-')}-{commit}.zip",
-        origin="branch-snapshot", sha256=source.sha256))
-
-
 _TAG_ARCHIVE = (
     re.compile(r"^https://github\.com/([^/]+/[^/]+)/archive/refs/tags/(.+)\.zip$"),
     re.compile(r"^https://gitlab\.com/(.+?)/-/archive/([^/]+)/[^/]+\.zip$"))
@@ -229,6 +218,17 @@ def _pinned_tag(source: ModSource) -> Resolution | None:
     return Resolution(candidate=Candidate(
         source.url or "", posixpath.basename(urllib.parse.urlsplit(source.url or "").path),
         origin="tag-snapshot", version=tag, sha256=source.sha256))
+
+
+def _pinned_commit(source: ModSource) -> Resolution | None:
+    """A branch pin: the commit's archive, taken as named, no question asked."""
+    found = None if source.release_tag else commit_zipball(source.url or "")
+    if not found:
+        return None
+    repo, commit = found
+    return Resolution(candidate=Candidate(
+        source.url or "", f"{repo.replace('/', '-')}-{commit}.zip",
+        origin="branch-snapshot", sha256=source.sha256))
 
 
 def unpinnable_branch(candidate: Candidate) -> str:

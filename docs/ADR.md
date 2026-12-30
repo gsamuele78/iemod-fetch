@@ -6778,53 +6778,6 @@ store; a take asks a URL no earlier run asked (the first download asked
 
 ---
 
-## ADR-0080 — The application's log
-
-**Status:** accepted
-**Date:** 2026-12-30
-
-### Context
-
-The diagnostic zip (ADR-0073) holds an install's record. Nothing held what the
-program itself did: a wrong download, a window asking for what could have been
-found, an exception. The owner asked for logs that show both.
-
-### Decision
-
-- **`logging`, one file** (`iemod-fetch.log`, 2 MiB, 3 older kept) in the
-  system's place for a program's state. CLI and wizard.
-- **Redacted as written** by `redact.py`, traceback included, so the file can
-  be attached as it is. The zip redacts it again and looks for what is left.
-- **Central hooks, few call sites:** `childenv` (every command and exit),
-  `net` (every attempt and refusal), one Qt event filter (every dialog: title,
-  text, buttons, what was entered), `sys`/`threading` excepthooks, Qt's
-  messages. Plus one line each for a release's files and the chosen one, each
-  mod's outcome, each question of an install with what was already known, and
-  an install's command, folders' case sensitivity and result.
-- **No network**: the log never leaves the computer by itself.
-
-**Alternatives**: a call at each window - the next window forgets it.
-Structured (JSON) records - a player reads the file before attaching it.
-
-### Consequences
-
-- A native file chooser drawn by the system is not a Qt dialog: it is not
-  logged.
-- Without an install plan there is no zip: the log file is attached by hand.
-- Redaction has ADR-0073's limits: a name in a mod's own text may remain.
-- WeiDU's own commands are run by mod_installer: they are in `output.log` and
-  `WSETUP.DEBUG`, not in this log.
-- Two programs running at once write the same file; on Windows its rotation
-  then fails quietly.
-
-### Validation
-
-`tests/test_applog.py`, `tests/gui/test_windowlog.py`,
-`tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
-the command line and `--check` of the wizard run by hand.
-
----
-
 ## ADR-0083 — Newer versions beyond krion64's scan: a repository's tags, and a file changed on its site
 
 **Status:** accepted
@@ -6943,3 +6896,50 @@ reaches them (a read-only CI job, the player's machine) is to come.
   is said as such - never taken silently.
 - A prerelease tag is told and never offered, as a GitHub prerelease is never
   taken.
+
+---
+
+## ADR-0080 — The application's log
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The diagnostic zip (ADR-0073) holds an install's record. Nothing held what the
+program itself did: a wrong download, a window asking for what could have been
+found, an exception. The owner asked for logs that show both.
+
+### Decision
+
+- **`logging`, one file** (`iemod-fetch.log`, 2 MiB, 3 older kept) in the
+  system's place for a program's state. CLI and wizard.
+- **Redacted as written** by `redact.py`, traceback included, so the file can
+  be attached as it is. The zip redacts it again and looks for what is left.
+- **Central hooks, few call sites:** `childenv` (every command and exit),
+  `net` (every attempt and refusal), one Qt event filter (every dialog: title,
+  text, buttons, what was entered), `sys`/`threading` excepthooks, Qt's
+  messages. Plus one line each for a release's files and the chosen one, each
+  mod's outcome, each question of an install with what was already known, and
+  an install's command, folders' case sensitivity and result.
+- **No network**: the log never leaves the computer by itself.
+
+**Alternatives**: a call at each window - the next window forgets it.
+Structured (JSON) records - a player reads the file before attaching it.
+
+### Consequences
+
+- A native file chooser drawn by the system is not a Qt dialog: it is not
+  logged.
+- Without an install plan there is no zip: the log file is attached by hand.
+- Redaction has ADR-0073's limits: a name in a mod's own text may remain.
+- WeiDU's own commands are run by mod_installer: they are in `output.log` and
+  `WSETUP.DEBUG`, not in this log.
+- Two programs running at once write the same file; on Windows its rotation
+  then fails quietly.
+
+### Validation
+
+`tests/test_applog.py`, `tests/gui/test_windowlog.py`,
+`tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
+the command line and `--check` of the wizard run by hand.
