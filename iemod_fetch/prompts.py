@@ -282,6 +282,13 @@ def split_question(window: str) -> tuple[str, list[str]]:
     lines it ends with, and the line before them (ADR-0077). A guess, shown
     with the whole output beside it."""
     lines = [line.strip() for line in window.splitlines() if line.strip()]
+    # "1] a / 2] b / Please choose one:": the choices come before the prompt
+    if (len(lines) > 1 and lines[-1].endswith((":", "?"))
+            and not _CHOICE_LINE.match(lines[-1]) and _CHOICE_LINE.match(lines[-2])):
+        at = len(lines) - 1
+        while at and _CHOICE_LINE.match(lines[at - 1]):
+            at -= 1
+        return lines[-1], lines[at:-1]
     at = len(lines)
     while at and _CHOICE_LINE.match(lines[at - 1]):
         at -= 1

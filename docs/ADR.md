@@ -6260,12 +6260,19 @@ A player's EET install failed (4.3.0, mod_installer 16.0.0, WeiDU 252, Italian).
 
 - **Failure is read from what no mod translates:** `Stopping installation
   because of error.`, WeiDU.log before and after, `ERROR` lines and `SKIPPING`.
-  In a stopped run the first component neither installed nor skipped is the one
-  that failed. The mod's own words for `@-1016/-1019/-1032/-1033` are read from
+  WeiDU goes on with a run's other components and names each it gave up on
+  (`Automatically Skipping [..]`): each gets its own lines, the last before the
+  stop kept. Where it names none, the first component neither installed nor
+  skipped is the one that failed.
+- **Resume passes over what WeiDU skipped** (read from the game's
+  `WSETUP.DEBUG`): its log never lists it, and the plan read as not the game's. The mod's own words for `@-1016/-1019/-1032/-1033` are read from
   its `.tra` as well.
 - **`skipped` is a status of its own,** with WeiDU's reason; not a failure.
-- **After a failure nothing is asked:** Enter is sent so that mod_installer can
-  end. A window already open closes.
+- **While WeiDU undoes a failure,** a text nothing answers is not a question:
+  Enter is sent so that mod_installer can end, **once a batch**; after that the
+  player is asked. EET's folder, recorded and recognised answers come first.
+  Any line that is not the undoing or the summing up (the next component's)
+  ends this. A window open when the failure comes closes.
 - **A text nothing recorded or recognised waits 8 times longer** (4 s) before
   it is asked, so that a failure that follows is seen first.
 - **The question window:** the question, its component and choices; the output
@@ -6282,6 +6289,10 @@ unrecognised text - real questions of mods nothing knows would hang.
 
 - An unrecognised real question appears about 4 s later than before.
 - A failure slower than that still opens the window; it closes by itself.
+- After a failure, a real question that nothing recorded or recognised, printed
+  with no other line before it, gets that one Enter.
+- With the command this program runs (no `--batch-mode`), mod_installer starts
+  WeiDU with one component at a time (measured, 16.0.0).
 - A question followed by more output, with no failure, is still not put to
   anyone: the watchdog says the silence, as before.
 - The cause table is short and matches English lines only.

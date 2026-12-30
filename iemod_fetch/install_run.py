@@ -35,7 +35,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, mi_parser, resume
+from . import casing, gamelock, mi_parser, redact, resume
 from . import results as verdicts
 from .atomic import replace, write_text
 from . import childenv
@@ -248,6 +248,18 @@ def _within(folder: str, name: str) -> str:
         return ""
 
 
+def _read_mixed(path: str, start: int = 0) -> str:
+    """A WeiDU file's text: utf-8, else cp1252, line by line."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(start)
+            data = fh.read()
+    except OSError:
+        return ""
+    text = redact.decode(data, "utf-8")
+    return data.decode("utf-8", errors="replace") if text is None else text
+
+
 def _translations(plan_log: str, folders: Sequence[str]) -> list[str]:
     """The planned mods' .tra files that word WeiDU's own messages (@-10xx):
     a mod can say "Installing" and "NOT INSTALLED" its own way (ADR-0077)."""
@@ -303,7 +315,7 @@ class _Phase:
         start = self.debug_from if _size(self.debug) >= self.debug_from else 0
         words = verdicts.Words().with_tra(_translations(self.plan_text, self.folders))
         return verdicts.results(self.planned, self.log_before, _read(self.log),
-                               _read(self.debug, start), words)
+                               _read_mixed(self.debug, start), words)
 
 
 def save_answered(path: str | None, answered: list) -> None:
@@ -486,9 +498,14 @@ class InstallRun:
                  journal: Journal | None = None, mods_dir: str = "",
                  settle_s: float | None = None) -> None:
         self.settle_s = SETTLE * quiet_s if settle_s is None else settle_s
-        # the output not yet read, and whether a batch has failed (ADR-0077)
+        # the output not yet read; whether WeiDU is undoing a failure; whether
+        # this batch's one Enter is spent; failures read, and how many had
+        # been when the player was asked (ADR-0077)
         self._lines: queue.Queue[str | None] | None = None
-        self._failed = False
+        self._failed, self._entered = False, False
+        self._failures = 0
+        self._asked_at: int | None = None
+        self._words = verdicts.Words()
         self._shell: list[str] = []          # this batch's shell failures
         self.journal = journal or Journal(None)
         recorded: dict = {}
@@ -540,14 +557,15 @@ class InstallRun:
         self._cancel.set()
 
     def failed_meanwhile(self) -> bool:
-        """WeiDU has failed, by what was read or still waits to be: what is
-        being asked is not a question any more. From any thread."""
-        lines = self._lines
-        if lines is None:
+        """WeiDU has failed since the player was asked, by what was read or
+        still waits to be: what is shown is not a question any more. Not once
+        this batch's Enter is spent: then the player decides. From any thread."""
+        lines, since = self._lines, self._asked_at
+        if lines is None or since is None or self._entered:
             return False
         with lines.mutex:
             waiting = list(lines.queue)
-        return self._failed or any(_says_stopped(line) for line in waiting if line)
+        return self._failures + sum(_says_stopped(w) for w in waiting if w) > since
 
     def describe(self, text: str, batch: tuple) -> dict:
         """What to show for a question: {"question", "recognised",
@@ -563,14 +581,18 @@ class InstallRun:
         return {"question": question, "recognised": found is not None, "choices": choices,
                 "components": [f"{tp2} #{number}" for tp2, number in components]}
 
+    def _recognised(self, text: str, batch: tuple) -> bool:
+        """It ends with a question the scan of the batch's mods found."""
+        expected = [(component, key, question) for component in batch
+                    for key, question in self.expected.get(component, ())]
+        return match_question(text, expected) is not None
+
     def _unsure(self, text: str, batch: tuple) -> bool:
         """Nothing says this is a question: not EET's, none of the batch's,
         no recorded answer waiting."""
         if self.bgee_dir and EET_FOLDER_QUESTION in text.lower():
             return False
-        expected = [(component, key, question) for component in batch
-                    for key, question in self.expected.get(component, ())]
-        return not self.answers.waiting() and match_question(text, expected) is None
+        return not self.answers.waiting() and not self._recognised(text, batch)
 
     def _knew(self, text: str, batch: tuple) -> str:
         """What was known about a question, and so why it was or was not
@@ -599,7 +621,9 @@ class InstallRun:
         return True
 
     def _release(self, process: subprocess.Popen, batch: tuple) -> None:
-        """mod_installer waits for a line although WeiDU has failed: Enter."""
+        """mod_installer waits for a line although WeiDU has failed: Enter,
+        once a batch."""
+        self._entered = True
         if self._send(process, ""):
             said = ("-- mod_installer asked for input after WeiDU had failed: its output, "
                     "not a question; Enter sent")
@@ -679,7 +703,10 @@ class InstallRun:
     def _pump(self, process: subprocess.Popen, outcome: Outcome) -> None:
         """Read the output until it ends, answering and cancelling as it goes."""
         lines: queue.Queue[str | None] = queue.Queue()
-        self._lines, self._failed = lines, False
+        self._lines, self._failed, self._entered = lines, False, False
+        self._words = verdicts.Words().with_tra(
+            text for phase in self._phases
+            for text in _translations(phase.plan_text, phase.folders))
         stdout = process.stdout
 
         def read() -> None:
@@ -740,12 +767,7 @@ class InstallRun:
                         and self._unsure(reader.pending, reader.batch)):
                     continue              # may be output, with more to come
                 question = reader.question() if reader.asking else None
-                if question is not None and self._failed:
-                    reader.overtaken = False
-                    self._release(process, question.batch)
-                    last_output, warned, recent = time.monotonic(), False, []
-                    continue
-                if reader.overtaken and self._failed:
+                if reader.overtaken and self._failed and not self._entered:
                     reader.overtaken = False
                     self._release(process, batch)
                 if question is not None:
@@ -765,7 +787,10 @@ class InstallRun:
                 close_batch()
                 return
             events = reader.feed(line)
-            self._failed = self._failed or _says_stopped(line)
+            if _says_stopped(line):
+                self._failures, self._failed = self._failures + 1, True
+            elif self._failed and not reader.asking and self._words.goes_on(line):
+                self._failed = False              # the next component is at work
             if said := verdicts.shell_line(line):
                 self._shell = [*self._shell, said][-3:]
             if events:                  # not mod_installer's rows of dots
@@ -783,7 +808,8 @@ class InstallRun:
                     close_batch()
                     self.journal.batch(event.batch)
                     batch, longest = event.batch, 0.0
-                    self._failed, reader.overtaken, self._shell = False, False, []
+                    self._failed, self._entered, self._shell = False, False, []
+                    reader.overtaken = False
                     self.answers.start(event.batch)
                     self._given = set()
                 self.on_event(event)
@@ -838,10 +864,16 @@ class InstallRun:
             known = self._by_question(text, question.batch)
             if known is not None:
                 answer, source = known
+            elif self._failed and not self._entered and not self._recognised(text,
+                                                                           question.batch):
+                self._release(process, question.batch)    # the failure's own output
+                return True
             else:
+                self._asked_at = self._failures
                 given = self.ask(text, question.batch)
-                if not self._cancel.is_set() and self.failed_meanwhile():
-                    self._failed = True
+                taken_back = not self._cancel.is_set() and self.failed_meanwhile()
+                self._asked_at = None
+                if taken_back:
                     self._release(process, question.batch)
                     return True
                 if given is None:
@@ -1207,7 +1239,10 @@ def resume_state(plan_dir: str, games: dict[str, str]) -> resume.Resume:
     state = resume.Resume()
     for log, folder in _phases(plan_dir, games):
         with open(os.path.join(plan_dir, log), encoding="utf-8", errors="replace") as fh:
-            phase = resume.progress(fh.read(), _game_log(folder))
+            planned = fh.read()
+        words = verdicts.Words().with_tra(_translations(planned, (folder,)))
+        skipped = verdicts.skipped_keys(_read_mixed(os.path.join(folder, DEBUG_FILE)), words)
+        phase = resume.progress(planned, _game_log(folder), skipped)
         if phase.problem is None and phase.done < phase.total:
             tp2, _language, number = phase.planned[phase.done]
             record = _left_half_way(folder, tp2, number)

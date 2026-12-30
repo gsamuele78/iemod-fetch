@@ -849,7 +849,7 @@ class InstallPage(QWidget):
         first = failed[0]
         name = f" ({first.name})" if first.name else ""
         errors = list(getattr(first, "errors", []))
-        said = "".join(f"\n    {line}" for line in errors[:3])
+        said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
         cause = api.known_cause(errors)
         return (f"Not installed: {first.key[0]} #{first.key[1]}{name}."
                 + (f" WeiDU said:{said}" if said else "")
@@ -1041,6 +1041,8 @@ class _Ask(QDialog):
         self.toggle.toggled.connect(self.details.setVisible)
         layout.addWidget(self.toggle)
         layout.addWidget(self.details)
+        # not recognised: what is above is a guess, so all of it is in sight
+        self.toggle.setChecked(not shown.get("recognised"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Answer")

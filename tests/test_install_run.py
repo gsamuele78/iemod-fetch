@@ -13,6 +13,8 @@ import sys
 import threading
 import time
 
+from pathlib import Path
+
 import pytest
 
 from iemod_fetch import api
@@ -1043,3 +1045,60 @@ def test_a_recognised_question_is_shown_with_its_text_and_component(setup, monke
         "components": ["setup-ub.tp2 #0"]}
     assert install.describe("Copying\nSomething else?", batch)["components"] == [
         "setup-ub.tp2 #0", "setup-ub.tp2 #1"]
+
+
+# --------------------------------- WeiDU goes on after a failure (review of #188)
+def two_of_ub(setup):
+    """One batch of two components, the first of which fails."""
+    Path(setup["plan"], "WeiDU.log").write_text(
+        "// Log of Currently Installed WeiDU Mods\n"
+        "~UB/SETUP-UB.TP2~ #0 #0 // a\n~UB/SETUP-UB.TP2~ #0 #1 // b\n")
+    Path(setup["plan"], "WeiDU-BGEE.log").write_text(
+        "// Log of Currently Installed WeiDU Mods\n")
+
+
+@pytest.mark.parametrize("quietly", ["", "1"])
+def test_the_next_components_question_is_put_to_the_player(setup, monkeypatch, quietly):
+    two_of_ub(setup)
+    monkeypatch.setenv("FAKE_CONTINUE", "setup-ub.tp2#0")
+    monkeypatch.setenv("FAKE_QUIETLY", quietly)
+    asked = []
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#1": ["First?", "Second?"]},
+                           ask=lambda q, _b: asked.append(question_line(q)) or "y",
+                           settle_s=0.4)
+    outcome = install.run()
+    assert outcome.returncode == 2
+    if quietly:       # nothing tells it from the failure's own output: one Enter only
+        assert asked == ["Second?"] and answers(setup) == ["", "y"]
+    else:
+        assert asked == ["First?", "Second?"] and answers(setup) == ["y", "y"]
+
+
+def test_a_recorded_answer_is_given_after_a_failure_too(setup, monkeypatch):
+    two_of_ub(setup)
+    with open(Path(setup["plan"], "WeiDU.log"), "r+") as fh:
+        text = fh.read().replace("// b", "// b // @wlb-inputs: 7")
+        fh.seek(0)
+        fh.write(text)
+    monkeypatch.setenv("FAKE_CONTINUE", "setup-ub.tp2#0")
+    monkeypatch.setenv("FAKE_QUIETLY", "1")
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#1": ["Which portraits?"]})
+    install.run()
+    assert answers(setup) == ["7"]
+
+
+def test_the_debug_file_is_read_in_the_code_page_too(tmp_path):
+    from iemod_fetch.install_run import _read_mixed
+    (tmp_path / "d").write_bytes("così\n".encode("cp1252") + "perché\n".encode())
+    assert _read_mixed(str(tmp_path / "d")) == "così\nperché\n"
+
+
+@pytest.mark.parametrize("window, question, choices", [
+    ("Copying 1 file ...\n  1] classic\n  2] new\nPlease choose one:\n",
+     "Please choose one:", ["1] classic", "2] new"]),
+    ("Which portraits?\n1] classic\n2] new\nEnter your choice:", "Enter your choice:",
+     ["1] classic", "2] new"]),
+])
+def test_choices_before_the_prompt_are_not_hidden(window, question, choices):
+    from iemod_fetch.prompts import split_question
+    assert split_question(window) == (question, choices)
