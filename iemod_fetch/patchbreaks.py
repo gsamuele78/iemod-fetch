@@ -34,6 +34,9 @@ _GET = re.compile(r"(?<![\w.:])getUiString\(\s*['\"\w]")
 # UI++ 22.01.3 defines one that keeps the game's own t for itself.
 _MAKES_T = re.compile(r"(?<![\w.])t[ \t]*=[ \t]*getUiString\b"
                       r"|\bfunction[ \t]+t[ \t]*\(\s*\w+\s*\)\s*return\s+getUiString\b")
+# Lua's comments and WeiDU's: a remedy, or a call, that is only written about.
+# A tp2 writes Lua's line ends as %WNL%, on one line of its own.
+_COMMENT = re.compile(r"--(?:(?!%WNL%|%LNL%).)*|(?<!:)//.*")
 _MAKES_GET = re.compile(r"(?<![\w.])getUiString[ \t]*=[ \t]*t\b")
 
 
@@ -50,7 +53,8 @@ class Texts:
 def count(texts: Iterable[str]) -> Texts:
     t = get = 0
     makes_t = makes_get = False
-    for text in texts:
+    for raw in texts:
+        text = _COMMENT.sub("", raw)
         t += len(_T.findall(text))
         get += len(_GET.findall(text))
         makes_t = makes_t or _MAKES_T.search(text) is not None
@@ -73,16 +77,30 @@ class Mod:
 USERS = {
     # its content folder keeps menus of older patches beside the one used
     "infinity_ui.tp2": Mod("Infinity UI++", "Renegade0/InfinityUI v1.23-v1.42, content/UI.MENU",
-                           look="content/UI.MENU"),
-    "leui.tp2": Mod("LeUI", "r-e-d/LeUI v4.9.1; its pull request 10"),
-    "eeuitweaks.tp2": Mod("EEUITweaks", "r-e-d/EEUITweaks v4.0.7"),
+                           look="content/UI.MENU", components=frozenset({0})),
+    "leui.tp2": Mod("LeUI", "r-e-d/LeUI v4.9.1; its pull request 10",
+                    components=frozenset({0})),
+    "leui-bg1ee.tp2": Mod("LeUI-BG1EE", "r-e-d/LeUI-BG1EE 8df393e", components=frozenset({0})),
+    "leui-sod.tp2": Mod("LeUI-SoD", "r-e-d/LeUI-SoD 98dd3bf", components=frozenset({0})),
+    # those whose includes name a file that calls it, of its 67
+    "eeuitweaks.tp2": Mod("EEUITweaks", "r-e-d/EEUITweaks v4.0.7", components=frozenset({
+        1000, 1010, 1040, 1041, 1070, 1090, 1091, 2010, 2050, 2070, 2900, 3000, 3010, 3020,
+        3028, 3050, 3051, 4005, 4006, 4030, 4040})),
     "dragonspear_ui++.tp2": Mod("Dragonspear UI++", "anongit/DragonspearUI 22.01.3; "
-                                                    "Renegade0/DragonspearUI issue 3"),
+                                                    "Renegade0/DragonspearUI issue 3",
+                                components=frozenset({1})),
+    "tipun_gui.tp2": Mod("Tipun's User Interface", "tipun81/tipun_gui_mod 7e030bf",
+                         components=frozenset({0})),
+    "pocket_play_ui.tp2": Mod("Pocket-play UI++", "Renegade0/PocketPlayUI 59ae27d",
+                              look="override/UI.MENU", components=frozenset({0})),
+    # what puts t() back since v5.1 calls it too: everything, two sliders, the cheat menu
+    "hiddengameplayoptions.tp2": Mod(
+        "Hidden Gameplay Options", "Argent77/A7-HiddenGameplayOptions v5.1, menu/ui-*.menu, "
+        "lib/ui_slider_*.tph", components=frozenset({0, 29, 30, 200})),
 }
 PROVIDERS = {
     "hiddengameplayoptions.tp2": Mod(
-        "Hidden Gameplay Options", "Argent77/A7-HiddenGameplayOptions v5.1, tp2 L41-43 (ALWAYS)",
-        look="HiddenGameplayOptions.tp2"),
+        "Hidden Gameplay Options", "Argent77/A7-HiddenGameplayOptions v5.1, tp2 L41-43 (ALWAYS)"),
     "eefixpack.tp2": Mod(
         "EE Fixpack", "Gibberlings3/EE_Fixpack 215d3aa (master; in no release)",
         look="files/tph/function_t.tph", components=frozenset({0})),
@@ -92,14 +110,6 @@ PROVIDERS = {
     "iex.tp2": Mod(
         "IEX", "sad0/IEX-releases v0.6.13, docs/FEATURES.md, \"UI text function alias\"",
         look="IEX_GameFixes.lua", components=frozenset({0})),
-}
-# Mods whose installer looks in UI.MENU for t('SPECIALIST_SPELL_REQ'), to the
-# letter, and says nothing when it is not there: sfo's lua/ui_spell_system.tph
-# L587, in each. An alias does not help: it is the text that is missing.
-SPECIALIST = {
-    "stratagems.tp2": "Sword Coast Stratagems",          # v35.21, 447cfc8
-    "dw_talents.tp2": "Talents of Faerun",               # Beta 15, f7c3b13
-    "iwdification.tp2": "IWDification",                  # v11, 2646227
 }
 EET = "eet.tp2"
 
@@ -125,18 +135,21 @@ def _join(names: list[str]) -> str:
 
 
 def breaks(level: str | None, planned: Mapping[str, Iterable[int]],
-           texts: Mapping[str, Texts], versions: Mapping[str, str | None]) -> Breaks:
+           texts: Mapping[str, Texts], versions: Mapping[str, str | None],
+           game: Texts | None = None) -> Breaks:
     """
     What patch `level` breaks in one game: `planned` is {tp2_name: components}
     of all that will be in it, `texts` and `versions` those of each copy that
-    will be installed. A patch that is not known, or a copy that was not read,
-    is said nothing of.
+    will be installed, `game` those of the util.lua its override/ has. A patch
+    that is not known, or a copy that was not read, is said nothing of.
     """
     out = Breaks()
     there = [key for key, row in PROVIDERS.items() if _chosen(row, planned.get(key))]
     # a mod of USERS that defines it (Infinity UI++ v1.27 on) does so for all
     given = any(texts[key].makes_t if level == NEW else texts[key].makes_get
                 for key in (*there, *(k for k in USERS if k in planned)) if key in texts)
+    if game is not None:
+        given = given or (game.makes_t if level == NEW else game.makes_get)
     empty = []
     for key, row in USERS.items():
         uses = texts.get(key)
@@ -147,33 +160,37 @@ def breaks(level: str | None, planned: Mapping[str, Iterable[int]],
         elif level == OLD and uses.get:
             empty.append(row.name + (" (in part)" if uses.t and not uses.makes_t else ""))
     if level and empty and not given:
-        out.issues.append(_empty_labels(level, empty, [PROVIDERS[k].name for k in there]))
-    if level == NEW:
-        if 0 in planned.get(EET, ()) and compare(versions.get(EET), "15") == -1:
-            out.issues.append(
-                f"EET {versions[EET]} on a game at patch 2.7: take EET v15.0 or later. EET "
-                f"v14.1's readme asks for patch 2.6.6.0, and on 2.7.3.0 a game with it and "
-                f"EET_gui stopped at its start (EET's issue 209, where one of its developers "
-                f"answers that 14.1 is not fully compatible with patch 2.7).")
-        missed = [name for key, name in SPECIALIST.items() if key in planned]
-        if missed:
-            out.notes.append(
-                f"{_join(missed)}: on patch 2.7 a text on the spell choice of a new specialist "
-                f"mage may stay the game's own instead of the mod's. Only words; read in the "
-                f"mods' files, not tried in a game, and no remedy is known.")
+        out.issues.append(_empty_labels(
+            level, empty, [PROVIDERS[k].name for k in there if k in texts],
+            [PROVIDERS[k].name for k in there if k not in texts]))
+    if level == NEW and 0 in planned.get(EET, ()) and compare(versions.get(EET), "15") == -1:
+        out.issues.append(
+            f"EET {versions[EET]} on a game at patch 2.7: take EET v15.0 or later. EET "
+            f"v14.1's readme asks for patch 2.6.6.0, and on 2.7.3.0 a game with it and "
+            f"EET_gui stopped at its start (EET's issue 209, where one of its developers "
+            f"answers that 14.1 is not fully compatible with patch 2.7).")
+    if level == OLD and 0 in planned.get(EET, ()) and compare(versions.get(EET), "15") in (0, 1):
+        out.notes.append(
+            f"EET {versions[EET]} on a game at patch 2.6: its readme asks for 2.7.3.0 of both "
+            f"games. One of its functions, a hint on the campaign's buttons, uses a name only "
+            f"patch 2.7 has; what else would go wrong is not known.")
     return out
 
 
-def _empty_labels(level: str, mods: list[str], outdated: list[str]) -> str:
+def _empty_labels(level: str, mods: list[str], outdated: list[str], unread: list[str]) -> str:
     if level == OLD:
-        return (f"Some labels and buttons of {_join(mods)} will be empty: the game is at patch 2.6, "
-                f"and this version asks its texts with a function that only patch 2.7 has. "
+        return (f"Some labels and buttons of {_join(mods)} are likely to be empty: the game "
+                f"is at patch 2.6, and this version asks its texts with a function that only patch 2.7 has. "
                 f"Add EEex v1.1.0 or later (Windows' game only), or take a version of the mod "
                 f"made for 2.6.")
     old = (f" The plan has {_join(outdated)}, in a version without the remedy." if outdated else "")
-    return (f"Some labels and buttons of {_join(mods)} will be empty: patch 2.7 renamed the function "
-            f"that gives them their texts, t(), and nothing in this plan puts it back.{old} "
-            f"Add Hidden Gameplay Options v5.1 or later (any of its components does it), or EE "
-            f"Fixpack's current master from GitHub, not its Beta 2 release. For EET, EE Fixpack "
-            f"has to be on BG2:EE, before EET: on BG:EE alone it does not reach the EET game. "
-            f"EEex v1.1.0 or later does it too.")
+    old += (f" The plan has {_join(unread)}, which could not be read here: it may do it."
+            if unread else "")
+    return (f"Some labels and buttons of {_join(mods)} are likely to be empty: patch 2.7 renamed "
+            f"the function that gives them their texts, t(), and nothing found in this plan puts "
+            f"it back.{old} "
+            f"Add Hidden Gameplay Options v5.1 or later (any of its components does it). "
+            f"EEex v1.1.0 or later does it too, for Windows' game only; so does EE Fixpack's "
+            f"current master from GitHub, not its Beta 2 release, but not for EET: it would have "
+            f"to be on BG2:EE before EET, which this program does not do, and on BG:EE alone it "
+            f"does not reach the EET game.")

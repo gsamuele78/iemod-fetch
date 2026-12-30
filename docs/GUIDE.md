@@ -917,7 +917,7 @@ the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) a
 whether the game data is intact.
 
 What patch 2.7 breaks among the mods is said by the wizard in its last question before
-installing (ADR-0087): empty labels in LeUI, EEUITweaks, Dragonspear UI++ and older
+installing (ADR-0087): labels likely to be empty in LeUI, EEUITweaks, Dragonspear UI++ and older
 Infinity UI++, with the mod that puts them right; EET before v15.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into

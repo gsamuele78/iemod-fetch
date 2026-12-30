@@ -3,6 +3,9 @@ What a game's patch breaks among the mods of a plan (ADR-0087). The mods'
 files here are written for the tests, a line or two each, with what was
 counted in the real ones (docs/ADR.md, ADR-0087, Measured).
 """
+import os
+import threading
+
 import pytest
 
 from iemod_fetch import api, install_run, patchbreaks
@@ -38,7 +41,7 @@ def test_a_t_that_keeps_the_games_own_for_itself_is_not_the_remedy():
 def test_a_mod_that_calls_t_on_27_is_said_with_the_remedy():
     said = breaks("2.7", {LEUI: {0}}, {LEUI: Texts(299)}, {})
     assert len(said.issues) == 1 and not said.notes
-    assert "Some labels and buttons of LeUI will be empty" in said.issues[0]
+    assert "Some labels and buttons of LeUI are likely to be empty" in said.issues[0]
     assert "Hidden Gameplay Options v5.1" in said.issues[0] and "EE Fixpack" in said.issues[0]
 
 
@@ -64,7 +67,7 @@ def test_a_provider_too_old_is_named():
 
 def test_infinity_ui_between_two_patches_is_said_in_part():
     """v1.24-v1.26: some calls changed name, the others not."""
-    assert "Infinity UI++ (in part) will" in breaks(
+    assert "Infinity UI++ (in part) are" in breaks(
         "2.7", {IUI: {0}}, {IUI: Texts(246, 274)}, {}).issues[0]
 
 
@@ -110,14 +113,52 @@ def test_eet_before_v15_on_27(level, version, said):
     assert not said or "EET v15.0 or later" in found[0]
 
 
-# ------------------------------------------------- the specialist's line: a note
-def test_the_specialists_line_is_a_note_and_no_issue():
-    planned = {"stratagems.tp2": {6000}, "dw_talents.tp2": {10}, HGO: {0}}
-    said = breaks("2.7", planned, {HGO: Texts(makes_t=True)}, {})
-    assert said.issues == [] and len(said.notes) == 1
-    assert said.notes[0].startswith("Sword Coast Stratagems and Talents of Faerun: ")
-    assert "not tried in a game" in said.notes[0]
-    assert breaks("2.6", planned, {}, {}).notes == []
+@pytest.mark.parametrize("level, version, said", [
+    ("2.6", "v15.0", True), ("2.6", "v14.0", False), ("2.7", "v15.0", False)])
+def test_eet_v15_on_26_is_a_note(level, version, said):
+    found = breaks(level, {"eet.tp2": {0}}, {}, {"eet.tp2": version}).notes
+    assert bool(found) is said and (not said or "2.7.3.0" in found[0])
+
+
+def test_nothing_is_said_of_the_specialists_line():
+    """It was, of every component of three mods: two of them never touch it
+    (review of #200)."""
+    planned = {"stratagems.tp2": {6000}, "iwdification.tp2": {10}, "dw_talents.tp2": {2000}}
+    said = breaks("2.7", planned, {}, {})
+    assert (said.issues, said.notes) == ([], [])
+
+
+# ---------------------------------------------------------- component by component
+@pytest.mark.parametrize("key, component, said", [
+    ("eeuitweaks.tp2", 1070, True), ("eeuitweaks.tp2", 4040, True), ("eeuitweaks.tp2", 3050, True),
+    ("eeuitweaks.tp2", 2130, False), ("eeuitweaks.tp2", 5020, False),
+    (LEUI, 0, True), (LEUI, 2, False),                      # its styles only
+    ("leui-sod.tp2", 0, True), ("leui-bg1ee.tp2", 0, True), ("tipun_gui.tp2", 0, True),
+    ("pocket_play_ui.tp2", 0, True),
+    ("dragonspear_ui++.tp2", 1, True), ("dragonspear_ui++.tp2", 4, False),
+    (HGO, 29, True), (HGO, 200, True), (HGO, 11, False)])
+def test_only_the_components_that_call_it_are_said(key, component, said):
+    assert bool(breaks("2.7", {key: {component}}, {key: Texts(9)}, {}).issues) is said
+
+
+def test_hidden_gameplay_options_before_the_remedy_needs_it_itself():
+    said, = breaks("2.7", {HGO: {0}}, {HGO: Texts(80)}, {}).issues
+    assert said.startswith("Some labels and buttons of Hidden Gameplay Options are likely")
+    assert "in a version without the remedy" in said
+    assert breaks("2.7", {HGO: {0}}, {HGO: Texts(80, makes_t=True)}, {}).issues == []
+
+
+def test_a_provider_that_was_not_read_is_not_called_old():
+    said, = breaks("2.7", {LEUI: {0}, HGO: {100}}, {LEUI: Texts(1)}, {}).issues
+    assert "without the remedy" not in said
+    assert "Hidden Gameplay Options, which could not be read here" in said
+
+
+@pytest.mark.parametrize("comment", [
+    "-- t = getUiString\n", "\t// t = getUiString\n", "x = 1 -- function t(a) return getUiString(a) end\n"])
+def test_a_comment_is_no_remedy_and_no_call(comment):
+    assert count([comment]) == Texts()
+    assert count(["-- tooltip lua \"t('X')\"\n"]) == Texts()
 
 
 # --------------------------------------------------- on disk: the copy that runs
@@ -211,17 +252,68 @@ def test_eets_version_is_read_from_its_copy(tmp_path):
 def test_the_tables_keys_are_what_a_tp2_path_gives():
     assert patchbreaks.tp2_name("EEFIXPACK\\SETUP-EEFIXPACK.TP2") in patchbreaks.PROVIDERS
     assert all(key == patchbreaks.tp2_name("X/" + key.upper())
-               for key in (*patchbreaks.USERS, *patchbreaks.PROVIDERS, *patchbreaks.SPECIALIST))
+               for key in (*patchbreaks.USERS, *patchbreaks.PROVIDERS))
 
 
 @pytest.mark.parametrize("bif, said", [("data/PATCH27.bif", True), ("data/PATCH26.bif", False),
                                        ("data/PATCH28.bif", False)])
 def test_the_api_reads_the_patch_in_the_games_own_key(tmp_path, bif, said):
     """The page's way in: nothing of the patch is given to it (#194 reads it)."""
-    world(tmp_path, ("LeUI/LeUI.tp2", 0), ("stratagems/setup-stratagems.tp2", 0))
+    world(tmp_path, ("LeUI/LeUI.tp2", 0), ("LeUI/x.tp2", 0))
     put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL)
     games = {"BGEE": str(tmp_path / "bgee"), "EET": str(tmp_path / "bg2ee")}
     (tmp_path / "bg2ee" / "chitin.key").write_bytes(chitin_with([], [bif]))
     found = api.install_patch_breaks(games, str(tmp_path / "mods"), str(tmp_path / "plan"))
     assert [("LeUI" in issue) for issue in found["issues"]] == [True] * said
-    assert len(found["notes"]) == said
+    assert found["notes"] == []
+
+
+# ------------------------------------------------------- files that are not sources
+def test_what_the_games_own_interface_already_has_counts(tmp_path):
+    """Whatever mod put it there: BWS-FR-Fixpack does, and has no row."""
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0))
+    put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL)
+    put(tmp_path / "bg2ee", "override/UTIL.LUA", "-- t = getUiString\n")
+    assert look().issues
+    put(tmp_path / "bg2ee", "override/UTIL.LUA", "if t == nil then\n\tt = getUiString\nend\n")
+    assert look().issues == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_a_pipe_named_like_a_source_does_not_stop_it(tmp_path):
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0))
+    put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL)
+    os.mkfifo(tmp_path / "mods" / "LeUI" / "x.lua")
+    done = []
+    thread = threading.Thread(target=lambda: done.append(look()), daemon=True)
+    thread.start()
+    thread.join(5)
+    assert done and done[0].issues
+
+
+def test_neither_a_huge_file_nor_one_outside_the_mod_is_read(tmp_path, monkeypatch):
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0))
+    monkeypatch.setattr(install_run, "_MAX_SOURCE_BYTES", 1000)
+    put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL * 100)
+    assert look().issues == []
+    put(tmp_path, "elsewhere.menu", T_CALL)
+    try:
+        (tmp_path / "mods" / "LeUI" / "link.menu").symlink_to(tmp_path / "elsewhere.menu")
+    except OSError:
+        pytest.skip("no symbolic links here")
+    assert look().issues == []
+
+
+def test_a_folder_that_cannot_be_read_silences_only_its_own_mod(tmp_path, monkeypatch):
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0), ("tipun_gui/tipun_gui.tp2", 0))
+    for mod in ("LeUI", "tipun_gui"):
+        put(tmp_path / "mods", f"{mod}/lua/UI.MENU", T_CALL)
+    real = install_run._in_folder
+
+    def refused(base, relative):
+        if relative.lower() == "leui":
+            raise PermissionError("no")
+        return real(base, relative)
+    monkeypatch.setattr(install_run, "_in_folder", refused)
+    said, = look().issues
+    assert "Tipun" in said and "LeUI" not in said

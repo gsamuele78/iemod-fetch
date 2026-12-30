@@ -6843,15 +6843,19 @@ text of it is here. Every fact below was read again in the mod it is about.
 
 ### Measured, in the mods' own files
 
+What is in a comment is not counted.
+
 | Mod, copy | calls `t` | calls `getUiString` | defines | read in |
 |---|---|---|---|---|
-| LeUI v4.9.1 | 299 | 0 | - | r-e-d/LeUI, every source |
-| EEUITweaks v4.0.7 | 449 | 0 | - | r-e-d/EEUITweaks, every source |
-| Dragonspear UI++ 22.01.3 | 311 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
-| Infinity UI++ v1.23 | 520 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
-| Infinity UI++ v1.24, v1.25, v1.26 | 246, 67, 5 | 274, 453, 515 | - | the same |
-| Infinity UI++ v1.27, v1.42 | 1, 36 | 521, 507 | `t` | the same |
-| Hidden Gameplay Options v5.0 / v5.1 | - | - | nothing / `t` | its tp2, L41-43, an ALWAYS block |
+| LeUI v4.9.1, LeUI-BG1EE, LeUI-SoD | 299 each | 0 | - | r-e-d/LeUI, LeUI-BG1EE 8df393e, LeUI-SoD 98dd3bf |
+| EEUITweaks v4.0.7 | 448, in 21 of its 67 components | 0 | - | r-e-d/EEUITweaks, each component's includes followed |
+| Dragonspear UI++ 22.01.3 | 304 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
+| Tipun's User Interface | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
+| Pocket-play UI++ | 9 | 283 | - | Renegade0/PocketPlayUI 59ae27d, `override/UI.MENU` |
+| Infinity UI++ v1.23 | 444 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
+| Infinity UI++ v1.24, v1.25, v1.26 | 207, 39, 5 | 237, 405, 439 | - | the same |
+| Infinity UI++ v1.27, v1.42 | 1, 15 | 445, 451 | `t` | the same |
+| Hidden Gameplay Options v5.0 / v5.1 | 85 / 85 | 0 | nothing / `t` | its tp2, L41-43, an ALWAYS block; its menus and sliders |
 | EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
 | EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
 | IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
@@ -6863,10 +6867,12 @@ text of it is here. Every fact below was read again in the mod it is about.
 - **EET v14.1** asks for 2.6.6.0 (its readme). On 2.7.3.0 a game with it stopped
   at the start (Gibberlings3/EET issue 209: `sodZipLanguages`, a nil value);
   without EET_gui it started and had no BG1 campaign. The fix, d5df971, is in v15.0.
-- **SCS, Talents of Faerun, IWDification** look in `UI.MENU` for
-  `t('SPECIALIST_SPELL_REQ')` to the letter (`lua/ui_spell_system.tph` L587), and
-  WeiDU says nothing when a replacement finds nothing. Infinity UI++ v1.42, made
-  for 2.7, writes `getUiString(...)` there; the game's own menu was not read.
+- **SCS, Talents of Faerun and IWDification carry a library** that looks in `UI.MENU` for
+  `t('SPECIALIST_SPELL_REQ')` to the letter. Not said to the player: IWDification never
+  calls that part, SCS only in component 4250 and with a setting that is off, and in
+  Talents of Faerun it would be a few words for some components, with no remedy. An
+  earlier version of this check said it of every component of the three: false, found in
+  the review of #200.
 
 ### Decision
 
@@ -6874,21 +6880,27 @@ text of it is here. Every fact below was read again in the mod it is about.
   - **an issue** when a mod of a short table calls a name the patch lacks and
     nothing in the plan or in the game defines it. With a provider: nothing.
     It names the remedy: Hidden Gameplay Options v5.1 first, being a release,
-    then EE Fixpack's master;
+    then EEex, then EE Fixpack's master;
   - **an issue** for EET before v15 on 2.7;
-  - **a note** for the three mods of the specialist's line: only words, and no
-    known remedy.
+  - **a note** for EET v15 on 2.6: its readme asks for 2.7.3.0, and `lib/bg1_GUI.tph` L151
+    calls `getUiString`.
+- **Component by component**: a mod is said only when a component that calls the name is in
+  the plan. Which ones was read in each mod's tp2 and its includes, at the version above.
+- **"Likely to be empty", not "will be"**: read in files, not seen in a game.
+- **Hidden Gameplay Options before v5.1 is said too**: it calls `t` and does not put it back.
+- **What puts it back also counts when it is in the game's `override/util.lua`**, whoever
+  wrote it there. A provider that could not be read is said to be that, not to be old.
 - **Each game of the plan by itself.** For an EET build, what is on BG:EE does not count
   for the EET game: of the interface, EET reads only `bgee.lua` and `ui.menu` from
-  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard puts EE Fixpack on BG:EE alone, so the remedy says
-  BG2:EE, before EET.
+  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard
+  puts EE Fixpack on BG:EE alone, so for EET it is said not to be the remedy.
 - **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
   declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
   say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
-- **The other way too**: Infinity UI++ v1.24 and later on 2.6 calls a function 2.6
-  lacks. Of the providers only EEex answers there.
+- **The other way too**: Infinity UI++ v1.24 and later, and Pocket-play UI++, on 2.6 call a
+  function 2.6 lacks. Of the providers only EEex and IEX answer there.
 - **The order is not looked at.** The alias goes at the end of `util.lua`, or is
-  made while the game runs, and none of the four mods carries a `util.lua`.
+  made while the game runs, and none of the mods of the table carries a `util.lua`.
   Deduced from the sources, not tried.
 - A patch that is not known, or a copy not read, is said nothing of. The patch is
   `gamedir.patch_level`'s (ADR-0026, amendment), of each game folder.
@@ -6907,7 +6919,14 @@ plan unasked - it is the player's choice, and a mod.
 
 ### Consequences
 
-- A new interface mod is not known until it has a row.
+- A new interface mod is not known until it has a row. Known and without one: some 17 mods
+  with a single label in a spell sequencer's menu, and LeUI for Icewind Dale, a game this
+  program does not install. IWDEE-UI-BGEE has a component that is its own remedy; its tp2 was
+  not read, so it has no row.
+- BWS-FR-Fixpack puts either name back too, and is recognised only once it is in the game:
+  planned, the warning is one too many.
+- Only plain files of the mod's own folder are read, up to 8 MB each. A mod that cannot be
+  read silences itself, not the others.
 - Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
   runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
   request 24 is the author's side of it.
@@ -6917,4 +6936,5 @@ plan unasked - it is the player's choice, and a mod.
 ### Validation
 
 `tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
-the table has it, in 0.02-0.23 s a plan. Not tried in a game.
+the table has it; counting takes
+0.02-0.9 s a mod, the longest with its files not yet in memory. Not tried in a game.
