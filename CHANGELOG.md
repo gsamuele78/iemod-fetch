@@ -51,6 +51,11 @@ Python API, which is internal.
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **Component names of a mod that backs up outside its folder** (HPS
+  Portraits, and others with `BACKUP ~weidu_external/backup/…~`): the tp2's
+  `.tra` files were looked for under the BACKUP path and every name read
+  "UNDEFINED STRING: @0". `%MOD_FOLDER%` is now worked out as WeiDU does: the
+  tp2's own folder when it is named like the tp2, else BACKUP's first folder.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The

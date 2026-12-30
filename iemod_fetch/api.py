@@ -539,7 +539,8 @@ def _components_of(target: str, folder: str, tp2_file: str) -> dict:
             # in one language on both sides: a release that reorders its
             # LANGUAGEs would otherwise read as every title changed
             described = tra.describe(text, lambda p: _text_under(target, p),
-                                     ["en_US"], weidu_os=_WEIDU_OS)
+                                     ["en_US"], weidu_os=_WEIDU_OS,
+                                     path=f"{name}/{tp2_file}")
             # the title, with its subgroup: the name WeiDU prints ends in the
             # version, which every release changes
             return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
@@ -2490,7 +2491,7 @@ def describe_mods(target: str = "./Mods", preferences: Sequence[str] = ()) -> li
             continue
         entry = {"tp2": relative}
         entry.update(tra.describe(text, lambda p: _text_under(root, p),
-                                  preferences, weidu_os=_WEIDU_OS))
+                                  preferences, weidu_os=_WEIDU_OS, path=relative))
         out.append(entry)
     return out
 
