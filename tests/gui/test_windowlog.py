@@ -1,4 +1,4 @@
-"""Every window goes into the application's log (ADR-0078)."""
+"""Every window goes into the application's log (ADR-0080)."""
 import logging
 
 import pytest

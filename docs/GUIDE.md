@@ -440,7 +440,7 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 
 ## Reporting a problem
 
-The program keeps a log of what it did (ADR-0078): windows and their answers,
+The program keeps a log of what it did (ADR-0080): windows and their answers,
 links tried and refused, commands and exit statuses, errors with tracebacks.
 Your names and folders are removed as it is written and nothing is sent.
 *Open the log folder* in the wizard opens it; a failed command line run prints

@@ -1,4 +1,4 @@
-"""The application's log (ADR-0078): local, rotating, names removed."""
+"""The application's log (ADR-0080): local, rotating, names removed."""
 import logging
 import sys
 import threading

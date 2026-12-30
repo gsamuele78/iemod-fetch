@@ -1380,7 +1380,7 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
 
 
 def start_log(program: str, argv: Sequence[str] = ()) -> str:
-    """Keep the application's log (ADR-0078); its folder, "" when it cannot be."""
+    """Keep the application's log (ADR-0080); its folder, "" when it cannot be."""
     return applog.start(program, argv)
 
 

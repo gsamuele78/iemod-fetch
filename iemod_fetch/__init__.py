@@ -16,5 +16,5 @@ if sys.version_info < PYTHON:
         f"`uv python install 3.14`), or use the wizard's release bundle, which carries "
         f"its own Python.")
 
-# nothing is printed or kept unless applog.start asks (ADR-0078)
+# nothing is printed or kept unless applog.start asks (ADR-0080)
 logging.getLogger(__name__).addHandler(logging.NullHandler())

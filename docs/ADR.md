@@ -6307,7 +6307,7 @@ lines, and an open window), `tests/gui/test_install.py`.
 
 ---
 
-## ADR-0078 — The application's log
+## ADR-0080 — The application's log
 
 **Status:** accepted
 **Date:** 2026-12-30

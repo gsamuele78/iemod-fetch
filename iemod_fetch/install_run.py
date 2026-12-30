@@ -596,7 +596,7 @@ class InstallRun:
 
     def _knew(self, text: str, batch: tuple) -> str:
         """What was known about a question, and so why it was or was not
-        answered without the player (for the log, ADR-0078)."""
+        answered without the player (for the log, ADR-0080)."""
         expected = [(component, key, question) for component in batch
                     for key, question in self.expected.get(component, ())]
         found = match_question(text, expected) if expected else None

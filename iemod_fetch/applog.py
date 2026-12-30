@@ -1,5 +1,5 @@
 """
-The application's own log (ADR-0078): what the program did, for a bug report.
+The application's own log (ADR-0080): what the program did, for a bug report.
 
 Local rotating files in the user's state folder, every line through redact.py
 before it is written. Nothing is sent anywhere. Modules log with

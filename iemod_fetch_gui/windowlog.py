@@ -1,6 +1,6 @@
 """
 Every window that asks or says something, in the application's log
-(ADR-0078): its title, the text shown, what was entered and how it closed.
+(ADR-0080): its title, the text shown, what was entered and how it closed.
 One filter on the application, so that no window has to remember to.
 The log's formatter removes what names the player.
 """

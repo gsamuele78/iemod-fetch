@@ -9,7 +9,7 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
-- **The program keeps a log of what it did** (ADR-0078), for the wizard and the
+- **The program keeps a log of what it did** (ADR-0080), for the wizard and the
   command line: every window shown and what was answered, every link tried and
   why it was refused, the files a release offers and the one chosen, every
   command and its exit status, errors with their traceback. Local, rotating,

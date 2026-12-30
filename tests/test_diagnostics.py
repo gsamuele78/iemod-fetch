@@ -337,7 +337,7 @@ def test_no_project_has_nothing_to_report(world, monkeypatch):
 
 
 def test_the_applications_log_goes_in_without_the_players_names(world):
-    """ADR-0078: the log, redacted as it was written and looked at again."""
+    """ADR-0080: the log, redacted as it was written and looked at again."""
     import logging
     api.start_log("test")
     logging.getLogger("iemod_fetch.net").info("%s asked from %s", USER, world["home"])
