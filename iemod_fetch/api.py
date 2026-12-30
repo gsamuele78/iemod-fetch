@@ -71,7 +71,7 @@ from .orgindex import OwnerIndex, load_trusted_owners
 from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
-from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness,
+from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness, readypresets,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
@@ -116,7 +116,8 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
-           "import_selection", "export_selection", "keep_awaited"]
+           "import_selection", "export_selection", "keep_awaited",
+           "ready_presets", "preset_kind", "preset_level", "preset_sections"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1102,6 +1103,23 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
                 unknown.append([choice.tp2, choice.component])
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
             "unknown": unknown, "labels": labels, "notes": notes}
+
+
+def ready_presets() -> list[dict]:
+    """The presets in the package, each with what it was tried with (ADR-0095)."""
+    return readypresets.ready()
+
+
+def preset_kind(preset: dict) -> str:
+    return readypresets.KINDS[preset["kind"]]
+
+
+def preset_level(preset: dict) -> str:
+    return readypresets.level(preset)
+
+
+def preset_sections(preset: dict) -> list[tuple[str, list[str]]]:
+    return readypresets.sections(preset)
 
 
 def keep_awaited(mods: Sequence[dict], wanted: Sequence[tuple[str, int]],
