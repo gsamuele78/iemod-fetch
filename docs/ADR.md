@@ -1346,6 +1346,25 @@ allowed on the BG:EE side.
   bodies fail on content). That needs a self-hosted runner with owned copies
   (ROADMAP F5).
 
+### Amendment (2026-12-30): the patch level is read, and two different ones are warned of
+
+`gamedir.patch_level`: the highest `nn` of the `data/PATCHnn.bif` chitin.key lists, 26
+for 2.6 and 27 for 2.7; anything else is unknown, not guessed. The rule is Infinity
+Orchestrator's (the idea; no code of it was taken).
+
+- The two games of an EET at different levels are **warned of, not refused**. The rule is
+  **confirmed on the file names** of two real 2.7 games, on Linux: 27 is the highest in
+  both `data` folders, which also hold 20, 25, 26 (BG:EE) and 2, 13, 24, 25, 26 (BG2:EE),
+  in mixed case. **Not confirmed yet: that their `chitin.key` lists them** - the folder was
+  looked at, not the file this reads. A wrong refusal would stop a good install.
+- It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
+  and is said with what is known.
+- A level is said of BG:EE or BG2:EE only when the folder is that game: with the two
+  folders swapped, the swap is what is said.
+- A name longer than 260 characters in `chitin.key` is not read: a key made badly, 16 MB
+  with 20,000 entries on the same 64 KB, took 1.3 GB.
+- `check_game_folders` gains `patches` and `warnings`.
+
 ---
 
 ## ADR-0027 — Releases are tagged and published by the merge, not by a person
@@ -3940,6 +3959,26 @@ Warlock 0's two game-specific ones), one stored answer would serve both: such
 a key is neither offered nor answered from stored answers, and the question is
 asked during the install.
 
+### Amendment (2026-12-30): an answer belongs to the question as it read
+
+A question's key, its .tra reference, is the same in every language and version of a
+mod; what may be answered is not. Measured: `s`, given to an Italian `[s]ì o [n]o`, was
+written into the log of the same component installed in English, `[y]es or [n]o`, and
+was not asked again. This also closes "the mod's version beside the answers" above.
+
+- `install-answers.json` keeps, beside each answer, the question as it read (with what
+  led to it): `questions`, {component: {key: text}}. Not the language or the version:
+  a mod updated with the same question keeps its answer.
+- Only the questions the window shows get today's text with their answer. Two components
+  may ask the same, and then only one's can be offered: the other's answer was given to
+  whatever it read then.
+- When it reads otherwise now, the answer is not used and the question is asked again,
+  with the old answer and the old text shown. If it cannot be offered before the install,
+  the answer is still not used and stays in the file, to be shown when it can.
+- An answer kept by an earlier version has no text: it is filled in and shown once, to
+  confirm. A question keyed by its own text is outdated only by the line that led to it.
+- A corrected typo in a mod's question asks it again too: the safe side.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -5802,10 +5841,24 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
    - `nightly.yml` starts 7.5 hours after its time (median).
 
    This one first asked for 4 a day, and its first, at 07:23 UTC on 2026-12-23, had
-   not started by 08:11. Whether asking for 12 gets more than 2 is not known. **To
-   be measured after a week (from 2026-12-30): how many scheduled runs of `macos.yml`
-   really start in a day.** If still about 2, asking for more is no use: back to
-   4, and the other sources below are weighed again. A run with nothing left to do
+   not started by 08:11. 
+   **Measured from 24 to 29 December 2026** (it was to be, after a week):
+   - `macos.yml`, 12 a day asked: 20 runs, **3.3 a day** (3 or 4 each day), 7.2 hours
+     between one and the next (median), 12.2 at most. In the same days
+     `release-macos.yml`, 4 asked, had 15: 2.5 a day. Three times the asking gave a
+     third more.
+   - How late one is cannot be told: GitHub does not say which time a run is for.
+   - Of the 20, 9 had nothing left to do; 4 brought at least one job to its end; 7
+     found no arm64 runner.
+   - Of main's 8 commits, 4 were left without at least one of the jobs asked for: 3
+     with no macOS test at all, from before Intel, and 1 without arm64's two. The
+     next commit took the place of each within 75 minutes, and the schedule looks at
+     the newest alone. Intel's job, asked for on the last 4, answered on all 4.
+
+   **It stays at 12**: the test set for going back to 4 was "still about 2". The
+   bottleneck is the arm64 runners, not the times asked for: one commit waited 44
+   hours for its last arm64 job, through 7 runs. These are six days of holidays, too
+   few to say it of other weeks. A run with nothing left to do
    costs one Linux job of some seconds.
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
@@ -6381,6 +6434,21 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
+
+### Amendment (2026-12-30): a package of sources gives way
+
+An archive named as the mod's source code (`m-source.zip`, `m-src-v2.zip`, `Source
+code.zip`) was taken before the mod's own `m.rar`, for its format. It is now taken only
+when the release has no other package of the mod, with a warning - after another system's
+too. What is clearly not the mod (a manual, a translation, extras, by the first or last
+word of the name) comes after the sources. Sources passed over are always named in a
+warning: the rule reads names, and may be wrong.
+
+The word counts only at the end of the name, versions and systems aside, and not when it
+is the mod's own name, folder or repository, compared without what parts the words
+(`dark-source`, `The-Source` of `TheSource`). A name that has it elsewhere
+(`Source-of-Magic`) is a name. The rule comes from names seen, not counted: how many real
+releases it changes was not measured.
 
 ---
 
