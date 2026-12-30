@@ -512,7 +512,8 @@ steps that are each yours.
    11 mods themselves). Measured on 105 mods, that is still few questions (most sit
    under a condition): the others are asked during the install, as before,
    until a question can be recognised when it comes. Your answers are kept in `PROJECT/install-answers.json`, so the
-   next install does not ask again, and written into the planned logs as
+   next install does not ask again - unless the question reads otherwise by then, in
+   another language or version of the mod - and written into the planned logs as
    `// @wlb-inputs:`; the confirmation lists the components that may still stop
    to ask. Its output shows as it comes; a question no recorded answer covers
    is asked in a window of its own - the question first, who asks it, the choices,
@@ -1179,3 +1180,5 @@ tool guess is rejected, however convenient it is.
 security model, decision records, audit, roadmap, release process.
 [`docs/DECISIONI-APERTE.md`](docs/DECISIONI-APERTE.md) (in Italian) - the owner's
 decisions, what is left of each, and the analysis behind them.
+[`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
+for EET on native Linux: what to try first; nothing was tried in a game.

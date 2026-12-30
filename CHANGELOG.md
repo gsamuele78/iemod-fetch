@@ -9,6 +9,9 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
 - **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
   on the reference EET build. Now the simulation and the conflict check say "needs A
@@ -23,7 +26,22 @@ Python API, which is internal.
   the plan and is listed for you.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
+### Changed
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is confirmed on
+  real 2.7 games only by their files' names.
+
 ### Fixed
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm. An answer to a question that cannot be asked before the
+  install is not used, and stays in the file.
+- **A release's source code is not taken when it has a package of the mod**
+  (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
+  over, it is named in a warning. With nothing else, or only a manual or a
+  translation, it is taken, and said.
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.
