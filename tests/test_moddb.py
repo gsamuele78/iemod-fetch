@@ -76,3 +76,24 @@ def test_krion64_notes_are_read_as_text_and_in_rec_left_out(tmp_path):
                                      ("Requires", "Install on BG1"),
                                      ("Incompatible with", "NTotSC [30:Nim]"),
                                      ("EET", "v14, pre")]
+
+
+def test_krion64_langs_are_the_mods_languages(tmp_path):
+    """krion64's `langs` maps a language to its tp2 index ({"en": 0, ...})."""
+    db = build(tmp_path, "cdtweaks", {"t": "cdtweaks", "ord": 1, "langs": {
+        "en": 0, "cs": 1, "zh-cn": 9, "xx": 10}})
+    assert db.get("cdtweaks").languages == ["en", "cs", "zh-cn", "xx"]
+
+
+def test_a_krion64_record_without_langs_has_none(tmp_path):
+    db = build(tmp_path, "x", {"t": "x", "ord": 1, "langs": "en"})
+    assert db.get("x").languages == []
+
+
+def test_bws_ng_languages_are_the_mods_languages(tmp_path):
+    """BWS-NG records carry `languages` too (1,319 of them): {"it_IT": 4, ...},
+    and `all` for a mod in every language (181)."""
+    db = build(tmp_path, "isnf", {"name": "ISNF", "languages": {"en_US": 0, "it_IT": 4}})
+    assert db.get("isnf").languages == ["en_US", "it_IT"]
+    db = build(tmp_path, "bws-nwd-1167", {"name": "X", "languages": {"all": 0}})
+    assert db.get("bws-nwd-1167").languages == ["all"]
