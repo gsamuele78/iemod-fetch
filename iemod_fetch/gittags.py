@@ -17,6 +17,7 @@ one before a pre-release; where they cannot all be ranked, that is said.
 Pure: the network is the caller's.
 """
 import re
+import unicodedata
 
 from .versions import _is_prerelease, compare_published, newer_release
 
@@ -61,6 +62,10 @@ def valid_tag(name: str) -> bool:
     """A tag name that may go in a download URL: git's own rules for a ref
     name, and nothing that climbs out of the path (`..`, a leading `/`)."""
     if not name or len(name) > 200 or name.startswith(("/", "-", ".")):
+        return False
+    # nothing that would rewrite a terminal or the wizard: C1 controls, bidi
+    # overrides, zero-width marks (review of #198)
+    if any(unicodedata.category(c) in ("Cc", "Cf") for c in name):
         return False
     if _UNSAFE.search(name) or ".." in name or "//" in name or name.endswith((".", "/", ".lock")):
         return False

@@ -514,3 +514,15 @@ def test_a_secondary_limit_that_outlasts_the_retries(fake_opener):
     with pytest.raises(NetworkError):
         HttpClient(sleep=slept.append).get_json("https://api.github.com/x")
     assert slept == [60.0, 120.0]
+
+
+def test_a_download_records_its_validators(fake_opener, tmp_path):
+    """ADR-0083: the ETag and Last-Modified of the final answer, for a
+    later run's look at the site."""
+    fake_opener(default=lambda r: FakeResponse(_zip_bytes(), headers={
+        "ETag": '"abc"', "Last-Modified": "Mon, 01 Dec 2026 10:00:00 GMT"}))
+    got = HttpClient().download("https://x.example/m.zip", str(tmp_path / "m.zip"))
+    assert got.etag == '"abc"' and got.last_modified == "Mon, 01 Dec 2026 10:00:00 GMT"
+    fake_opener(default=lambda r: FakeResponse(_zip_bytes()))
+    bare = HttpClient().download("https://x.example/m.zip", str(tmp_path / "n.zip"))
+    assert bare.etag is None and bare.last_modified is None

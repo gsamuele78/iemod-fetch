@@ -176,3 +176,12 @@ def test_a_prerelease_tag_is_told_never_offered():
         for origin in ("source-snapshot", "tag-snapshot", "release-asset"):
             got = verdict(origin, "release", best=best)
             assert got["offer"] is None and best in got["note"] and "prerelease" in got["note"]
+
+
+@pytest.mark.parametrize("name", ["v2.0\x1b[31m", "v2.0\u202egnp", "v2.0\x85", "v2.0\u2066",
+                                  "v2.0\u200b"])
+def test_a_tag_that_could_rewrite_the_screen_is_no_tag(name):
+    """The review of #198 (L8): an escape, a bidi override or a C1 control
+    in a tag would reach the terminal and the wizard as it is."""
+    assert not valid_tag(name)
+    assert highest([name, "v1.0"]) == ("v1.0", None)

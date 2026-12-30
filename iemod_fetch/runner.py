@@ -675,6 +675,9 @@ class Runner:
             _gitlab_repo(url) if host == "gitlab.com" else None)
         if self.tagscan is None or not repo or not rankable(origin, kept.get("version")):
             return None, None, False
+        scanned = self.release_cache.get(repo.lower())
+        if scanned is not None and getattr(scanned, "archived", False):
+            return None, f"{repo} is archived: not compared", False
         tags, status = self.tagscan.tags(host, repo)
         if status == "unreachable":
             return None, f"{repo} does not answer (gone, or private): not compared", False
@@ -682,7 +685,7 @@ class Runner:
             return None, f"{repo}'s tags were not read (no answer in time): not compared", False
         best, note = highest(tags)
         if best is None:
-            return None, note, bool(tags)
+            return None, f"{repo}: {note}" if note else None, bool(tags)
         args = {"origin": origin, "copy_tag": kept.get("version")}
         first = tag_verdict(repo, best, release="unverified", **args)
         if first is None or not first.get("pending"):

@@ -807,3 +807,91 @@ def test_a_copy_up_to_date_by_its_tags_is_compared(tmp_path):
             "origin": "tag-snapshot", "version": "v2.0"}
     assert runner._compared("questpack", kept, None) == (None, None)
     assert runner.release_stats["compared"] == 1 and runner.release_stats["by_tags"] == 1
+
+
+def test_an_archived_repository_is_not_read_by_its_tags(tmp_path):
+    """The review of #198 (L6): the scan knows it archived - its tags are not
+    asked, and it is said."""
+    from iemod_fetch.runner import Options, Runner
+
+    class Archived:
+        archived, tag, date, url = True, "v1.0", None, None
+    tags = FakeTags(["v1.0", "v2.0"])
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=tags,
+                    release_cache={"someone/questpack": Archived()})
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v1.0.zip",
+            "origin": "tag-snapshot", "version": "v1.0"}
+    newer, note = runner._compared("questpack", kept, None)
+    assert newer is None and "archived" in note and tags.asked == []
+    assert runner.release_stats["not_compared"] == 1
+
+
+def test_tags_that_cannot_be_ranked_name_their_repository(tmp_path):
+    """L8: "its tags (...) cannot be compared" said whose."""
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)),
+                    tagscan=FakeTags(["bg1-v3.0", "bg2-v1.0"]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/bg1-v3.0.zip",
+            "origin": "tag-snapshot", "version": "bg1-v3.0"}
+    assert "someone/questpack" in runner._compared("questpack", kept, None)[1]
+
+
+# --------------------------------- what the review of #198 found untested
+def test_the_run_gives_the_checks_its_cancel(tmp_path, monkeypatch):
+    """M4: the wizard's Cancel reaches the tags' and the site's checks."""
+    import threading
+
+    from iemod_fetch import api, cli
+    given = {}
+    real = api.TagScan
+
+    def recording(client, target, **kw):
+        given.update(kw)
+        return real(client, target, **kw)
+    monkeypatch.setattr(api, "TagScan", recording)
+    setup(tmp_path, monkeypatch, snapshot_copy(tmp_path, monkeypatch), cache={})
+    cancel = threading.Event()
+    args = cli.build_parser().parse_args(ARGS)
+    api.run(api.Settings.from_namespace(args), io.StringIO(), cancel=cancel)
+    assert given["cancel"] is cancel
+
+
+def test_a_gitlab_tags_archive_is_gitlabs_own_address():
+    from iemod_fetch.runner import _tag_archive
+    got = _tag_archive("gitlab.com", "morpheus562/crucible", "v2.0")
+    assert got.url == "https://gitlab.com/morpheus562/crucible/-/archive/v2.0/crucible-v2.0.zip"
+    assert got.origin == "tag-snapshot" and got.version == "v2.0"
+    assert _tag_archive("github.com", "o/r", "a/b").url == \
+        "https://github.com/o/r/archive/refs/tags/a%2Fb.zip"
+    assert _tag_archive("github.com", "o/r", "../x") is None
+
+
+def test_an_offer_by_tags_names_its_host(tmp_path):
+    from iemod_fetch.runner import Options, Runner
+
+    class Released(FakeTags):
+        def release(self, host, repo, tag):
+            return "unverified" if tag != "v2.0" else "release"
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=Released(["v1.0", "v2.0"]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v1.0.zip",
+            "origin": "tag-snapshot", "version": "v1.0"}
+    newer, _ = runner._compared("questpack", kept, None)
+    assert newer["host"] == "github.com" and newer["path"] == "release"
+
+
+def test_a_repository_gone_is_said_so_and_not_compared(tmp_path):
+    from iemod_fetch.runner import Options, Runner
+
+    class Gone(FakeTags):
+        def tags(self, host, repo):
+            return None, "unreachable"
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=Gone([]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v1.0.zip",
+            "origin": "tag-snapshot", "version": "v1.0"}
+    newer, note = runner._compared("questpack", kept, None)
+    assert newer is None and "someone/questpack does not answer" in note
+    assert runner.release_stats["not_compared"] == 1
