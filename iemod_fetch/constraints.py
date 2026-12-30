@@ -179,14 +179,14 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
                 rules.append(Rule(
                     DEPENDS, me, tuple(ModSpec(other, other, frozenset({wanted}))
                                        for other, wanted in either),
-                    # a variable the mod sets itself may stand for it: not an error
-                    severity="warning" if unless else "error", origin=ORIGIN,
+                    # a variable the mod sets itself may stand for it: only said
+                    severity="note" if unless else "error", origin=ORIGIN,
                     evidence="mechanism-verified",
                     message=(note := f"{mod} #{number}'s own tp2 requires {said} to be "
-                             f"installed first" + (f", unless {unless} (not known here)"
+                             f"installed first" + (f", unless {unless} (not verifiable from here)"
                                                    if unless else ""))))
                 others = {other for other, _wanted in either}
-                if len(others) == 1 and mod not in others:
+                if len(others) == 1 and mod not in others and not unless:
                     other = others.pop()
                     rules.append(Rule(
                         ORDER, ModSpec(other, other, frozenset(n for _o, n in either)), (me,),

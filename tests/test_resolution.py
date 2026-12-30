@@ -340,3 +340,128 @@ def test_a_mod_bws_ng_orders_before_the_core_is_moved_there(tmp_path, index):
     assert [(m.mod, m.components) for m in result.moved] == [("correctfrbg2ee", (10,))]
     order = [(display.split(" ")[0], number) for display, number in components(plan)]
     assert order.index(("correctfrbg2ee", 10)) < order.index(("eet", 0))
+
+
+# ------------------------- "needs A or B", chosen but planned after (ADR-0082)
+from iemod_fetch.constraints import tp2_rules  # noqa: E402
+from iemod_fetch.tp2 import parse_components  # noqa: E402
+
+EITHER = (r"BEGIN ~x~" "\nREQUIRE_PREDICATE MOD_IS_INSTALLED ~alpha.tp2~ 0 OR "
+          "MOD_IS_INSTALLED ~beta.tp2~ 0 @1\n")
+
+
+def in_order(tmp_path, index, names, **tp2s):
+    """A plan with component 0 of each of `names`, in that order."""
+    plan = plan_order([(write_log(tmp_path, "WeiDU.log", [
+        rf"~{n}\{n}.tp2~ #0 #0 // {n}" for n in names]), EET_LOG)], index)
+    units = {u.key: u for u in plan.logs[EET_LOG]}
+    plan.logs[EET_LOG] = [units[n] for n in names]
+    constraints = ModConstraints(by_mod={
+        n: {0: parse_components(tp2s.get(n, "BEGIN ~x~\n"))[0]} for n in names})
+    return plan, constraints
+
+
+def order_of(plan):
+    return [u.key for u in plan.logs[EET_LOG]]
+
+
+def order_rules(tmp_path, *pairs):
+    rules = RuleSet()
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    rules.rules.extend(Rule(ORDER, ModSpec(a, a), (ModSpec(b, b),), direction="before",
+                            severity="error") for a, b in pairs)
+    return rules
+
+
+def test_one_planned_before_both_it_could_use_goes_after_the_first(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "other", "beta", "alpha", "last"],
+                                 needy=EITHER)
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["other", "beta", "needy", "alpha", "last"]
+    assert result.removed == [] and [(m.mod, m.components) for m in result.moved] == [
+        ("needy", (0,))]
+    assert "beta #0" in result.moved[0].because and "after beta" in result.render()
+    assert "before the EET core" not in result.render()
+
+
+def test_the_first_place_that_breaks_a_rule_is_passed_over(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "beta", "mid", "alpha"], needy=EITHER)
+    rules = order_rules(tmp_path, ("mid", "needy"))
+    plan.reverify(rules)
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert order_of(plan) == ["beta", "mid", "alpha", "needy"] and result.removed == []
+
+
+def test_with_no_place_it_is_removed_and_told_why(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "user", "beta", "alpha"],
+                                 needy=EITHER)
+    rules = order_rules(tmp_path, ("needy", "user"))
+    plan.reverify(rules)
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert order_of(plan) == ["user", "beta", "alpha"] and result.moved == []
+    because = result.removed[0].because
+    assert "needs alpha #0 or beta #0" in because
+    assert "planned after it" in because and "no place" in because
+
+
+def test_what_needs_the_one_moved_is_not_lost_for_it(tmp_path, index):
+    plan, constraints = in_order(
+        tmp_path, index, ["needy", "user", "beta"], needy=EITHER,
+        user="BEGIN ~x~\nREQUIRE_COMPONENT ~needy.tp2~ 0 @1\n")
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    # user goes with it: moving needy alone would have user refused
+    assert result.removed == [] and order_of(plan) == ["beta", "needy", "user"]
+
+
+def test_one_whose_alternatives_are_not_chosen_is_removed_as_before(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "other"], needy=EITHER)
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["other"] and "planned after" not in result.removed[0].because
+
+
+def test_a_requirement_a_variable_may_meet_is_a_note_and_removes_nothing(tmp_path, index):
+    plan, constraints = in_order(
+        tmp_path, index, ["needy", "other"],
+        needy="BEGIN ~x~\nREQUIRE_PREDICATE MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_in @1\n")
+    rules = RuleSet()
+    rules.rules.extend(tp2_rules(constraints))
+    report = build_conflict_report(plan.installs(), rules, plan=plan)
+    finding, = report.findings
+    assert finding.severity == "note" and "not verifiable from here" in finding.reason
+    resolve_conflicts(plan, report, rules)
+    assert resolve_refusals(plan, constraints, ruleset=rules).removed == []
+    assert order_of(plan) == ["needy", "other"]
+
+
+def test_a_rule_already_broken_elsewhere_does_not_stop_the_move(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "beta", "one", "two"], needy=EITHER)
+    rules = order_rules(tmp_path, ("two", "one"))
+    plan.reverify(rules)
+    assert plan.residual
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert order_of(plan) == ["beta", "needy", "one", "two"] and result.removed == []
+
+
+def test_a_component_is_moved_alone_out_of_its_mod(tmp_path, index):
+    plan = plan_order([(write_log(tmp_path, "WeiDU.log", [
+        r"~needy\needy.tp2~ #0 #0 // zero", r"~needy\needy.tp2~ #0 #1 // one",
+        r"~beta\beta.tp2~ #0 #0 // beta"]), EET_LOG)], index)
+    units = {u.key: u for u in plan.logs[EET_LOG]}
+    plan.logs[EET_LOG] = [units["needy"], units["beta"]]
+    parsed = parse_components(EITHER + "BEGIN ~y~\n")
+    constraints = ModConstraints(by_mod={"needy": {c.number: c for c in parsed}})
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert [(u.key, line[2]) for u in plan.logs[EET_LOG] for line in u.lines] == [
+        ("needy", 1), ("beta", 0), ("needy", 0)]
+    assert result.removed == [] and len({u.node for u in plan.logs[EET_LOG]}) == 3
+
+
+def test_a_place_farther_on_is_found_when_the_nearest_breaks_something(tmp_path, index):
+    """EET_end needs the core and is refused by what must come before it: its
+    place is after those, not beside what it needs."""
+    refuses = "BEGIN ~x~\nFORBID_COMPONENT ~needy.tp2~ 0 @1\n"
+    plan, constraints = in_order(tmp_path, index, ["needy", "beta", "one", "two", "last"],
+                                 needy=EITHER, one=refuses, two=refuses)
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["beta", "one", "two", "needy", "last"] and result.removed == []
+    assert result.moved[0].where == "after two" and "beta #0" in result.moved[0].because

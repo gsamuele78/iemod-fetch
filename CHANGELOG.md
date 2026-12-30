@@ -12,7 +12,10 @@ Python API, which is internal.
 - **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
   on the reference EET build. Now the simulation and the conflict check say "needs A
-  or B". What depends on a file or a variable stays unknown, and is never a refusal.
+  or B", and the mods page names the components and lets you choose one. What depends
+  on a file or a variable stays unknown, and is never a refusal.
+- **`--resolve-conflicts` moves a component after what it needs**, when that is planned
+  later, instead of removing it; it is removed only when no place fits.
 
 ## [4.4.0] - 2026-12-30
 

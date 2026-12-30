@@ -65,6 +65,13 @@
               }
             ]
           },
+          "alternatives": {
+            "type": "array",
+            "description": "kind depends: when any one of several would do, all of them",
+            "items": {
+              "$ref": "#/$defs/side"
+            }
+          },
           "remedy": {
             "type": "string"
           },

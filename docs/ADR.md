@@ -6785,8 +6785,16 @@ Alora was said to install.
   others stay conditions, evaluated by the simulation at the component's turn.
 - **"A or B"** is a dependency with alternatives, an error; an order rule too when both
   are of one other mod. When a variable may stand for it (SCS's `|| IS_AN_INT
-  stratagems_component_5900_installed`) it is a warning. When a game or a file may, it is
-  no rule: a rule does not know the game.
+  stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
+  counted among the conflicts, never a reason to remove a component. When a game or a
+  file may, it is no rule: a rule does not know the game.
+- **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
+  names and a button to choose each. No choice is made among them, *Resolve for this
+  component* included; with one of them chosen, nothing is said.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a component
+  refused for want of one planned after it goes after the first of those, or the first
+  place farther on, where it is met, nothing else becomes refused and no order rule is
+  newly broken. With no such place it is removed, and told so.
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -6798,8 +6806,7 @@ component. Community rules alone - they restate these by hand, for some mods.
 
 ### Consequences
 
-- With `--resolve-conflicts` a component whose alternatives, of different mods, are all
-  planned after it is removed, not moved: which of them should come first is not said.
+- A move tries each later place with a simulation, about 5 ms each on 796 components.
 - `SUBCOMPONENT` and `GROUP` conditions, and `REQUIRE_FILE`, are still not read.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
@@ -6822,6 +6829,7 @@ Measured on the reference EET build (796 components), before and after:
 | conditions that ask for a file or a variable | (among them) | 468 |
 | refused on the reference plan | 9 | the same 9 |
 | warnings on it | 25 | the same 25 |
+| put on purpose before what they need of another mod | | 6 of 6 moved, none removed |
 | the plan `--resolve-conflicts` writes | | identical |
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 

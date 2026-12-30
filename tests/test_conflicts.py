@@ -445,3 +445,24 @@ def test_a_known_issue_validates_against_the_schema():
     data = ConflictReport(findings=[finding]).as_dict()
     with open(os.path.join(SCHEMAS, "conflicts-v1.schema.json"), encoding="utf-8") as fh:
         jsonschema.validate(data, json.load(fh))
+
+
+# --------------------------------------------------- one of several (ADR-0082)
+def test_a_missing_one_of_several_offers_each_of_them(tmp_path):
+    from iemod_fetch.rules import ModSpec, Rule
+    log = tmp_path / "WeiDU.log"
+    log.write_text("~needy\\needy.tp2~ #0 #0 // Needy\n")
+    rules = RuleSet()
+    rules.rules.append(Rule(DEPENDS, ModSpec("needy", "needy", frozenset({0})),
+                            (ModSpec("alpha", "Alpha", frozenset({0})),
+                             ModSpec("beta", "Beta", frozenset({3}))),
+                            severity="error", origin="mod tp2", message="either"))
+    finding, = build_conflict_report([install_of(str(log))], rules).findings
+    installs = [o for o in finding.options if o.action == "install"]
+    assert [(o.key, o.components) for o in installs] == [("alpha", (0,)), ("beta", (3,))]
+    assert not any(o.recommended for o in finding.options)
+    assert finding.remedy.startswith("install Alpha or Beta")
+    said = finding.as_dict()
+    assert [(a["mod"], a["components"]) for a in said["alternatives"]] == [
+        ("Alpha", [0]), ("Beta", [3])]
+    assert len({o.id(finding.id) for o in finding.options}) == 3

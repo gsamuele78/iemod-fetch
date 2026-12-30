@@ -772,7 +772,8 @@ INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
 ```
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
-is installed by then`. What depends on a file or a variable of the mod is not known
+is installed by then`. When one of them is planned later, `--resolve-conflicts` moves the
+component after it, and removes it only if no place fits. What depends on a file or a variable of the mod is not known
 here, and is never counted as a refusal.
 
 (The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed

@@ -55,6 +55,7 @@ class Move:
     mod: str
     components: tuple[int, ...]
     because: str
+    where: str = "before the EET core"
 
 
 @dataclass
@@ -92,7 +93,7 @@ class ResolutionResult:
         lines = ["CONFLICT RESOLUTION (--resolve-conflicts; the plan only, never your logs)"]
         for move in self.moved:
             shown = ", ".join(f"#{n}" for n in move.components)
-            lines.append(f"  moved before the EET core  [{move.log}] {move.mod}: {shown}")
+            lines.append(f"  moved {move.where}  [{move.log}] {move.mod}: {shown}")
             lines.append(f"           because {move.because}")
         if not self.removed:
             lines.append("  nothing removed")
@@ -405,6 +406,75 @@ def _move_before_core(plan, log: str, mod: str, numbers) -> tuple[int, ...]:
     return tuple(sorted(line[2] for line in moved))
 
 
+def _move_after(plan, log: str, step: tuple[str, int], after) -> None:
+    """One component's line, to just after the unit `after`."""
+    units = plan.logs[log]
+    source = next(u for u in units if u.key == step[0]
+                  and any(line[2] == step[1] for line in u.lines))
+    line = next(line for line in source.lines if line[2] == step[1])
+    part = max(u.part for u in units if u.key == step[0]) + 1
+    alone = len(source.lines) == 1
+    moved = replace(source, lines=[line], part=source.part if alone else part,
+                    split=source.split or not alone, parts=max(source.parts, part + 1))
+    source.lines = [kept for kept in source.lines if kept is not line]
+    units.insert(units.index(after) + 1, moved)
+    plan.logs[log] = [u for u in units if u.lines]
+
+
+def _move_to_be_met(plan, refusal, simulate, ruleset, context
+                    ) -> tuple[tuple[str, int], str] | None:
+    """
+    A component refused for want of one planned after it goes after the first
+    of those where nothing else breaks: it is no longer refused, no other
+    component is that was not, and no order rule is broken that was not - and
+    if there is a place where none about its mod is, that one. Beside none of
+    them, the first such place farther on (EET_end: after all that refuses
+    it). Returns what it needed and the mod it now follows; None, and the plan
+    as it was, when there is no such place.
+    """
+    log, step = refusal.log, (refusal.mod, refusal.component)
+    before = plan.logs
+
+    def copy():
+        return {role: [replace(u, lines=list(u.lines)) for u in units]
+                for role, units in before.items()}
+
+    def broken():
+        if ruleset is None:
+            return set(), False
+        plan.reverify(ruleset, context)
+        # not their ids: those say at which lines, and a move shifts the others
+        return ({(v.log, v.mods, v.left_components, v.right_components)
+                 for v in plan.residual}, any(step[0] in v.mods for v in plan.residual))
+    steps = [(unit.key, line[2]) for unit in before.get(log, []) for line in unit.lines]
+    later = [other for other in steps[steps.index(step) + 1:] if other in refusal.wanted]
+    refused = {(r.log, r.mod, r.component) for r in simulate().refused}
+    known, _about = broken()
+    units = before[log]
+    holding = [next(i for i, u in enumerate(units) if u.key == other[0]
+                    and any(line[2] == other[1] for line in u.lines)) for other in later]
+    fits = []
+    # each place costs a simulation, some milliseconds; the near ones first
+    for place in [*holding, *(i for i in range(holding[0], len(units)) if i not in holding)]:
+        plan.logs = copy()
+        _move_after(plan, log, step, plan.logs[log][place])
+        now = {(r.log, r.mod, r.component) for r in simulate().refused}
+        rules, about = broken()
+        if (log, *step) not in now and now <= refused and rules <= known:
+            met = max((i, other) for i, other in zip(holding, later, strict=True)
+                      if i <= place)[1]
+            fits.append((about, met, units[place].key, plan.logs))
+            if not about:
+                break
+    plan.logs = before
+    if not fits:
+        broken()
+        return None
+    _about, met, follows, plan.logs = min(fits, key=lambda fit: fit[0])
+    broken()
+    return met, follows
+
+
 def resolve_refusals(plan, constraints, games=None, ruleset=None,
                      context=None, before_core: dict[str, str] | None = None
                      ) -> ResolutionResult:
@@ -420,16 +490,24 @@ def resolve_refusals(plan, constraints, games=None, ruleset=None,
     own table decides that, not this tool. The EET core itself is never
     removed: refused for any other reason, it is left for the operator.
     A mod `before_core` names (default: EET's readme rule; see
-    `before_eet_core`) that refuses EET is moved before the core instead.
+    `before_eet_core`) that refuses EET is moved before the core instead. One
+    refused for want of a component planned after it is moved after that one
+    when a place fits (`_move_to_be_met`): removed only when none does.
     """
     before = before_core if before_core is not None else BEFORE_EET_CORE
     from .simulate import EET_LOG, PRE_EET_LOG, simulate_install, steps_of
 
+    def simulate():
+        return simulate_install({role: steps_of(units) for role, units in plan.logs.items()},
+                                constraints.by_mod, games=games, eet_rules=constraints.eet)
+
     result = ResolutionResult()
-    for _round in range(8):                       # each round can only shrink the plan
+    moved_once: set[tuple[str, str, int]] = set()
+    rounds = 8                                    # each can only shrink the plan...
+    while rounds:
+        rounds -= 1
         logs = {role: steps_of(units) for role, units in plan.logs.items()}
-        simulation = simulate_install(logs, constraints.by_mod, games=games,
-                                      eet_rules=constraints.eet)
+        simulation = simulate()
         if not simulation.refused:
             break
         changed = False
@@ -464,12 +542,28 @@ def resolve_refusals(plan, constraints, games=None, ruleset=None,
                     result.moved.append(Move(EET_LOG, refusal.mod, moved,
                                              before[refusal.mod]))
                     continue
+            because, here = refusal.reason, (refusal.log, *step)
+            order = logs[refusal.log]
+            if any(other in refusal.wanted for other in order[order.index(step) + 1:]):
+                follows = (None if here in moved_once else
+                           _move_to_be_met(plan, refusal, simulate, ruleset, context))
+                if follows is not None:
+                    moved_once.add(here)
+                    changed = True
+                    rounds += 1                   # ...or move a component, once each
+                    result.moved.append(Move(
+                        refusal.log, refusal.mod, (refusal.component,),
+                        f"it needs {follows[0][0]} #{follows[0][1]} installed first",
+                        where=f"after {follows[1]}"))
+                    break                         # what needs it is judged again
+                because += ("; what it needs is planned after it, and no place after that "
+                            "keeps the other rules")
             numbers, labels = _drop(plan, refusal.log, refusal.mod,
                                     {refusal.component})
             if numbers:
                 changed = True
                 result.removed.append(Removal(refusal.log, refusal.mod, numbers,
-                                              labels, because=refusal.reason))
+                                              labels, because=because))
         if not changed:
             break
     if ruleset is not None:

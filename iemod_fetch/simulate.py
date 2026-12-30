@@ -40,6 +40,8 @@ class Refusal:
     mod: str
     component: int
     reason: str
+    # the components of which one, installed before, would have been enough
+    wanted: tuple[Step, ...] = ()
 
 
 @dataclass
@@ -84,36 +86,39 @@ def asks(node: Node) -> str:
     return str(args[1]) if op == "unknown" and args[1] else "what this program cannot read"
 
 
-def _unmet(node: Node, state: State) -> str:
-    """Why a condition that is not met refuses the component."""
+def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
+    """Why a condition that is not met refuses the component, and what would
+    have met it."""
     asked = reduce(node, state)
     if asked.op == "all":
         asked = next(part for part in asked.args if evaluate(part, state) == 0)
     if asked.op == "number" or asked.op not in ("any", "has", "lacks"):
         asked = reduce(node)
-        return (f"needs {asks(asked)}, but the game is {state.game} (REQUIRE_PREDICATE)")
+        return f"needs {asks(asked)}, but the game is {state.game} (REQUIRE_PREDICATE)", ()
+    parts = asked.args if asked.op == "any" else (asked,)
+    wanted = tuple(part.args for part in parts if part.op == "has")
     on = f" and the game is {state.game}" if asked != reduce(node) else ""
     if asked.op == "has" or all(part.op == "has" for part in asked.args if asked.op == "any"):
         none = "none of which is" if asked.op == "any" else "which is not"
-        return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)"
-    return f"needs {asks(asked)}, which is not so by then{on} (REQUIRE_PREDICATE)"
+        return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)", wanted
+    return f"needs {asks(asked)}, which is not so by then{on} (REQUIRE_PREDICATE)", wanted
 
 
 def _check(component: Tp2Component, game: str, installed: set[Step],
-           labels: Mapping[tuple[str, str], int]) -> str | None:
+           labels: Mapping[tuple[str, str], int]) -> tuple[str, tuple[Step, ...]] | None:
     answers = _games_of(game)
     if component.games and not answers & set(component.games):
         return (f"needs game {'/'.join(component.games)}, but the game is "
-                f"{game} (REQUIRE_PREDICATE GAME_IS)")
+                f"{game} (REQUIRE_PREDICATE GAME_IS)"), ()
     if answers & set(component.not_games):
-        return f"refuses game {game} (REQUIRE_PREDICATE NOT GAME_IS)"
+        return f"refuses game {game} (REQUIRE_PREDICATE NOT GAME_IS)", ()
     for mod, number in component.requires:
         if (mod, number) not in installed:
             return (f"needs {mod} #{number}, which is not installed by then "
-                    f"(REQUIRE_COMPONENT)")
+                    f"(REQUIRE_COMPONENT)"), ((mod, number),)
     for mod, number in component.forbids:
         if (mod, number) in installed:
-            return f"{mod} #{number} is installed and this component FORBIDs it"
+            return f"{mod} #{number} is installed and this component FORBIDs it", ()
     state = State(game, installed, labels, tp2_identity)
     for condition in component.conditions:
         if evaluate(condition, state) == 0:
@@ -168,15 +173,16 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
             component = constraints.get(mod, {}).get(number)
             if component is None:
                 result.unchecked.append((role, mod, number))
-                reason = None
+                refusal = None
             else:
-                reason = _check(component, game, installed, labels)
+                refusal = _check(component, game, installed, labels)
+            reason, wanted = refusal or (None, ())
             if (reason is None and (mod, number) == EET_CORE and role == EET_LOG
                     and eet_rules is not None):
                 reason = _merge_refusal(eet_rules,
                                         result.installed.get(PRE_EET_LOG, []))
             if reason:
-                result.refused.append(Refusal(role, mod, number, reason))
+                result.refused.append(Refusal(role, mod, number, reason, wanted))
                 continue
             installed.add((mod, number))
             done.append((mod, number))

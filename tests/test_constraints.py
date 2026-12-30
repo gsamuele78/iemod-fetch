@@ -186,10 +186,10 @@ def test_one_of_several_is_a_dependency_with_alternatives(tmp_path):
     assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"])]      # which goes first is not said
 
 
-def test_a_variable_that_may_stand_for_it_makes_it_a_warning(tmp_path):
+def test_a_variable_that_may_stand_for_it_makes_it_a_note(tmp_path):
     found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_installed")
-    assert rules[0] == (DEPENDS, "warning", ["a(0)"])
-    assert "unless IS_AN_INT a_installed (not known here)" in tp2_rules(found)[0].message
+    assert rules[0] == (DEPENDS, "note", ["a(0)"])
+    assert "unless IS_AN_INT a_installed (not verifiable from here)" in tp2_rules(found)[0].message
     assert "0 predicate(s) not understood, 1 that ask for a file" in found.summary()
 
 
