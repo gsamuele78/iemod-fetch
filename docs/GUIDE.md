@@ -472,6 +472,19 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
 - **A component its author does not offer with what you chose** is tried, and may do either.
   Better to take it out before installing: if it fails, it stops all the rest.
 
+To see where it is, or where it stopped, open `install-plan/timeline.log` in the project's
+folder (ADR-0086). Its last lines are the latest:
+
+- `start` with no `done` after it: that component is being installed, since that time.
+- `question` ... `waiting for the player`: it waits for you. Look for the window that asks.
+- `quiet`: no output for that long. A large mod may work for many minutes in silence;
+  nothing tells that from being stuck but the time and the processor's use. *Cancel* stops
+  it; what is in stays, and the next *Install* resumes, or says why it cannot.
+- `FAILED`: with WeiDU's own error.
+
+`install-plan/why.txt` says why each mod is where it is, by which rule and whose, what was
+left out, and which rules were not used.
+
 ## Going back to the game without mods, in the wizard
 
 1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on
@@ -544,7 +557,8 @@ replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
 the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
 game. If it says *something that names you is still in it*, it wrote nothing:
 report the file and rule names it prints (they hold no value). Check the zip
-before you attach it.
+before you attach it. Its `report.md` opens with one sentence: where the install stopped,
+since when, and why when that is known.
 
 ---
 
@@ -961,6 +975,11 @@ Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned 
 refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
 the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
 whether the game data is intact.
+
+What patch 2.7 breaks among the mods is said by the wizard in its last question before
+installing (ADR-0087): labels likely to be empty in components of LeUI, EEUITweaks,
+Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older Infinity
+UI++, with the mod that puts them right; EET before v15 on 2.7, and EET v15 on 2.6.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls

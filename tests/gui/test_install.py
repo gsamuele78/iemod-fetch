@@ -776,6 +776,39 @@ def test_a_readiness_check_that_fails_says_nothing_and_none_adds_nothing(qtbot, 
     assert "Before installing, check" not in page.confirmed[-1][1] and page.outcome.ok
 
 
+def test_what_the_patch_breaks_is_an_issue_and_what_it_may_is_to_check(qtbot, world):
+    """ADR-0087: read on the plan's worker, since it reads the mods' sources."""
+    backed_up(world)
+    seen = []
+
+    def breaks(games, mods, plan_dir):
+        seen.append((dict(games), plan_dir, threading.current_thread()))
+        return {"issues": ["Some labels of LeUI will be empty"], "notes": ["Only words"]}
+    world["services"].patch_breaks = breaks
+    world["services"].known_issues = lambda games, mods, plan=None: ["another fault"]
+    world["services"].readiness = lambda games, mods, weidu: ["room is short"]
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert title == "Install despite a known issue"
+    known, check = text.split("Known issue(s)", 1)[1].split("Before installing, check:", 1)
+    assert "another fault" in known and "LeUI will be empty" in known
+    assert "room is short" in check and "Only words" in check
+    (games, plan_dir, thread), = seen
+    assert games and plan_dir and thread is not threading.main_thread()
+
+
+def test_a_patch_check_that_fails_says_nothing(qtbot, world):
+    backed_up(world)
+
+    def broken(games, mods, plan_dir):
+        raise OSError("gone")
+    world["services"].patch_breaks = broken
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert page.confirmed[-1][0] == "Install" and page.outcome.ok
+
+
 def test_in_a_sandbox_the_confirmation_says_the_game_is_unseen_and_confirms_it(
         qtbot, world, tmp_path, monkeypatch):
     """ADR-0063: in a Flatpak the running game cannot be seen; the

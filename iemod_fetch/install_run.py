@@ -35,7 +35,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, launch, mi_parser, redact, resume
+from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume
 from . import results as verdicts
 from .atomic import replace, write_text
 from . import childenv, timeline
@@ -1480,6 +1480,70 @@ def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[
                 found.append((name, there, here))
         if found:
             out.append(said_in_game(game, found))
+    return out
+
+
+_MAX_SOURCE_BYTES = 8 * 1024 * 1024        # as a tp2's: a menu is 1-2 MB
+
+
+def _sources(folder: str, look: str | None) -> list[str]:
+    """The texts to count in: the file `look`, or every source in `folder`.
+    Only files that are files (a pipe would never end), of the mod's own
+    folder wherever a link leads, and of a size a source has."""
+    if look is not None:
+        path = _in_folder(folder, look)
+        paths = [path] if path and os.path.isfile(path) else []
+    else:
+        paths = [os.path.join(here, name) for here, _dirs, names in os.walk(folder)
+                 for name in names if name.lower().endswith(patchbreaks.SOURCES)]
+    texts, root = [], os.path.realpath(folder)
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):       # ValueError: another drive
+            if (os.path.isfile(path) and os.path.getsize(path) <= _MAX_SOURCE_BYTES
+                    and os.path.commonpath([root, os.path.realpath(path)]) == root):
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    texts.append(fh.read())
+    return texts
+
+
+def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,
+                 level: Callable[[str], str | None]) -> patchbreaks.Breaks:
+    """
+    What the games' patch breaks among the mods of the plan (ADR-0087), each
+    said once. `level` gives a game folder's patch ("2.6", "2.7" or None). A
+    mod the game already has a folder of is read there: mod_installer copies
+    none over it, so that is the copy WeiDU runs (_older_in_game).
+    """
+    out = patchbreaks.Breaks()
+    for log, game in phases(plan_dir, games):
+        patch = level(game)
+        planned: dict[str, set[int]] = {}
+        folders: dict[str, str] = {}
+        # what is in the game already counts too: it may hold the remedy
+        for text in (_read(log), _game_log(game)):
+            for (path, _language, number), _line in resume.components(text):
+                key = patchbreaks.tp2_name(path)
+                planned.setdefault(key, set()).add(number)
+                folders.setdefault(key, path.rsplit("/", 1)[0] if "/" in path else "")
+        texts, versions = {}, {}
+        rows = {**patchbreaks.USERS, **patchbreaks.PROVIDERS}
+        for key, relative in folders.items():
+            if patch is None or not relative or key not in (*rows, patchbreaks.EET):
+                continue
+            with contextlib.suppress(OSError):       # this mod's: the others are still said
+                copy = _in_folder(game, relative) or _in_folder(mods_dir, relative)
+                if copy is None:
+                    continue
+                if key in rows:
+                    texts[key] = patchbreaks.count(_sources(copy, rows[key].look))
+                else:
+                    versions[key] = _tp2_version(copy)
+        own = patchbreaks.Texts()
+        with contextlib.suppress(OSError):
+            own = patchbreaks.count(_sources(game, "override/util.lua") if patch else [])
+        found = patchbreaks.breaks(patch, planned, texts, versions, own)
+        out.issues += [said for said in found.issues if said not in out.issues]
+        out.notes += [said for said in found.notes if said not in out.notes]
     return out
 
 

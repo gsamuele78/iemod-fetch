@@ -79,6 +79,7 @@ class Services:
     restore_plan: Callable[[str, str], dict] = api.plan_restore
     progress: Callable[[str, dict], dict] = api.install_progress
     known_issues: Callable[..., list] = api.install_known_issues
+    patch_breaks: Callable[..., dict] = api.install_patch_breaks      # ADR-0087
     unseen: Callable[[], str | None] = api.games_unseen   # a sandbox (ADR-0063)
     # the mods lower-cased for mod_installer on Linux (ADR-0022)
     not_lowercase: Callable[[str], list] = api.mods_not_lowercase
@@ -816,7 +817,9 @@ class InstallPage(QWidget):
                                                 plan["plan_dir"])
         except Exception:                 # a check that cannot run says nothing
             issues = []
-        issues = [*map(refused_text, refusals.get("advised") or []), *issues]
+        patch = plan.get("patch") or {}              # read on the plan's worker (ADR-0087)
+        issues = [*map(refused_text, refusals.get("advised") or []), *issues,
+                  *patch.get("issues", [])]
         # An issue's head goes in the question, the whole of it in its details
         # (a blank line parts them: the mods a game already has, each named,
         # install_run.said_in_game); with a known issue No is the default
@@ -827,8 +830,8 @@ class InstallPage(QWidget):
         known = ("" if not issues else
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
         details = "\n\n".join(issues)
-        unchecked = _not_checked_text(refusals)
-        room = [*filter(None, [unchecked]), *(plan.get("readiness") or [])]   # item 49: warnings, never a refusal
+        room = [*filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
+                *patch.get("notes", [])]             # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
                       + "\n".join(f"  - {line}" for line in room) + "\n\n")
@@ -1304,8 +1307,8 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                         weidu: str | None = None, hidden: list | None = None) -> dict:
     """On a worker thread: write the plan, then read the questions its mods
     will ask - every mod's files, too slow for the window's thread (review
-    of #107) - and whether there is room and the right WeiDU (item 49: it
-    walks every game and staged mod). A reading that fails says nothing."""
+    of #107) - whether there is room and the right WeiDU (item 49: it
+    walks every game and staged mod), and what the games' patch breaks. A reading that fails says nothing."""
     plan = (services.plan(game, chosen, labels, folder) if hidden is None
             else services.plan(game, chosen, labels, folder, hidden))
     try:
@@ -1325,6 +1328,11 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                              if games else [])
     except Exception:
         plan["readiness"] = []
+    try:
+        plan["patch"] = (services.patch_breaks(games, services.mods_dir(folder), plan["plan_dir"])
+                         if games else {})
+    except Exception:
+        plan["patch"] = {}
     missing = api.install_unfinished([(tp2, number) for tp2, number in chosen])
     if missing:
         plan["readiness"] = [missing, *plan["readiness"]]

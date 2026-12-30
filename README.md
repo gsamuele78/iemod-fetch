@@ -448,7 +448,8 @@ name. *Use the computed order* forgets it. WeiDU's prompts are answered at insta
 question got is recorded in `install-plan/answers.json` (ADR-0045), and what
 each component came to in `install-plan/results.json` (ADR-0053): installed,
 installed with warnings, skipped (with WeiDU's reason), not installed because of
-errors, or not reached. These come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
+errors, or not reached. `install-plan/timeline.log` has the time of each, and
+`install-plan/why.txt` the reasons for the plan (ADR-0086). The outcomes come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
 WeiDU.log before and after the run. Where the two disagree, the log wins.
 Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 
@@ -569,8 +570,8 @@ anything moves, and offers the backup when a game still has mods in it.
 
 *Save diagnostic report...* on the install page (after an install, a failure or
 a Cancel) writes a zip to attach to a bug report: the plan, your choices and
-answers, mod_installer's output, each game's WeiDU.log and this run's part of
-WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
+answers, why the plan is as it is, what the install did and when, mod_installer's output,
+each game's WeiDU.log and this run's part of WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
 mod files. From the command line, also for an install run by the scripts
 (without output and duration):
 
@@ -1055,7 +1056,9 @@ backup...*) and install again, or uninstall the mod with WeiDU and then remove
 its folder from the game. This tool does not pass mod_installer's
 `--overwrite`: it would delete WeiDU's backups in that folder too. Before an
 install the wizard says which mods the game already has at another version
-than the mods folder - the version that would really run.
+than the mods folder - the version that would really run. It also says what the
+games' patch, 2.6 or 2.7, breaks among the mods of the list, such as interface mods
+whose labels are likely to be empty, and what puts it right (ADR-0087).
 
 Finding the offers asks GitHub nothing: the scan is part of the community
 data. Taking one asks GitHub's API once per mod, for the release's tag:

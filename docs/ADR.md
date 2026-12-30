@@ -6946,6 +6946,123 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
+## ADR-0087 — What patch 2.7 breaks is said before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Patch 2.7 renamed the function the interface asks its texts with: `t()` in
+`util.lua` is `getUiString()`. A mod written before calls a function that is not
+there, and its labels are empty. The player finds out in the game, after hours
+of installing.
+
+The idea of checking it, and of naming the mod that supplies the old name, came
+from Candlekeep's notes on 2.7 (sad0, PolyForm Noncommercial). No code, rule or
+text of it is here. Every fact below was read again in the mod it is about.
+
+### Measured, in the mods' own files
+
+What is in a comment is not counted. Block comments (`/* */`, `--[[ ]]`) and a `--` inside a
+string are not told apart: what follows such a `--` on its line is left out too.
+
+| Mod, copy | calls `t` | calls `getUiString` | defines | read in |
+|---|---|---|---|---|
+| LeUI v4.9.1, LeUI-BG1EE, LeUI-SoD | 299 each | 0 | - | r-e-d/LeUI, LeUI-BG1EE 8df393e, LeUI-SoD 98dd3bf |
+| EEUITweaks v4.0.7 | 448, in 21 of its 67 components | 0 | - | r-e-d/EEUITweaks, each component's includes followed |
+| Dragonspear UI++ 22.01.3 | 304 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
+| Tipun's User Interface, component 10 | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
+| Pocket-play UI++ | 9 | 283 | - | Renegade0/PocketPlayUI 59ae27d, `override/UI.MENU` |
+| Infinity UI++ v1.23 | 444 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
+| Infinity UI++ v1.24, v1.25, v1.26 | 207, 39, 5 | 237, 405, 439 | - | the same |
+| Infinity UI++ v1.27, v1.42 | 1, 15 | 445, 451 | `t` | the same |
+| Hidden Gameplay Options v5.0 / v5.1 | 85 / 85 | 0 | nothing / `t` | its tp2, L41-43, an ALWAYS block; its menus and sliders |
+| EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
+| EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
+| IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
+| IWDEE-UI-BGEE v1.9 | 242 in each of its four menus, components 0 and 1 | 0 | `t`, in component 4 | the release's archive |
+| BWS-FR-Fixpack 1e2f059 | - | - | both, in component 28 | `lib/fix_ui_functions.tph` |
+
+- **The rename itself was not measured in a game**: the authors of EEex, EE
+  Fixpack, Hidden Gameplay Options and of LeUI's pull request 10 each wrote it,
+  and Dragonspear UI++'s issue 3 shows the empty labels on 2.7.3.0. Whether it is
+  the only thing 2.7 breaks is not known here.
+- **EET v14.1** asks for 2.6.6.0 (its readme). On 2.7.3.0 a game with it stopped
+  at the start (Gibberlings3/EET issue 209: `sodZipLanguages`, a nil value);
+  without EET_gui it started and had no BG1 campaign. The fix, d5df971, is in v15.0.
+- **SCS, Talents of Faerun and IWDification carry a library** that looks in `UI.MENU` for
+  `t('SPECIALIST_SPELL_REQ')` to the letter. Not said to the player: IWDification never
+  calls that part, SCS only in component 4250 and with a setting that is off, and in
+  Talents of Faerun it would be a few words for some components, with no remedy. An
+  earlier version of this check said it of every component of the three: false, found in
+  the review of #200.
+
+### Decision
+
+- `patchbreaks.breaks` (core, pure) says, for each game of the plan:
+  - **an issue** when a mod of a short table calls a name the patch lacks and
+    nothing in the plan or in the game defines it. With a provider: nothing.
+    It names the remedy: Hidden Gameplay Options v5.1 first, being a release,
+    then EEex, then EE Fixpack's master;
+  - **an issue** for EET before v15 on 2.7;
+  - **a note** for EET v15 on 2.6: its readme asks for 2.7.3.0, and `lib/bg1_GUI.tph` L151
+    calls `getUiString`.
+- **Component by component**: a mod is said only when a component that calls the name is in
+  the plan. Which ones was read in each mod's tp2 and its includes, at the version above;
+  that each number is one its tp2 has was checked with this program's own reader.
+- **"Likely to be empty", not "will be"**: read in files, not seen in a game.
+- **Hidden Gameplay Options before v5.1 is said too**: it calls `t` and does not put it back.
+- **What puts it back also counts when it is in the game's `override/util.lua`**, whoever
+  wrote it there. A provider that could not be read is said to be that, not to be old.
+- **Each game of the plan by itself.** For an EET build, what is on BG:EE does not count
+  for the EET game: of the interface, EET reads only `bgee.lua` and `ui.menu` from
+  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard
+  puts EE Fixpack on BG:EE alone, so for EET it is said not to be the remedy.
+- **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
+  declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
+  say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
+- **The other way too**: Infinity UI++ v1.24 and later, and Pocket-play UI++, on 2.6 call a
+  function 2.6 lacks. Of the providers only EEex, IEX and BWS-FR-Fixpack answer there.
+- **The order is not looked at.** The alias goes at the end of `util.lua`, or is
+  made while the game runs, and none of the mods of the table carries a `util.lua`.
+  Deduced from the sources, not tried.
+- A patch that is not known, or a copy not read, is said nothing of. The patch is
+  `gamedir.patch_level`'s (ADR-0026, amendment), of each game folder.
+- **Where**: in the wizard's confirmation. An issue is among the known issues, so No is the
+  default; a note is among what to check before installing. It is worked out with the plan, on
+  its worker, because it reads the mods' sources. The command line does not say it.
+- **Information only: no mod's file is changed.** Candlekeep patches mods as it
+  installs them. We do not: the player's copy would no longer be the author's, its
+  checksum and its reports would be about something else, each patch would have to
+  follow every release, and a line of Lua added by us and wrong is a broken
+  interface with no author. The remedy exists already, in mods whose authors keep it.
+
+**Alternatives**: warning of every mod with a `t(` in it - Tome and Blood and others
+have one or two; not read one by one, so not in the table. Adding the remedy to the
+plan unasked - it is the player's choice, and a mod.
+
+### Consequences
+
+- A new interface mod is not known until it has a row. Known and without one: some 17 mods
+  with a single label in a spell sequencer's menu, and LeUI for Icewind Dale, a game this
+  program does not install.
+- Only plain files of the mod's own folder are read, up to 8 MB each. A mod that cannot be
+  read silences itself, not the others.
+- Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
+  runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
+  request 24 is the author's side of it.
+- An alias written otherwise than `t = getUiString`, or as BWS-FR-Fixpack writes it, is not recognised: a warning too
+  many, not one too few.
+
+### Validation
+
+`tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
+the table has it; counting takes
+0.02-0.9 s a mod, the longest with its files not yet in memory. Not tried in a game.
+
+---
+
 ## ADR-0088 — IEX is recognised, and never proposed
 
 **Status:** accepted
@@ -7249,3 +7366,76 @@ out, the other two in; and a made-up EET with EET.tp2's check in its shape: stop
 core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
 BG:EE is the one component named, and nothing more is refused. The page itself was run
 once with both programs on a made-up BG:EE. Not tried in an install on a real game.
+
+---
+
+## ADR-0086 — What an install did and when, and why the plan is as it is
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+An install of EET takes hours. When it stops, or seems to, a player has `output.log`,
+which is mod_installer's output, with no time on its lines, and `run.json`, which says how
+long each batch took and only once it has ended. Neither says which component was going on,
+since when, or what a question was waiting for. A program that is killed left "running".
+
+Nor could a player see why the plan is as it is: the reasons for the order are on the order
+page, one row at a time; what `--resolve-conflicts` did is in `RESOLUTION.json`; what was
+not used is on standard error; the mods hidden for their language are only counted.
+
+### Decision
+
+Two text files beside the planned logs, in English, for a person to read.
+
+- **`install-plan/timeline.log`**: a line for each component that starts, and how it ended
+  and after how long; each question, whose it is and when it was answered, with where the
+  answer came from (the player, the plan, given before the install); a warning; a
+  silence, at 1, 5 and 10 minutes, then every 10, with the last line of output. Local
+  time with its offset from UTC.
+- **Written as it happens**, each line flushed: a program killed leaves it. `run.json`
+  has what is going on (`now`) for the same reason.
+- **A resumed install goes on in the same file**, after a heading; a new one begins a new
+  file and keeps one earlier, `timeline.previous.log`.
+- **A file that cannot be written stops nothing**: said once, and the install goes on.
+- **WeiDU's own words are the mods' to translate**: they are read as for the outcomes
+  (ADR-0077), from its known translations and from the mod's `.tra`. Where they are not
+  known the line says only that the component ended, and the game's WeiDU.log, once that
+  WeiDU has closed, whether it went in.
+- **`install-plan/why.txt`**, written with the plan by the wizard and by `--plan-order`:
+  each mod moved, with the rules that hold it and who says them (krion64, BWS-NG, Infinity
+  Mod Forge, a rule file, the mod's own tp2 or ini, your decision); what was left out, moved
+  to be accepted or left to you; what is still against a rule; what WeiDU will stop at,
+  leave out or decide itself; what is placed by no rule; the rules read and not used, and
+  why; what you chose; the mods your languages hide, by name. Long lists are cut and say so.
+- **Why.txt is never in the plan's way**: if it cannot be made, the plan stands, and the
+  one of an earlier plan is removed.
+- **A mod's text is cleaned**: no control characters, no marks that turn the reading.
+- **The diagnostic zip has both**, and `RESOLUTION.json`, through the same cleaning as the
+  rest (ADR-0073). **The report opens with one sentence**: where the install stopped, since
+  when, and why - or that why is not known.
+
+**Alternatives**: times on the lines of `output.log` - it is mod_installer's word for word,
+which the tests and the reports rely on. JSON lines - a player reads this before attaching
+it; `run.json` and `results.json` are there for programs. The program's own log (ADR-0080) -
+it holds everything of every project; this is of one install, and is in its folder.
+
+### Consequences
+
+- A component's end is known when WeiDU says so, or when the next one starts: with
+  mod_installer 16.0.0, which starts WeiDU once for each, at most a moment late.
+- "Still at work or stuck" is not told apart: silence is all there is to see.
+- A program killed leaves no last line. The report then says what was going on, since when,
+  and when the last output came, not why it ended.
+- On the reference EET plan (796 components) why.txt is about 200 lines and 12 KB, and takes
+  1.7 s of the plan's worker.
+- The rules' data set is kept on each rule, and is not part of what makes two rules equal.
+
+### Validation
+
+`tests/test_timeline.py`, with a stand-in for mod_installer: outcomes in English, Italian,
+French, German, Polish and Russian; questions, silences, a resume, a file that cannot be
+written, a program killed. `tests/test_why.py`. By hand, with mod_installer 16.0.0 and WeiDU
+251 on made-up games: a failure, a kill during a component, a kill while a question waited,
+and a long silence. Not tried in an install on a real game.

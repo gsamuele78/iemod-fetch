@@ -37,6 +37,13 @@ Python API, which is internal.
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
   not go together, and when the copy is the archive for the other system. On Linux
   it says that IEX has to be installed by hand for now. The program never proposes it.
+- **What the games' patch breaks is said before installing** (ADR-0087). Patch 2.7 renamed
+  the function the interface asks its texts with, and components of LeUI, EEUITweaks,
+  Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older
+  Infinity UI++ are likely to show empty labels there: the wizard says which of them the
+  plan has, and which mod puts it right. It says too when a newer Infinity UI++ goes on
+  2.6, EET before v15 on 2.7, and EET v15 on 2.6. No mod is changed. Read in the mods'
+  files, not tried in a game.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 - **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
@@ -66,6 +73,14 @@ Python API, which is internal.
   refusal of the EET core and of all that needs it. Taking components out also names what
   needs them.
 - **An install that left components out says so** at the end, by name, with each and why.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, the rules not used, your choices, the mods your languages hide.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
