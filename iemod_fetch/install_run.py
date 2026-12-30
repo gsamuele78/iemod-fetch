@@ -205,6 +205,16 @@ def save_results(path: str | None, found: list,
             write_text(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
 
+def _lone_log(plan_dir: str, game: str) -> str:
+    """The planned log of one game installed alone. The planner calls every
+    log but EET's WeiDU-BGEE.log, BG2:EE's too; WeiDU.log is EET's, a resumed
+    EET's game alone, or a plan written by hand."""
+    if os.path.isfile(os.path.join(plan_dir, EET_LOG)):
+        return EET_LOG
+    alone = game == "BGEE" or os.path.isfile(os.path.join(plan_dir, PRE_EET_LOG))
+    return PRE_EET_LOG if game != "EET" and alone else EET_LOG
+
+
 def phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
     """(planned log, game folder) for each game mod_installer installs into,
     as command() gives them to it."""
@@ -215,8 +225,7 @@ def phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
         raise ConfigError(f"one game, or BG:EE and EET, are installed into; not "
                           f"{', '.join(games) or 'none'}")
     (game, folder), = games.items()
-    log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-        os.path.join(plan_dir, EET_LOG)) else EET_LOG
+    log = _lone_log(plan_dir, game)
     return [(os.path.join(plan_dir, log), folder)]
 
 
@@ -462,8 +471,7 @@ def command(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: 
                 "--bg2-game-directory", games["EET"],
                 "--bg2-log-file", os.path.join(plan_dir, EET_LOG), *tail]
     (game, folder), = games.items()
-    log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-        os.path.join(plan_dir, EET_LOG)) else EET_LOG
+    log = _lone_log(plan_dir, game)
     return [mod_installer, "normal", "--game-directory", folder,
             "--log-file", os.path.join(plan_dir, log), *tail]
 
@@ -1051,8 +1059,7 @@ def _phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
         pairs = [(PRE_EET_LOG, games["BGEE"]), (EET_LOG, games["EET"])]
     else:
         (game, folder), = games.items()
-        log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-            os.path.join(plan_dir, EET_LOG)) else EET_LOG
+        log = _lone_log(plan_dir, game)
         pairs = [(log, folder)]
     return [(log, folder) for log, folder in pairs
             if os.path.isfile(os.path.join(plan_dir, log))]

@@ -666,6 +666,34 @@ def test_release_notes_and_krion64_notes_are_literal_text_with_source_and_day(qt
     assert "Notes (krion64, data of 2026-10-22):" in text      # notes: the data's day
 
 
+def test_what_krion64_says_may_be_needed_is_said_and_not_ticked(qtbot, tmp_path):
+    """krion64's `rd` is a position in its own list: it went stale and picking
+    SCS's AI also ticked "Ammo Removal"."""
+    mods = json.loads(json.dumps(MODS))
+    wanted = mods[0]["tp2s"][0]["components"][3]
+    wanted["requires"], wanted["may_need"] = [], [0]
+    widget = page(qtbot, tmp_path, mods)
+    base, item = widget.items[(TP2, 0)], widget.items[(TP2, 20)]
+    item.setCheckState(0, Qt.CheckState.Checked)
+    assert base.checkState(0) == Qt.CheckState.Unchecked
+    assert "may need" in item.toolTip(0) and "Restoration" in item.toolTip(0)
+
+
+def test_a_need_ticked_for_you_can_be_taken_off_and_does_not_come_back(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    asked = []
+    widget.ask_dependents = lambda removed, needing: asked.append(needing) or "only"
+    base, item = widget.items[(TP2, 0)], widget.items[(TP2, 20)]
+    item.setCheckState(0, Qt.CheckState.Checked)
+    assert base.checkState(0) == Qt.CheckState.Checked
+    base.setCheckState(0, Qt.CheckState.Unchecked)
+    qtbot.waitUntil(lambda: bool(asked))        # said what needs it, and asked
+    assert base.checkState(0) == Qt.CheckState.Unchecked
+    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
+    qtbot.wait(50)
+    assert base.checkState(0) == Qt.CheckState.Unchecked
+
+
 def test_without_the_day_of_krion64s_data_it_says_so(qtbot, tmp_path):
     mod = dict(MAYBE_MODS[1], krion_date=None, krion_notes=[["Notes", "x"]])
     widget = page(qtbot, tmp_path, [mod])
