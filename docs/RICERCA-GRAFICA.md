@@ -12,8 +12,9 @@ Contesto: BG:EE e BG2:EE alla 2.7, EET v15, gioco nativo Linux, italiano o ingle
   mod più ampio che dichiara sia EET sia Linux. Sulla 2.7 non dichiara nulla.
 - **Da lasciare fuori per ora**: AI Denoised Areas, i pacchetti di shader, le
   mappe x4.
-- **Nessun preset pubblicato**: i numeri dei componenti di BGGO vengono da due
-  cataloghi, non dal suo tp2, che qui non è stato letto.
+- **Di BGGO serve solo il componente 0** (Core). L'1, "for Windows", chiede la
+  cartella del pacchetto Android e su PC verrebbe saltato: i cataloghi lo elencano
+  senza dirlo. Letto nel tp2 della versione 3.6.
 
 ## Che cosa è verificato e come
 
@@ -26,10 +27,10 @@ Contesto: BG:EE e BG2:EE alla 2.7, EET v15, gioco nativo Linux, italiano o ingle
 
 Limiti:
 
-- L'accesso ai repository di BGGO, BG2EE AI Denoised Areas e IEX è stato
-  rifiutato dal controllo dei permessi della sessione, e non è stato aggirato.
-  Di BGGO era già stato letto solo il README. I conflitti di BGGO sono quindi
-  **dai cataloghi, non misurati**.
+- L'accesso ai repository di BG2EE AI Denoised Areas e IEX è stato rifiutato dal
+  controllo dei permessi della sessione, e non è stato aggirato.
+- Di BGGO sono stati letti il tp2 e l'elenco dei file (`5227308`), non la grafica.
+  Non è stato eseguito con WeiDU.
 - I forum G3 e SHS rispondono 403; Nexus e la lista di K4thos sono bloccati
   dalla rete. BIO non è stato consultato.
 - Qui non ci sono giochi né scheda grafica. Aspetto, prestazioni e stabilità
@@ -80,16 +81,15 @@ categoria grafica dei cataloghi non sono stati approfonditi: nessuna proposta.
   usata per ricavare i nomi: anomalia da guardare, non difetto accertato.
 - Installa con una sola copia in `override`, senza toccare WED né ARE.
 
-**Conflitti tra mod di aree** (catalogo, non misurato):
+**Conflitti tra mod di aree**:
 
 | Coppia | Dati |
 |---|---|
-| BGGO e Denoised, BG1 | krion64: 58 aree in comune |
-| BGGO e BG2EE Denoised | krion64: 6 aree in comune |
+| BGGO ed EET_BGEE Denoised | **misurato** sui nomi dei file: 69 TIS in comune su 197 di BGGO; per 33 BGGO cambia anche il WED |
+| BGGO e BG2EE Denoised | krion64: 6 aree in comune (catalogo) |
 | Druid Grove e BG2EE Denoised | conflitto in lcc-docs |
 
-krion64 conta in BGGO 64 aree, mentre il README parla di 636 mappe: i conteggi
-di krion64 possono essere un minimo.
+75 TIS notturni sono solo in BGGO.
 
 Mettere Denoised dopo BGGO è l'ordine peggiore: BGGO cambia anche porte e WED,
 mentre Denoised rimette sfondi fatti per la mappa originale. Questa è una
@@ -133,7 +133,7 @@ Linux nativo, EET, 2.7. Un solo mod grafico.
 | Ordine | Mod | Componenti | Stato |
 |---|---|---|---|
 | 1 | EET | 0 | nucleo |
-| 2 | BGGO v3.6 | 1 (versione desktop, chiamata "for Windows"), 0 (Core) | **numeri dal catalogo, da confermare** |
+| 2 | BGGO v3.6 | 0 (Core) | letto nel tp2 |
 | 3 | tutti i mod che toccano le aree (missioni, PNG) | secondo il piano | lcc-docs avverte di crash se BGGO viene dopo |
 | 4 | EET_end | 0 | chiusura |
 
@@ -295,8 +295,10 @@ avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
 3. La pagina dei mod salva EE Fixpack solo per BG:EE. Per averlo anche su BG2:EE
    serve la riga di comando, con `--selection`.
 
-**BGGO** resta il miglioramento più ampio delle mappe, ma non è in questa selezione:
-i suoi numeri di componente non sono stati letti nel suo tp2.
+**Variante con le mappe.** La stessa selezione con BGGO 3.6, componente 0, subito
+prima delle missioni: 37 componenti su 37 nella simulazione, 0 rifiutati, 0 non
+controllati. È il miglioramento più ampio delle mappe, ma non dichiara la 2.7: da
+usare dopo che BGGO da solo ha superato la prova breve.
 
 **SadoEE 1.0.26** (MIT, italiano, 2.6.6 e 2.7.3 dichiarate) non migliora la grafica e
 richiede EEex. Su Linux nativo servirebbe IEX, ancora sperimentale: fuori.
