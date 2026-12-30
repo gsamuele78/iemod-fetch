@@ -1262,9 +1262,11 @@ def _tp2_only(line: dict, dest: str) -> str | None:
 
 def game_root(root: str, name: str = "") -> str:
     """The folder of an unpacked mod that WeiDU runs in, from its main tp2 -
-    the one named for the mod (`name`, or setup-`name`), else the shallowest:
-    the folder above it when it is in <mod>/ (<mod>/<mod>.tp2,
-    <mod>/setup-<mod>.tp2), else its own. GitHub's source archives put it all
+    the one named for the mod (`name`, or setup-`name`, or in `name`/), else
+    the shallowest: the folder above it when it is in a folder of its own
+    (<mod>/<mod>.tp2, <mod>/setup-<mod>.tp2, questpack/aaa.tp2), its own when
+    a folder of its name is beside it (setup-<mod>.tp2 beside <mod>/) or it
+    is on top. GitHub's source archives put it all
     under `owner-repo-sha/`; a release, often under <mod>/ alone. Its BACKUP
     is no guide: weidu_external/ is in no archive. With no tp2, the lone
     folders gone down."""
@@ -1274,9 +1276,12 @@ def game_root(root: str, name: str = "") -> str:
         parts = tp2.replace("\\", "/").split("/")
         stem = parts[-1][:-4].lower()
         stem = stem.removeprefix("setup-")
-        inside = len(parts) >= 2 and parts[-2].lower() == stem
+        here = os.path.dirname(os.path.join(root, tp2))
+        beside = _find_dir(here, stem) is not None          # setup-mymod.tp2 beside mymod/
+        inside = len(parts) >= 2 and (parts[-2].lower() == stem or not beside)
         folder = parts[:-2] if inside else parts[:-1]
-        rank = (not (name and stem == name.lower()), len(folder), not inside, tp2)
+        named = bool(name) and name.lower() in (stem, parts[-2].lower() if inside else "")
+        rank = (not named, len(folder), parts[-2].lower() != stem if inside else True, tp2)
         if best is None or rank < best[0]:
             best = (rank, folder)
     if best is not None:

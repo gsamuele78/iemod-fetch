@@ -992,3 +992,23 @@ def test_a_condition_we_cannot_work_out_is_left_to_weidu():
     assert rm.our_verdict(six, "BGEE")[0] == rm.DECIDES
     assert rm.our_verdict(six, "BGEE", [("stratagems", 5900)])[0] == rm.ACCEPTED
     assert rm.our_verdict(other, "BGEE")[0] == rm.REFUSED
+
+
+def test_a_tp2_named_for_neither_its_folder_nor_the_mod_is_in_its_folder(tmp_path):
+    """questpack/aaa.tp2: in a folder of its own, so the game's folder is the
+    one above, as for <mod>/<mod>.tp2 - one level too deep before. A tp2 with
+    a folder of its own name beside it stays where it is (setup-mymod.tp2)."""
+    wrapped = tmp_path / "x" / "o-questpack-sha"
+    _tp2(wrapped / "questpack" / "aaa.tp2")
+    (wrapped / "README.md").write_text("x")
+    assert rm.game_root(str(tmp_path / "x"), "questpack") == str(wrapped)
+    release = tmp_path / "y"
+    _tp2(release / "questpack" / "aaa.tp2")
+    assert rm.game_root(str(release)) == str(release)
+    loose = tmp_path / "z"
+    _tp2(loose / "setup-mymod.tp2")
+    (loose / "mymod").mkdir()
+    assert rm.game_root(str(loose)) == str(loose)
+    top = tmp_path / "w"                                    # a tp2 alone on top
+    _tp2(top / "aaa.tp2")
+    assert rm.game_root(str(top)) == str(top)

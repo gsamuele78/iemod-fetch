@@ -7040,8 +7040,10 @@ job gets only what it needs:
      from that language's .tra files, its LANGUAGE over as many lines as it
      takes; names, output and files are compared as bytes.
    An unpacked archive is opened where its main tp2 says - the one named for
-   the mod, or setup- and its name, else the shallowest: the folder above it
-   when it is in <mod>/, else its own. GitHub's source archives put
+   the mod, or setup- and its name, or in a folder of the mod's name, else
+   the shallowest: the folder above it when it is in a folder of its own
+   (<mod>/<mod>.tp2, questpack/aaa.tp2), its own when a folder of its name is
+   beside it (setup-<mod>.tp2 beside <mod>/) or it is on top. GitHub's source archives put
    everything under `owner-repo-sha/`, a release often under <mod>/ alone;
    the BACKUP folder is no guide (weidu_external/ is in no archive, and
    EET's own checker has a tp2 deeper down, with its own). A mod with no
@@ -7173,7 +7175,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (78 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (79 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
