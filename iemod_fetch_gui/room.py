@@ -54,13 +54,12 @@ def _settings() -> QSettings:
 
 def open_at(window: QWidget) -> None:
     """Where and how large the window was when last closed; the first time, a
-    part of the screen. Qt brings back onto a screen one that is not there."""
+    part of the screen. Qt brings back a window whose screen is gone, no larger
+    than the screen it comes to."""
     window.resize(first_size(available(window)))
     kept = _settings().value(GEOMETRY)
     if isinstance(kept, QByteArray) and not window.restoreGeometry(kept):
         _LOG.info("the window's kept place cannot be read: opened at the usual size")
-    if not window.isMaximized():        # the screen may be a smaller one now
-        window.resize(bounded(window.size(), available(window)))
 
 
 def keep_place(window: QWidget) -> None:

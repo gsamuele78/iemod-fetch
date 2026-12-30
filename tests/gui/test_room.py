@@ -60,7 +60,7 @@ def test_every_page_fits_a_small_window_with_its_buttons_in_sight(qtbot, tmp_pat
     assert main.stack.width() >= needs.width() and main.stack.height() >= needs.height()
 
 
-def test_no_page_scrolls_sideways_at_the_usual_size_or_at_800(qtbot, tmp_path):
+def test_no_page_scrolls_at_the_usual_size_nor_sideways_at_800(qtbot, tmp_path):
     main = window(qtbot, tmp_path)
     for size in ((960, 640), (800, 600)):
         main.resize(*size)
@@ -68,6 +68,8 @@ def test_no_page_scrolls_sideways_at_the_usual_size_or_at_800(qtbot, tmp_path):
             main.stack.setCurrentIndex(page)
             qtbot.wait(20)
             assert main.page_area.horizontalScrollBar().maximum() == 0, (size, PHASES[page])
+            if size == (960, 640):          # the least a page needs, not what it would like
+                assert main.page_area.verticalScrollBar().maximum() == 0, PHASES[page]
 
 
 def test_the_steps_give_up_their_names_before_the_page_scrolls(qtbot, tmp_path):
