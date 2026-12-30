@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
 from iemod_fetch_gui.pages.order import _same_component  # noqa: E402
-from iemod_fetch_gui.pages.mods import ROLE, ModsPage  # noqa: E402
+from iemod_fetch_gui.pages.mods import ROLE, ModsPage, _left_out  # noqa: E402
 from iemod_fetch_gui.window import MainWindow  # noqa: E402
 from test_project import bg2ee, bgee  # noqa: E402
 
@@ -1134,3 +1134,61 @@ def test_one_install_ticks_no_box_and_a_path_of_another_case_is_found(qtbot, tmp
     assert widget.chosen() == [(FIXPACK, 0)] and not widget.both.isChecked()
     assert widget.apply_preset([("bg2ee:" + FIXPACK.upper(), 2)]) == []
     assert widget.chosen() == [("bg2ee:" + FIXPACK, 2)]
+
+
+def test_chosen_only_asks_for_the_copy_once_whatever_the_list(qtbot, tmp_path, monkeypatch):
+    two_installs(tmp_path, [], [0])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.filter.setCurrentText("Chosen only")
+    calls = []
+    real = widget._copied
+    monkeypatch.setattr(widget, "_copied", lambda: calls.append(1) or real())
+    widget.apply_filter()
+    assert len(calls) == 1 and widget.tree.topLevelItemCount() > 1
+
+
+def test_a_copy_written_in_capitals_is_found(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    path = "eefixpack/SETUP-EEFIXPACK.TP2"
+    assert widget.apply_preset([("bg2ee:" + path, 2)]) == []
+    assert widget.chosen() == [("bg2ee:" + FIXPACK, 2)]
+
+
+def test_install_keeps_a_copy_of_its_own_and_adds_to_it(qtbot, tmp_path):
+    two_installs(tmp_path, [0], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    widget._choose_in("eefixpack", [0])
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+
+
+def test_install_with_nothing_ticked_ticks_bgee_and_leaves_the_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    widget._choose_in("eefixpack", [0])
+    assert widget.chosen() == [(FIXPACK, 0)] and not widget.both.isChecked()
+
+
+def test_keep_it_keeps_the_copy_of_its_own(qtbot, tmp_path, monkeypatch):
+    two_installs(tmp_path, [0], [2])
+    widget = page(qtbot, tmp_path, both_mods())
+    monkeypatch.setattr(widget, "dependents", lambda removed: {(FIXPACK, 2)})
+    monkeypatch.setattr(widget, "ask_dependents", lambda removed, needing: "keep")
+    check(widget, (FIXPACK, 0), False)
+    qtbot.waitUntil(lambda: widget.items[(FIXPACK, 0)].checkState(0)
+                    == Qt.CheckState.Checked, timeout=2000)
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+
+
+def test_a_box_ticked_first_stays_through_a_deselect_and_a_reload(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.both.setChecked(True)
+    other = next(key for key in widget.items if key[0] != FIXPACK)
+    widget.deselect([other])
+    assert widget.both.isChecked()
+    widget._carry = set()
+    widget._fill(both_mods())
+    assert widget.both.isChecked()
+
+
+def test_what_a_preset_lacks_names_the_game():
+    assert _left_out("bg2ee:" + FIXPACK, 9) == f"{FIXPACK} #9 on BG2:EE"
+    assert _left_out(FIXPACK, 9) == f"{FIXPACK} #9"

@@ -81,6 +81,12 @@ _LOG = logging.getLogger("iemod_fetch.page")
 FIXPACK_BOX = "EE Fixpack on BG2:EE too, before EET"
 
 
+def _left_out(tp2: str, number: int) -> str:
+    """A (tp2, number) as a message names it: the BG2:EE copy says so."""
+    path, copy = api.split_bg2ee(tp2)
+    return f"{path} #{number}" + (" on BG2:EE" if copy else "")
+
+
 def _text(value) -> str:
     """A third party's text (release notes, krion64's notes) for the details:
     escaped whole, newlines kept, never a link or markup (item 51)."""
@@ -362,6 +368,7 @@ class ModsPage(QWidget):
         self._fixpack: set[str] = set()         # the tp2s that may go on BG2:EE too
         # the copy's own components where a preset gave others than BG:EE's
         self._copy: set[Key] | None = None
+        self._dropped: set[Key] | None = None   # it, while an untick is asked about
         self.brought: tuple[Key, Key] | None = None     # EET's core, and the end it chose
         self._thread: QThread | None = None
         self._updating = False
@@ -548,6 +555,7 @@ class ModsPage(QWidget):
         # of #183).
         if self._carry is not None and self.mods:
             self._carry = set(self.chosen())
+        boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._kept_once = set()
         self.tree.clear()
@@ -575,6 +583,10 @@ class ModsPage(QWidget):
         self.both.setVisible(bool(self._fixpack))
         self._set_copy([(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
                         if api.split_bg2ee(tp2)[1]])      # one the list lost: not there
+        if boxed and self._fixpack and not self.both.isChecked():
+            self.both.blockSignals(True)
+            self.both.setChecked(True)                  # ticked before any component
+            self.both.blockSignals(False)
         self._updating = False
         self.apply_filter()
         self._count()
@@ -685,6 +697,10 @@ class ModsPage(QWidget):
             self._count()
             return
         if data[1][0] in self._fixpack:
+            if item.checkState(0) != Qt.CheckState.Unchecked:
+                self._dropped = None
+            elif self._copy is not None:
+                self._dropped = self._copy      # back if the untick is undone
             self._copy = None           # the copy follows what the player ticks now
         if item.checkState(0) == Qt.CheckState.Checked:
             if not self._burst:
@@ -826,6 +842,7 @@ class ModsPage(QWidget):
                    if key in self.items
                    and self.items[key].checkState(0) == Qt.CheckState.Unchecked}
         self._unticked.clear()
+        dropped, self._dropped = self._dropped, None
         if not removed:
             return
         back = self._forced_back(removed)
@@ -837,6 +854,8 @@ class ModsPage(QWidget):
             finally:
                 self._updating = False
             removed -= set(back)
+            if not removed:
+                self._copy = dropped            # nothing unticked after all
             self._count()
             self.status.setText(f"{self._name(back[0])}: its mod needs one option of "
                                 "this group; choose another instead of none.")
@@ -855,6 +874,7 @@ class ModsPage(QWidget):
             elif answer == "keep":
                 for key in removed:
                     self.items[key].setCheckState(0, Qt.CheckState.Checked)
+                self._copy = dropped
         finally:
             self._updating = False
         self._count()
@@ -975,7 +995,7 @@ class ModsPage(QWidget):
         wanted = [tuple(pair) for pair in preset["chosen"]]
         skipped = self.apply_preset(wanted)
         lines = list(preset["notes"])
-        missing = preset["unmatched"] + [f"{tp2} #{number}" for tp2, number in skipped]
+        missing = preset["unmatched"] + [_left_out(tp2, number) for tp2, number in skipped]
         if missing:
             lines.append(f"{len(missing)} component(s) are not in the list for "
                          f"{self.game} and were left out: " + ", ".join(missing[:10])
@@ -1187,7 +1207,10 @@ class ModsPage(QWidget):
                 item = self.items.get((tp2, number))
                 if item is not None:
                     item.setCheckState(0, Qt.CheckState.Unchecked)
-            self._set_copy(copy)
+            # only when the Fixpack is touched: a box ticked before any
+            # component would untick itself
+            if any(api.split_bg2ee(tp2)[0] in self._fixpack for tp2, _number in pairs):
+                self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1216,14 +1239,20 @@ class ModsPage(QWidget):
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
 
     def _choose_in(self, key: str, numbers: list) -> None:
-        items = self._mod_items(key, numbers).values()
-        # "install eefixpack" with BG:EE's already ticked asks for BG2:EE's
-        if items and not self.both.isChecked() and all(
-                item.checkState(0) == Qt.CheckState.Checked
-                and item.data(0, ROLE)[1][0] in self._fixpack for item in items):
-            self.both.setChecked(True)
+        items = list(self._mod_items(key, numbers).values())
+        asked = [item.data(0, ROLE)[1] for item in items]
+        asked = [key for key in asked if key[0] in self._fixpack]
+        ticked = all(item.checkState(0) == Qt.CheckState.Checked for item in items)
+        copy = self._copy               # one of its own, which ticking would drop
         for item in items:
             item.setCheckState(0, Qt.CheckState.Checked)
+        if asked and copy is not None:
+            # the option does not say for which game: both get it
+            self._set_copy(sorted(copy) + asked)
+        elif asked and ticked and not self.both.isChecked():
+            # "install eefixpack" with BG:EE's already ticked asks for BG2:EE's
+            self.both.setChecked(True)
+        self._count()
 
     def _decide(self, finding: str, option: str, why: str) -> None:
         self._write_decisions(lambda choose, accept: (
@@ -1287,6 +1316,8 @@ class ModsPage(QWidget):
         by_key = {m["key"]: m for m in self.mods}
         in_conflict = self._in_conflict() if mode == "Conflicts only" else set()
         verdicts = self._language_verdicts()
+        # once, not per row: it walks every item (5 s with the real catalogue)
+        copied = {tp2 for tp2, _number in self._copied()} if mode == "Chosen only" else set()
         found_hidden = 0                    # mods the search finds that a language hides
         for row in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(row)
@@ -1298,8 +1329,7 @@ class ModsPage(QWidget):
             if mode == "Chosen only":
                 # ticked here, or asked for BG2:EE alone (ADR-0091)
                 visible = visible and (item.checkState(0) != Qt.CheckState.Unchecked or any(
-                    key[0] in {t["tp2"] for t in mod.get("tp2s") or ()}
-                    for key in self._copied()))
+                    t["tp2"] in copied for t in mod.get("tp2s") or ()))
             elif mode == "Conflicts only":
                 visible = visible and mod.get("key") in in_conflict
             elif mode == "Updates available":

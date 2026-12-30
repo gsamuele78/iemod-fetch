@@ -109,3 +109,9 @@ def test_without_krion64s_data_the_two_copies_are_still_two(tmp_path):
     path = api.save_selection(str(tmp_path), "EET", MARKED,
                               data_dir=str(tmp_path / "nothing"))
     assert installs(path) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_without_krion64s_data_and_without_a_copy_it_is_one_install(tmp_path):
+    path = api.save_selection(str(tmp_path), "EET", [(FIX, 0), (EET, 0)],
+                              data_dir=str(tmp_path / "nothing"))
+    assert installs(path) == {"EET": [(FIX, 0), (EET, 0)]}

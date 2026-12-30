@@ -1367,3 +1367,19 @@ def test_selecting_many_rows_checks_the_buttons_once(qtbot, tmp_path, monkeypatc
     assert len(calls) <= 3
     assert widget.up.isEnabled()                     # mod00 is under cdtweaks: row 1
     assert not widget.down.isEnabled()               # the last row is selected
+
+
+@pytest.mark.parametrize("tab, marked", [(1, True), (0, False)])
+def test_turning_off_a_mod_on_both_games_takes_the_tabs_game_only(qtbot, tmp_path, tab, marked):
+    widget, _view = fixing(qtbot, tmp_path, Preview())
+    view = widget.tabs.widget(tab)
+    widget.tabs.setCurrentIndex(tab)
+    view.setCurrentRow(0)
+    path, number, _label = view.item(0).data(ROLE)["components"][0]
+    game, chosen, labels = widget.wanted
+    widget.wanted = (game, [*chosen, ("bg2ee:" + path, number), (path, number)], labels)
+    widget.fix.setEnabled(True)
+    widget._fix()
+    keys = next(f["keys"] for f in widget.fixing.fixes if f["kind"] == "off")
+    assert keys and {tp2.startswith("bg2ee:") for tp2, _n in keys} == {marked}
+    widget.fixing.reject()

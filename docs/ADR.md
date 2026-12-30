@@ -7098,8 +7098,11 @@ only before the merge. It is the only mod krion64 asks for on both games.
   Without krion64's data the Fixpack alone is split between the two.
 - A copy unlike the ticks (from a preset) is written beside the box. It is
   dropped, and follows the ticks again, when the player changes a tick of the
-  Fixpack or the box itself; a conflict or order fix that names one game's
-  Fixpack changes only that game's. A list that fails to load forgets it.
+  Fixpack or the box itself. A conflict's option takes both games' copy: it is
+  found by the mod, not by the install; an order fix takes its tab's game only.
+  A list that fails to load forgets it.
+- `--reassign-phase` (off by default, command line) reads the BG2:EE copy like
+  any BG2:EE component and may propose moving it to BG:EE.
 
 ### Validation
 
