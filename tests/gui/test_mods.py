@@ -1021,3 +1021,16 @@ def test_a_preset_asking_for_both_ticks_the_box_and_keeps_its_own_components(qtb
     assert widget.apply_preset(wanted) == []
     assert widget.both.isChecked()
     assert widget.chosen() == wanted             # BG:EE is given nothing it did not ask
+
+
+def test_a_saved_choice_of_both_shown_and_saved_again_keeps_both(qtbot, tmp_path):
+    first = page(qtbot, tmp_path, both_mods())
+    first.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    first.both.setChecked(True)
+    path = tmp_path / api.SELECTION_FILE
+    path.write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "BGEE", "components": [{"tp2": FIXPACK, "component": 0}]},
+        {"game": "EET", "components": [{"tp2": FIXPACK, "component": 0}]}]}))
+    again = page(qtbot, tmp_path, both_mods())
+    assert again.both.isChecked()
+    assert again.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
