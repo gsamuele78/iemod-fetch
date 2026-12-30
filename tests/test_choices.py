@@ -33,7 +33,8 @@ def test_krion64_records_give_numbers_exclusive_groups_and_needs():
     by = {c.number: c for c in tp2.components}
     assert sorted(by) == [0, 10, 11, 20]                     # gone and broken left out
     assert by[10].exclusive == by[11].exclusive == "g:7" and by[10].subgroup == "Portraits"
-    assert by[0].exclusive == "" and by[20].requires == [0]   # rd is an index into co[]
+    # rd is an index into co[] that goes stale when the list grows: never a tick
+    assert by[0].exclusive == "" and by[20].requires == [] and by[20].may_need == [0]
 
 
 def test_a_staged_tp2_names_its_subgroups_and_hides_deprecated():
@@ -345,3 +346,40 @@ def test_where_the_copy_came_from_reaches_the_wizard(tmp_path):
     forum = _with_release(tmp_path / "b", tmp_path / "b" / "Mods", url="https://forum/x.zip",
                           origin="url")
     assert forum["copy_from"] == ""
+
+
+# ------------------------------------ rd is a position, and positions move
+def test_what_the_tp2_says_a_component_needs_is_required():
+    """SCS writes its AI requirement with an OR; krion64's `rd` for it pointed,
+    eight positions late, at "Ammo Removal"."""
+    from iemod_fetch.tp2 import own_needs
+    tp2 = '''
+BEGIN ~init~ DESIGNATED 5900
+BEGIN ~smarter~ DESIGNATED 6000
+REQUIRE_PREDICATE MOD_IS_INSTALLED "setup-stratagems.tp2" 5900 || IS_AN_INT stratagems_component_5900_installed @16025
+BEGIN ~plain~ DESIGNATED 6010
+REQUIRE_COMPONENT ~stratagems/setup-stratagems.tp2~ ~5900~ @1
+BEGIN ~predicate~ DESIGNATED 6020
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~setup-stratagems.tp2~ ~5900~) @1
+BEGIN ~either of two~ DESIGNATED 6030
+REQUIRE_PREDICATE MOD_IS_INSTALLED ~setup-stratagems.tp2~ 5900 || MOD_IS_INSTALLED ~setup-stratagems.tp2~ 6000 @1
+BEGIN ~another mod, or not installed~ DESIGNATED 6040
+REQUIRE_COMPONENT ~other.tp2~ 0 @1
+REQUIRE_PREDICATE !MOD_IS_INSTALLED ~setup-stratagems.tp2~ 5900 @1
+'''
+    assert own_needs(tp2, "stratagems/setup-stratagems.tp2") == {
+        6000: [5900], 6010: [5900], 6020: [5900]}
+
+
+def test_a_staged_mods_needs_reach_the_page(tmp_path):
+    folder = tmp_path / "Mods" / "m"
+    folder.mkdir(parents=True)
+    (folder / "setup-m.tp2").write_text(
+        "BACKUP ~x~\nAUTHOR ~a~\nBEGIN ~base~ DESIGNATED 0\n"
+        "BEGIN ~on top~ DESIGNATED 1\nREQUIRE_COMPONENT ~setup-m.tp2~ 0 ~needs it~\n")
+    catalogue = tmp_path / "mods.json"
+    catalogue.write_text(json.dumps({"mods": [{"tp2": "m", "name": "m", "games": ["BGEE"]}]}))
+    mods = api.mod_choices("BGEE", target=str(tmp_path / "Mods"), catalogues=[str(catalogue)],
+                           data_dir=str(tmp_path / "x"))
+    (tp2,) = next(m for m in mods if m["key"] == "m")["tp2s"]
+    assert [c["requires"] for c in tp2["components"]] == [[], [0]]

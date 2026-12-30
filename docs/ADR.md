@@ -1955,6 +1955,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
 - The selection screen works offline from the last good data, and needs no
   download to start.
 
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 66 contradicted
+(stratagems), 17 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
+
 ## ADR-0036 — Each community source is used for what it measures best
 
 **Status**: accepted
@@ -6822,81 +6839,3 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
-
----
-
-## ADR-0085 — Where a mod goes that krion64 does not place
-
-**Status:** accepted; amends ADR-0041 decision 2
-**Date:** 2026-12-30
-
-### Context
-
-A player asked why the HPS Portraits Project was "not inserted". It was: first
-of all, before the EET core. Its readme (v1.3.2) says to install it as late as
-possible, after EET_end, and its component 6 gives portraits only to the mods
-already installed. krion64 does not know it, its lcc-docs kind (portraits)
-decides no category, so it took the place of its line in the selection.
-
-Measured on 2026-12-30 (lcc-docs, BWS-NG, krion64):
-
-- 2016 mods in the catalogues (lcc-docs 2ffbc4b, krion64 932d204, BWS-NG
-  473044d); krion64 places 784. Of the other 1232, chosen first of all, 684
-  were planned before the core; with this decision 4, and 666 take the default
-  place.
-- Of 1288 catalogue mods with a GitHub repository, 426 have a Project Infinity
-  ini. `Type` is free text (`NPC`, `Quest`, `Quests`, `NPC-Related`,
-  `Tweak_early`, ...); 5 inis name categories in `After`; HPS writes
-  `Type = Portraits`, `After = Quest Mods, NPC Mods, Tweaks Mods, PPE`.
-- Project Infinity's wiki documents `Before`/`After` as tp2 names only and does
-  not document `Type`. The program is an encrypted PowerShell package: **what it
-  does with a category name was not verified**.
-- After EET_end is said by: krion64's `POST EET` category (9 mods and a few
-  components), inis with `After = EET_end` (2), BWS-NG's sequence
-  (BP-BGT-Worldmap; krion64's note says before or after), and readmes (HPS).
-  lcc-docs gives no order.
-
-### Decision
-
-For a unit of the EET install that krion64 does not place, in this order:
-BWS-NG's sequence (ADR-0041 2a); `READMES`, a table in `ordering.py` with one
-row per statement and its source; its own ini (`Type` and the category names in
-`After`, the latest of them; `After = EET_end` is `POST EET`); its kind
-(ADR-0041). With none, a unit whose line would put it before the EET core goes
-before `PRE-TACTICAL TWEAKS` and the plan says *position not known*; one listed
-after the core stays where it was. What BWS-NG installs before the core is left
-there. Order rules and the Sorting Order decide over all of it.
-
-Reading `Type` and category names as krion64's categories is this tool's own
-reading, not Project Infinity's.
-
-A category name in `After` means after all of that family (`Quest Mods` is BG1,
-BG2 and ToB): the last of them the catalogue has. A quest's `Type` follows the
-games, as its kind does. Names in `Before` are not read. A name that is also a
-mod in the plan, or one krion64 knows, is that mod.
-
-**The EET core is not held back.** What a rule, an ini or the player's order
-puts before the core, and has no place before it, is installed first: with a
-later place it would hold the core, and whatever is ready meanwhile would
-install before EET. Anything before the core that nothing allows there (a
-pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
-not said VERIFIED. Where rules contradict each other around the core and its
-place is the earliest of them, it waits for none of them: the contradiction is
-reported and one rule is left unmet. A mod krion64 files before EET, chosen in
-the EET log before the core, is still said VERIFIED, as before this decision.
-
-### Consequences
-
-- A mod's ini that ships only inside its release (HPS) is read once the mod is
-  downloaded: before that, only the table can place it.
-- The table is kept by hand. A row is worth adding when a mod's readme says
-  something no catalogue does; krion64 placing the mod makes the row unused.
-- A mod unknown to every source may still be in the wrong place: it says so.
-- Planning a plan again is less stable than before: a default place depends on
-  where the line was.
-
-### Validation
-
-`tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
-without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
-(146 mods), before and after: only HPS moves.

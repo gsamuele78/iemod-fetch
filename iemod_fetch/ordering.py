@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
 
 from .errors import ConfigError
-from .kinds import KindHint, ini_categories, place
+from .kinds import KindHint, place
 from .naming import normalize_key
 from .rules import SORTING_ORDER, Install, RuleSet, check_all
 
@@ -40,16 +40,6 @@ PRE_EET_LOG = "WeiDU-BGEE.log"
 
 # The one category that means "this installs on BG1:EE, before the merge".
 PRE_EET_CATEGORY = "PRE EET BGEE MODS"
-# Where a mod nothing places goes when its line would put it before the EET
-# core (ADR-0085): after the content mods, before what changes all of them.
-UNKNOWN_BEFORE = "PRE-TACTICAL TWEAKS"
-AFTER_EET_END = "POST EET"
-# What only a mod's readme says, and no catalogue or ini: one line each, with
-# the source. krion64's own place, when it has one, wins.
-READMES = {
-    "hpsportraitsproject": (AFTER_EET_END, ("its readme (v1.3.2): on EET install "
-                                            "it as late as possible, after EET_end")),
-}
 
 HEADER = (
     "// Log of Currently Installed WeiDU Mods\n"
@@ -231,7 +221,6 @@ class Unit:
     placed_by: str = ""        # why BWS-NG's sequence or its kind placed it
     placed_from: str = ""      # "BWS-NG" or "kind", where one did
     no_place: str = ""         # why its kind could not, where it was asked
-    may_precede: bool = False  # EET's core: something allows it before (ADR-0085)
 
     @property
     def node(self) -> str:
@@ -336,12 +325,8 @@ class OrderPlan:
     # ADR-0041 decision 2: what its kind placed, and why the rest has no place
     by_kind: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
     by_sequence: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
-    # ADR-0085: by its readme, its own ini, or nobody knowing
-    by_other: list[tuple[str, str, str]] = field(default_factory=list)
     sorting_order: bool = False   # the player's own order applies, over every place
     no_place: list[tuple[str, str, str]] = field(default_factory=list)  # log, name, why not
-    # what the planned order installs before the EET core and may not
-    early: list[str] = field(default_factory=list)
     blockers: list = field(default_factory=list)           # rules.Violation
     residual: list = field(default_factory=list)           # rules.Violation
     warnings: list[str] = field(default_factory=list)
@@ -361,13 +346,13 @@ class OrderPlan:
     @property
     def compliant(self) -> bool:
         """True when the *input* already satisfied everything checkable."""
-        return not (self.moved or self.cycles or self.blockers or self.early or
+        return not (self.moved or self.cycles or self.blockers or
                     self.phase_notes)
 
     @property
     def verified(self) -> bool:
         """True when the *output* satisfies every order rule that was checked."""
-        return not (self.residual or self.early)
+        return not self.residual
 
     def render(self, role: str) -> str:
         lines = [HEADER.rstrip("\n"),
@@ -385,7 +370,6 @@ class OrderPlan:
         findings = _verify(self, ruleset, context)
         self.blockers = [v for v in findings if v.kind != "order"]
         self.residual = [v for v in findings if v.kind == "order"]
-        self.early = _before_the_core(self.logs.get(EET_LOG, []))
 
     def write(self, directory: str) -> list[str]:
         os.makedirs(directory, exist_ok=True)
@@ -514,27 +498,17 @@ def _edges(units: list[Unit], rules: list,
     return edges, count
 
 
-def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
-                index: OrderIndex, plan: OrderPlan, early: set[str],
-                edges: dict[str, set[str]]
-                ) -> tuple[dict[str, tuple[int, int, int, int]], set[tuple[str, str]]]:
+def _priorities(units: list[Unit]) -> dict[str, tuple[int, int, int, int]]:
     """
-    The order the catalogue wants, as a sort key per unit, and the (log, name)
-    of each unit put somewhere for want of a known position.
+    The order the catalogue wants, as a sort key per unit.
 
     A unit the catalogue does not know inherits the position of the last known
     unit that preceded it in the ORIGINAL log, so it stays where the operator
     put it instead of being swept to the end. Its own sequence number breaks the
-    tie, preserving the input order among unknowns. In the EET log that never
-    puts it before the EET core: listed before it, such a unit goes before the
-    tweaks; listed after, it stays after (ADR-0085). Either is said, unless a
-    rule or the player's own order places it.
+    tie, preserving the input order among unknowns.
     """
     priorities: dict[str, tuple[int, int, int, int]] = {}
     inherited: dict[str, tuple[int, int, int]] = {}
-    unknown: set[tuple[str, str]] = set()
-    # (unit, category, why, whether it moved), said once every place is known
-    defaulted: list[tuple[Unit, str, str, bool]] = []
     for unit in units:
         if unit.slot is not None:
             base = (unit.slot.rank, unit.slot.ord, unit.slot.after)
@@ -544,122 +518,8 @@ def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
                 inherited[unit.target_log] = base
         else:
             base = inherited.get(unit.target_log, (-1, -1, 0))
-            if (core is not None and core_unit is not None and unit.target_log == EET_LOG
-                    and unit.key not in early
-                    and base <= (core.rank, core.ord, core.after)):
-                if unit.seq < core_unit.seq:
-                    base = _unknown_place(core, index)
-                    why = ("put after the content mods and before the tweaks; where it "
-                           "was chosen was before the EET core")
-                    category = UNKNOWN_BEFORE
-                else:
-                    base = (core.rank, core.ord, core.after)
-                    why = "it stays where it was chosen, after the EET core"
-                    category = core.category
-                defaulted.append((unit, category, why, unit.seq < core_unit.seq))
         priorities[unit.node] = (base[0], base[1], base[2], unit.seq)
-    after = reverse(edges)
-    for unit, category, why, moved in defaulted:
-        here = priorities[unit.node]
-        # a rule that only agrees with the place leaves it unknown; one that
-        # holds it back or brings it forward is what places it
-        fixed = (any(priorities.get(n, here) > here for n in edges.get(unit.node, ()))
-                 or any(priorities.get(n, here) < here for n in after.get(unit.node, ())))
-        if plan.sorting_order or fixed:
-            continue
-        if moved:
-            _say_unknown(unit, category, why, plan)
-            unknown.add((unit.source_log, unit.mod_display))
-        else:
-            # it has not moved: its reason and its listing stay, and the row
-            # says it too (review of #205)
-            unit.placed_by = (f"position not known ({unit.no_place or 'no source places it'})"
-                              f": {why}")
-            unit.placed_from = "default"
-    return priorities, unknown
-
-
-def _unknown_place(core: Slot, index: OrderIndex) -> tuple[int, int, int]:
-    if UNKNOWN_BEFORE in index.categories:
-        return index.categories.index(UNKNOWN_BEFORE), -1, 0
-    return core.rank, _AFTER_THE_CATEGORY, 0
-
-
-def _say_unknown(unit: Unit, category: str, why: str, plan: OrderPlan) -> None:
-    unit.placed_by = (f"position not known ({unit.no_place or 'no source places it'}): "
-                      + why)
-    unit.placed_from = "default"
-    unit.no_place = ""
-    if not any(name == unit.mod_display for name, _c, _w in plan.by_other):
-        plan.by_other.append((unit.mod_display, category, unit.placed_by))
-
-
-def _keep_the_core_early(units: list[Unit], core: Unit, edges: dict[str, set[str]],
-                         priorities: dict, plan: OrderPlan) -> None:
-    """
-    What the core must wait for is installed as soon as it can be: with a place
-    after the core's, it would hold the core back and let everything placed
-    between install before EET (review of #205). What another rule puts after
-    the core as well is in a contradiction, and keeps its place: which rule
-    gives way there is not changed by this.
-    """
-    waits = _reached(core.node, edges) - _reached(core.node, reverse(edges))
-    for unit in units:
-        if unit.node in waits and priorities[unit.node] > priorities[core.node]:
-            priorities[unit.node] = (-1, -1, 0, unit.seq)
-            # whatever placed it after the core no longer does
-            names = {unit.mod_display, unit.display}
-            for rows in (plan.by_other, plan.by_kind, plan.by_sequence):
-                rows[:] = [row for row in rows if row[0] not in names]
-            unit.placed_by = unit.placed_from = ""
-
-
-def _reached(start: str, edges: Mapping[str, Iterable[str]]) -> set[str]:
-    """Every node `edges` leads to from `start`, directly or through others."""
-    found: set[str] = set()
-    stack = [start]
-    while stack:
-        for node in edges.get(stack.pop(), ()):
-            if node not in found:
-                found.add(node)
-                stack.append(node)
-    return found
-
-
-def _before_the_core(units: list[Unit]) -> list[str]:
-    """What an EET log installs before the core and nothing allows there."""
-    at = next((n for n, unit in enumerate(units) if unit.key == "eet"), 0)
-    return [f"[{EET_LOG}] {unit.display} would install before the EET core, which wants "
-            "a clean game (the Fixpack aside): move it below EET, or remove what puts it "
-            "above" for unit in units[:at] if not unit.may_precede]
-
-
-def _place_by_author(unit: Unit, index: OrderIndex, ruleset: RuleSet, plan: OrderPlan,
-                     present: set[str], games: tuple[str, ...]) -> None:
-    """What the mod itself says (ADR-0085): its readme, else its ini."""
-    category, why = READMES.get(unit.key, ("", ""))
-    source = "readme"
-    if category not in index.categories:
-        type_, after = (ruleset.ini_places.get(unit.key)
-                        or ruleset.ini_places.get(normalize_key(unit.folder)) or ("", ()))
-        # a name that is a mod here, or one krion64 knows, is that mod
-        words = [name for name in after if normalize_key(name) not in present
-                 and index.get(normalize_key(name)) is None]
-        named = ini_categories(type_, words, games)
-        if any(normalize_key(name) == "eetend" for name in after):
-            named.append(AFTER_EET_END)
-        named = [name for name in named if name in index.categories]
-        if not named:
-            return
-        category = max(named, key=index.categories.index)
-        said = [f"Type = {type_}"] if type_ else []
-        said += [f"After = {', '.join(after)}"] if after else []
-        source, why = "ini", "its own ini: " + "; ".join(said)
-    unit.slot = Slot(category=category, rank=index.categories.index(category),
-                     ord=_AFTER_THE_CATEGORY, pre_eet=False)
-    unit.placed_by = why
-    unit.placed_from = source
-    plan.by_other.append((unit.mod_display, category, why))
+    return priorities
 
 
 def broken_pairs(order: Sequence[str],
@@ -752,8 +612,8 @@ def reverse(before: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:
     return out
 
 
-def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
-              core: str = "") -> tuple[list[Unit], list[list[str]]]:
+def _toposort(units: list[Unit], edges: dict[str, set[str]],
+              priorities) -> tuple[list[Unit], list[list[str]]]:
     """
     Kahn's algorithm, ties broken by catalogue priority.
 
@@ -773,21 +633,13 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
         for dep in deps:
             dependents[dep].add(key)
 
+    ready = [(priorities[k], k) for k, deps in pending.items() if not deps]
+    heapq.heapify(ready)
     emitted: list[Unit] = []
     cycles: list[list[str]] = []
     left = set(members)
-    reported: list[set[str]] = []
-    # EET's core in a contradiction, and first by place among its members: it
-    # waits for none of them, or the whole install comes before it
-    if core in members:
-        cycle = (_reached(core, pending) & _reached(core, dependents)) - {core}
-        if cycle and all(priorities[core] <= priorities[k] for k in cycle):
-            pending[core] -= cycle
-            reported.append(cycle | {core})
-            cycles.append(_cycle_names(cycle | {core}, members, priorities))
 
-    ready = [(priorities[k], k) for k, deps in pending.items() if not deps]
-    heapq.heapify(ready)
+    reported: list[set[str]] = []
     while left:
         if not ready:
             # Stuck: some rules contradict each other. Release a unit only from
@@ -798,7 +650,10 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
             cycle = _first_cycle(left, pending, priorities)
             if not any(cycle <= seen for seen in reported):
                 reported.append(cycle)
-                cycles.append(_cycle_names(cycle, members, priorities))
+                stuck = sorted(cycle, key=lambda k: priorities[k])
+                names = [members[k].display if members[k].split else members[k].key
+                         for k in stuck]
+                cycles.append(names if len(names) <= 12 else names[:12] + ["..."])
             forced = min(cycle, key=lambda k: priorities[k])
             pending[forced] = set()
             heapq.heappush(ready, (priorities[forced], forced))
@@ -813,12 +668,6 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
             if not pending[dependent] and dependent in left:
                 heapq.heappush(ready, (priorities[dependent], dependent))
     return emitted, cycles
-
-
-def _cycle_names(cycle: set[str], members: dict[str, Unit], priorities) -> list[str]:
-    stuck = sorted(cycle, key=lambda k: priorities[k])
-    names = [members[k].display if members[k].split else members[k].key for k in stuck]
-    return names if len(names) <= 12 else names[:12] + ["..."]
 
 
 def _first_cycle(left: set[str], pending: dict[str, set[str]], priorities) -> set[str]:
@@ -922,8 +771,7 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
     else the place its kind decides, from `kinds` (mod key -> what the
     sources say it is), where the kind decides one (ADR-0041 decision 2).
     """
-    # not `or`: a set with only the inis' places has no rules, and is empty
-    ruleset = RuleSet() if ruleset is None else ruleset
+    ruleset = ruleset or RuleSet()
     units, warnings = collect_units(specs)
     plan = OrderPlan(warnings=warnings)
 
@@ -939,35 +787,27 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
     for at, (mod, number) in enumerate(sequence):
         in_sequence.setdefault((mod, number), at)
         in_sequence.setdefault((mod, None), at)
-    present_keys = {unit.key for unit in units}
-    unranked: list[tuple[str, str]] = []
     for unit in units:
         unit.slot = index.get(unit.key)
         unit.target_log = unit.source_log
         disagree = ""
         if unit.slot is None and eet_build and unit.source_log == EET_LOG:
             disagree = _place_by_sequence(unit, index, sequence, in_sequence, plan)
-        if unit.slot is None and eet_build and unit.source_log == EET_LOG:
-            hint = hints.get(unit.key) or hints.get(normalize_key(unit.folder))
-            _place_by_author(unit, index, ruleset, plan, present_keys,
-                             hint.games if hint else ())
         if unit.slot is None and not (eet_build and unit.source_log == PRE_EET_LOG):
             hint = hints.get(unit.key)
             if hint is None and in_folder[(unit.source_log, normalize_key(unit.folder))] == 1:
                 # a catalogue names the folder; only its one tp2 may take it
                 hint = hints.get(normalize_key(unit.folder))
             _place_by_kind(unit, index, hint, plan)
-        if disagree and unit.placed_from in ("readme", "ini"):
-            disagree = ""
         if disagree and unit.slot is None:
             unit.no_place = "; ".join(filter(None, (disagree, unit.no_place)))
         elif disagree:
             unit.placed_by += f" ({disagree})"
             plan.by_kind[-1] = (*plan.by_kind[-1][:2], unit.placed_by)
         if unit.no_place:
-            plan.no_place.append((unit.source_log, unit.mod_display, unit.no_place))
+            plan.no_place.append((unit.source_log, unit.display, unit.no_place))
         if unit.slot is None:
-            unranked.append((unit.source_log, unit.mod_display))
+            plan.unranked.append(unit.display)
 
     # Phase disagreements are reported; acting on one restructures the install.
     present = {(u.target_log, u.key) for u in units}
@@ -993,33 +833,13 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
                             plan.edge_rules)
     plan.constrained = set(placed).union(*placed.values()) if placed else set()
     plan.rule_edges = placed
-    cores = [u for u in units if u.target_log == EET_LOG and u.key == "eet"]
-    at_core_slot = index.get("eet") if eet_build and cores else None
-    # what BWS-NG installs before the EET core belongs there (review of #71),
-    # as does the Fixpack EET's readme allows
-    at_core = in_sequence.get(("eet", 0), 0)
-    early = {key for (key, _number), at in in_sequence.items() if at < at_core}
-    early.add("eefixpack")
-    core_unit = min(cores, key=lambda u: u.seq) if at_core_slot else None
-    priorities, unknown = _priorities(units, core_unit, at_core_slot, index, plan, early,
-                                      edges)
-    if core_unit is not None and at_core_slot is not None:
-        _keep_the_core_early(units, core_unit, edges, priorities, plan)
-        for unit in units:
-            slot = unit.slot
-            unit.may_precede = unit.key in early or bool(
-                slot and not unit.placed_by
-                and (slot.rank, slot.ord) < (at_core_slot.rank, at_core_slot.ord))
-    plan.unranked = [name for log, name in unranked if (log, name) not in unknown]
-    plan.no_place = [row for row in plan.no_place if (row[0], row[1]) not in unknown]
+    priorities = _priorities(units)
 
     for role in (PRE_EET_LOG, EET_LOG):
         subset = [u for u in units if u.target_log == role]
         if not subset:
             continue
-        core_node = next((u.node for u in subset if u.key == "eet"), "") if eet_build else ""
-        ordered, cycles = _toposort(subset, edges, priorities,
-                                    core_node if role == EET_LOG else "")
+        ordered, cycles = _toposort(subset, edges, priorities)
         plan.logs[role] = ordered
         plan.cycles.extend(cycles)
         by_node = {u.node: u for u in ordered}
@@ -1192,14 +1012,10 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
     if plan.compliant:
         print("  your current order already satisfies every rule checked.",
               file=stream)
-    if plan.early:
-        print(f"\n  NOT COMPLIANT: {len(plan.early)} before the EET core:", file=stream)
-        for line in plan.early:
-            print(f"    {line}", file=stream)
     if plan.verified:
         print(f"  VERIFIED: the planned order satisfies every order rule checked "
               f"({plan.edges} constraint(s)).", file=stream)
-    elif plan.residual:
+    else:
         print(f"\n  NOT COMPLIANT: {len(plan.residual)} order rule(s) the plan "
               f"could not satisfy — the rules contradict each other:", file=stream)
         for violation in plan.residual:
@@ -1251,12 +1067,6 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
         print(f"\n  placed by kind ({len(plan.by_kind)}) — krion64 does not place "
               f"them; after its own mods in the category.{over}", file=stream)
         for name, category, why in plan.by_kind:
-            print(f"    {name:<32} {category}  ({why})", file=stream)
-
-    if plan.by_other:
-        print(f"\n  placed by what the mod says, or not known ({len(plan.by_other)}) — "
-              f"krion64 does not place them.{over}", file=stream)
-        for name, category, why in plan.by_other:
             print(f"    {name:<32} {category}  ({why})", file=stream)
 
     if plan.unranked:

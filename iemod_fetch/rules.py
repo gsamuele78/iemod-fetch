@@ -214,9 +214,6 @@ class RuleSet:
     age_days: int | None = None
     undirected: int = 0                    # order-sensitive pairs with no direction
     _newest: float | None = None
-    # a mod's own ini: (Type, After), by folder - where to put a mod that no
-    # catalogue places (ADR-0085)
-    ini_places: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self.rules)
@@ -309,9 +306,8 @@ class RuleSet:
         return combined
 
     def add_metadata_order(self, folder: str, before, after,
-                           origin: str = "mod ini", type_: str | None = None) -> None:
+                           origin: str = "mod ini") -> None:
         """Fold a mod's own Before/After lists into the rule set."""
-        self.ini_places[normalize_key(folder)] = (type_ or "", tuple(after or ()))
         me = ModSpec(normalize_key(folder), folder, None)
         for other in before or ():
             self.rules.append(Rule(
