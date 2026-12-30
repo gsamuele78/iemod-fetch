@@ -31,6 +31,7 @@ from collections.abc import Mapping, Sequence
 
 from .catalogues import CatalogueSet
 from .freshness import RELEASE, Candidate, Release, github_repo, latest, update_available
+from .langcodes import mod_languages
 from .kinds import BWS_NG, LCC_DOCS, disagree, kinds as to_kinds, source_name
 from .manifest import Manifest
 from .moddb import ModDatabase
@@ -68,11 +69,26 @@ class AvailableMod:
     release: dict | None = None           # what krion64's scan saw of its repository
     notes: list[tuple[str, str]] = field(default_factory=list)   # krion64's
     fetched: str | None = None            # the day this tool fetched the player's copy
+    # the languages it offers, as codes, and the sources that said so; none
+    # known is unknown, never "has none" (languages.language_verdict)
+    languages: tuple[str, ...] = ()
+    languages_from: list[str] = field(default_factory=list)
+    any_language: bool = False            # a source says every language (BWS-NG's `all`)
 
     def _repo(self, url: str | None) -> None:
         repo = github_repo(url)
         if repo and repo not in self.repos:
             self.repos.append(repo)
+
+    def _languages(self, origin: str, names) -> None:
+        names = list(names or ())
+        if any(isinstance(n, str) and n.lower() == "all" for n in names):
+            self.any_language = True
+        codes = mod_languages(names)
+        if codes:
+            self.languages = tuple(dict.fromkeys(self.languages + codes))
+            if origin not in self.languages_from:
+                self.languages_from.append(origin)
 
     def _kinds(self, origin: str, found: tuple[str, ...]) -> None:
         if found:
@@ -113,7 +129,10 @@ class AvailableMod:
                 "kinds": list(self.kinds),
                 "kinds_by_source": {o: list(k) for o, k in self.kinds_by_source.items()},
                 "kind_disagreement": self.kind_disagreement,
-                "install_category": self.install_category, "tags": list(self.tags)}
+                "install_category": self.install_category, "tags": list(self.tags),
+                "languages": list(self.languages),
+                "languages_from": list(self.languages_from),
+                "any_language": self.any_language}
 
 
 _DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
@@ -179,6 +198,7 @@ def available_mods(manifest: Manifest | None = None,
                 mod.categories = tuple(dict.fromkeys(mod.categories + entry.categories))
                 mod.status = tuple(dict.fromkeys(mod.status + entry.status))
                 mod._kinds(entry.origin, to_kinds(entry.categories, LCC_DOCS))
+                mod._languages(entry.origin, entry.languages)
                 mod.safe = mod.safe if mod.safe is not None else entry.safe
                 mod.last_update = mod.last_update or entry.last_update
                 # a page, not an archive lcc-docs links directly (review of #122:
@@ -254,6 +274,7 @@ def _record_versions(mod: AvailableMod, record, origin: str) -> None:
 
 def _record_kinds(mod: AvailableMod, record, origin: str) -> None:
     mod._kinds(origin, to_kinds(record.categories, BWS_NG))
+    mod._languages(origin, record.languages)
     mod.install_category = mod.install_category or record.install_category
     mod.tags = tuple(dict.fromkeys(mod.tags + tuple(record.tags)))
 

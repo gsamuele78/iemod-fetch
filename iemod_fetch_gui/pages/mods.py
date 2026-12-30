@@ -44,7 +44,7 @@ from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -65,6 +65,11 @@ FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
+LANGUAGES_COLUMN = 4
+KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
+# what a language verdict says in the row (api.language_verdict)
+_UNKNOWN_LANGUAGES = "languages unknown"
+_NO_TEXT = "no text"
 DISAGREE = "\u26a0 "        # the mark on a row whose sources disagree on its kind
 CHECK_DELAY_MS = 700      # a burst of clicks is checked once, after it ends
 KRION_NOTE = ("Components from krion64's records: the mod is not downloaded yet. "
@@ -110,6 +115,24 @@ def _target(project: dict) -> str:
     """The CLI's --target, resolved as the CLI resolves it when run in the project."""
     folder = os.path.dirname(project["path"])
     return os.path.join(folder, project.get("target") or "Mods")
+
+
+_NAMES: dict[str, str] = {str(entry["code"]): str(entry["name"])
+                          for entry in api.languages()}
+
+
+def _language_name(code: str) -> str:
+    return _NAMES.get(code, code)
+
+
+def _languages_text(mod: dict) -> str:
+    """The row's Languages column: the names, or why there are none."""
+    codes = mod.get("languages") or []
+    if mod.get("any_language"):
+        return "every language"
+    if codes:
+        return ", ".join(_language_name(code) for code in codes)
+    return _NO_TEXT if mod.get("text_free") else _UNKNOWN_LANGUAGES
 
 
 def _stale(item: QTreeWidgetItem) -> bool:
@@ -290,6 +313,7 @@ PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FIL
 
 
 class ModsPage(QWidget):
+    LANGUAGES_COLUMN = LANGUAGES_COLUMN
     completeChanged = Signal(bool)
     loaded = Signal()
     checked = Signal()
@@ -308,6 +332,13 @@ class ModsPage(QWidget):
         self.game = ""              # the game the shown list is for
         self.wanted = ""            # the game asked for last
         self.mods: list[dict] = []
+        # the project's language preference, as codes; the mods it offers none
+        # of are hidden unless chosen (the player's request, ADR-0024 amendment)
+        self.preference: list[str] = []
+        self._kept_once: set[str] = set()   # chosen once in this list: never hidden
+        # the ticks of the list being replaced, for the same game (None: read
+        # selection.json)
+        self._carry: set[Key] | None = None
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
@@ -325,7 +356,8 @@ class ModsPage(QWidget):
         self.filter.currentIndexChanged.connect(lambda _index: self.apply_filter())
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind"])
+        self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind",
+                                   "Languages"])
         self.tree.setColumnWidth(0, 420)
         self.tree.itemChanged.connect(self._changed)
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
@@ -349,6 +381,20 @@ class ModsPage(QWidget):
         self.timer.timeout.connect(self.check_conflicts)
         self.status = QLabel("Loading the mod list...")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.languages_note = QLabel("")
+        self.languages_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.languages_note.setWordWrap(True)
+        self.show_all_languages = QCheckBox("Show them")
+        self.show_all_languages.setToolTip("Show the mods that offer none of the project's "
+                                           "languages too")
+        self.show_all_languages.setEnabled(False)
+        self.show_all_languages.toggled.connect(lambda _on: self.apply_filter())
+        # a choice made by code (a preset, Resolve, a conflict's option) shows
+        # its mod and names it, once the burst of ticks is over (review of #183)
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(50)
+        self._filter_timer.timeout.connect(lambda: self.apply_filter(hide=False))
 
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
@@ -381,6 +427,10 @@ class ModsPage(QWidget):
         middle_layout = QVBoxLayout(middle)
         middle_layout.setContentsMargins(0, 0, 0, 0)
         middle_layout.addLayout(bar)
+        language_bar = QHBoxLayout()
+        language_bar.addWidget(self.languages_note, 1)
+        language_bar.addWidget(self.show_all_languages)
+        middle_layout.addLayout(language_bar)
         middle_layout.addWidget(self.tree, 1)
         split = QSplitter()
         split.addWidget(self.categories)
@@ -398,17 +448,29 @@ class ModsPage(QWidget):
         self.wanted = game
         if self._thread is not None:          # loading: _finished loads again if needed
             return
-        if game == self.game and self.mods:
+        project = api.load_project(self.project_dir)
+        preference = list(project.get("language_preference") or [])
+        # the same game's list, unless the languages changed since (review of
+        # #183): they decide what is hidden, and the components' names
+        if game == self.game and self.mods and preference == self.preference:
             return
+        # The same game's list again, for other languages: what is ticked now,
+        # saved or not, is what the new list ticks (second review of #183);
+        # it is kept if this load fails, for the next.
+        if game == self.game and self.mods:
+            self._carry = set(self.chosen())
+        elif game != self.game:
+            self._carry = None
         # What was checked was the old list: no result for it may land on the new one.
         self.timer.stop()
+        self._filter_timer.stop()
         self._generation += 1
         self._loading = True
         self._presets(False)            # the tree shown is not the new game's yet
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
-        project = api.load_project(self.project_dir)
+        self.preference = preference
         load = self.load
         self._thread = _in_thread(lambda: load(game, project), self._fill, self._failed,
                                   self._finished)
@@ -418,14 +480,30 @@ class ModsPage(QWidget):
         if self.wanted and self.wanted != self.game:
             self.start(self.wanted)     # the game changed while this list loaded
             return
+        if self.mods and self.wanted and list(
+                api.load_project(self.project_dir).get("language_preference") or []) \
+                != self.preference:
+            self.start(self.wanted)     # the languages changed while it loaded
+            return
         self.loaded.emit()              # the thread has ended: safe to close the page
 
     def _failed(self, message: str) -> None:
         self._loading = False
+        self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
+        if self._carry is not None and self.mods:
+            self._carry = set(self.chosen())    # the ticks as they are now, for the next load
         self.mods = []
         self.tree.clear()
+        # its items went with the tree: nothing is chosen, Next waits (third
+        # review of #183: Back raised "already deleted", Next stayed on)
+        self.items.clear()
+        self.exclusive.clear()
+        self.completeChanged.emit(False)
+        self.languages_note.setText("")
+        self.languages_note.setToolTip("")
+        self.show_all_languages.setEnabled(False)
         self.status.setText(f"The mod list could not be loaded: {message}")
 
     def _fill(self, mods: list) -> None:
@@ -433,11 +511,20 @@ class ModsPage(QWidget):
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
         self._updating = True
+        # The old tree stayed clickable while this list loaded: its ticks now,
+        # not when the load started, are what the new list ticks (third review
+        # of #183).
+        if self._carry is not None and self.mods:
+            self._carry = set(self.chosen())
         self.mods = mods
+        self._kept_once = set()
         self.tree.clear()
         self.items.clear()
         self.exclusive.clear()
-        saved = self._saved_selection()
+        chosen = self._carry if self._carry is not None else self._saved_selection()
+        self._carry = None
+        # compared case-insensitively: a saved key may be lower-cased
+        saved = {(tp2.lower(), number) for tp2, number in chosen}
         counts: dict[str, int] = {}
         for mod in mods:
             for kind in kinds_of(mod):
@@ -470,7 +557,8 @@ class ModsPage(QWidget):
         kind = ", ".join(kinds_of(mod))
         if mod.get("kind_disagreement"):
             kind = DISAGREE + kind
-        item = QTreeWidgetItem([mod.get("name") or mod["key"], version, origin, kind])
+        item = QTreeWidgetItem([mod.get("name") or mod["key"], version, origin, kind,
+                                _languages_text(mod)])
         item.setData(0, ROLE, ("mod", mod["key"]))
         if newer:
             item.setToolTip(1, qtext.plain_tip(
@@ -511,7 +599,8 @@ class ModsPage(QWidget):
                     child.setToolTip(0, qtext.plain_tip(tp2["refused"]))
                     parent.addChild(child)
                     continue
-                child.setCheckState(0, Qt.CheckState.Checked if (key[0].lower(), key[1]) in saved
+                child.setCheckState(0, Qt.CheckState.Checked
+                                    if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
                 self.items[key] = child
@@ -921,6 +1010,7 @@ class ModsPage(QWidget):
         self.completeChanged.emit(self.is_complete())
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
+            self._filter_timer.start()
 
     def is_complete(self) -> bool:
         return bool(self.chosen())
@@ -1088,13 +1178,18 @@ class ModsPage(QWidget):
                 if any(t["tp2"] in tp2s for t in mod.get("tp2s") or [])}
 
     # ---------------------------------------------------------- filtering
-    def apply_filter(self) -> None:
+    def apply_filter(self, hide: bool = True) -> None:
+        """Show the rows the filters keep and hide the others; with `hide`
+        False only show (the refresh after a choice made by code: it never
+        hides a row under the player, second review of #183)."""
         current = self.categories.currentItem()
         category = current.data(ROLE) if current is not None else None
         words = self.search.text().strip().lower().split()
         mode = self.filter.currentText()
         by_key = {m["key"]: m for m in self.mods}
         in_conflict = self._in_conflict() if mode == "Conflicts only" else set()
+        verdicts = self._language_verdicts()
+        found_hidden = 0                    # mods the search finds that a language hides
         for row in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(row)
             mod = by_key.get(item.data(0, ROLE)[1], {})
@@ -1112,7 +1207,79 @@ class ModsPage(QWidget):
                 visible = visible and bool(mod.get("maybe_updated"))
             elif mode == "Kinds disagree":
                 visible = visible and bool(mod.get("kind_disagreement"))
-            item.setHidden(not visible)
+            verdict = verdicts.get(str(mod.get("key")))
+            if (verdict == "hidden" and str(mod.get("key")) not in self._kept_once
+                    and not self.show_all_languages.isChecked()):
+                found_hidden += visible and bool(words)
+                visible = False
+            if hide or visible:
+                item.setHidden(not visible)
+        self._say_languages(verdicts, found_hidden)
+
+    def _language_verdicts(self) -> dict[str, str]:
+        """{mod key: api.language_verdict} for the list shown, a mod with a
+        component ticked now being chosen. One chosen once in this list keeps
+        its row, unticked or not: rows do not vanish under the player."""
+        chosen = {key for key, item in self._top_items().items()
+                  if item.checkState(0) != Qt.CheckState.Unchecked}
+        self._kept_once |= chosen
+        return {mod["key"]: api.language_verdict(
+                    mod.get("languages") or [], self.preference,
+                    text_free=bool(mod.get("text_free")),
+                    any_language=bool(mod.get("any_language")),
+                    chosen=mod["key"] in chosen, key=mod["key"])
+                for mod in self.mods}
+
+    def _top_items(self) -> dict[str, QTreeWidgetItem]:
+        out = {}
+        for row in range(self.tree.topLevelItemCount()):
+            item = self.tree.topLevelItem(row)
+            role = item.data(0, ROLE)
+            if role and role[0] == "mod":
+                out[role[1]] = item
+        return out
+
+    def _say_languages(self, verdicts: dict[str, str], found_hidden: int = 0) -> None:
+        """Which preference is applied, how many mods it hides, and the chosen
+        ones shown although they offer none of it - five named, the rest
+        counted and in the tooltip (review of #183)."""
+        if not self.mods:                   # nothing loaded: nothing to say
+            self.languages_note.setText("")
+            self.languages_note.setToolTip("")
+            self.show_all_languages.setEnabled(False)
+            return
+        if not self.preference:
+            self.languages_note.setText(
+                "No language preference: every mod is shown (the first page sets one).")
+            self.languages_note.setToolTip("")
+            self.show_all_languages.setText("Show them")
+            self.show_all_languages.setEnabled(False)
+            return
+        names = ", ".join(_language_name(code) for code in self.preference)
+        hidden = sum(1 for key, v in verdicts.items()
+                     if v == "hidden" and key not in self._kept_once)
+        kept = [m.get("name") or m["key"] for m in self.mods
+                if verdicts.get(m["key"]) == "kept"]
+        text = (f"Languages: {names} (the project's preference). "
+                f"{hidden} mod{'s' if hidden != 1 else ''} offering none of them "
+                f"{'are' if hidden != 1 else 'is'} "
+                f"{'shown' if self.show_all_languages.isChecked() else 'hidden'}.")
+        if kept:
+            named = ", ".join(kept[:KEPT_NAMED])
+            if len(kept) > KEPT_NAMED:
+                named += f" and {len(kept) - KEPT_NAMED} more"
+            text += (" Shown although they offer none of them, because they are "
+                     f"chosen: {named}.")
+        if found_hidden:
+            text += (f" {found_hidden} mod{' matching the search is' if found_hidden == 1 else 's matching the search are'}"
+                     " hidden for its languages.")
+        self.languages_note.setText(text)
+        if kept:
+            self.languages_note.setToolTip(qtext.plain_tip("\n".join(kept)))
+        else:
+            self.languages_note.setToolTip("")
+        self.show_all_languages.setText(f"Show them ({hidden})")
+        self.show_all_languages.setEnabled(bool(hidden))
 
     def _show(self, item: QTreeWidgetItem | None) -> None:
         if item is None:

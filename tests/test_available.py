@@ -143,3 +143,28 @@ def test_the_release_seen_and_krion64s_notes_reach_the_mod_not_the_cli():
                            "archived": True}
     assert mod.notes == [("Notes", "Restores cut content.")]
     assert "release" not in mod.as_dict() and "notes" not in mod.as_dict()   # mods-v1
+
+
+def test_a_mods_languages_come_from_lcc_docs_and_krion64_together():
+    """lcc-docs says `kr` and `cn`, krion64 `ko` and `zh-cn`: one list of
+    codes, each once, and who said it."""
+    lcc = CatalogueSet([SupplementaryCatalogue.from_entries([
+        {"tp2": "bg2fixpack", "name": "BG2 Fixpack", "languages": ["en", "kr", "cn"]},
+        {"tp2": "quiet", "name": "Quiet", "languages": []}], name="lcc")])
+    krion = ModDatabase(records={"bg2fixpack": ModRecord(
+        key="bg2fixpack", languages=["en", "ko", "zh-cn", "pl"])}, origin="krion64")
+    mods = {m.key: m for m in available_mods(catalogues=lcc, versions=[krion])}
+    assert mods["bg2fixpack"].languages == ("en_US", "ko_KR", "zh_CN", "pl_PL")
+    assert mods["bg2fixpack"].languages_from == ["lcc", "krion64"]
+    assert mods["quiet"].languages == () and mods["quiet"].languages_from == []
+    entry = mods["bg2fixpack"].as_dict()
+    assert entry["languages"] == ["en_US", "ko_KR", "zh_CN", "pl_PL"]
+    assert entry["languages_from"] == ["lcc", "krion64"]
+
+
+def test_bws_ngs_all_means_every_language():
+    bws = ModDatabase(records={"anymod": ModRecord(key="anymod", languages=["all"])},
+                      origin="bws-ng")
+    (mod,) = available_mods(database=bws)
+    assert mod.any_language and mod.languages == ()
+    assert mod.as_dict()["any_language"] is True

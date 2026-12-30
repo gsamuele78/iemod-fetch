@@ -681,6 +681,229 @@ def test_a_scan_with_no_day_of_its_own_says_so(qtbot, tmp_path):
             in widget.details.toPlainText())
 
 
+# ---------------------- the project's languages (the player's request) ----
+def lang_mod(key, languages, name=None, text_free=False, languages_from=("lcc",)):
+    return {"key": key, "name": name or key, "games": ["EET"], "categories": [],
+            "status": [], "advisories": [], "languages": list(languages),
+            "languages_from": list(languages_from) if languages else [],
+            "text_free": text_free,
+            "tp2s": [{"tp2": f"{key}/{key}.tp2", "origin": "krion64",
+                      "components": [component(0, "Main")]}]}
+
+
+LANG_MODS = [
+    lang_mod("italiano", ["it_IT", "fr_FR"]),
+    lang_mod("english", ["en_US"]),
+    lang_mod("russian", ["ru_RU", "pl_PL"]),
+    lang_mod("chinese", ["zh_CN"]),
+    lang_mod("nobody", []),                                  # lcc-docs lists none
+    lang_mod("quiet", [], text_free=True, languages_from=("tp2",)),
+    lang_mod("eefixpack", ["ru_RU"]),                        # a core tool
+]
+
+
+def shown(widget):
+    return sorted(widget.tree.topLevelItem(i).data(0, ROLE)[1]
+                  for i in range(widget.tree.topLevelItemCount())
+                  if not widget.tree.topLevelItem(i).isHidden())
+
+
+def test_mods_in_none_of_the_projects_languages_are_hidden_and_counted(qtbot, tmp_path):
+    """The player: "if I choose only Italian and English, do not propose mods
+    that have none of them"."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert shown(widget) == ["eefixpack", "english", "italiano", "nobody", "quiet"]
+    note = widget.languages_note.text()
+    assert "Italian, English" in note and "2 mods" in note
+    assert widget.show_all_languages.text().endswith("(2)")
+    widget.show_all_languages.setChecked(True)
+    assert shown(widget) == sorted(m["key"] for m in LANG_MODS)
+
+
+def test_unknown_and_text_free_are_said_in_their_row(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    rows = {widget.tree.topLevelItem(i).data(0, ROLE)[1]: widget.tree.topLevelItem(i)
+            for i in range(widget.tree.topLevelItemCount())}
+    column = widget.LANGUAGES_COLUMN
+    assert rows["nobody"].text(column) == "languages unknown"
+    assert rows["quiet"].text(column) == "no text"
+    assert rows["italiano"].text(column) == "Italian, French"
+
+
+def test_a_chosen_mod_is_never_dropped_silently(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [("russian/russian.tp2", 0)])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "russian" in shown(widget)
+    assert widget.chosen() == [("russian/russian.tp2", 0)]
+    assert "russian" in widget.languages_note.text()       # said: kept although chosen
+
+
+def test_without_a_preference_nothing_is_hidden_and_that_is_said(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET")
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert shown(widget) == sorted(m["key"] for m in LANG_MODS)
+    assert "No language preference" in widget.languages_note.text()
+    assert not widget.show_all_languages.isEnabled()
+
+
+def test_a_preference_changed_since_is_applied_when_the_page_is_shown_again(qtbot, tmp_path):
+    """Review of #183: Next, Back, another language, Next kept the old one."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "english" not in shown(widget)
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert "english" in shown(widget) and "italiano" not in shown(widget)
+    assert "Languages: English" in widget.languages_note.text()
+
+
+def test_a_mod_chosen_by_a_preset_is_shown_and_named(qtbot, tmp_path):
+    """Review of #183: a choice made by code (preset, Resolve, a conflict's
+    option) left the mod hidden."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    assert "russian" not in shown(widget)
+    widget.apply_preset([("russian/russian.tp2", 0)])
+    qtbot.waitUntil(lambda: "russian" in shown(widget), timeout=2000)
+    assert "russian" in widget.languages_note.text()
+
+
+def test_a_mod_unchosen_keeps_its_row_but_is_no_longer_named(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [("russian/russian.tp2", 0)])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("russian/russian.tp2", 0), on=False)
+    widget.apply_filter()
+    assert "russian" in shown(widget)
+    assert "russian" not in widget.languages_note.text()
+
+
+def test_many_chosen_mods_are_named_five_and_the_rest_counted(qtbot, tmp_path):
+    """Review of #183: 60 names pushed the tree from 584 to 239 px."""
+    many = [lang_mod(f"ru{n:02}", ["ru_RU"]) for n in range(12)]
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    api.save_selection(str(tmp_path), "EET", [(f"ru{n:02}/ru{n:02}.tp2", 0) for n in range(12)])
+    widget = page(qtbot, tmp_path, many)
+    note = widget.languages_note.text()
+    assert "ru04" in note and "ru05" not in note and "and 7 more" in note
+    assert "ru11" in widget.languages_note.toolTip()
+
+
+def test_a_search_that_finds_only_hidden_mods_says_so(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    widget.search.setText("chinese")
+    assert shown(widget) == []
+    assert "1 mod matching the search is hidden" in widget.languages_note.text()
+
+
+def test_a_list_that_fails_to_load_says_nothing_of_languages(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    widget._failed("no network")
+    assert widget.languages_note.text() == ""
+
+
+def test_ticks_not_saved_yet_survive_a_change_of_language(qtbot, tmp_path):
+    """Second review of #183 (high): a mod ticked, Back, another language,
+    Next - the ticks went, read again from selection.json."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("english/english.tp2", 0))
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [("english/english.tp2", 0)]
+
+
+def test_unticking_under_chosen_only_never_hides_the_row_by_itself(qtbot, tmp_path):
+    """Second review of #183: the 50 ms refresh hid the row, and no other
+    component of it could be chosen."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("english/english.tp2", 0))
+    widget.filter.setCurrentText("Chosen only")
+    assert shown(widget) == ["english"]
+    check(widget, ("english/english.tp2", 0), on=False)
+    qtbot.wait(150)
+    assert shown(widget) == ["english"]
+
+
+def test_a_language_changed_while_the_list_loads_is_applied(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    loads = []
+
+    def load(game, project):
+        if not loads:
+            api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+        loads.append(project.get("language_preference"))
+        return json.loads(json.dumps(LANG_MODS))
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    widget.start("EET")
+    qtbot.waitUntil(lambda: len(loads) == 2 and widget._thread is None, timeout=5000)
+    assert widget.preference == ["en_US"] and "english" in shown(widget)
+
+
+def test_after_a_failed_load_the_note_stays_empty(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("italiano/italiano.tp2", 0))       # starts the 50 ms refresh
+    widget._failed("no network")
+    qtbot.wait(150)
+    assert widget.languages_note.text() == ""
+
+
+def test_a_mod_in_every_language_says_so(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    every = dict(lang_mod("anymod", []), any_language=True)
+    widget = page(qtbot, tmp_path, [every])
+    assert widget.tree.topLevelItem(0).text(widget.LANGUAGES_COLUMN) == "every language"
+
+
+def test_a_tick_on_the_old_list_while_the_new_one_loads_is_kept(qtbot, tmp_path):
+    """Third review of #183: the ticks were taken when the reload started,
+    while the old tree stayed clickable - a tick put there was lost and one
+    taken off came back, so selection.json could differ from chosen()."""
+    import threading
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    gate, loads = threading.Event(), []
+
+    def load(game, project):
+        if loads:
+            gate.wait(5)
+        loads.append(1)
+        return json.loads(json.dumps(LANG_MODS))
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    check(widget, ("italiano/italiano.tp2", 0))
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    widget.start("EET")                                 # held: the old tree is still there
+    check(widget, ("english/english.tp2", 0))
+    check(widget, ("italiano/italiano.tp2", 0), on=False)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        gate.set()
+    assert widget.chosen() == [("english/english.tp2", 0)]
+
+
+def test_a_failed_load_leaves_nothing_chosen_and_next_off(qtbot, tmp_path):
+    """Third review of #183: the tree was emptied but not the items, so Back
+    raised "QTreeWidgetItem already deleted" and Next stayed on."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("italiano/italiano.tp2", 0))
+    with qtbot.waitSignal(widget.completeChanged, timeout=1000,
+                          check_params_cb=lambda complete: complete is False):
+        widget._failed("no network")
+    assert widget.chosen() == [] and widget.labels() == {} and not widget.is_complete()
+
+
 # --------------------------------------------- EET and its end (ADR-0075)
 CORE, END = "eet/EET.tp2", "EET_end/EET_end.tp2"
 EET_MODS = [

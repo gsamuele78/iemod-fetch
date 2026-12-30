@@ -23,6 +23,17 @@ Python API, which is internal.
   game that has the mod installed keeps the old version until it is
   installed there again, and that each take is one GitHub API request (60 an
   hour without a token; 200 mods made 203).
+- **The mods page offers the project's languages** (ADR-0024, amendment): with
+  a language preference set on the first page, a mod offering none of its
+  languages is hidden; the page says which preference it applies and how many
+  it hides, and *Show them* lists them. A mod whose languages are not known
+  stays, marked "languages unknown"; a mod with no text to translate is not
+  hidden; a chosen mod is never hidden, and is named; EET, EET_end, DLC
+  Merger and EE Fixpack are never hidden. Languages come from the mod's own
+  tp2 once downloaded, else from lcc-docs, krion64 and BWS-NG (whose `all`
+  is every language); lcc-docs' `cn`, `kr`, `cz`, `br`, `jp`, `se` and `ua`
+  are now read (92 of its mods had no known language). `--list-mods` gains
+  `languages`, `languages_from` and `any_language`.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,

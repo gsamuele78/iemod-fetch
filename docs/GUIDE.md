@@ -199,8 +199,12 @@ python3 iemod-fetch.pyz -w WeiDU.log:EET -w WeiDUBGEE.log:BGEE \
 To see what there is to choose from, `--list-mods` merges every source given -
 the manifest, each `--catalogue` (lcc-docs) and `--mod-db` (BWS-NG or krion64)
 - into one entry per mod: games, categories, quality rating, status, last
-update, version, advisories, and each source's URLs and sha256. It needs no
-WeiDU.log and downloads nothing. The format is `schemas/mods-v1.schema.json`.
+update, version, advisories, each source's URLs and sha256, and the languages
+it offers as codes (`languages`, from lcc-docs and krion64; empty is unknown,
+not none, and `languages_from` names the sources). It needs no WeiDU.log and
+downloads nothing. The format is `schemas/mods-v1.schema.json`. The wizard's
+mods page hides a mod offering none of the project's languages, with a toggle
+to show them (ADR-0024).
 
 ```bash
 python3 iemod-fetch.pyz --list-mods mods.json \

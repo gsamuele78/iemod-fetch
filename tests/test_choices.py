@@ -269,3 +269,42 @@ def test_a_copy_not_downloaded_by_this_tool_is_not_judged(tmp_path):
                            data_dir=str(tmp_path / "x"))
     bg1ub = next(m for m in mods if m["key"] == "bg1ub")
     assert bg1ub["update_available"] is None and not bg1ub.get("newer")
+
+
+def test_a_staged_mods_own_tp2_says_its_languages_and_wins(tmp_path):
+    """The catalogue may be out of date; the tp2 is exact (and a tp2 with no
+    LANGUAGE has no text to translate)."""
+    root = tmp_path / "Mods"
+    (root / "bg1ub").mkdir(parents=True)
+    (root / "bg1ub" / "setup-bg1ub.tp2").write_text(
+        'BACKUP ~x~\nAUTHOR ~y~\nLANGUAGE ~Italiano~ ~italian~ ~bg1ub/tra/italian/setup.tra~\n'
+        'LANGUAGE ~Polski~ ~polish~ ~bg1ub/tra/polish/setup.tra~\n'
+        'BEGIN ~A~\n')
+    (root / "quiet").mkdir()
+    (root / "quiet" / "quiet.tp2").write_text("BACKUP ~x~\nAUTHOR ~y~\nBEGIN ~Only~\n")
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps([
+        {"tp2": "bg1ub", "name": "BG1UB", "games": ["BGEE"], "languages": ["en"]},
+        {"tp2": "quiet", "name": "Quiet", "games": ["BGEE"], "languages": ["ru"]},
+        {"tp2": "other", "name": "Other", "games": ["BGEE"], "languages": ["ru"]}]))
+    mods = {m["key"]: m for m in api.mod_choices(
+        "BGEE", target=str(root), catalogues=[str(lcc)], data_dir=str(tmp_path / "x"))}
+    assert mods["bg1ub"]["languages"] == ["it_IT", "pl_PL"]
+    assert mods["bg1ub"]["languages_from"] == ["tp2"] and not mods["bg1ub"]["text_free"]
+    assert mods["quiet"]["languages"] == [] and mods["quiet"]["text_free"]
+    assert mods["other"]["languages"] == ["ru_RU"] and not mods["other"]["text_free"]
+    assert api.language_verdict(mods["quiet"]["languages"], ["it_IT"],
+                                text_free=mods["quiet"]["text_free"]) == "no text"
+
+
+def test_an_empty_tp2_is_not_a_mod_without_text(tmp_path):
+    """Review of #183: no LANGUAGE because there is nothing at all is not
+    "no text": its languages stay unknown."""
+    root = tmp_path / "Mods"
+    (root / "empty").mkdir(parents=True)
+    (root / "empty" / "empty.tp2").write_text("")
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps([{"tp2": "empty", "name": "Empty", "games": ["BGEE"]}]))
+    (mod,) = [m for m in api.mod_choices("BGEE", target=str(root), catalogues=[str(lcc)],
+                                         data_dir=str(tmp_path / "x")) if m["key"] == "empty"]
+    assert not mod["text_free"]
