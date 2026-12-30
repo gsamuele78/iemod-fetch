@@ -218,12 +218,13 @@ def show_focus(area: SteadyScrollArea, widget: QWidget | None) -> None:
 
 
 def least_rows(view: QAbstractItemView, rows: int) -> None:
-    """`view` never shorter than this many rows, its header counted."""
+    """`view` never shorter than this many rows, its header and the bar below
+    counted: with narrow columns out of sight it has one."""
     high = view.sizeHintForRow(0)
     if high <= 0:                       # no row yet: as high as its text
         high = view.fontMetrics().height() + 2
     header = view.header().sizeHint().height() if isinstance(view, QTreeView) else 0
-    view.setMinimumHeight(rows * high + header + 2 * view.frameWidth())
+    view.setMinimumHeight(rows * high + header + bar_width(view) + 2 * view.frameWidth())
 
 
 # --------------------------------------------------------------------- choices

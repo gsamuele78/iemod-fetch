@@ -350,7 +350,7 @@ def test_tab_from_the_buttons_below_goes_to_what_is_in_sight(qtbot, tmp_path, pa
 
 
 def test_the_current_row_of_a_list_is_in_sight_when_tab_comes_to_it(qtbot, tmp_path):
-    main = loaded(qtbot, tmp_path, (800, 200))          # less than the list's six rows
+    main = loaded(qtbot, tmp_path, (800, 170))          # less than the list's six rows
     tree = main.mods.tree
     assert tree.height() > main.page_area.viewport().height()
     tree.setCurrentItem(tree.topLevelItem(5))
