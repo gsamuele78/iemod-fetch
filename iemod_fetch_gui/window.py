@@ -8,7 +8,7 @@ import contextlib
 import os
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices
+from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
@@ -17,6 +17,7 @@ from iemod_fetch import api
 
 from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.opening import open_outside
 
 from .pages.download import DownloadPage, Downloader, download_project
 from .pages.game import GamePage
@@ -133,10 +134,9 @@ class MainWindow(QMainWindow):
         where = api.log_folder()
         with contextlib.suppress(OSError):
             os.makedirs(where, exist_ok=True)
-        with api.starting_program():      # not the bundle's DLL folder (ADR-0058)
-            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(where))
-        if not opened:
-            qtext.information(self, "The log folder", where)
+        self.status.setText(f"Log folder: {where}")     # whatever the desktop does with it
+        open_outside(QUrl.fromLocalFile(where), self, lambda: qtext.information(
+            self, "The log folder", f"It could not be opened from here. It is:\n{where}"))
 
     def _make_pages(self) -> None:
         """The five pages, as the project's files make them."""
