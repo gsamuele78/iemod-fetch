@@ -38,7 +38,7 @@ from typing import Any
 from . import casing, gamelock, mi_parser, redact, resume
 from . import results as verdicts
 from .atomic import replace, write_text
-from . import childenv
+from . import childenv, timeline
 from .childenv import child_env
 from .errors import ConfigError
 from .tp2 import read_mod_tp2
@@ -116,11 +116,19 @@ class Journal:
         self._file: Any = None
         self._size = 0
         self._batch: float | None = None
+        self.timeline = timeline.Timeline(folder, clock)         # ADR-0086
+        self.timeline.changed = self._now
 
-    def start(self) -> None:
+    def _now(self) -> None:
+        """What is going on, for a run whose record just stops."""
+        self.data["now"] = self.timeline.now
+        self._save()
+
+    def start(self, planned: Sequence[tuple[Key, str]] = ()) -> None:
         if not self.folder:
             return
         self.data["started"] = self.clock()
+        self.timeline.begin(planned, resumed=bool(self.data.get("resumed")))
         path = os.path.join(self.folder, OUTPUT_FILE)
         with contextlib.suppress(OSError):
             replace(path, os.path.join(self.folder, PREVIOUS_OUTPUT_FILE), budget_s=1.0)
@@ -128,9 +136,12 @@ class Journal:
             self._file = open(path, "wb")   # noqa: SIM115 - closed by end()
         self._save()
 
-    def not_started(self) -> None:
-        """Said in run.json; the output of the run before is left as it is."""
-        self.data["state"] = "not started"
+    def not_started(self, why: str = "", planned: Sequence[tuple[Key, str]] = ()) -> None:
+        """Said in run.json and the timeline; the output of the run before is
+        left as it is."""
+        self.data.update(state="not started", why=why)
+        self.timeline.begin(planned, resumed=bool(self.data.get("resumed")))
+        self.timeline.not_started(why)
         self._save()
 
     def line(self, text: str) -> None:
@@ -162,20 +173,21 @@ class Journal:
         self.data["batches"].append(
             {"batch": [f"{tp2} #{number}" for tp2, number in batch]})
         self._batch = self.clock()
-        self._save()
+        self.timeline.batch(batch)               # saves, with what is going on
 
     def _end_batch(self) -> None:
         if self._batch is not None:
             self.data["batches"][-1]["seconds"] = round(self.clock() - self._batch, 1)
             self._batch = None
 
-    def end(self, state: str, **more: Any) -> None:
+    def end(self, state: str, found: Sequence[verdicts.Result] = (), **more: Any) -> None:
         self._end_batch()
         self._close()
         if not self.folder:
             return
         self.data.update(more, state=state, ended=self.clock())
         self.data["seconds"] = round(self.data["ended"] - self.data["started"], 1)
+        self.data["stopped_at"] = self.timeline.end(self.data, found)
         self._save()
 
     def _close(self) -> None:
@@ -305,6 +317,13 @@ class _Phase:
         self.debug = os.path.join(folder, DEBUG_FILE)
         self.log_before = _read(self.log)
         self.debug_from = _size(self.debug)
+
+    def named(self) -> list[tuple[Key, str]]:
+        """The planned components, each with what the plan's log calls it."""
+        names = [match[1].split(" // @")[0].rsplit(": ", 1)[0].strip() for match in
+                 re.finditer(r"^\s*~[^~]+~\s+#\d+\s+#\d+(?:[^\n]*?//)?([^\n]*)", self.plan_text,
+                             re.MULTILINE)]
+        return list(zip(self.planned, names, strict=True))
 
     def results(self) -> list[verdicts.Result]:
         # appended to: what this run wrote starts where it ended; a file
@@ -505,6 +524,7 @@ class InstallRun:
         self._words = verdicts.Words()
         self._shell: list[str] = []          # this batch's shell failures
         self.journal = journal or Journal(None)
+        self.journal.timeline.complain = self._complain
         recorded: dict = {}
         for path in logs:
             try:
@@ -542,6 +562,23 @@ class InstallRun:
         self._why = ""                       # said in the run's record when cancelled
         self._process: subprocess.Popen | None = None
         self._job = _Job()
+
+    def _complain(self, text: str) -> None:
+        _LOG.warning("%s", text)
+        self.on_event(Event("line", text))
+
+    def _planned(self) -> list[tuple[Key, str]]:
+        """Every component of this run, in order, and what the plan calls it."""
+        return [pair for phase in self._phases for pair in phase.named()]
+
+    def _in_game(self, key: Key, nth: int) -> bool | None:
+        """Whether the game the run's `nth` component goes into lists `key` by
+        now: read at the end of a WeiDU, which writes its log then."""
+        for phase in self._phases:
+            if nth <= len(phase.planned):
+                return key in verdicts.log_keys(_read(phase.log))
+            nth -= len(phase.planned)
+        return None
 
     def _raw(self) -> list[str]:
         """Every expected question as WeiDU prints it - never the text with
@@ -647,16 +684,16 @@ class InstallRun:
                 self.argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, env=env,
                 text=True, encoding="utf-8", errors="replace", bufsize=1, **group)
-        except OSError:
+        except OSError as exc:
             # it never started: an earlier run's record must not stay (review of #98)
             save_answered(self.asked_file, [])
             save_results(self.results_file, [])
-            self.journal.not_started()
+            self.journal.not_started(exc.strerror or str(exc), self._planned())
             raise
         self._process = process
         try:
             self._job = _Job.holding(process)
-        except OSError:
+        except OSError as exc:
             # Whatever refused it: it must not go on where Cancel cannot reach
             # it, and nobody will read its output
             process.kill()
@@ -665,9 +702,10 @@ class InstallRun:
                     with contextlib.suppress(OSError):
                         pipe.close()
             process.wait()
-            self.journal.not_started()
+            self.journal.not_started(exc.strerror or str(exc), self._planned())
             raise
-        self.journal.start()              # it is running: the output rotates
+        self.journal.timeline.in_game = self._in_game
+        self.journal.start(self._planned())   # it is running: the output rotates
         state = "interrupted"
         _LOG.info("install: %s; game folders %s", self.argv,
                   {name: f"{folder} ({_case(folder)})" for name, folder in self.games.items()})
@@ -691,7 +729,7 @@ class InstallRun:
             if outcome.cancelled and self._why:
                 state = f"cancelled {self._why}"
                 self.journal.line(f"-- the install was {state}")
-            self.journal.end(state, returncode=outcome.returncode)
+            self.journal.end(state, outcome.results, returncode=outcome.returncode)
             _LOG.info("install %s, exit status %s; %s", state, outcome.returncode,
                       "; ".join(f"{r.key[0]} #{r.key[1]} {r.status} {r.errors}"
                                 for r in outcome.results if r.status != verdicts.OK))
@@ -704,6 +742,7 @@ class InstallRun:
         self._words = verdicts.Words().with_tra(
             text for phase in self._phases
             for text in _translations(phase.plan_text, phase.folders))
+        self.journal.timeline.words = self._words
         stdout = process.stdout
 
         def read() -> None:
@@ -734,10 +773,13 @@ class InstallRun:
             nonlocal longest, warned
             silent = time.monotonic() - last_output
             longest = max(longest, silent)
+            if not reader.asking:
+                self.journal.timeline.silent(silent)
             if not warned and not reader.asking and silent >= self.silent_s:
                 warned = True
-                self.on_event(Event("watchdog", self._silence_text(silent, recent, batch),
-                                    batch))
+                said = self._silence_text(silent, recent, batch)
+                self.journal.timeline.note("warning", timeline.plain(said.splitlines()[0]))
+                self.on_event(Event("watchdog", said, batch))
         while True:
             if self._cancel.is_set():
                 self._stop(process)
@@ -800,6 +842,8 @@ class InstallRun:
                 last_output, warned = time.monotonic(), False
                 if line.strip():
                     recent = (recent + [line.rstrip()])[-5:]
+                if not reader.asking:          # not what the question repeats
+                    self.journal.timeline.output(verdicts.weidu_text(line))
             for event in events:
                 if event.kind == "batch":
                     close_batch()
@@ -847,6 +891,8 @@ class InstallRun:
         for line in gamelock.running_in(self.games, self.running(), ignore=self.tools):
             if line not in self._said:
                 self._said.add(line)
+                self.journal.timeline.note("warning", timeline.plain(
+                    f"{line} is running from the game folder"))
                 self.on_event(Event("line", f"warning: {line} is running from the game "
                                             "folder while it is installed into - WeiDU "
                                             "fails if it cannot write dialog.tlk; close "
@@ -855,6 +901,12 @@ class InstallRun:
     def _answer(self, process: subprocess.Popen, question: Event, outcome: Outcome) -> bool:
         """Answer `question`; False when the player cancelled instead."""
         text = question.text
+        history = self.journal.timeline
+        about = self.describe(text, question.batch)
+        shown, asker = about["question"] or question_line(text), None
+        if about["recognised"]:
+            tp2, _sep, number = about["components"][0].rpartition(" #")
+            asker = (tp2, int(number))
         if self.bgee_dir and EET_FOLDER_QUESTION in text.lower():
             answer, source = self.bgee_dir, "EET"
         else:
@@ -867,10 +919,12 @@ class InstallRun:
                 return True
             else:
                 self._asked_at = self._failures
+                history.asked(shown, player=True, key=asker)
                 given = self.ask(text, question.batch)
                 taken_back = not self._cancel.is_set() and self.failed_meanwhile()
                 self._asked_at = None
                 if taken_back:
+                    history.answered(None, "")
                     self._release(process, question.batch)
                     return True
                 if given is None:
@@ -879,6 +933,9 @@ class InstallRun:
                               self._knew(text, question.batch), text)
                     return False
                 answer, source = given, "player"
+        if source != "player":
+            history.asked(shown, player=False, key=asker)
+        history.answered(answer, source)
         if not self._send(process, answer):
             return True
         context = tuple(line.strip() for line in text.splitlines() if line.strip())[-4:]

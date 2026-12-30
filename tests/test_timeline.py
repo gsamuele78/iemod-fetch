@@ -1,0 +1,264 @@
+"""
+install-plan/timeline.log (ADR-0086): from it alone, which component, since
+when, what was asked and what was answered, whatever language the mods speak.
+"""
+import json
+import os
+import re
+import sys
+import threading
+import time
+
+import pytest
+
+from iemod_fetch import api, install_run, timeline
+from iemod_fetch.install_run import Journal
+
+FAKE = os.path.join(os.path.dirname(__file__), "data", "fake_mod_installer.py")
+# @-1016, @-1019, @-1032 as a mod may translate them, and a question
+SPOKEN = {
+    "english": ("Installing", "SUCCESSFULLY INSTALLED", "NOT INSTALLED DUE TO ERRORS",
+                "Which portraits do you want?"),
+    "italian": ("Installazione di", "INSTALLATO CORRETTAMENTE", "NON INSTALLATO A CAUSA DI ERRORI",
+                "Quali ritratti vuoi installare?"),
+    "french": ("Installation de", "INSTALLÉ AVEC SUCCÈS", "NON INSTALLÉ À CAUSE D'ERREURS",
+               "Quels portraits voulez-vous ?"),
+    "german": ("Installiere", "ERFOLGREICH INSTALLIERT", "WEGEN FEHLERN NICHT INSTALLIERT",
+               "Welche Porträts möchten Sie?"),
+    "polish": ("Instalowanie", "ZAINSTALOWANO POMYŚLNIE", "NIE ZAINSTALOWANO Z POWODU BŁĘDÓW",
+               "Które portrety chcesz zainstalować?"),
+    "russian": ("Установка", "УСПЕШНО УСТАНОВЛЕНО", "НЕ УСТАНОВЛЕНО ИЗ-ЗА ОШИБОК",
+                "Какие портреты вы хотите?"),
+}
+STAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}"
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    game, mods, plan = tmp_path / "game", tmp_path / "Mods", tmp_path / "install-plan"
+    for folder in (game, mods / "ub", mods / "one", plan):
+        folder.mkdir(parents=True)
+    (game / "chitin.key").write_text("")
+    (tmp_path / "iemod-fetch.ini").write_text(
+        f"[iemod-fetch]\nbg2ee_dir = {game}\ntarget = Mods\n[iemod-fetch-gui]\ngame = BG2EE\n",
+        encoding="utf-8")
+    (plan / "WeiDU.log").write_text(
+        "~UB/UB.TP2~ #0 #0 // Zero: v1\n~UB/UB.TP2~ #0 #10 // Ten: v1\n"
+        "~ONE/ONE.TP2~ #0 #0 // One: v1\n", encoding="utf-8")
+    if os.name == "nt":
+        program = tmp_path / "mod_installer.cmd"
+        program.write_text(f'@"{sys.executable}" "{FAKE}" %*\r\n')
+    else:
+        program = tmp_path / "mod_installer"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
+        program.chmod(0o755)
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+
+    class World:
+        root, events = tmp_path, []
+        log = plan / "timeline.log"
+
+        def speak(self, language):
+            installing, ok, errors, question = SPOKEN[language]
+            monkeypatch.setenv("FAKE_WORDS", json.dumps(
+                {"installing": installing, "ok": ok, "errors": errors}))
+            for mod in ("ub", "one"):
+                (mods / mod / "setup.tra").write_text(
+                    f"@-1016 = ~{installing}~\n@-1019 = ~{ok}~\n@-1032 = ~{errors}~\n",
+                    encoding="utf-8")
+            return question
+
+        def install(self, ask=lambda _q, _b: None, **extra):
+            return api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), str(program),
+                                     str(program), ask=ask, on_event=self.events.append,
+                                     quiet_s=0.3, **extra)
+
+        def lines(self):
+            return self.log.read_text(encoding="utf-8").splitlines()
+
+        def report(self):
+            import zipfile
+            out = tmp_path / "report.zip"
+            api.write_diagnostics(str(out), str(tmp_path))
+            with zipfile.ZipFile(out) as archive:
+                return {name: archive.read(name).decode() for name in archive.namelist()}
+    return World()
+
+
+def told(lines, kind):
+    """What the lines of this kind say, without their time."""
+    return [m[1].strip() for line in lines
+            if (m := re.match(rf"{STAMP}  {kind}\s+(.*)$", line))]
+
+
+@pytest.mark.parametrize("language", sorted(SPOKEN))
+def test_each_component_has_its_time_and_outcome_in_every_language(world, monkeypatch, language):
+    question = world.speak(language)
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
+    world.install(ask=lambda _q, _b: "2").run()
+    lines = world.lines()
+    assert re.fullmatch(rf"=== Install started {STAMP}; 3 component\(s\) planned", lines[0])
+    assert told(lines, "start") == ["ub.tp2 #0 (Zero), 1 of 3", "ub.tp2 #10 (Ten), 2 of 3",
+                                    "one.tp2 #0 (One), 3 of 3"]
+    done = told(lines, "done")
+    assert re.fullmatch(r"ub.tp2 #0 \(Zero\): installed, after \d+ s", done[0])
+    assert re.fullmatch(r"ub.tp2 #10 \(Ten\): installed, after \d+ s", done[1])
+    failed, = told(lines, "FAILED")
+    assert failed.startswith("one.tp2 #0 (One): not installed (errors), after")
+    assert failed.endswith("ERROR: error loading [fail/missing.file]")
+    assert told(lines, "question") == [f"ub.tp2 #10 (Ten) asks, waiting for the player: {question}"]
+    answered, = told(lines, "answer")
+    assert re.fullmatch(r"'2', from the player, after \d+ s", answered)
+    assert re.fullmatch(rf"=== Ended {STAMP}, exit status 1, after \S+: 2 installed, "
+                        r"1 not (installed \(errors\)|reached)", lines[-2])   # the fake has no WSETUP.DEBUG
+    assert "stopped at one.tp2 #0 (One)" in lines[-1] and "missing.file" in lines[-1]
+
+
+def test_a_recorded_answer_says_where_it_comes_from(world, monkeypatch):
+    question = world.speak("english")
+    log = world.root / "install-plan" / "WeiDU.log"
+    log.write_text(log.read_text().replace("Ten: v1", "Ten: v1 // @wlb-inputs: 7"))
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
+    world.install().run()
+    assert told(world.lines(), "question") == [f"ub.tp2 #10 (Ten) asks: {question}"]
+    assert told(world.lines(), "answer") == ["'7', recorded in the plan"]
+
+
+def test_what_is_going_on_is_written_before_it_ends(world, monkeypatch):
+    """A program killed leaves the file as it was: read it while the
+    question waits, as a restarted program would."""
+    question = world.speak("english")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
+    seen = {}
+
+    def ask(_question, _batch):
+        seen["lines"], seen["zip"] = world.lines(), world.report()
+        return
+    world.install(ask=ask).run()
+    assert told(seen["lines"], "question") and not told(seen["lines"], "answer")
+    first = seen["zip"]["report.md"].split("# iemod-fetch diagnostic report")[1].strip()
+    sentence = first.splitlines()[0]
+    assert re.match(rf"\*\*The record stops while ub.tp2 #10 \(Ten\) was being installed, since {STAMP}",
+                    sentence), sentence
+    assert f"waiting for the player's answer to: {question}" in sentence
+    assert "plan/timeline.log" in seen["zip"]
+    assert told(world.lines(), "question")[-1].startswith("ub.tp2 #10")
+    assert "cancelled" in world.lines()[-2] and "waiting" in world.lines()[-1]
+    assert "**It was cancelled" in world.report()["report.md"]
+
+
+def test_a_silence_is_said_a_few_times_and_not_more(tmp_path):
+    now = [1_800_000_000.0]
+    journal = Journal(str(tmp_path), clock=lambda: now[0])
+    journal.start([(("a.tp2", 0), "A")])
+    journal.batch((("a.tp2", 0),))
+    journal.timeline.output("Working\x1b[31m for\u202e long " + "x" * 400)
+    for second in range(8 * 3600):
+        journal.timeline.silent(float(second))
+    journal.timeline.output("and on it goes")
+    lines = (tmp_path / "timeline.log").read_text(encoding="utf-8").splitlines()
+    quiet = told(lines, "quiet")
+    assert [re.search(r"no output for (.*?);", q)[1] for q in quiet[:4]] == [
+        "1 min", "5 min", "10 min", "20 min"]
+    assert len(quiet) == 49
+    assert quiet[0].startswith("a.tp2 #0 (A): still at work or stuck, no output for 1 min; "
+                               "the last line: Working [31m for long xxx")
+    assert all(len(line) < 400 and line.isprintable() for line in lines)
+    assert told(lines, "output") == ["again after 7 h 59 min"]
+
+
+def test_a_real_silence_is_in_the_file(world, monkeypatch):
+    world.speak("english")
+    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+    monkeypatch.setattr(timeline, "SAID_AT", (0.5, 1.0))
+    world.install().run()
+    first = told(world.lines(), "quiet")[0]
+    assert first.startswith("ub.tp2 #10 (Ten): still at work or stuck, no output for")
+    assert first.endswith("the last line: Working [31m for long")
+
+
+def test_a_resume_goes_on_in_the_same_file_and_a_new_install_does_not(world, monkeypatch):
+    world.speak("english")
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")
+    world.install().run()
+    before = world.lines()
+    monkeypatch.delenv("FAKE_FAIL")
+    world.install(resume=True).run()
+    lines = world.lines()
+    assert lines[:len(before)] == before
+    after = [line for line in lines[len(before):] if line]
+    assert re.fullmatch(rf"=== Install resumed {STAMP}; 1 component\(s\) planned", after[0])
+    assert told(after, "start") == ["one.tp2 #0 (One), 1 of 1"]
+    assert after[-1] == "The install ran to its end."
+    (world.root / "game" / "WeiDU.log").unlink()
+    world.install().run()
+    assert sum(line.startswith("===") for line in world.lines()) == 2
+    kept = (world.root / "install-plan" / "timeline.previous.log").read_text(encoding="utf-8")
+    assert kept.splitlines() == lines
+
+
+def test_a_file_that_cannot_be_written_is_said_once_and_the_install_goes_on(world, monkeypatch):
+    world.speak("english")
+
+    class Full:
+        def write(self, *_text):
+            raise OSError(28, "No space left on device")
+        flush = close = write
+    monkeypatch.setattr(timeline, "open_file", lambda _path: Full())
+    outcome = world.install().run()
+    assert outcome.ok
+    said = [e.text for e in world.events if "timeline.log" in e.text]
+    assert said == [("warning: timeline.log cannot be written (No space left on device): the "
+                     "install goes on without it")]
+
+
+def test_one_that_never_started_is_said(world, monkeypatch):
+    world.speak("english")
+
+    def refused(*_args, **_kwargs):
+        raise OSError(8, "Exec format error")
+    monkeypatch.setattr(install_run.childenv, "popen", refused)
+    with pytest.raises(OSError):
+        world.install().run()
+    assert world.lines()[-1] == ("mod_installer did not start, and nothing was installed: "
+                                 "Exec format error")
+    assert "**mod_installer did not start" in world.report()["report.md"]
+
+
+def test_the_report_opens_with_where_it_stopped(world, monkeypatch):
+    world.speak("polish")
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")
+    world.install().run()
+    found = world.report()
+    sentence = found["report.md"].split("# iemod-fetch diagnostic report")[1].strip().splitlines()[0]
+    assert re.fullmatch(rf"\*\*It stopped at one.tp2 #0 \(One\), {STAMP}: "
+                        r"ERROR: error loading \[fail/missing.file\]\*\*", sentence), sentence
+    assert "ZAINSTALOWANO" not in sentence and str(world.root) not in found["plan/timeline.log"]
+
+
+def test_a_failure_nothing_explains_says_so(world, monkeypatch):
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")                   # in no words at all
+    world.install().run()
+    assert "why is not known (exit status 1)" in world.lines()[-1]
+
+
+def test_a_program_stopped_during_a_long_work_says_since_when(world, monkeypatch):
+    world.speak("english")
+    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+    monkeypatch.setenv("FAKE_PAUSE", "4")
+    install, seen = world.install(), {}
+    thread = threading.Thread(target=install.run)
+    thread.start()
+    end = time.monotonic() + 20
+    while "ub.tp2 #10" not in (world.log.read_text("utf-8") if world.log.exists() else ""):
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    time.sleep(0.8)
+    seen = world.report()                                     # what is on the disk now
+    install.cancel()
+    thread.join(20)
+    sentence = seen["report.md"].split("# iemod-fetch diagnostic report")[1].strip().splitlines()[0]
+    assert re.search(rf"was being installed, since {STAMP}; the last output came {STAMP}: "
+                     r"Working \[31m for long", sentence), sentence
+    assert "Why is not known" in sentence

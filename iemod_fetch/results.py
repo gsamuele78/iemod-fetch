@@ -30,11 +30,13 @@ Pure: it reads texts; install_run reads the files.
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 
 from .prompts import Key, tp2_name
 
 OK, WARNINGS, ERRORS = "installed", "installed with warnings", "not installed (errors)"
 NOT_REACHED = "not reached"
+INSTALLING = "installing"              # Words.step: a component begins
 SKIPPED = "skipped"                    # WeiDU left it out, and says why
 UNPLANNED = "installed, though the plan does not name it"     # a Result's note
 _BLOCK = re.compile(r"^WeiDU v \d+ Log\s*$")
@@ -88,6 +90,26 @@ class Words:
         return bool(text) and not (verdict or _AFTERMATH.match(text) or shell_line(text) or
                                    text.startswith((*self.failing, *self.errors,
                                                     *self.ok, *self.warnings)))
+
+    @cached_property
+    def _steps(self) -> tuple[re.Pattern, re.Pattern, dict[str, str]]:
+        said = {word: status for status, group in
+                ((OK, self.ok), (WARNINGS, self.warnings), (ERRORS, self.errors))
+                for word in group}
+        return (re.compile(rf"^{_any(self.installing)} ?\[(?P<name>.*?)\]"),
+                re.compile(rf"^(?P<verdict>{_any(tuple(said))})\s+(?P<name>.*?)\s*$"), said)
+
+    def step(self, text: str) -> tuple[str, str] | None:
+        """What a line of WeiDU's says of a component, and the name it gives
+        it: INSTALLING, SKIPPED, or its verdict (OK, WARNINGS, ERRORS)."""
+        installing, verdict, said = self._steps
+        if match := installing.match(text):
+            return INSTALLING, match["name"]
+        if match := _SKIPPING.match(text):
+            return SKIPPED, match["name"]
+        if match := verdict.match(text):
+            return said[match["verdict"]], match["name"]
+        return None
 
     def with_tra(self, texts: Iterable[str]) -> Words:
         found: dict[str, list[str]] = {name: list(getattr(self, name))
@@ -311,6 +333,19 @@ def results(planned: list[Key], log_before: str, log_after: str,
             out.append(Result(key, name, WARNINGS if status == WARNINGS else OK,
                               UNPLANNED))
     return out
+
+
+def is_error(text: str) -> bool:
+    """A line WeiDU says an error with, before it undoes the component."""
+    return bool(_ERROR_LINE.match(text))
+
+
+def weidu_text(line: str) -> str:
+    """What WeiDU said in a line of mod_installer's output, "" when it is
+    mod_installer's own. A record holds several of WeiDU's lines, the next
+    ones indented."""
+    match = _OUTPUT.search(line.rstrip())
+    return match["text"].strip() if match else line.strip() if line.startswith("    ") else ""
 
 
 def says_stopped(line: str) -> bool:

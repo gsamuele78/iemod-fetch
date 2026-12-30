@@ -181,7 +181,8 @@ def test_the_run_record_stays_bounded(tmp_path):
         for n in range(500):
             journal.line(f"run {run} line {n}")
         journal.end("ended", returncode=0)
-    assert sorted(os.listdir(tmp_path)) == ["output.log", "output.previous.log", "run.json"]
+    assert sorted(os.listdir(tmp_path)) == ["output.log", "output.previous.log", "run.json",
+                                             "timeline.log", "timeline.previous.log"]
     for name, run in (("output.log", 3), ("output.previous.log", 2)):
         text = (tmp_path / name).read_text()
         assert len(text) <= 2100 and f"run {run} line 499" in text
