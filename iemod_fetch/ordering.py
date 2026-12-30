@@ -562,9 +562,10 @@ def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
     for unit, category, why, moved in defaulted:
         here = priorities[unit.node]
         # a rule that only agrees with the place leaves it unknown; one that
-        # holds it back or brings it forward is what places it
-        fixed = (any(priorities.get(n, here) > here for n in edges.get(unit.node, ()))
-                 or any(priorities.get(n, here) < here for n in after.get(unit.node, ())))
+        # holds it back or brings it forward, itself or through others, is
+        # what places it
+        fixed = (any(priorities.get(n, here) > here for n in _reached(unit.node, edges))
+                 or any(priorities.get(n, here) < here for n in _reached(unit.node, after)))
         if plan.sorting_order or fixed:
             continue
         if moved:
@@ -608,7 +609,11 @@ def _keep_the_core_early(units: list[Unit], core: Unit, edges: dict[str, set[str
         if unit.node in waits and priorities[unit.node] > priorities[core.node]:
             priorities[unit.node] = (-1, -1, 0, unit.seq)
             # whatever placed it after the core no longer does
-            names = {unit.mod_display, unit.display}
+            names = {unit.display}
+            if not any(other.placed_by and other is not unit
+                       and other.mod_display == unit.mod_display
+                       and other.node not in waits for other in units):
+                names.add(unit.mod_display)          # no other part keeps the row
             for rows in (plan.by_other, plan.by_kind, plan.by_sequence):
                 rows[:] = [row for row in rows if row[0] not in names]
             unit.placed_by = unit.placed_from = ""
@@ -777,25 +782,31 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
     cycles: list[list[str]] = []
     left = set(members)
     reported: list[set[str]] = []
-    # EET's core in a contradiction, and first by place among its members: it
-    # waits for none of them, or the whole install comes before it
-    if core in members:
-        cycle = (_reached(core, pending) & _reached(core, dependents)) - {core}
-        if cycle and all(priorities[core] <= priorities[k] for k in cycle):
-            pending[core] -= cycle
-            reported.append(cycle | {core})
-            cycles.append(_cycle_names(cycle | {core}, members, priorities))
+    # EET's core and all it waits for, directly or through others
+    ahead = _reached(core, pending) | {core} if core in members else set()
 
     ready = [(priorities[k], k) for k, deps in pending.items() if not deps]
     heapq.heapify(ready)
     while left:
-        if not ready:
+        # What the core waits for is stuck in a contradiction while something
+        # that belongs after it is ready: nothing else is taken before it, or
+        # the whole install comes before EET (review of #205)
+        held = core in left and bool(ready) and ready[0][0] > priorities[core]
+        if held:
+            inside = [r for r in ready if r[1] in ahead and r[1] in left]
+            if inside:              # something the core waits for is ready: next
+                first = min(inside)
+                ready.remove(first)
+                heapq.heapify(ready)
+                heapq.heappush(ready, ((-2, 0, 0, 0), first[1]))
+                held = False
+        if not ready or held:
             # Stuck: some rules contradict each other. Release a unit only from
             # inside a real cycle that waits on nothing else - before, every
             # unit left was reported as "the cycle" and the top one forced even
             # when it was merely downstream of one, breaking a rule that held
             # (audit 2026-10-23, GUI-AUDIT item 42).
-            cycle = _first_cycle(left, pending, priorities)
+            cycle = _first_cycle(left & ahead if held else left, pending, priorities)
             if not any(cycle <= seen for seen in reported):
                 reported.append(cycle)
                 cycles.append(_cycle_names(cycle, members, priorities))

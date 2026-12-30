@@ -17,7 +17,7 @@ CATEGORIES = ("PRE EET BGEE MODS", "EET STARTS HERE", "QUEST MODS BG2", "NEW NPC
               "POST EET")
 PLACED = {"eet": "EET STARTS HERE", "quest": "QUEST MODS BG2", "npcmod": "NEW NPC MODS",
           "cdtweaks": "PRE-TACTICAL TWEAKS", "scs": "TACTICAL MODS",
-          "eetend": "EET FINALIZATION"}
+          "eetend": "EET FINALIZATION", "karatur": "PRE EET BGEE MODS"}
 
 
 @pytest.fixture
@@ -267,3 +267,93 @@ def test_a_finding_reaches_the_installer_scripts(tmp_path, index):
     clean, _o = planned(tmp_path, index, ["eet", "eetend"])
     assert (build_installer(plan, "Mods").scripts["install-eet.sh"]
             != build_installer(clean, "Mods").scripts["install-eet.sh"])
+
+
+# ------------------------------------------------- the third review of #205
+def before_and_after(mod, other, ruleset):
+    ruleset.add_metadata_order(mod, (other,), (other,))
+    return ruleset
+
+
+FREE = ["quest", "npcmod", "cdtweaks", "scs"]
+
+
+def free_after_the_core(order):
+    assert not set(FREE) & set(order[:order.index("eet")]), order
+
+
+def test_a_contradiction_among_what_the_core_waits_for_does_not_hold_it(tmp_path, index):
+    ruleset = before_and_after("alora", "mystery", authored("alora", before=("eet",)))
+    plan, order = planned(tmp_path, index, ["alora", "mystery", "eet", *FREE, "eetend"],
+                          ruleset)
+    free_after_the_core(order)
+    assert set(order[:2]) == {"alora", "mystery"} and order[2] == "eet", order
+    assert plan.residual and plan.cycles
+
+
+def test_a_pre_eet_mod_in_the_cores_contradiction_does_not_hold_it(tmp_path, index):
+    ruleset = before_and_after("karatur", "eet", RuleSet())
+    _plan, order = planned(tmp_path, index, ["karatur", "eet", *FREE, "eetend"], ruleset)
+    free_after_the_core(order)
+
+
+def test_the_core_still_waits_for_what_is_only_before_it(tmp_path, index):
+    """alora before and after EET, mystery before it: mystery stays first."""
+    ruleset = before_and_after("alora", "eet", authored("mystery", before=("eet",)))
+    _plan, order = planned(tmp_path, index, ["alora", "mystery", "eet", *FREE, "eetend"],
+                           ruleset)
+    assert order[:2] == ["mystery", "eet"], order
+
+
+def test_a_contradiction_is_reported_once(tmp_path, index):
+    ruleset = before_and_after("alora", "mystery", authored("alora", before=("eet",)))
+    plan, _order = planned(tmp_path, index, ["alora", "mystery", "eet", "eetend"], ruleset)
+    assert len(plan.cycles) == 1, plan.cycles
+
+
+def test_a_rule_that_places_it_through_a_chain_leaves_no_unknown(tmp_path, index):
+    ruleset = authored("mystery", after=("other",))
+    ruleset.add_metadata_order("other", (), ("scs",))
+    plan, order = planned(tmp_path, index, ["mystery", "other", "eet", "scs", "eetend"],
+                          ruleset)
+    assert order.index("mystery") > order.index("scs")
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_a_rule_that_brings_it_forward_places_it(tmp_path, index):
+    ruleset = authored("mystery", before=("quest",))
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "scs", "eetend"],
+                          ruleset)
+    assert order.index("mystery") < order.index("quest")
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_a_part_that_keeps_its_place_keeps_its_row(tmp_path, index):
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #{n} // {m}\n" for m, n in
+                           (("mystery", 0), ("mystery", 1), ("eet", 0), ("eetend", 0))))
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery", frozenset({0})),
+                              (ModSpec("eet", "eet", None),), direction="before"))
+    plan = plan_order([(str(log), EET_LOG)], index, ruleset)
+    assert [name for name, _c, _w in plan.by_other] == ["mystery"], plan.by_other
+
+
+def test_placed_by_kind_and_moved_before_the_core_it_leaves_that_list(tmp_path, index):
+    from iemod_fetch.kinds import KindHint
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in
+                           ("mystery", "eet", "eetend")))
+    plan = plan_order([(str(log), EET_LOG)], index, authored("mystery", before=("eet",)),
+                      kinds={"mystery": KindHint(("kit",), ("EET",), ("lcc-docs",))})
+    plain = plan_order([(str(log), EET_LOG)], index,
+                       kinds={"mystery": KindHint(("quest",), ("EET",), ("lcc-docs",))})
+    assert plain.by_kind and plan.by_kind == []
+
+
+def test_a_bgee_log_has_no_core_to_keep_early(tmp_path, index):
+    ruleset = before_and_after("alora", "eet", RuleSet())
+    plan, order = planned(tmp_path, index, ["quest", "alora", "eet"], ruleset,
+                          role=PRE_EET_LOG)
+    assert plan.early == [] and order.index("quest") == 0
