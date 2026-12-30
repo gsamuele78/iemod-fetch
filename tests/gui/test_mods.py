@@ -984,3 +984,16 @@ def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
     text = " ".join(_krion_lines({"release": release, "copy_from": copy_from}))
     assert "v2.0" in text and "never offers" not in text and "by hand" not in text
     assert (said in text) if said else ("offered only" not in text)
+
+
+def test_what_krion64_says_may_be_needed_is_said_and_not_ticked(qtbot, tmp_path):
+    """krion64's `rd` is a position in its own list: it went stale and picking
+    SCS's AI also ticked "Ammo Removal"."""
+    mods = json.loads(json.dumps(MODS))
+    wanted = mods[0]["tp2s"][0]["components"][3]
+    wanted["requires"], wanted["may_need"] = [], [0]
+    widget = page(qtbot, tmp_path, mods)
+    base, item = widget.items[(TP2, 0)], widget.items[(TP2, 20)]
+    item.setCheckState(0, Qt.CheckState.Checked)
+    assert base.checkState(0) == Qt.CheckState.Unchecked
+    assert "may need" in item.toolTip(0) and "Restoration" in item.toolTip(0)

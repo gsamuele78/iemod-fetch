@@ -19,6 +19,10 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
