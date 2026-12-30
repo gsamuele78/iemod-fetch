@@ -6778,6 +6778,127 @@ store; a take asks a URL no earlier run asked (the first download asked
 
 ---
 
+## ADR-0083 — Newer versions beyond krion64's scan: a repository's tags, and a file changed on its site
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0079 offers a newer release from krion64's weekly scan. Of the 2,027 mods
+of the community data, 1,320 have a GitHub repository, and for 793 the scan has
+none of their repositories; 9 more are on GitLab. For a copy from those
+nothing was ever said. A copy downloaded off GitHub - a forum post, an
+author's site - was never compared with anything at all.
+
+### Decision
+
+**A. A repository's tags**, for the mods downloaded into the project only,
+never for the whole catalogue:
+
+- Read from git's own answer, `GET https://HOST/OWNER/REPO/info/refs?service=git-upload-pack`
+  (GitLab: `OWNER/REPO.git/...`): no token, outside GitHub's API and its 60
+  requests an hour. Kept a day in the mods folder (`.iemod-fetch-tags.json`);
+  no retry and no wait; a run's checks stop at two minutes and at Cancel.
+- The highest tag as compare_published ranks them, a stable one before a
+  pre-release, words that are no version (`nightly`, `latest`) set aside;
+  tags that cannot all be ranked - two mods' prefixes in one repository - are
+  said so, never guessed (`gittags.highest`).
+- A tag is not a release, and is said as a tag. The release comes first: for
+  a tag newer than the copy, `/releases/tags/TAG` is asked; only a 404 is "no
+  release". A 403, a 429 or no answer is "not verified", and nothing is
+  offered. A 401 or 404 for the tags is "does not answer" (gone or private).
+- Offered only where the download can take it and it is plainly the same
+  line: a copy that came as a tag's source archive is offered the newer tag,
+  taken by its release when it has one, else by the tag's archive
+  (`github.com/O/R/archive/refs/tags/TAG.zip`, or GitLab's; origin
+  `tag-snapshot`, the tag its version), with the tp2 check and size limits of
+  any download; the tag name is validated and encoded first. A copy from a
+  release's asset is told of a tag without a release - often a publication
+  half done - and offered nothing. A branch's snapshot may be ahead of every
+  tag: told, never offered - a tp2's VERSION is too often left behind to rank
+  a branch against a tag (review of #198). ADR-0079's
+  rules hold: the repository the copy came from, never a pinned entry.
+
+**B. A file off GitHub**:
+
+- The download records the validators of the answer that gave the file,
+  after its redirects - `etag`, `last_modified` - and its size
+  (`content_length`); a later run asks the URL the download started from
+  (HEAD, a one-byte GET where HEAD is refused or says 404; kept a day, but
+  never an answer from before the copy's download, nor a 429 or a 5xx).
+- The same strong ETag on both sides is the same file, whatever type the site
+  says. Else a different size is "changed"; another strong ETag is "changed"
+  unless size and date both say the same, then only "might have changed" (a
+  server's nodes each give their own); Last-Modified alone only "might have
+  changed" (mirrors change it). A page or a 404/410 is "the link no longer
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403), or none,
+  "did not answer", said in the run and the wizard - neither is "changed". A copy recorded before, or a
+  link made anew for each download (Mediafire's download hosts, a signed URL),
+  is "not compared". Never "a new version": that is not known. Nothing is
+  replaced.
+- In the wizard, one line per mod in the download page's *Newer release*
+  column: a tag with its box, a note about the file as text with none.
+
+A check never fails the mod: an error there is logged and nothing is said.
+
+### Measured
+
+Tags, on 2026-12-30, from this session's network, 6 at a time, 15 s each: the
+793 GitHub repositories and 9 GitLab ones took 13.8 s together. GitHub: 779
+answered, 14 with 401; 537 mods' repositories had a tag (353 distinct
+repositories: several mods share one); answers of 569 bytes at the median,
+31,785 at most, 95 ms at the median. GitLab: 9 of 9, 6 with a tag. Of the 353
+repositories with tags, the first `highest()` gave 336 a highest tag and 17
+none, but depended on the order of the tags. The one of the reviews of #198
+(the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
+typo such as Interplan's v81 beside v8.1 set aside, but only far from the
+series - v10 after v9 is a version, whatever v1.0 spells; tags compared as
+written, `compare`, not as a tp2's VERSION against a tag; beta-/rc- before the
+number a prerelease) gives 325 a highest tag and 28 none, the same answer over
+30 orders of each set. 302 of the 543 rows hold a single tag.
+
+Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
+twice, 2 s apart: 133 could not be read here at all - this session's network
+refuses their hosts (america.iegmc.com 62, baldur.cob-bg.pl 25,
+dl1.3dmgame.com 7, Mediafire's download hosts) - and 24 more did not connect
+(Dropbox, baldursgateworld.fr, shedplant, aerie.ru, pocketplane...), which may
+be the same refusal. Of the 148 that answered both times, all gave a strong
+ETag, a Last-Modified and a size, the same at the second reading; HEAD was
+never refused; none answered a page. **That measures Beamdog's forum (143 of
+the 148) and Black Wyrm Lair (5), not the other hosts**: what iegmc, cob-bg or
+Mediafire send is not known from here. A measurement from a network that
+reaches them (a read-only CI job, the player's machine) is to come.
+
+### Consequences
+
+- A repository several mods share (a pack of a modder's mods) gives each the
+  same tags; where they cannot be ranked, nothing is offered.
+- A run asks GitHub's API once per newer tag; the tags and the files are not
+  API requests.
+- Copies downloaded before this change have no validators: their file is
+  "not compared" until downloaded again.
+- The field names of the copies' record (`etag`, `last_modified`,
+  `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
+  sources' work. Until then a plain GitLab link comes as origin "direct" and
+  is "not compared"; the GitLab paths are reached by a manifest that pins a
+  GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
+  copy from GitLab of a mod the scan knows on GitHub - read by its own
+  repository's tags, as a fork's copy is (second review of #198). A direct
+  or supplied GitLab copy keeps the GitHub release by its tp2's VERSION, as
+  before. A copy's tag missing from tags kept since earlier is "not among its
+  tags": not compared - on GitLab, whose archive address is a branch's too, a
+  branch's snapshot.
+- A tag's archive is GitHub's zip of the tree, made on request: its bytes,
+  and so its sha256, are not guaranteed the same over time (GitHub has
+  changed its archiving before). An offered tag's archive carries no sha256 to
+  match; a manifest that pins one may see a checksum mismatch one day, which
+  is said as such - never taken silently.
+- A prerelease tag is told and never offered, as a GitHub prerelease is never
+  taken.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted
@@ -6822,6 +6943,123 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0087 — What patch 2.7 breaks is said before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Patch 2.7 renamed the function the interface asks its texts with: `t()` in
+`util.lua` is `getUiString()`. A mod written before calls a function that is not
+there, and its labels are empty. The player finds out in the game, after hours
+of installing.
+
+The idea of checking it, and of naming the mod that supplies the old name, came
+from Candlekeep's notes on 2.7 (sad0, PolyForm Noncommercial). No code, rule or
+text of it is here. Every fact below was read again in the mod it is about.
+
+### Measured, in the mods' own files
+
+What is in a comment is not counted. Block comments (`/* */`, `--[[ ]]`) and a `--` inside a
+string are not told apart: what follows such a `--` on its line is left out too.
+
+| Mod, copy | calls `t` | calls `getUiString` | defines | read in |
+|---|---|---|---|---|
+| LeUI v4.9.1, LeUI-BG1EE, LeUI-SoD | 299 each | 0 | - | r-e-d/LeUI, LeUI-BG1EE 8df393e, LeUI-SoD 98dd3bf |
+| EEUITweaks v4.0.7 | 448, in 21 of its 67 components | 0 | - | r-e-d/EEUITweaks, each component's includes followed |
+| Dragonspear UI++ 22.01.3 | 304 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
+| Tipun's User Interface, component 10 | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
+| Pocket-play UI++ | 9 | 283 | - | Renegade0/PocketPlayUI 59ae27d, `override/UI.MENU` |
+| Infinity UI++ v1.23 | 444 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
+| Infinity UI++ v1.24, v1.25, v1.26 | 207, 39, 5 | 237, 405, 439 | - | the same |
+| Infinity UI++ v1.27, v1.42 | 1, 15 | 445, 451 | `t` | the same |
+| Hidden Gameplay Options v5.0 / v5.1 | 85 / 85 | 0 | nothing / `t` | its tp2, L41-43, an ALWAYS block; its menus and sliders |
+| EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
+| EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
+| IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
+| IWDEE-UI-BGEE v1.9 | 242 in each of its four menus, components 0 and 1 | 0 | `t`, in component 4 | the release's archive |
+| BWS-FR-Fixpack 1e2f059 | - | - | both, in component 28 | `lib/fix_ui_functions.tph` |
+
+- **The rename itself was not measured in a game**: the authors of EEex, EE
+  Fixpack, Hidden Gameplay Options and of LeUI's pull request 10 each wrote it,
+  and Dragonspear UI++'s issue 3 shows the empty labels on 2.7.3.0. Whether it is
+  the only thing 2.7 breaks is not known here.
+- **EET v14.1** asks for 2.6.6.0 (its readme). On 2.7.3.0 a game with it stopped
+  at the start (Gibberlings3/EET issue 209: `sodZipLanguages`, a nil value);
+  without EET_gui it started and had no BG1 campaign. The fix, d5df971, is in v15.0.
+- **SCS, Talents of Faerun and IWDification carry a library** that looks in `UI.MENU` for
+  `t('SPECIALIST_SPELL_REQ')` to the letter. Not said to the player: IWDification never
+  calls that part, SCS only in component 4250 and with a setting that is off, and in
+  Talents of Faerun it would be a few words for some components, with no remedy. An
+  earlier version of this check said it of every component of the three: false, found in
+  the review of #200.
+
+### Decision
+
+- `patchbreaks.breaks` (core, pure) says, for each game of the plan:
+  - **an issue** when a mod of a short table calls a name the patch lacks and
+    nothing in the plan or in the game defines it. With a provider: nothing.
+    It names the remedy: Hidden Gameplay Options v5.1 first, being a release,
+    then EEex, then EE Fixpack's master;
+  - **an issue** for EET before v15 on 2.7;
+  - **a note** for EET v15 on 2.6: its readme asks for 2.7.3.0, and `lib/bg1_GUI.tph` L151
+    calls `getUiString`.
+- **Component by component**: a mod is said only when a component that calls the name is in
+  the plan. Which ones was read in each mod's tp2 and its includes, at the version above;
+  that each number is one its tp2 has was checked with this program's own reader.
+- **"Likely to be empty", not "will be"**: read in files, not seen in a game.
+- **Hidden Gameplay Options before v5.1 is said too**: it calls `t` and does not put it back.
+- **What puts it back also counts when it is in the game's `override/util.lua`**, whoever
+  wrote it there. A provider that could not be read is said to be that, not to be old.
+- **Each game of the plan by itself.** For an EET build, what is on BG:EE does not count
+  for the EET game: of the interface, EET reads only `bgee.lua` and `ui.menu` from
+  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard
+  puts EE Fixpack on BG:EE alone, so for EET it is said not to be the remedy.
+- **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
+  declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
+  say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
+- **The other way too**: Infinity UI++ v1.24 and later, and Pocket-play UI++, on 2.6 call a
+  function 2.6 lacks. Of the providers only EEex, IEX and BWS-FR-Fixpack answer there.
+- **The order is not looked at.** The alias goes at the end of `util.lua`, or is
+  made while the game runs, and none of the mods of the table carries a `util.lua`.
+  Deduced from the sources, not tried.
+- A patch that is not known, or a copy not read, is said nothing of. The patch is
+  `gamedir.patch_level`'s (ADR-0026, amendment), of each game folder.
+- **Where**: in the wizard's confirmation. An issue is among the known issues, so No is the
+  default; a note is among what to check before installing. It is worked out with the plan, on
+  its worker, because it reads the mods' sources. The command line does not say it.
+- **Information only: no mod's file is changed.** Candlekeep patches mods as it
+  installs them. We do not: the player's copy would no longer be the author's, its
+  checksum and its reports would be about something else, each patch would have to
+  follow every release, and a line of Lua added by us and wrong is a broken
+  interface with no author. The remedy exists already, in mods whose authors keep it.
+
+**Alternatives**: warning of every mod with a `t(` in it - Tome and Blood and others
+have one or two; not read one by one, so not in the table. Adding the remedy to the
+plan unasked - it is the player's choice, and a mod.
+
+### Consequences
+
+- A new interface mod is not known until it has a row. Known and without one: some 17 mods
+  with a single label in a spell sequencer's menu, and LeUI for Icewind Dale, a game this
+  program does not install.
+- Only plain files of the mod's own folder are read, up to 8 MB each. A mod that cannot be
+  read silences itself, not the others.
+- Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
+  runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
+  request 24 is the author's side of it.
+- An alias written otherwise than `t = getUiString`, or as BWS-FR-Fixpack writes it, is not recognised: a warning too
+  many, not one too few.
+
+### Validation
+
+`tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
+the table has it; counting takes
+0.02-0.9 s a mod, the longest with its files not yet in memory. Not tried in a game.
 
 ---
 

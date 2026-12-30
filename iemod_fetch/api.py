@@ -77,6 +77,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
 from .results import UNPLANNED, known_cause, shown_errors
 from .runner import Options, Runner, changed_components_of
+from .tagscan import TagScan
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
@@ -103,7 +104,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "start_log", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
@@ -518,9 +519,12 @@ def _releases_said(settings, stats: dict) -> dict:
         out["date"] = _source_day(data_dir, "krion64")
     scan = (f"krion64's scan of {out['date']}" if out["date"]
             else f"the scan in {settings.releases}")
+    by_tags = stats.get("by_tags", 0)
     out["line"] = (f"{scan}: {stats['compared']} compared, {stats['offered']} offered, "
                    f"{stats['not_compared']} not compared (no release of theirs in the "
-                   "scan, or versions that cannot be ranked)")
+                   "scan, or versions that cannot be ranked)"
+                   + (f"; {by_tags} by its repository's tags, the scan having none of it"
+                      if by_tags else ""))
     return out
 
 
@@ -1718,6 +1722,18 @@ def install_known_issues(games: dict[str, str], mods_dir: str,
     return install_run.known_issues(games, mods_dir, plan_dir=plan_dir)
 
 
+def install_patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str) -> dict:
+    """
+    What the patch of `games` breaks among the mods planned in `plan_dir`
+    (ADR-0087): {"issues": [what will be broken in the game], "notes": [what
+    is small or not known for sure]}, each in words, never a refusal; nothing
+    of a game whose patch is not known. It reads the sources of a few mods:
+    call it off a window's thread.
+    """
+    found = install_run.patch_breaks(games, mods_dir, plan_dir, gamedir.patch_level)
+    return {"issues": found.issues, "notes": found.notes}
+
+
 def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[dict]:
     """
     How to start the game once `plan_dir`'s planned install is done
@@ -2428,7 +2444,9 @@ def download_selection(folder: str, on_event=None, cancel=None,
                 "url": r.url, "version": r.version, "bytes": r.bytes,
                 "error_code": r.error_code, "newer": r.newer,
                 # what a take changed of the components (review of #192)
-                "components_changed": changed_components_of(r.detail) or None}
+                "components_changed": changed_components_of(r.detail) or None,
+                # what the site says of the copy's file, if not "the same" (ADR-0083)
+                "update_note": r.update_note}
                for r in report.records]
     # with no catalogue to fall back on, a mod the manifest lacks is not tried
     records += [{"folder": u["folder"], "status": "manual", "detail": u["detail"],
@@ -3719,7 +3737,9 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
                         on_event=sink, cancel=cancel,
                         releases=_github_releases(settings),
                         release_cache=_release_cache(settings),
-                        components_of=lambda folder, tp2: _components_of(target, folder, tp2))
+                        components_of=lambda folder, tp2: _components_of(target, folder, tp2),
+                        # the tags of a repository the scan lacks (ADR-0083)
+                        tagscan=TagScan(client, target, cancel=cancel))
         report = runner.run(plan)
     report.releases = _releases_said(settings, runner.release_stats)
     # Checked and planned AFTER the fetch, so the mods' own tp2s are read from
