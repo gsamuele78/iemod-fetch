@@ -19,7 +19,6 @@ never makes a disagreement (review of #65).
 """
 from __future__ import annotations
 
-import re
 import unicodedata
 from dataclasses import dataclass
 from collections.abc import Iterable, Mapping
@@ -134,54 +133,3 @@ def place(hint: KindHint) -> tuple[str | None, str]:
     (category, why), = places.items()
     said = ", ".join(hint.sources)
     return category, f"placed by kind: {why}" + (f" ({said})" if said else "")
-
-
-# ---------------------------------------------- an install place by a mod's ini
-# ADR-0085. A Project Infinity ini's `Type`, and the category names some
-# authors write in `After` ("Quest Mods, NPC Mods"). Project Infinity documents
-# `After` as tp2 names only, and `Type` not at all: reading them as krion64's
-# categories is this tool's own, used only for a mod krion64 does not place.
-# The words are the ones found in 426 real inis.
-INI_PLACES = {
-    "quest": "QUEST MODS BG2", "story": "QUEST MODS BG2",
-    "npc": "NEW NPC MODS", "npcrelated": "NPC EXPANSIONS",
-    "item": "ITEM ADDITION MODS", "kit": "KIT & CLASS MODS",
-    "tweakearly": "EXPERIENCE TWEAKS", "earlytweak": "EXPERIENCE TWEAKS",
-    "tweak": "PRE-TACTICAL TWEAKS",          # where krion64 files Tweaks Anthology
-    "latetweak": "POST-TACTICAL TWEAKS", "tweaklate": "POST-TACTICAL TWEAKS",
-    "storie": "QUEST MODS BG2", "clas": "KIT & CLASS MODS", "spell": "SPELL MODS",
-    "portrait": "PORTRAITS",
-}
-# `After = Quest Mods` is after all of them: the whole family, of which the
-# last the catalogue has is taken. Names in `Before` are not read (ADR-0085).
-_QUESTS = ("QUEST MODS BG1", "QUEST MODS BG2", "QUEST MODS ToB")
-INI_AFTER = {
-    "quest": _QUESTS, "story": _QUESTS, "storie": _QUESTS,
-    "npc": ("NEW NPC MODS", "NPC EXPANSIONS", "NPC CROSSMOD"),
-    "tweak": ("EXPERIENCE TWEAKS", "PRE-TACTICAL TWEAKS", "POST-TACTICAL TWEAKS"),
-}
-
-
-def ini_word(text: str) -> str:
-    """`Tweaks Mods`, `tweaksmods` and `Tweak` are one word."""
-    word = re.sub(r"[^a-z]", "", text.lower())
-    word = re.sub(r"mods?$", "", word)
-    return word.removesuffix("s")
-
-
-def ini_categories(type_: str, after: Iterable[str],
-                   games: Iterable[str] = ()) -> list[str]:
-    """The krion64 categories an ini's `Type` and `After` name, if any. A
-    quest's `Type` follows the games the sources list, as `place` does."""
-    games = tuple(games)
-    named = []
-    for word in map(ini_word, re.split(r",|/|&|\band\b", type_ or "", flags=re.IGNORECASE)):
-        category = INI_PLACES.get(word)
-        if category == PLACES["quest"][0] and "BGEE" in games and "BG2EE" not in games:
-            category = BG1_QUESTS
-        if category:
-            named.append(category)
-    for word in map(ini_word, after):
-        one = INI_PLACES.get(word)
-        named.extend(INI_AFTER.get(word) or ((one,) if one else ()))
-    return named

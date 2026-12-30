@@ -52,7 +52,6 @@ import logging
 import html
 import os
 import time
-from collections import Counter
 from collections.abc import Callable
 
 from PySide6.QtCore import (QEvent, QItemSelectionModel, QModelIndex, QObject, QThread, Qt,
@@ -76,14 +75,6 @@ Planner = Callable[[str, list[Key], dict, str], dict]
 Previewer = Callable[[str, list[Key], dict, str, list | None], dict]
 ROLE = Qt.ItemDataRole.UserRole
 NODE = Qt.ItemDataRole.UserRole + 1
-# `placed_from` of a unit krion64 does not place: on its row, and in the summary
-PLACED_BY = {
-    "BWS-NG": ("by BWS-NG", "placed by BWS-NG's sequence"),
-    "readme": ("by its readme", "placed by their readme"),
-    "ini": ("by its ini", "placed by their own ini"),
-    "kind": ("by kind", "placed by kind"),
-    "default": ("position not known", "with no known position"),
-}
 RED = QColor(176, 0, 32)
 RULES_HEIGHT = 160            # px: the rules panel never squeezes the list (the player's report)
 RULES_SHARE = 5               # ... nor takes more than a fifth of the page (the review of #190)
@@ -543,15 +534,15 @@ class OrderPage(QWidget):
                  f"{sum(u['constrained'] for u in units)} placed by a rule",
                  f"{sum(u['moved'] for u in units)} moved from where they were chosen"]
         # a split mod is one mod placed by its kind, not one per part
-        placed = {u["key"]: u.get("placed_from") or "kind"
-                  for u in units if u.get("placed_by")}
-        by = Counter(placed.values())
+        placed = {u["key"]: u.get("placed_from") for u in units if u.get("placed_by")}
+        by_bws = sum(source == "BWS-NG" for source in placed.values())
         if result.get("custom"):
             parts.append("your own order applies")    # over every kind's place
         else:
-            for source, said in reversed(PLACED_BY.items()):
-                if by[source]:
-                    parts.insert(2, f"{by[source]} {said[1]}")
+            if len(placed) - by_bws:
+                parts.insert(2, f"{len(placed) - by_bws} placed by kind")
+            if by_bws:
+                parts.insert(2, f"{by_bws} placed by BWS-NG's sequence")
         self.summary.setText("; ".join(parts) + ".")
         self.reset.setEnabled(bool(result.get("custom")))
         # a rule every row it names ignores says so, as those rows do (item 33)
@@ -647,7 +638,8 @@ class OrderPage(QWidget):
         custom = bool(self.result and self.result.get("custom"))
         text = unit["name"] + (f"  -  {unit['category']}" if unit["category"] else "")
         if unit.get("placed_by") and not custom:
-            text += f"  ({PLACED_BY[unit.get('placed_from') or 'kind'][0]})"
+            text += ("  (by BWS-NG)" if unit.get("placed_from") == "BWS-NG"
+                     else "  (by kind)")
         item = QListWidgetItem(text)
         item.setData(ROLE, unit)
         item.setData(NODE, unit["node"])      # read on every drop: a string, not the dict
@@ -659,7 +651,7 @@ class OrderPage(QWidget):
             item.setFont(font)
             tips.append("A rule places it relative to another mod.")
         if unit.get("placed_by") and custom:
-            tips.append("krion64 does not place it ("
+            tips.append("krion64 does not place it; its kind would ("
                         + unit["placed_by"] + "), but your own order applies.")
         elif unit.get("placed_by"):
             tips.append("krion64 does not place it: " + unit["placed_by"] + ".")

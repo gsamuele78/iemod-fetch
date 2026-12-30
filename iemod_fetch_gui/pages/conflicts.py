@@ -54,7 +54,13 @@ def side_text(side: dict | None) -> str:
 def open_findings(result: dict) -> list[dict]:
     """The findings that are still the player's: not settled by the plan, not decided."""
     return [f for f in result.get("findings") or []
-            if not f.get("fixed_by_plan") and not f.get("decision")]
+            if not f.get("fixed_by_plan") and not f.get("decision") and not only_said(f)]
+
+
+def only_said(finding: dict) -> bool:
+    """What a mod's own tp2 asks for unless a variable says otherwise: not
+    verifiable from here, so shown and never a conflict to decide (ADR-0082)."""
+    return finding["severity"] == "note" and finding.get("rule_origin") == "mod tp2"
 
 
 class ConflictsPanel(QWidget):
@@ -70,6 +76,9 @@ class ConflictsPanel(QWidget):
         self.result: dict = {}
         # Set by the page: whether the list can choose these components of a mod.
         self.can_choose: Callable[[str, list[int]], bool] = lambda _key, _numbers: False
+        # ... and what it calls one; "" when it is not in the list
+        self.name_of: Callable[[str, int], str] = lambda _key, _number: ""
+        self.mod_name: Callable[[str], str] = lambda _key: ""
         self.summary = plain("Not checked yet.")
         self.again = QPushButton("Check again")
         self.again.clicked.connect(self.check.emit)
@@ -112,11 +121,15 @@ class ConflictsPanel(QWidget):
         settled = sum(1 for f in findings if f.get("fixed_by_plan"))
         decided = [f for f in findings if f.get("decision") and not f.get("fixed_by_plan")]
         waiting = open_findings(result)
+        notes = [f for f in findings if only_said(f) and not f.get("fixed_by_plan")
+                 and not f.get("decision")]
         parts = [f"{len(waiting)} conflict(s) to decide"]
         if decided:
             parts.append(f"{len(decided)} decided")
         if settled:
             parts.append(f"{settled} settled by the install order")
+        if notes:
+            parts.append(f"{len(notes)} note(s)")
         if not result.get("planned"):
             parts.append("no install order to judge by (no krion64 data)")
         if not result.get("rules_checked"):
@@ -129,7 +142,7 @@ class ConflictsPanel(QWidget):
             self.rows.insertWidget(self.rows.count() - 1, self._stale(list(result["stale"])))
         order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
             f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
-        for finding in order + decided:
+        for finding in order + notes + decided:
             self.rows.insertWidget(self.rows.count() - 1, self._row(finding))
 
     def _stale(self, ids: list[str]) -> QWidget:
@@ -160,7 +173,10 @@ class ConflictsPanel(QWidget):
         box = QGroupBox(f"{title}: {finding['kind']}")
         layout = QVBoxLayout(box)
         what = side_text(finding["left"])
-        if finding.get("right"):
+        if finding["kind"] == "depends" and finding.get("alternatives"):
+            what = (self.named(finding["left"]) + "  needs  "
+                    + "  or  ".join(map(self.named, finding["alternatives"])))
+        elif finding.get("right"):
             what += ("  needs  " if finding["kind"] == "depends" else "  vs  ") + \
                 side_text(finding["right"])
         layout.addWidget(plain(what))
@@ -193,8 +209,22 @@ class ConflictsPanel(QWidget):
         layout.addLayout(buttons)
         return box
 
+    def named(self, side: dict) -> str:
+        """A side with its components as the list calls them, where it knows."""
+        key = side.get("key") or ""
+        names = [(self.name_of(key, number), number) for number in side.get("components") or []]
+        if side.get("whole_mod") or not names or not all(name for name, _number in names):
+            return side_text(side)
+        return f"{self.mod_name(key) or side['mod']}: " + ", ".join(f"{name} (#{number})" for name, number in names[:6]) \
+            + (f", +{len(names) - 6} more" if len(names) > 6 else "")
+
     def _option(self, option: dict, finding: str) -> QPushButton:
         label = option["description"]
+        if option["action"] == "install" and len(option["components"]) == 1:
+            name = self.name_of(option.get("key", ""), option["components"][0])
+            if name:
+                mod = self.mod_name(option["key"]) or option["mod"]
+                label = f"Choose {mod}: {name}"
         if option.get("recommended"):
             label += "  (recommended)"
         button = QPushButton(label)

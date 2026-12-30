@@ -630,9 +630,6 @@ INSTALL ORDER PLAN
 | `not in the catalogue` | neither database knows this mod | it kept its current place; verify by hand |
 | `placed by BWS-NG's EET sequence` | krion64 does not place the mod; BWS-NG's EET order does - right after the component before it there that krion64 places | check it; a rule or your Sorting Order still wins |
 | `placed by kind` | krion64 does not place the mod; lcc-docs' or BWS-NG's kind decides its category (interface, cosmetic, kit, NPC, smith, a quest by its games), after krion64's own mods there | check it; a rule or your Sorting Order still wins |
-| `placed by what the mod says` | krion64 does not place the mod; its readme (a short list, with the source), else its own ini (`Type`, the categories `After` names, `After = EET_end`) does (ADR-0085) | check it; a rule or your Sorting Order still wins |
-| `would install before the EET core` | your order, a rule or the mod's own ini puts it above EET, which wants a clean game | move it below EET, or remove what puts it above |
-| `position not known` | nothing places the mod and its place in your list was before the EET core: it goes after the content mods, before the tweaks and tactical mods | move it to where its readme says |
 | `no place: ...` (under `not in the catalogue`) | its kind decides nothing (gameplay, tactics, ...) or its kinds disagree | it kept its current place; verify by hand |
 
 ### 9.4 The component conflict report
@@ -770,14 +767,20 @@ every component WeiDU would refuse and the flag that refuses it:
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
   14 component(s) would install, 1 would be refused, 0 unchecked (no tp2 read)
-  WOULD REFUSE - mod_installer stops at the first of these:
+  WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
     [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
 ```
 
-(That is the test suite's mock EET install, `tests/data/eetmock`, as handed
+A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
+is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+accepted, when nothing else breaks there; removes it when no place would do; else leaves
+it in the plan and says so. What depends on a file or a variable of the mod is not known
+here, and is never counted as a refusal: those are counted apart.
+
+(The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed
 over. While the EET core is refused the game stays BG2EE in the simulation, so
 the traps that only exist on EET show up once the merge is fixed;
-`--resolve-conflicts` re-simulates until nothing is refused, and on the mock
+`--resolve-conflicts` re-simulates until nothing more can be done, and on the mock
 ends at `12 component(s) would install, 0 would be refused`.)
 
 The usual EET traps it catches: a BGEE-only mod (DlcMerger) in the EET log; a
@@ -785,9 +788,9 @@ mod that refuses EET (EEFixPack's `!GAME_IS ~eet~`) after the core; a BG2EE-only
 component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
-already in. With `--resolve-conflicts` those components are removed from the
-plan, each with WeiDU's reason, until nothing is refused; the EET core itself
-is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
+already in. With `--resolve-conflicts` those components are moved, or removed from the
+plan where no place would do, each with WeiDU's reason; one that might have a place if
+others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 
 `--language-preference` is optional: each mod is set to the first listed

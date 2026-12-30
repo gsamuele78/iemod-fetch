@@ -1268,7 +1268,7 @@ component first. Neither simulates the install.
   against a stand-in mod_installer.
 - Only what WeiDU's flags express is checked. A mod that fails inside its own
   body for a reason no flag states is not caught; compound predicates are
-  counted, not evaluated. Mods not staged are reported as unchecked.
+  counted, not evaluated (they are since ADR-0082). Mods not staged are reported as unchecked.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
@@ -1954,6 +1954,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
   against the tp2 once the mod is staged (the plan's own checks).
 - The selection screen works offline from the last good data, and needs no
   download to start.
+
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 67 contradicted
+(stratagems), 16 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
 
 ## ADR-0036 — Each community source is used for what it measures best
 
@@ -6825,78 +6842,114 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0085 — Where a mod goes that krion64 does not place
+## ADR-0082 — What a mod's REQUIRE_PREDICATE asks for, in three values
 
-**Status:** accepted; amends ADR-0041 decision 2
+**Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
 
-A player asked why the HPS Portraits Project was "not inserted". It was: first
-of all, before the EET core. Its readme (v1.3.2) says to install it as late as
-possible, after EET_end, and its component 6 gives portraits only to the mods
-already installed. krion64 does not know it, its lcc-docs kind (portraits)
-decides no category, so it took the place of its line in the selection.
-
-Measured on 2026-12-30 (lcc-docs, BWS-NG, krion64):
-
-- 2016 mods in the catalogues (lcc-docs 2ffbc4b, krion64 932d204, BWS-NG
-  473044d); krion64 places 784. Of the other 1232, chosen first of all, 684
-  were planned before the core; with this decision 4, and 666 take the default
-  place.
-- Of 1288 catalogue mods with a GitHub repository, 426 have a Project Infinity
-  ini. `Type` is free text (`NPC`, `Quest`, `Quests`, `NPC-Related`,
-  `Tweak_early`, ...); 5 inis name categories in `After`; HPS writes
-  `Type = Portraits`, `After = Quest Mods, NPC Mods, Tweaks Mods, PPE`.
-- Project Infinity's wiki documents `Before`/`After` as tp2 names only and does
-  not document `Type`. The program is an encrypted PowerShell package: **what it
-  does with a category name was not verified**.
-- After EET_end is said by: krion64's `POST EET` category (9 mods and a few
-  components), inis with `After = EET_end` (2), BWS-NG's sequence
-  (BP-BGT-Worldmap; krion64's note says before or after), and readmes (HPS).
-  lcc-docs gives no order.
+ADR-0025 read one test per `REQUIRE_PREDICATE` and counted the rest: with AND, OR
+or two parentheses it was "not evaluated" (ROADMAP F8). On the reference EET build's
+107 mods read from their repositories, 530 predicates on 459 of 1,555 components.
+`MOD_IS_INSTALLED ~Alora.tp2~ ~0~ OR MOD_IS_INSTALLED ~Alora.tp2~ ~1~` without
+Alora was said to install.
 
 ### Decision
 
-For a unit of the EET install that krion64 does not place, in this order:
-BWS-NG's sequence (ADR-0041 2a); `READMES`, a table in `ordering.py` with one
-row per statement and its source; its own ini (`Type` and the category names in
-`After`, the latest of them; `After = EET_end` is `POST EET`); its kind
-(ADR-0041). With none, a unit whose line would put it before the EET core goes
-before `PRE-TACTICAL TWEAKS` and the plan says *position not known*; one listed
-after the core stays where it was. What BWS-NG installs before the core is left
-there. Order rules and the Sorting Order decide over all of it.
+- **`predicates.py` reads WeiDU's whole expression grammar** but `STATE_WHICH_SAYS`,
+  and gives a value that is a number or *not known*. Behaviour from WeiDU's sources
+  (GPL: read, no code taken), then checked against its program.
+- **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
+  installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file):
+  alone or beside other tests, it stays a condition and never one of the games refused.
+- **Not known is never a refusal.** It decides nothing unless the rest does alone:
+  `file AND 0` is 0, `file OR 1` is 1.
+- **A choice, `test ? A : B`**, is read as "(test and A) or (not test and B)": what is
+  missing is named. A sum of tests is worked out but not taken apart: the refusal names
+  the components it asks about, not which would do.
+- **Not read, and counted**: an expression nested more than 100 deep, a number of more
+  than 100 digits. A row of ANDs or ORs is one level, however long.
+- **Parts that must each hold** become the flags they would be alone, so
+  `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
+  others stay conditions, evaluated by the simulation at the component's turn.
+- **A name of a game WeiDU does not know is false**, `SOD` among them (`GAME_IS ~bgee
+  sod~` is BG:EE alone), as WeiDU 251 and 252 have it.
+- **"A or B"** is a dependency with alternatives, an error, and an order rule "after any
+  one of them" (`Rule.any_of`): of those installed, it is broken only when all come later.
+  The plan puts the component after one of them, the first by its own place that no other
+  rule puts after it. When a variable may stand for it (SCS's `|| IS_AN_INT
+  stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
+  counted among the conflicts, never a reason to remove a component, and no order rule.
+  When a game or a file may, it is no rule: a rule does not know the game.
+- **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
+  names and a button to choose each. No choice is made among them, *Resolve for this
+  component* included; with one of them chosen, only its order is left to say.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a refused component
+  goes where it is accepted, nothing else becomes refused and no pair of components is
+  newly on the wrong side of an order rule. After what it needs, before what it refuses,
+  after the EET core if it needs EET; never from after the core to before it, across it
+  only when no place on its side does, never past EET_end unless what it needs is there.
+  One refused itself does not hold another back: it follows in its turn, and if it cannot,
+  all is done again without passing any.
+- **It removes only what no place would accept and nothing in the plan could meet.**
+  Another refused one may have a place if others moved too, which is not looked for: it
+  stays in the plan and is listed for the player. A warning is better than a loss.
 
-Reading `Type` and category names as krion64's categories is this tool's own
-reading, not Project Infinity's.
+What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
+keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
+installed; `ENGINE_IS ~eet~` is false on EET.
 
-A category name in `After` means after all of that family (`Quest Mods` is BG1,
-BG2 and ToB): the last of them the catalogue has. A quest's `Type` follows the
-games, as its kind does. Names in `Before` are not read. A name that is also a
-mod in the plan, or one krion64 knows, is that mod.
-
-**The EET core is not held back.** What a rule, an ini or the player's order
-puts before the core, and has no place before it, is installed first: with a
-later place it would hold the core, and whatever is ready meanwhile would
-install before EET. Anything before the core that nothing allows there (a
-pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
-not said VERIFIED. Where what the core waits for is caught in contradicting
-rules, the contradiction is broken before anything that belongs after the core
-is taken: it is reported, and at least one rule is left unmet. A mod krion64 files before EET, chosen in
-the EET log before the core, is still said VERIFIED, as before this decision.
+**Alternatives**: running WeiDU itself on a synthetic folder for each plan - right by
+definition, but it needs the program before anything is downloaded and an install per
+component. Community rules alone - they restate these by hand, for some mods.
 
 ### Consequences
 
-- A mod's ini that ships only inside its release (HPS) is read once the mod is
-  downloaded: before that, only the table can place it.
-- The table is kept by hand. A row is worth adding when a mod's readme says
-  something no catalogue does; krion64 placing the mod makes the row unused.
-- A mod unknown to every source may still be in the wrong place: it says so.
-- Planning a plan again is less stable than before: a default place depends on
-  where the line was.
+- Where a component may go is read in one walk of the log and one of the order rules; at
+  most 40 of those places are then simulated in full, half the best and half spread over
+  the rest, and it is said when some were not. 850 components, one with no place: 6.4 s
+  trying each, 0.03 now; five, 25.8 and 0.04; with 4,000 order rules more, 9.8 and 0.05,
+  41.9 and 0.1. A chain of 50, each needing the next, takes one pass.
+- **WeiDU leaves a refused component out and goes on**: measured with mod_installer 16.0.0
+  and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
+  first of these" was wrong, for the wizard's command and the scripts' alike.
+- **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107 mods have one, on 11 components.
+  One after `GROUP` does refuse, and is not read either: none of the 107 has it.
+  `REQUIRE_FILE` is still not read.
+- `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
+  reads it: a component that asks it may be refused in the game and not here.
+- A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
+- Two mods whose names differ only in signs are one to the rules, not to WeiDU
+  (ADR-0025's identity, unchanged).
 
 ### Validation
 
-`tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
-without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
-(146 mods), before and after: only HPS moves.
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
+and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
+could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
+in 100 found a place, the rest was listed.
+A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
+ones WeiDU 251 passes over; before, none was said.
+`tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
+five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
+known, none different; each of five rules above broken on purpose, the test fails. The
+485 different real predicates of the corpus that can run without the games, on BGEE,
+BG2EE and EET with nothing, half and all of what they name installed: 4,365
+comparisons, 2,955 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+
+Measured on the reference EET build (796 components), before and after:
+
+| | before | after |
+|---|---|---|
+| predicates not understood | 530 | 0 |
+| conditions that ask for a file or a variable | (among them) | 490 |
+| refused on the reference plan | 9 | the same 9 |
+| warnings on it | 25 | the same 25 |
+| put on purpose before what they need of another mod | | 6 of 6 moved, none removed |
+| the plan `--resolve-conflicts` writes | | identical |
+| refused alone on a clean EET, of 1,555 | 329 | 399 |
+
+Not tried in an install on a real game.

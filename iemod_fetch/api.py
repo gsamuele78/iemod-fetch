@@ -82,7 +82,7 @@ from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
                         selection_from_logs, selection_to_json)
 from .simulate import simulate_install, steps_of
-from .tp2 import read_mod_tp2
+from .tp2 import own_needs, read_mod_tp2
 from .weidu_lex import legacy_charset
 from .etagcache import ETagCache
 from .urls import repo_from_url
@@ -766,7 +766,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
         mark_fetched(mods, {key: str(entry.get("installed_at") or "")
                             for key, entry in copies.items()})
-    on_disk = (describe_mods(target, preferences)
+    on_disk = (_with_needs(target, describe_mods(target, preferences))
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
     staged_languages = _staged_languages(on_disk)
@@ -1919,6 +1919,8 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
                 entry[name]["key"] = side.key
                 entry[name]["chosen"] = _covered(side.key, side.numbers, side.whole_mod,
                                                  chosen)
+        for described, one in zip(entry["alternatives"], finding.alternatives, strict=True):
+            described["key"] = one.key
         for described, option in zip(entry["options"], finding.options, strict=False):
             described["key"] = option.key
             described["chosen"] = _covered(option.key, option.components,
@@ -1999,7 +2001,7 @@ def _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                             eet_sequence=cached.eet_sequence)
         installed = parse_weidu_files([split_log_spec(spec) for spec in logs])
         analysis = _check_rules(settings, installed, _Silent())
-        ruleset = RuleSet() if analysis.ruleset is None else analysis.ruleset
+        ruleset = analysis.ruleset or RuleSet()
         plan = None
         if index is not None and logs:
             unread: list[str] = []
@@ -2086,7 +2088,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
             with contextlib.suppress(FileNotFoundError):
                 os.remove(os.path.join(plan_dir, stale))
         logs = plan.write(plan_dir)
-        violations = [v.summary for v in plan.residual] + plan.early
+        violations = [v.summary for v in plan.residual]
         cycles = [list(c) for c in plan.cycles]
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
             "violations": violations, "cycles": cycles}
@@ -2198,7 +2200,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
-                "violations": [v.summary for v in plan.residual] + plan.early,
+                "violations": [v.summary for v in plan.residual],
                 "planned": True, "custom": custom}, analysis.findings
 
 
@@ -2464,6 +2466,17 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     if not named:
         named = [c for c in chosen if choices.folder_key(c[0]) == key]
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
+
+
+def _with_needs(target: str, described: list[dict]) -> list[dict]:
+    """describe_mods' answer with what each staged component needs of its own
+    tp2, for the mods page: not part of --describe-mods' document."""
+    root = os.path.abspath(target)
+    for mod in described:
+        needs = own_needs(_text_under(root, mod["tp2"]) or "", mod["tp2"])
+        for component in mod.get("components") or []:
+            component["requires"] = needs.get(component["number"], [])
+    return described
 
 
 def describe_mods(target: str = "./Mods", preferences: Sequence[str] = ()) -> list[dict]:
@@ -2992,7 +3005,7 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():
-        ruleset.add_metadata_order(name, meta.before, meta.after, type_=meta.type,
+        ruleset.add_metadata_order(name, meta.before, meta.after,
                                    origin=f"{name}'s own ini ({meta.source})")
     ruleset.rules.extend(sorting)
     if not settings.quiet and (authors or sorting):
@@ -3438,11 +3451,9 @@ def _rule_context(settings, installed, ruleset, stream):
         if info and info.version:
             context.installed_versions[folder_key] = info.version
         meta = find_metadata(mod_dir, mod.folder)
-        if meta and (meta.has_order_hints or meta.type):
-            if meta.has_order_hints:
-                context.mods_with_own_ini.add(folder_key)
-            ruleset.add_metadata_order(mod.folder, meta.before, meta.after,
-                                       type_=meta.type)
+        if meta and meta.has_order_hints:
+            context.mods_with_own_ini.add(folder_key)
+            ruleset.add_metadata_order(mod.folder, meta.before, meta.after)
         forge = os.path.join(mod_dir, "mod-forge.json")
         if os.path.isfile(forge) and os.path.getsize(forge) <= _MAX_TEXT_BYTES:
             # The author's own conflicts and known issues (Infinity Mod Forge's

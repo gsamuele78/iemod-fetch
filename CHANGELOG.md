@@ -12,6 +12,19 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
+  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
+  on the reference EET build. Now the simulation and the conflict check say "needs A
+  or B", and the mods page names the components and lets you choose one. What depends
+  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
+  ~sod~` too, which was taken for a refusal on BG:EE.
+  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
+  said, where 4.4.0 said none.
+- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
+  it needs, before what it refuses, after the EET core - instead of removing it. It is
+  removed only when no place would do; when others would have to move too, it stays in
+  the plan and is listed for you.
+- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
 - **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
@@ -19,27 +32,23 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
-- **A mod nobody places no longer lands before the EET core** (ADR-0085). The
-  HPS Portraits Project, whose readme says to install it after EET_end, was
-  planned first of all. A mod krion64 does not place now goes by its readme (a
-  short list, with the source), by its own ini (`Type`, and category names in
-  `After`), by its kind; else, if your list had it before the core, after the
-  content mods and before the tweaks, said as *position not known*. Measured: of
-  2016 catalogue mods krion64 places 784; chosen first of all, 684 of the others
-  would have preceded the core, now 4. On a real 146-mod EET log only HPS moved.
-- **The plan says when something would install before the EET core** and may
-  not, instead of "verified"; a mod your order or its ini puts above EET no
-  longer drags the core late with other mods ahead of it.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **A release's source code is not taken when it has a package of the mod**
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a
   translation, it is taken, and said.
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 
 ## [4.4.0] - 2026-12-30
 
