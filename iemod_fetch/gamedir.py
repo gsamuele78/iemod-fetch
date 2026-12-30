@@ -16,8 +16,13 @@ DLC archive that DlcMerger must merge before any other mod. DlcMerger looks for
 `sod-dlc.zip` in the game folder, `dlc/` and `workshop/` (as `.mod`) - and in
 the user's documents folder, which is not looked at here.
 
-Not checked, and said so: the patch level (EET v15 asks for v2.7.3.0), and whether
-the game data is intact.
+The patch level is read as Infinity Orchestrator's rule reads it: the highest nn
+of the data/PATCHnn.bif chitin.key lists, 26 for 2.6 and 27 for 2.7. Not tried
+yet on real 2.7 games (ROADMAP F7), and it does not tell 2.7.0 from 2.7.3; so
+two games of an EET at different levels are warned of, never refused.
+
+Not checked, and said so: the patch's last number (EET v15 asks for v2.7.3.0),
+and whether the game data is intact.
 """
 import contextlib
 import os
@@ -30,6 +35,9 @@ _MAX_KEY_BYTES = 64 * 1024 * 1024
 _MAX_RESOURCE_BYTES = 16 * 1024 * 1024
 _TYPES = {"spl": 0x3EE, "ids": 0x3F0, "are": 0x3F2, "2da": 0x3F4}
 MARKERS = {"bgee": "oh1000.are", "bg2ee": "oh6000.are", "eet": "eet.flag"}
+PATCHES = {26: "2.6", 27: "2.7"}      # any other number: not known, not guessed
+_PATCH_BIF = re.compile(r"data/patch(\d{1,4})\.bif")
+ASKS = "EET v15 asks for v2.7.3.0 of both games, v14.1 for v2.6.6.0"
 SOD_MOVIE = os.path.join("movies", "sodcin05.wbm")
 SOD_ARCHIVES = (("sod-dlc.zip",), ("dlc", "sod-dlc.zip"), ("workshop", "sod-dlc.mod"))
 
@@ -81,6 +89,27 @@ def _key(game_dir: str) -> bytes | None:
     with open(path, "rb") as fh:
         data = fh.read()
     return data if len(data) >= 24 and data[:8] == b"KEY V1  " else None
+
+
+def _bif_names(key: bytes) -> list[str]:
+    """The BIFFs chitin.key lists, as paths with '/', lower case."""
+    bifs, _count, table, _offset = struct.unpack_from("<IIII", key, 8)
+    names = []
+    for entry in range(table, table + 12 * bifs, 12):
+        if entry + 12 > len(key):
+            break
+        _length, at, size, _where = struct.unpack_from("<IIHH", key, entry)
+        names.append(key[at:at + size].split(b"\0", 1)[0].decode("latin-1")
+                     .replace("\\", "/").lower())
+    return names
+
+
+def patch_level(game_dir: str) -> str | None:
+    """"2.6" or "2.7", by the highest data/PATCHnn.bif chitin.key lists; None
+    when it lists none, or a number not known here (module doc)."""
+    data = _key(game_dir)
+    found = [_PATCH_BIF.fullmatch(name) for name in _bif_names(data)] if data else []
+    return PATCHES.get(max((int(m[1]) for m in found if m), default=0))
 
 
 def read_resource(game_dir: str, resource: str) -> bytes | None:
@@ -211,16 +240,33 @@ class GameReport:
     bg2ee: str
     games: tuple[str | None, str | None] = (None, None)
     sod: str = "none"
+    patches: tuple[str | None, str | None] = (None, None)      # patch_level's
     problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)          # said, never a refusal
     notes: list[str] = field(default_factory=list)
 
+    def _patch_note(self) -> None:
+        """What is known of the patch level, and what is not."""
+        known = [f"{name} is {level}" for name, level in zip(("BG:EE", "BG2:EE"), self.patches,
+                                                             strict=True)
+                 if level]
+        self.notes.append(
+            f"the patch level ({ASKS})" if not known else
+            f"the patch's last number ({' and '.join(known)}, by the highest data/PATCHnn.bif "
+            f"in chitin.key: a rule not tried yet on real 2.7 games, which does not tell "
+            f"2.7.0 from 2.7.3; {ASKS})")
+
     def render(self) -> str:
+        def said(which: int) -> str:
+            level = self.patches[which]
+            return (self.games[which] or "not a known game") + (f", patch {level}" if level else "")
         lines = [("GAME FOLDERS (identified as WeiDU's GAME_IS does; EET's readme "
                  "for what it needs)"),
-                 (f"  BGEE_DIR  {self.bgee}: {self.games[0] or 'not a known game'}"
+                 (f"  BGEE_DIR  {self.bgee}: {said(0)}"
                  f", Siege of Dragonspear {self.sod}"),
-                 f"  BG2EE_DIR {self.bg2ee}: {self.games[1] or 'not a known game'}"]
+                 f"  BG2EE_DIR {self.bg2ee}: {said(1)}"]
         lines += [f"  PROBLEM  {p}" for p in self.problems]
+        lines += [f"  WARNING  {w}" for w in self.warnings]
         lines += [f"  not checked: {n}" for n in self.notes]
         if not self.problems:
             lines.append("  both folders are what an EET install needs")
@@ -230,7 +276,8 @@ class GameReport:
 def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport:
     """The two folders an EET plan installs onto, against EET's requirements."""
     report = GameReport(bgee_dir, bg2ee_dir,
-                        games=(identify(bgee_dir), identify(bg2ee_dir)))
+                        games=(identify(bgee_dir), identify(bg2ee_dir)),
+                        patches=(patch_level(bgee_dir), patch_level(bg2ee_dir)))
     for label, folder, wanted, found in (("BGEE_DIR", bgee_dir, "BGEE", report.games[0]),
                                          ("BG2EE_DIR", bg2ee_dir, "BG2EE",
                                           report.games[1])):
@@ -260,7 +307,13 @@ def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport
             report.problems.append(f"no Siege of Dragonspear in {bgee_dir} "
                                    f"({SOD_MOVIE} missing, no sod-dlc archive): EET "
                                    f"needs BG:EE with SoD")
-    report.notes.append("the patch level (EET v15 asks for v2.7.3.0 of both games, v14.1 for v2.6.6.0)")
+    one, two = report.patches
+    if one and two and one != two:
+        report.warnings.append(f"the two games are not at the same patch: BG:EE is {one} and "
+                               f"BG2:EE is {two}, by the data/PATCHnn.bif each lists. {ASKS}. "
+                               f"The install is not stopped for this: check the versions the "
+                               f"games themselves show")
+    report._patch_note()
     report.notes.append("whether the game data itself is intact")
     return report
 
@@ -362,5 +415,8 @@ def _check_folders(game: str, bgee_dir: str | None,
         report.problems.append(f"{label} {folder} is {found or 'no known game'}, not {game}")
     if game == "BGEE" and found == "BGEE":
         report.sod = sod_state(folder or "")
-    report.notes.append("the patch level, and whether the game data itself is intact")
+    level = patch_level(folder) if folder else None
+    report.patches = (level, None) if game == "BGEE" else (None, level)
+    report._patch_note()
+    report.notes.append("whether the game data itself is intact")
     return report

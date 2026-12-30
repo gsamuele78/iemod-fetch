@@ -989,3 +989,56 @@ def test_an_unrecognised_question_shows_the_output_open(qtbot):
     dialog = _Ask(parent, "a\nb?", {"question": "b?", "recognised": False, "choices": [],
                                     "components": []})
     assert not dialog.details.isHidden() and dialog.toggle.isChecked()
+
+
+TWO_LANGUAGES = ("BACKUP ~ub/backup~\nLANGUAGE ~English~ ~english~ ~ub/en.tra~\n"
+                 "BEGIN ~Portraits~ DESIGNATED 0\n  PRINT @1\n  ACTION_READLN portraits\n")
+
+
+def test_an_answer_given_to_the_question_in_another_language_is_asked_again(
+        qtbot, world, monkeypatch):
+    """`s` for an Italian [s]i/[n]o is no answer to [y]es or [n]o."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    backed_up(world)
+    text = "Do you want portraits? yes or no?"
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text(f"@1 = ~{text}~\n")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"setup-ub.tp2#0": [text]}))
+    monkeypatch.setenv("FAKE_TRANSCRIPT", str(world["tmp"] / "answers.txt"))
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "s"}}, [
+        {"tp2": "UB/SETUP-UB.TP2", "number": 0,
+         "questions": [{"key": "@1", "text": "Vuoi i ritratti?", "context": ""}]}])
+    page = page_of(qtbot, world)
+    shown = []
+
+    def answer(components, kept):
+        dialog = _Questionnaire(page, components, kept)
+        qtbot.addWidget(dialog)
+        shown.append((dialog.fields[0][2].text(), dialog.fields[0][2].accessibleName()))
+        dialog.fields[0][2].setText("y")
+        return dialog.answers()
+    page.answer_questions = answer
+    run_to_end(qtbot, page)
+    (field, label), = shown
+    assert field == "" and "\"s\"" in label and "Vuoi i ritratti?" in label
+    assert (world["tmp"] / "answers.txt").read_text().split() == ["y"]
+    (world["game"] / "WeiDU.log").unlink()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(shown) == 1                                     # answered to this one now
+
+
+def test_an_answer_of_an_earlier_version_is_shown_once_to_confirm(qtbot, world, monkeypatch):
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text("@1 = ~Which portraits do you want?~\n")
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "2"}})
+    page = page_of(qtbot, world, answers=(False, False))
+    shown = []
+    page.answer_questions = lambda components, kept: shown.append(kept) or kept
+    run_to_end(qtbot, page)
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert shown == [{"setup-ub.tp2#0": {"@1": "2"}}]

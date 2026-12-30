@@ -34,7 +34,7 @@ Checked against primary sources, not memory:
 | ID | What remains | Done when |
 |---|---|---|
 | F5 | **Real game data.** The synthetic folders prove WeiDU's flags, not the merge itself, the patch level, or mod bodies that fail on content. | a local script on the owner's machine, with owned BG:EE+SoD and BG2:EE v2.7.3.0, installs the minimum plan (DlcMerger, EEFixPack, EET, EET_end) at a cadence the owner sets, and its results are attached; no GOG credential in CI (ADR-0069) |
-| F7 | **Patch level** is not read from the folder (EET v15 needs v2.7.3.0, v14.1 v2.6.6.0). | a version source the engine itself writes is identified and tested on real installs; until then it stays "not checked" |
+| F7 | **Patch level**: read from chitin.key's highest `data/PATCHnn.bif` (2.6, 2.7) and only warned of (ADR-0026, amendment). The rule is not tried on real games, and does not tell 2.7.0 from 2.7.3 (EET v15 needs v2.7.3.0, v14.1 v2.6.6.0). | the rule is confirmed on the owner's 2.6 and 2.7 games; a source of the last number is identified and tested on real installs, until then it stays "not checked" |
 | F8 | **Compound tp2 predicates** (`A AND (B OR C)`) are counted, not evaluated. | an evaluator for the WeiDU predicate grammar, checked against real WeiDU on synthetic folders |
 | F9 | **Mod bodies** can still fail for reasons no flag states (a missing resource, a `FAIL` deep in a function). | only real game data finds these (F5) |
 | F10 | **The EET merge check** (`compatibility.tbl`) is simulated, not run by WeiDU in the test: it reads the BG:EE `WeiDU.log` through EET's interactive path. | the excerpt EET drives that path non-interactively in the real-WeiDU test |

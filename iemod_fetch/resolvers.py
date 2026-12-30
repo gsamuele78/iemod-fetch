@@ -61,6 +61,32 @@ def _asset_platforms(names) -> dict[str, str | None]:
             for name, w in words.items()}
 
 
+_VERSION_WORD = re.compile(r"v?\d\w*|alpha|beta|rc\d*|main|master")
+
+
+def _own_words(name: str) -> list[str]:
+    return [word for word in re.split(r"[^a-z0-9]+", name.lower()) if word]
+
+
+def _is_sources(asset: str, source: ModSource) -> bool:
+    """
+    Whether an asset is named as the mod's source code (`m-source.zip`,
+    `m-src-v2.zip`, `Source code.zip`): the word ends the name, versions
+    aside. One the mod's own name has (`dark-source`) is not counted.
+    """
+    words = [w for w in _own_words(re.sub(r"(\.tar)?\.\w+$", "", asset.lower()))
+             if not _VERSION_WORD.fullmatch(w)]
+    if words[-2:] == ["source", "code"]:
+        words.pop()
+    known = {"source", "sources", "src"}
+    if not words or words[-1] not in known:
+        return False
+    own = max(sum(w in known for w in _own_words(name or ""))
+              for name in (source.key, source.name, source.folder,
+                           (source.github or repo_from_url(source.url or "") or "").split("/")[-1]))
+    return sum(w in known for w in words) > own
+
+
 _ARCHIVE_CT = ("application/zip", "application/x-zip", "application/octet-stream",
                "application/x-7z", "application/x-rar", "application/gzip",
                "application/x-tar", "application/x-msdownload")
@@ -295,13 +321,21 @@ class GitHubResolver:
         if self.allow_exe:
             exe = ((".exe",),)
             order += [(exe, here), (exe, {None}), (exe, elsewhere)]
-        for tier, families in ((tier, f) for tiers, f in order for tier in tiers):
-            tier_hits = sorted((a for a in assets
+        # the mod's source code only when there is no package of the mod at all
+        sources = [a for a in assets if _is_sources(a["name"], source)]
+        packages = [a for a in assets if a not in sources]
+        for among, tier, families in ((g, tier, f) for g in (packages, sources)
+                                      for tiers, f in order for tier in tiers):
+            tier_hits = sorted((a for a in among
                                 if a["name"].lower().endswith(tuple(tier))
                                 and platforms[a["name"]] in families),
                                key=lambda a: (len(a["name"]), a["name"]))
             if not tier_hits:
                 continue
+            if among is sources:
+                res.warnings.append(
+                    f"{source.key}: the release's only package, {tier_hits[0]['name']!r}, is "
+                    f"named as its source code, which may not be ready to install")
             if platforms[tier_hits[0]["name"]] not in (None, self.platform):
                 res.warnings.append(
                     f"{source.key}: every package of this release is for another "

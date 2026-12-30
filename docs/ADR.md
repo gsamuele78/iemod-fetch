@@ -1346,6 +1346,19 @@ allowed on the BG:EE side.
   bodies fail on content). That needs a self-hosted runner with owned copies
   (ROADMAP F5).
 
+### Amendment (2026-12-30): the patch level is read, and two different ones are warned of
+
+`gamedir.patch_level`: the highest `nn` of the `data/PATCHnn.bif` chitin.key lists, 26
+for 2.6 and 27 for 2.7; anything else is unknown, not guessed. The rule is Infinity
+Orchestrator's (the idea; no code of it was taken).
+
+- The two games of an EET at different levels are **warned of, not refused**: the rule
+  was **not tried yet on real 2.7 games**, the owner's included. A wrong refusal would
+  stop a good install.
+- It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
+  and is said with what is known.
+- `check_game_folders` gains `patches` and `warnings`.
+
 ---
 
 ## ADR-0027 — Releases are tagged and published by the merge, not by a person
@@ -3961,6 +3974,22 @@ Warlock 0's two game-specific ones), one stored answer would serve both: such
 a key is neither offered nor answered from stored answers, and the question is
 asked during the install.
 
+### Amendment (2026-12-30): an answer belongs to the question as it read
+
+A question's key, its .tra reference, is the same in every language and version of a
+mod; what may be answered is not. Measured: `s`, given to an Italian `[s]ì o [n]o`, was
+written into the log of the same component installed in English, `[y]es or [n]o`, and
+was not asked again. This also closes "the mod's version beside the answers" above.
+
+- `install-answers.json` keeps, beside each answer, the question as it read (with what
+  led to it): `questions`, {component: {key: text}}. Not the language or the version:
+  a mod updated with the same question keeps its answer.
+- When it reads otherwise now, the answer is not used and the question is asked again,
+  with the old answer and the old text shown.
+- An answer kept by an earlier version has no text: it is filled in and shown once, to
+  confirm. A question keyed by its own text needs none of this.
+- A corrected typo in a mod's question asks it again too: the safe side.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -6402,6 +6431,16 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
+
+### Amendment (2026-12-30): a package of sources gives way
+
+An archive named as the mod's source code (`m-source.zip`, `m-src-v2.zip`, `Source
+code.zip`) was taken before the mod's own `m.rar`, for its format. It is now taken only
+when the release has no other package, with a warning - after another system's too.
+
+The word counts only at the end of the name, versions aside, and not when the mod's own
+name, folder or repository has it (`dark-source`). A name that has it elsewhere
+(`Source-of-Magic`) is a name.
 
 ---
 

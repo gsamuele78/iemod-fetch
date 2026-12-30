@@ -174,3 +174,77 @@ def test_the_first_phase_check_says_it(tmp_path):
     assert report.problems                     # the folder itself is still checked
     plain = gamedir.check_folders("BG2EE", None, str(tmp_path))
     assert not any("document portal" in note for note in plain.notes)
+
+
+# ------------------------------------------------- the patch level (ROADMAP F7)
+def chitin_with(resources, bifs):
+    """A KEY V1 file that lists `bifs` too, as the games' own do."""
+    names = b"".join(name.encode() + b"\0" for name in bifs)
+    at_names, table, at = 24 + 12 * len(bifs), b"", 0
+    for name in bifs:
+        table += struct.pack("<IIHH", 0, at_names + at, len(name) + 1, 1)
+        at += len(name) + 1
+    body = b"".join(name.encode().ljust(8, b"\0") + struct.pack("<HI", kind, 0)
+                    for name, kind in resources)
+    return (b"KEY V1  " + struct.pack("<IIII", len(bifs), len(resources), 24,
+                                      at_names + len(names)) + table + names + body)
+
+
+def patched(root, *bifs):
+    path = root + "/chitin.key"
+    kind = ("OH6000", ARE) if root.endswith("BG2EE") else ("OH1000", ARE)
+    with open(path, "wb") as fh:
+        fh.write(chitin_with([kind], bifs))
+    return root
+
+
+@pytest.mark.parametrize("bifs,level", [
+    (["data/AREA000A.bif", "data/PATCH25.bif", "data/PATCH26.bif"], "2.6"),
+    (["data/PATCH27.bif", "data/PATCH26.bif"], "2.7"),              # the highest, in any order
+    (["DATA\\patch26.BIF"], "2.6"),
+    (["data/PATCH28.bif", "data/PATCH27.bif"], None),               # not known yet: not guessed
+    (["data/PATCH25.bif"], None),
+    (["data/AREA000A.bif"], None),
+    (["lang/en_US/data/PATCH27.bif", "data/PATCH27B.bif", "data/xPATCH27.bif"], None),
+])
+def test_the_patch_level_is_the_highest_patch_bif(tmp_path, bifs, level):
+    assert gamedir.patch_level(patched(bg2ee(tmp_path), *bifs)) == level
+
+
+def test_a_key_that_is_cut_or_missing_has_no_patch_level(tmp_path):
+    root = patched(bg2ee(tmp_path), "data/PATCH27.bif")
+    with open(root + "/chitin.key", "rb") as fh:
+        data = fh.read()
+    for cut in (30, 40):
+        with open(root + "/chitin.key", "wb") as fh:
+            fh.write(data[:cut])
+        assert gamedir.patch_level(root) is None
+    assert gamedir.patch_level(str(tmp_path / "nowhere")) is None
+
+
+def test_two_games_of_different_patches_are_warned_of_and_not_refused(tmp_path):
+    one = patched(bgee(tmp_path, files=["movies/sodcin05.wbm"]), "data/PATCH26.bif")
+    two = patched(bg2ee(tmp_path), "data/PATCH27.bif")
+    report = verify_eet(one, two, plan_mods=set())
+    assert report.problems == [] and report.patches == ("2.6", "2.7")
+    warning, = report.warnings
+    assert "BG:EE is 2.6 and BG2:EE is 2.7" in warning
+    said = report.render()
+    assert "WARNING" in said and "BGEE, patch 2.6" in said and "BG2EE, patch 2.7" in said
+
+
+def test_the_same_patch_is_no_warning_and_what_is_not_known_is_said(tmp_path):
+    one = patched(bgee(tmp_path, files=["movies/sodcin05.wbm"]), "data/PATCH27.bif")
+    two = patched(bg2ee(tmp_path), "data/PATCH27.bif")
+    report = verify_eet(one, two, plan_mods=set())
+    assert report.warnings == []
+    note = next(n for n in report.notes if n.startswith("the patch"))
+    assert "2.7.0 from 2.7.3" in note and "v2.7.3.0" in note and "not tried yet" in note
+    patched(two, "data/AREA000A.bif")                     # one of them not known: no comparison
+    assert verify_eet(one, two, plan_mods=set()).warnings == []
+
+
+def test_one_game_alone_says_its_patch(tmp_path):
+    report = gamedir.check_folders("BG2EE", None, patched(bg2ee(tmp_path), "data/PATCH26.bif"))
+    assert report.patches == (None, "2.6") and report.problems == []
+    assert any(n.startswith("the patch") and "BG2:EE is 2.6" in n for n in report.notes)

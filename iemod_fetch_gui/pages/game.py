@@ -172,6 +172,7 @@ class GamePage(QWidget):
         self.result = api.check_game_folders(game, self.bgee.path(), self.bg2ee.path())
         e = html.escape                       # paths and the folders' own names
         lines = [f"<b>Problem:</b> {e(problem)}" for problem in self.result["problems"]]
+        lines += [f"<b>Warning:</b> {e(warning)}" for warning in self.result.get("warnings", [])]
         if self.result["ok"]:
             lines.insert(0, f"<b>The folders are what {game} needs.</b>")
         if self.load_problem:

@@ -78,7 +78,8 @@ class Services:
     # the phase-5 questionnaire (ADR-0049)
     questions: Callable[[str, str], dict] = api.install_questions
     load_answers: Callable[[str], dict] = api.load_install_answers
-    save_answers: Callable[[str, dict], Any] = api.save_install_answers
+    save_answers: Callable[..., Any] = api.save_install_answers
+    outdated_answers: Callable[[str, list], dict] = api.outdated_answers
     write_answers: Callable[..., dict] = api.write_install_answers
     # the diagnostic zip (ADR-0073)
     diagnostics: Callable[..., dict] = api.write_diagnostics
@@ -674,8 +675,19 @@ class InstallPage(QWidget):
         if not coverage:                  # could not be read: nothing to say
             return {}
         kept = services.load_answers(folder)
+        # an answer to the question as it read then - in another language, in
+        # another version of the mod - is not one to the question as it is now
+        outdated = services.outdated_answers(folder, coverage["components"])
+        for name, given in outdated.items():
+            for key, was in given.items():
+                if was["text"] is not None:
+                    del kept[name][key]
+        for c in coverage["components"]:
+            for q in c["questions"]:
+                q["was"] = outdated.get(api.answer_key(c), {}).get(q["key"])
         open_ = [c for c in coverage["components"]
-                 if any(_offered(q) and q["key"] not in kept.get(api.answer_key(c), {})
+                 if any(_offered(q) and (q["was"] or
+                                         q["key"] not in kept.get(api.answer_key(c), {}))
                         for q in c["questions"])]
         if open_:
             given = self.answer_questions(
@@ -687,7 +699,7 @@ class InstallPage(QWidget):
                 return None
             kept = given
             try:
-                services.save_answers(folder, kept)
+                services.save_answers(folder, kept, coverage["components"])
             except OSError as exc:
                 self._append(f"The answers could not be kept in the project: {exc}")
         self._kept = kept                 # answered by question during the install
@@ -1084,6 +1096,11 @@ class _Questionnaire(QDialog):
                 # that says what 1 and 2 mean (item 64)
                 said = question.get("context") or ""
                 label = f"{said}\n{question['text']}" if said else question["text"]
+                was = question.get("was") or {}
+                if was.get("text"):
+                    label += f"\n(you answered \"{was['answer']}\" when it read: {was['text']})"
+                elif was:
+                    label += "\n(answered with an earlier version: check that it still fits)"
                 edit.setAccessibleName(label)
                 form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))

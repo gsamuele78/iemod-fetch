@@ -266,3 +266,66 @@ def test_any_line_break_python_reads_is_refused(answer):
     with pytest.raises(ValueError):
         prompts.set_inputs("~A/SETUP-A.TP2~ #0 #0 // a\n", {("setup-a.tp2", 0): [answer]})
     assert prompts.writable("a b") and prompts.writable("")
+
+
+# ------------------------------------- an answer belongs to the question as it read
+TWO_LANGUAGES = """BACKUP ~mymod/backup~
+LANGUAGE ~English~ ~english~ ~mymod/tra/english/setup.tra~
+LANGUAGE ~Italiano~ ~italian~ ~mymod/tra/italian/setup.tra~
+BEGIN @10 DESIGNATED 0
+  PRINT @1
+  ACTION_READLN portraits
+  PRINT ~Which of the numbers do you want?~
+  ACTION_READLN size
+"""
+ENGLISH, ITALIAN = (f"~MYMOD/SETUP-MYMOD.TP2~ #{n} #0 // c0" for n in (0, 1))
+
+
+def translated(tmp_path, line, english="Do you want portraits? [y]es or [n]o"):
+    plan, mods = project(tmp_path, [line])
+    root = tmp_path / "Mods" / "mymod"
+    (root / "setup-mymod.tp2").write_text(TWO_LANGUAGES, encoding="utf-8")
+    (root / "tra" / "italian").mkdir()
+    (root / "tra" / "english" / "setup.tra").write_text(f"@1 = ~{english}~\n", encoding="utf-8")
+    (root / "tra" / "italian" / "setup.tra").write_text(
+        "@1 = ~Vuoi i ritratti? [s]\u00ec o [n]o~\n", encoding="utf-8")
+    return api.install_questions(plan, mods)["components"]
+
+
+KEPT = {"setup-mymod.tp2#0": {"@1": "s", "Which of the numbers do you want?": "2"}}
+
+
+def test_an_answer_given_in_another_language_is_outdated(tmp_path):
+    api.save_install_answers(str(tmp_path), KEPT, translated(tmp_path / "it", ITALIAN))
+    assert api.load_install_answers(str(tmp_path)) == KEPT
+    assert api.outdated_answers(str(tmp_path), translated(tmp_path / "again", ITALIAN)) == {}
+    found = api.outdated_answers(str(tmp_path), translated(tmp_path / "en", ENGLISH))
+    assert found == {"setup-mymod.tp2#0": {"@1": {
+        "answer": "s", "text": "Vuoi i ritratti? [s]\u00ec o [n]o"}}}        # the fixed text is not
+
+
+def test_an_answer_to_a_question_a_newer_mod_words_otherwise_is_outdated(tmp_path):
+    api.save_install_answers(str(tmp_path), KEPT, translated(tmp_path / "1", ENGLISH))
+    newer = translated(tmp_path / "2", ENGLISH, english="Portraits: 1 for all, 2 for none")
+    assert list(api.outdated_answers(str(tmp_path), newer)["setup-mymod.tp2#0"]) == ["@1"]
+
+
+def test_an_answer_kept_before_its_question_was_is_to_be_confirmed(tmp_path):
+    api.save_install_answers(str(tmp_path), KEPT)             # as 4.3.0 wrote it
+    found = api.outdated_answers(str(tmp_path), translated(tmp_path / "en", ENGLISH))
+    assert found == {"setup-mymod.tp2#0": {"@1": {"answer": "s", "text": None}}}
+
+
+def test_saving_other_answers_keeps_what_is_known_of_the_rest(tmp_path):
+    italian = translated(tmp_path / "it", ITALIAN)
+    api.save_install_answers(str(tmp_path), KEPT, italian)
+    api.save_install_answers(str(tmp_path), {**KEPT, "other.tp2#1": {"@5": "1"}}, [])
+    assert api.outdated_answers(str(tmp_path), italian) == {}
+    changed = {"setup-mymod.tp2#0": {**KEPT["setup-mymod.tp2#0"], "@1": "n"}}
+    api.save_install_answers(str(tmp_path), changed, [])      # to what question: not said
+    assert api.outdated_answers(str(tmp_path), italian)["setup-mymod.tp2#0"]["@1"]["text"] is None
+
+
+def test_a_question_left_for_the_install_is_never_outdated(tmp_path):
+    api.save_install_answers(str(tmp_path), {"setup-mymod.tp2#0": {"@1": None}})
+    assert api.outdated_answers(str(tmp_path), translated(tmp_path / "en", ENGLISH)) == {}

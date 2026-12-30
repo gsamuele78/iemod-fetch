@@ -461,3 +461,45 @@ def test_windows_in_a_mods_own_name_is_not_its_platform():
     from iemod_fetch.resolvers import _asset_platforms
     name = "Classic-gameplay-windows-for-BGEE-v1.0.7z"
     assert _asset_platforms([name]) == {name: None}
+
+
+# -------------------------------------------- a package of sources is not the mod
+def picked(names, platform="linux", **source):
+    source.setdefault("key", "m")
+    source.setdefault("name", "m")
+    assets = [{"name": n, "browser_download_url": f"https://x.example/{n}"} for n in names]
+    return GitHubResolver(None, platform=platform)._pick_asset(ModSource(**source), assets, "v1")
+
+
+@pytest.mark.parametrize("names,expected", [
+    (["m.rar", "m-source.zip"], "m.rar"),
+    (["m-v1.2.7z", "m-src-v1.2.zip"], "m-v1.2.7z"),
+    (["m.tar.gz", "Source code.zip"], "m.tar.gz"),
+    (["m.7z", "m_sources.zip"], "m.7z"),
+    (["m.7z", "m (source) 1.0.zip"], "m.7z"),
+    (["win-m.zip", "m-source.zip"], "win-m.zip"),       # the mod, for another system: warned
+    (["m-longer-name.zip", "m-src.zip"], "m-longer-name.zip"),     # not the shorter name
+])
+def test_a_package_of_sources_gives_way_to_the_mods_own(names, expected):
+    assert picked(names).candidate.filename == expected
+
+
+def test_a_package_of_sources_alone_is_taken_and_said():
+    got = picked(["m-source.zip"])
+    assert got.candidate.filename == "m-source.zip"
+    assert any("named as its source code" in w for w in got.warnings)
+    got = picked(["m-source.zip", "m.exe"])                  # an .exe is not run here
+    assert got.candidate.filename == "m-source.zip"
+
+
+@pytest.mark.parametrize("names,source,expected", [
+    (["TheSource.zip", "extras.rar"], {}, "TheSource.zip"),
+    (["Source-of-Magic-v2.zip", "extras.rar"], {}, "Source-of-Magic-v2.zip"),
+    (["dark-source-v2.zip", "extras.rar"], {"key": "dark_source"}, "dark-source-v2.zip"),
+    (["dark-source.zip", "extras.rar"], {"github": "someone/dark-source"}, "dark-source.zip"),
+    (["dark-source.rar", "dark-source-source.zip"], {"key": "dark-source"}, "dark-source.rar"),
+])
+def test_source_in_a_mods_own_name_is_its_name(names, source, expected):
+    got = picked(names, **source)
+    assert got.candidate.filename == expected
+    assert not any("source code" in w for w in got.warnings)

@@ -31,6 +31,9 @@ Python API, which is internal.
   "not reached" (ADR-0077).
 
 ### Changed
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is not tried yet on
+  real 2.7 games.
 - **The install-order page is easier to move rows on.** The selected row's
   rules are in a panel that scrolls and folds, at most 160 px high: with
   cdtweaks selected in a real plan of 252 mods its 13 rules took 255 of 800
@@ -59,6 +62,13 @@ Python API, which is internal.
   Intel macOS, and tells the machine's stops and the processor time in each gap.
 
 ### Fixed
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm.
+- **A release's source code is not taken for the mod** (ADR-0076, amendment):
+  `m-source.zip` won over `m.rar` for its format.
 - **A failed install says so, in any language** (ADR-0077): the failed component,
   WeiDU's error lines (the shell's too), a known cause and the next step, also
   when the mod translates WeiDU's messages.
