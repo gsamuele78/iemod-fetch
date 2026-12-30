@@ -496,7 +496,7 @@ def test_weidus_debug_file_for_a_skipped_component_in_a_batch(tmp_path):
                                              ("skips.tp2", 2): (results.OK, "Last")}
     found = results.results([("skips.tp2", n) for n in (0, 1, 2)], "",
                             (game / "WeiDU.log").read_text(), debug)
-    assert [x.status for x in found] == [results.OK, results.NOT_REACHED, results.OK]
+    assert [x.status for x in found] == [results.OK, results.SKIPPED, results.OK]
 
 
 UNDER_A_CONDITION = """BACKUP ~cond/backup~

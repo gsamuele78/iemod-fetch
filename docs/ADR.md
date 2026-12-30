@@ -2190,6 +2190,27 @@ decisions.json holds (ADR-0033).
   those the current, finished check calls stale, and none when no rule was
   checked (with no community data every decision would look stale).
 
+**Amendment (2026-12-30) — a move the rules put back is said.** The review of
+#190 measured it: of 1,854 moves that break a rule, the plan put 1,128 back where the rule wants them, while `install-order.txt`
+kept the player's order and the one-line notice still quoted the move. Two
+ways out: show the saved order, or say that the rule won. The second is taken:
+the order shown is the plan, and the plan is what `--plan-order` and the
+install use from the same file (the Consequences above), so showing the saved
+order instead would show an order nobody installs. After each move the page
+compares the plan that comes back with the order it has just saved, names the
+rules the saved order broke and the plan keeps ("2 rule(s) changed your
+order: mod05 must come after mod02 (and 1 more)" - rules counted, not moves),
+and says that the order shown is the one the install uses and that
+`install-order.txt` keeps the player's until their next move. That next move
+saves the order shown, the plan's, with the move: the file keeps the player's
+order only while nothing else is moved. A plan that differs from the saved
+order with no rule to name (a row placed by its kind, a rule set aside) says
+it did not keep the order, in one generic line, rather than nothing (19 plans
+of 284 in the second review). Nothing is said once the order saved by hand is
+gone or replaced before the plan comes back ("Use the computed order", a fix,
+a new selection). Rows split into parts share a node and are not told apart,
+so for them nothing is said rather than something wrong.
+
 ---
 
 ## ADR-0039 — The wizard downloads through the command line's run, and with no manifest the community catalogue is the source
@@ -6382,6 +6403,79 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
 
+---
+
+## ADR-0077 — What an install says when it fails
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+A player's EET install failed (4.3.0, mod_installer 16.0.0, WeiDU 252, Italian).
+
+- The verdicts were read in English only. EET translates WeiDU's `Installing`
+  and `NOT INSTALLED DUE TO ERRORS` in its own `.tra`, so the failed component
+  read "not reached".
+- A component WeiDU skipped (`SKIPPING: [..]`) read "not reached" too.
+- mod_installer takes output for a question: any line with "enter", "choose"
+  or a similar word, outside its `Installing` lines, then a few seconds of
+  silence. It sends the last 10 lines and waits for a line, also when WeiDU has
+  failed or fails next. Reproduced with the real 16.0.0 and a mock mod
+  (`tests/data/italian_failure/`). The wizard showed those lines in an input box.
+
+### Decision
+
+- **Failure is read from what no mod translates:** `Stopping installation
+  because of error.`, WeiDU.log before and after, `ERROR` lines and `SKIPPING`.
+  WeiDU goes on with a run's other components and names each it gave up on
+  (`Automatically Skipping [..]`): each gets its own lines, the last before the
+  stop kept. Where it names none, the first component neither installed nor
+  skipped is the one that failed.
+- **Resume passes over what WeiDU skipped** (read from the game's
+  `WSETUP.DEBUG`): its log never lists it, and the plan read as not the game's. The mod's own words for `@-1016/-1019/-1032/-1033` are read from
+  its `.tra` as well.
+- **`skipped` is a status of its own,** with WeiDU's reason; not a failure.
+- **While WeiDU undoes a failure,** a text nothing answers is not a question:
+  Enter is sent so that mod_installer can end, **once a batch**; after that the
+  player is asked. EET's folder, recorded and recognised answers come first.
+  Any line that is not the undoing or the summing up (the next component's)
+  ends this. A window open when the failure comes closes.
+- **A text nothing recorded or recognised waits 8 times longer** (4 s) before
+  it is asked, so that a failure that follows is seen first.
+- **The question window:** the question, its component and choices; the output
+  folded. Recognised questions show their expected text.
+- **The failure message:** component, up to three of WeiDU's lines (the shell's
+  first), a cause from a short table when one matches, the next step, the path
+  of `output.log`.
+
+**Alternatives**: a longer word list for what is a question - mod_installer
+decides that, and it waits whatever we think of the text. Never asking about
+unrecognised text - real questions of mods nothing knows would hang.
+
+### Consequences
+
+- An unrecognised real question appears about 4 s later than before.
+- A failure slower than that still opens the window; it closes by itself.
+- After a failure, and until WeiDU prints a line that is neither the undoing nor
+  the summing up, a real question that nothing recorded or recognised gets that
+  one Enter.
+- A stop's line counts only where WeiDU prints it, not where mod_installer
+  repeats it inside a question's block. An error a mod catches (`ACTION_TRY`)
+  prints it too.
+- With the command this program runs (no `--batch-mode`), mod_installer starts
+  WeiDU with one component at a time (measured, 16.0.0).
+- A question followed by more output, with no failure, is still not put to
+  anyone: the watchdog says the silence, as before.
+- The cause table is short and matches English lines only.
+- A `.tra` in an encoding other than UTF-8 or cp1252 does not give its words;
+  the language-independent signals still find the failure.
+
+### Validation
+
+`tests/test_results.py` (the Italian debug file of a real run),
+`tests/test_install_run.py` (the late question, before and after the failure
+lines, and an open window), `tests/gui/test_install.py`.
 
 ---
 
@@ -6490,4 +6584,3 @@ store; a take asks a URL no earlier run asked (the first download asked
   hour) it fits.
 - The wizard's filter reads only copies downloaded into the project: a mod
   not downloaded yet has no version to compare and is not listed.
-

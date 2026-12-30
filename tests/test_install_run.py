@@ -12,6 +12,9 @@ import os
 import shutil
 import sys
 import threading
+import time
+
+from pathlib import Path
 
 import pytest
 
@@ -574,6 +577,7 @@ def test_what_was_answered_is_recorded_and_never_read_back(setup, monkeypatch):
     assert install.run().ok
     kept = json.loads(Path(setup["plan"], "answers.json").read_text())
     assert kept["v"] == 1
+    assert kept["answered"][-1].pop("context")[-1] == "Restore the tavern? [y]es or [n]o"
     assert kept["answered"][-1] == {"question": "Restore the tavern? [y]es or [n]o",
                                     "answer": "y", "source": "recorded"}
     assert kept["answered"][0]["source"] == "EET"
@@ -975,3 +979,145 @@ def test_a_run_that_cannot_be_held_is_stopped_and_leaves_nothing_open(setup, mon
     assert time.monotonic() - start < 10
     assert held[0].stdin.closed and held[0].stdout.closed
     assert held[0].returncode not in (None, 0)
+
+
+# ------------------------------------- what mod_installer asks after a failure (4.3.0)
+@pytest.mark.parametrize("how", ["FAKE_AFTER_FAIL", "FAKE_BEFORE_FAIL"])
+def test_output_after_a_failure_is_not_put_to_the_player(setup, monkeypatch, how):
+    """Measured with the real mod_installer 16.0.0: a line with "enter" or
+    "choose" and a moment's silence make it "ask" the last lines of output,
+    and wait - also when WeiDU has failed, or fails next."""
+    monkeypatch.setenv(how, "setup-ub.tp2#0")
+    asked = []
+    install, events = run(setup, monkeypatch, {},
+                          ask=lambda q, _b: asked.append(q) or "typed", settle_s=5.0)
+    outcome = install.run()
+    assert asked == [] and not outcome.cancelled and outcome.returncode == 2
+    assert answers(setup) == ["owed:'\\n'"]                  # unblocked with Enter
+    assert not [a for a in outcome.answered if a.question and "enter" in a.question.lower()]
+    assert any("not a question" in e.text for e in events)
+    assert install._shell == ["/bin/sh: 1: x/weidu: not found"]
+
+
+def test_a_window_open_when_the_failure_comes_is_taken_back(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_BEFORE_FAIL", "setup-ub.tp2#0")
+    opened = setup["transcript"].with_name("asked")     # the failure waits for it:
+    monkeypatch.setenv("FAKE_FAIL_WHEN", str(opened))   # no race with a slow machine
+    seen = []
+
+    def ask(_question, _batch):
+        opened.write_text("")
+        deadline = time.monotonic() + 10                  # the player reads it...
+        while not install.failed_meanwhile() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        seen.append(install.failed_meanwhile())
+        # ...and the window goes
+    install, _events = run(setup, monkeypatch, {}, ask=ask, settle_s=0.4)
+    outcome = install.run()
+    assert seen == [True] and not outcome.cancelled and answers(setup) == ["owed:'\\n'"]
+
+
+def test_the_words_a_mod_gives_weidu_are_read_from_its_tra(setup):
+    """EET's own Italian: WeiDU.log's plan says which mods to look in."""
+    from iemod_fetch.install_run import _translations
+    from iemod_fetch.results import Words
+    lang = os.path.join(setup["mods"], "ub", "lang", "italian")
+    os.makedirs(lang)
+    with open(os.path.join(lang, "SETUP.TRA"), "w", encoding="cp1252") as fh:
+        fh.write('@-1016 = ~Metto~\n@-1032 = "NON C\'È L\'HA FATTA"\n')
+    texts = _translations("~UB/SETUP-UB.TP2~ #3 #0\n~LOOSE.TP2~ #0 #0\n",
+                          (setup["games"]["EET"], setup["mods"]))
+    words = Words().with_tra(texts)
+    assert "Metto" in words.installing and "NON C'È L'HA FATTA" in words.errors
+
+
+@pytest.mark.parametrize("window, question, choices", [
+    ("Copying 1 file ...\nWhich portraits?\n  1] classic\n  [2] new\n",
+     "Which portraits?", ["1] classic", "[2] new"]),
+    ("Installing [x]\nRestore it? [y]es or [n]o\n", "Restore it? [y]es or [n]o", []),
+    ("1] only choices\n", "1] only choices", []),
+    ("", "", []),
+])
+def test_an_unrecognised_window_is_split_into_question_and_choices(window, question, choices):
+    from iemod_fetch.prompts import split_question
+    assert split_question(window) == (question, choices)
+
+
+def test_a_recognised_question_is_shown_with_its_text_and_component(setup, monkeypatch):
+    install, _events = run(setup, monkeypatch, {})
+    install.expected = {("setup-ub.tp2", 0): [("k", "Which colour do you want?")]}
+    batch = (("setup-ub.tp2", 0), ("setup-ub.tp2", 1))
+    assert install.describe("Copying\nWhich colour do you want?\n", batch) == {
+        "question": "Which colour do you want?", "recognised": True, "choices": [],
+        "components": ["setup-ub.tp2 #0"]}
+    assert install.describe("Copying\nSomething else?", batch)["components"] == [
+        "setup-ub.tp2 #0", "setup-ub.tp2 #1"]
+
+
+# --------------------------------- WeiDU goes on after a failure (review of #188)
+def two_of_ub(setup):
+    """One batch of two components, the first of which fails."""
+    Path(setup["plan"], "WeiDU.log").write_text(
+        "// Log of Currently Installed WeiDU Mods\n"
+        "~UB/SETUP-UB.TP2~ #0 #0 // a\n~UB/SETUP-UB.TP2~ #0 #1 // b\n")
+    Path(setup["plan"], "WeiDU-BGEE.log").write_text(
+        "// Log of Currently Installed WeiDU Mods\n")
+
+
+@pytest.mark.parametrize("quietly", ["", "1"])
+def test_the_next_components_question_is_put_to_the_player(setup, monkeypatch, quietly):
+    two_of_ub(setup)
+    monkeypatch.setenv("FAKE_CONTINUE", "setup-ub.tp2#0")
+    monkeypatch.setenv("FAKE_QUIETLY", quietly)
+    asked = []
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#1": ["First?", "Second?"]},
+                           ask=lambda q, _b: asked.append(question_line(q)) or "y",
+                           settle_s=0.4)
+    outcome = install.run()
+    assert outcome.returncode == 2
+    if quietly:       # nothing tells it from the failure's own output: one Enter only
+        assert asked == ["Second?"] and answers(setup) == ["", "y"]
+    else:
+        assert asked == ["First?", "Second?"] and answers(setup) == ["y", "y"]
+
+
+def test_a_recorded_answer_is_given_after_a_failure_too(setup, monkeypatch):
+    two_of_ub(setup)
+    with open(Path(setup["plan"], "WeiDU.log"), "r+") as fh:
+        text = fh.read().replace("// b", "// b // @wlb-inputs: 7")
+        fh.seek(0)
+        fh.write(text)
+    monkeypatch.setenv("FAKE_CONTINUE", "setup-ub.tp2#0")
+    monkeypatch.setenv("FAKE_QUIETLY", "1")
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#1": ["Which portraits?"]})
+    install.run()
+    assert answers(setup) == ["7"]
+
+
+def test_the_debug_file_is_read_in_the_code_page_too(tmp_path):
+    from iemod_fetch.install_run import _read_mixed
+    (tmp_path / "d").write_bytes("così\n".encode("cp1252") + "perché\n".encode())
+    assert _read_mixed(str(tmp_path / "d")) == "così\nperché\n"
+
+
+@pytest.mark.parametrize("window, question, choices", [
+    ("Copying 1 file ...\n  1] classic\n  2] new\nPlease choose one:\n",
+     "Please choose one:", ["1] classic", "2] new"]),
+    ("Which portraits?\n1] classic\n2] new\nEnter your choice:", "Enter your choice:",
+     ["1] classic", "2] new"]),
+])
+def test_choices_before_the_prompt_are_not_hidden(window, question, choices):
+    from iemod_fetch.prompts import split_question
+    assert split_question(window) == (question, choices)
+
+
+def test_a_question_after_a_caught_error_is_put_to_the_player(setup, monkeypatch):
+    """The window repeats the last lines, the stop's among them: not a new one."""
+    monkeypatch.setenv("FAKE_CAUGHT", "setup-ub.tp2#0")
+    asked = []
+    install, _events = run(setup, monkeypatch, {"setup-ub.tp2#0": ["Which colour?"]},
+                           ask=lambda q, _b: asked.append(question_line(q)) or "red",
+                           settle_s=0.4)
+    assert install.run().ok
+    assert asked == ["Which colour?"] and answers(setup) == ["red"]
+

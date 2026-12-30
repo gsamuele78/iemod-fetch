@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Qt, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
@@ -105,8 +105,8 @@ class _Bridge(QObject):
 class _Question:
     """A question from the install's thread, answered on the page's."""
 
-    def __init__(self, text: str) -> None:
-        self.text = text
+    def __init__(self, text: str, batch: tuple = ()) -> None:
+        self.text, self.batch = text, batch
         self.answer: str | None = None
         self.ready = threading.Event()
 
@@ -142,6 +142,7 @@ class InstallPage(QWidget):
         self._in_install = False         # the thread running is mod_installer's
         self._install: Any = None
         self._asking: _Question | None = None
+        self._shown: dict | None = None       # the question's parts (ADR-0077)
         self._plan_written: dict | None = None
         self._installing: dict | None = None
         self._kept: dict = {}             # the questionnaire's answers, for start()
@@ -702,9 +703,9 @@ class InstallPage(QWidget):
         dialog = _Questionnaire(self, components, kept)
         return dialog.answers() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
-    def _from_install(self, question: str, _batch: tuple) -> str | None:
+    def _from_install(self, question: str, batch: tuple) -> str | None:
         """Called on the install's thread: ask on the page's, wait for the answer."""
-        asked = _Question(question)
+        asked = _Question(question, batch)
         cancel = self._cancel
         self._bridge.question.emit(asked)
         while not asked.ready.wait(0.1):
@@ -718,17 +719,24 @@ class InstallPage(QWidget):
             return
         self._asking = asked
         self._append(asked.text)
+        describe = getattr(self._install, "describe", None)
+        self._shown = describe(asked.text, asked.batch) if describe else None
         answer = self.ask_player(asked.text)
+        self._shown = None
         if self._asking is asked:               # not answered by Cancel meanwhile
             self._asking = None
             asked.give(answer)
 
     def ask_player(self, question: str) -> str | None:
-        """The player's answer to WeiDU's question; None cancels the install."""
-        # the mod's own question: shown as written, never as markup
-        text, ok = qtext.get_text(
-            self, "WeiDU asks", question + "\n\n(Cancel stops the install.)")
-        return text if ok else None
+        """The player's answer to WeiDU's question; None cancels the install,
+        unless WeiDU failed while it was open (the window then goes)."""
+        dialog = _Ask(self, question, self._shown,
+                      getattr(self._install, "failed_meanwhile", None))
+        try:
+            ok = dialog.exec() == QDialog.DialogCode.Accepted
+            return dialog.answer.text() if ok else None
+        finally:
+            dialog.deleteLater()
 
     def stop(self) -> None:
         """Cancel what runs: the install and everything it started."""
@@ -825,8 +833,27 @@ class InstallPage(QWidget):
         if outcome.cancelled:
             self._say(f"Cancelled. What was installed until then stays. {then}")
         else:
-            self._say(f"mod_installer stopped with exit status {outcome.returncode}: "
-                      f"the output above says where; once it is fixed: {then}")
+            self._say(self._what_failed(outcome, then))
+
+    def _what_failed(self, outcome: Any, then: str) -> str:
+        """The component, WeiDU's own error lines, a known cause and the next
+        step (ADR-0077)."""
+        stopped = f"mod_installer stopped with exit status {outcome.returncode}"
+        plan_dir = (self._installing or {}).get("plan_dir", "")
+        output = (f" All output: {os.path.join(plan_dir, 'output.log')}." if plan_dir else "")
+        failed = [r for r in getattr(outcome, "results", []) or []
+                  if r.status == "not installed (errors)"]
+        if not failed:
+            return f"{stopped}: the output above says where; once it is fixed: {then}{output}"
+        first = failed[0]
+        name = f" ({first.name})" if first.name else ""
+        errors = list(getattr(first, "errors", []))
+        said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
+        cause = api.known_cause(errors)
+        return (f"Not installed: {first.key[0]} #{first.key[1]}{name}."
+                + (f" WeiDU said:{said}" if said else "")
+                + (f"\nLikely cause: {cause}." if cause else "")
+                + f"\n{stopped}. Once it is fixed: {then}{output}")
 
     def _show_results(self, results: list) -> str:
         """What each component came to (item 69, ADR-0053), in the output:
@@ -849,8 +876,8 @@ class InstallPage(QWidget):
             if len(looks) > MAX_SHOWN:
                 self._append(f"  ... and {len(looks) - MAX_SHOWN} more "
                              f"(install-plan/results.json lists them all)")
-        order = ("installed", "installed with warnings", "not installed (errors)", "not reached",
-                 "not planned")
+        order = ("installed", "installed with warnings", "skipped", "not installed (errors)",
+                 "not reached", "not planned")
         return ", ".join(f"{counts[status]} {status}" for status in order if counts.get(status))
 
     def _launch_advice(self, results: list | None = None) -> str:
@@ -974,6 +1001,62 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
     if missing:
         plan["readiness"] = [missing, *plan["readiness"]]
     return plan
+
+
+class _Ask(QDialog):
+    """One of WeiDU's questions, asked during the install (ADR-0077): the
+    question first, who asks it and the choices, mod_installer's output
+    folded away. `gone` says WeiDU has failed: it was no question."""
+
+    def __init__(self, parent: QWidget, output: str, shown: dict | None,
+                 gone: Callable[[], bool] | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("A mod asks a question")
+        shown = shown or {}
+        lines = [line for line in output.splitlines() if line.strip()]
+        self.question = _plain(shown.get("question") or (lines[-1].strip() if lines else ""))
+        font = self.question.font()
+        font.setBold(True)
+        self.question.setFont(font)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.question)
+        parts = []
+        if shown.get("choices"):
+            parts.append("\n".join(shown["choices"]))
+        if shown.get("components"):
+            parts.append("Asked while installing " + ", ".join(shown["components"]))
+        if shown and not shown.get("recognised"):
+            parts.append("This question was not recognised among the mod's own: if it "
+                         "does not read as one, see mod_installer's output.")
+        for part in parts:
+            layout.addWidget(_plain(part))
+        self.answer = QLineEdit()
+        self.answer.setAccessibleName("Your answer")
+        layout.addWidget(self.answer)
+        self.details = QPlainTextEdit(output)
+        self.details.setReadOnly(True)
+        self.details.setVisible(False)
+        self.details.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.details.setAccessibleName("mod_installer's output around the question")
+        self.toggle = QPushButton("Show mod_installer's output")
+        self.toggle.setCheckable(True)
+        self.toggle.toggled.connect(self.details.setVisible)
+        layout.addWidget(self.toggle)
+        layout.addWidget(self.details)
+        # not recognised: what is above is a guess, so all of it is in sight
+        self.toggle.setChecked(not shown.get("recognised"))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Answer")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Stop the install")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.answer.setFocus()
+        if gone is not None:
+            timer = QTimer(self)
+            timer.timeout.connect(lambda: gone() and self.reject())
+            timer.start(200)
 
 
 class _Questionnaire(QDialog):

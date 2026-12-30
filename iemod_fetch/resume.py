@@ -22,7 +22,10 @@ of it): installing it again, WeiDU backs up its leftovers as the game's own.
 Pure: it reads texts and returns words and lines, no file is touched.
 """
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
+
+from .prompts import tp2_name
 
 # ~path~ #language #component, the start of a WeiDU.log component line
 _LINE = re.compile(r"^\s*~(?P<path>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<number>\d+)")
@@ -105,20 +108,30 @@ def _diverging(installed: list[Line], planned: list[Line]) -> list[str]:
     return out
 
 
-def progress(plan_text: str, installed_text: str) -> Progress:
-    """The game's log (`installed_text`, "" when it has none) against the plan."""
+def progress(plan_text: str, installed_text: str,
+             skipped: Collection[tuple[str, int]] = ()) -> Progress:
+    """The game's log (`installed_text`, "" when it has none) against the plan.
+    `skipped` ((tp2, number)): what WeiDU skipped, which its log never lists."""
     planned = components(plan_text)
     installed = [key for key, _line in components(installed_text)]
     keys, lines = [key for key, _ in planned], [line for _, line in planned]
     found = Progress(keys, lines, installed)
-    diverging = _diverging(installed, keys)
+    have = set(installed)
+    passed = [tp2_name(key[0]) for key in keys]
+    over = [key not in have and (tp2, key[2]) in skipped
+            for key, tp2 in zip(keys, passed, strict=True)]
+    kept = [(n, key) for n, key in enumerate(keys) if not over[n]]
+    diverging = _diverging(installed, [key for _n, key in kept])
     if diverging:
         more = len(diverging) - SHOWN
         found.problem = ("the game is not this plan's install - "
                          + "; ".join(diverging[:SHOWN])
                          + (f"; and {more} more line(s)" if more > 0 else ""))
         return found
-    found.done = len(installed)
+    done = kept[len(installed) - 1][0] + 1 if installed else 0
+    while installed and done < len(keys) and over[done]:
+        done += 1
+    found.done = done
     return found
 
 

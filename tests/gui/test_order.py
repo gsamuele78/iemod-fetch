@@ -884,3 +884,472 @@ def test_a_mod_staged_since_the_plan_is_planned_again(qtbot, tmp_path):
     with qtbot.waitSignal(widget.planned, timeout=5000):
         widget.start("EET", ALL, {})
     assert widget.plan.calls == calls + 1
+
+
+# ------------------------- the page made easier to use (the player's report)
+def by_saved_order(names, after=None, many_rules=0):
+    """A planner keeping the saved order, else `names`; `after` gives each
+    name the names it must come after; the first unit gets `many_rules`."""
+    after = after or {}
+
+    def planner(game, chosen, labels, folder):
+        order = list(names)
+        path = os.path.join(folder, api.INSTALL_ORDER_FILE)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                order = [line.split()[0] for line in fh
+                         if line.strip() and not line.startswith("//")]
+        units = []
+        for n in order:
+            u = dict(unit(n), after=[f"x|{a}|0" for a in after.get(n, ())])
+            if n == names[0] and many_rules:
+                u["rules"] = [{"node": f"x|r{i}|0", "name": f"rule mod {i}",
+                               "must": "after", "rule": f"{n} after r{i} " + "x " * 40,
+                               "source": "cdtweaks.json", "severity": "warning",
+                               "whole": True} for i in range(many_rules)]
+            units.append(u)
+        return {"phases": [{"role": "EET", "title": "EET", "units": units}],
+                "cycles": [], "violations": [], "planned": True,
+                "custom": os.path.isfile(path)}
+    return planner
+
+
+NAMES = ["cdtweaks"] + [f"mod{n:02}" for n in range(40)]
+
+
+def test_the_rules_panel_has_a_bounded_height_and_folds(qtbot, tmp_path):
+    """The player: selecting cdtweaks shows its rules and makes moving very
+    hard - 13 rules of the real data took 255 of 800 px below the list."""
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES, many_rules=30))
+    widget.resize(1280, 800)
+    widget.show()
+    view = widget.tabs.widget(0)
+    before = view.height()
+    view.setCurrentRow(0)
+    qtbot.wait(10)
+    assert "rule mod 29" in widget.panel.text()
+    assert widget.rules_area.maximumHeight() <= 200
+    assert view.height() >= before - 200
+    widget.rules_toggle.setChecked(False)
+    assert widget.rules_area.isHidden()
+
+
+def test_a_replan_keeps_the_selection_the_scroll_and_the_focus(qtbot, tmp_path):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    widget.resize(900, 500)
+    widget.show()
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(30)
+    view.setFocus()
+    view.scrollToItem(view.item(30))
+    scroll = view.verticalScrollBar().value()
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.nudge(-1)                              # mod29 up one, then planned again
+    view = widget.tabs.widget(0)
+    assert view.currentItem().data(ROLE)["name"] == "mod29"
+    assert [i.data(ROLE)["name"] for i in view.selectedItems()] == ["mod29"]
+    assert abs(view.verticalScrollBar().value() - scroll) <= 1
+    assert view.hasFocus()
+
+
+def test_up_and_down_are_buttons_too(qtbot, tmp_path):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(2)
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.down.click()
+    assert texts(widget, 0)[:4] == ["cdtweaks", "mod00", "mod02", "mod01"]
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.up.click()
+    assert texts(widget, 0)[:4] == ["cdtweaks", "mod00", "mod01", "mod02"]
+
+
+@pytest.mark.parametrize("where, expected", [
+    (("top", None), ["mod05", "cdtweaks", "mod00"]),
+    (("bottom", None), ["mod38", "mod39", "mod05"]),
+    (("after", "mod10"), ["mod09", "mod10", "mod05", "mod11"]),
+    (("before", "mod10"), ["mod09", "mod05", "mod10"]),
+    (("position", 3), ["mod00", "mod05", "mod01"]),
+])
+def test_move_to_puts_the_selected_rows_where_asked(qtbot, tmp_path, where, expected):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(NAMES.index("mod05"))
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.move_to(*where)
+    names = texts(widget, 0)
+    at = names.index("mod05")
+    window = {"top": names[:3], "bottom": names[-3:]}.get(
+        where[0], names[at - (2 if where[0] == "after" else 1):at + 2])
+    assert window == expected
+    assert widget.tabs.widget(0).currentItem().data(ROLE)["name"] == "mod05"
+
+
+def test_the_rows_the_rules_allow_are_said(qtbot, tmp_path):
+    """mod05 must come after mod02, and mod09 after it: it can go between."""
+    planner = by_saved_order(NAMES, after={"mod05": ["mod02"], "mod09": ["mod05"]})
+    widget, _ = page(qtbot, tmp_path, planner)
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(NAMES.index("mod05"))
+    assert "Can go between mod02 (row 4) and mod09 (row 11)" in widget.panel.text()
+
+
+def test_a_drop_that_breaks_a_rule_says_which_in_one_line(qtbot, tmp_path):
+    import threading
+    gate, calls = threading.Event(), []
+    inner = by_saved_order(NAMES, after={"mod05": ["mod02"]})
+
+    def planner(*args):
+        if calls:
+            gate.wait(5)
+        calls.append(1)
+        return inner(*args)
+    widget, _ = page(qtbot, tmp_path, planner)
+    view = widget.tabs.widget(0)
+    view.model().moveRow(QModelIndex(), NAMES.index("mod05"), QModelIndex(), 1)
+    line = widget.problems.text()
+    assert "\n" not in line
+    assert "1 rule(s) broken" in line and "mod05 must come after mod02" in line
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        gate.set()
+
+
+# --- the review of #190 -------------------------------------------------------
+def enforcing(names, after):
+    """by_saved_order, but a row the saved order puts before what it must come
+    after is put back just after it - as the real planner does."""
+    inner = by_saved_order(names, after=after)
+
+    def planner(*args):
+        out = inner(*args)
+        units = out["phases"][0]["units"]
+        for name, firsts in after.items():
+            order = [u["name"] for u in units]
+            last = max(order.index(f) for f in firsts)
+            if order.index(name) < last:
+                moved = units.pop(order.index(name))
+                order.pop(order.index(name))
+                units.insert(order.index(max(firsts, key=order.index)) + 1, moved)
+        return out
+    return planner
+
+
+def test_the_list_keeps_its_room_in_the_window_at_its_default_size(qtbot, tmp_path):
+    """The review: at 960x640 with a 13-rule row the list was 70 px (4 rows)
+    against 141 px (9 rows) before the panel, and the window 1116 px wide."""
+    from iemod_fetch_gui.window import MainWindow
+    planner = by_saved_order(NAMES, many_rules=13)
+    main = MainWindow(str(tmp_path), load=lambda game, project: [], plan=planner)
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(2)
+    main.order.show_result(planner("EET", [], {}, str(tmp_path)))
+    main.show()
+    qtbot.waitExposed(main)
+    view = main.order.tabs.widget(0)
+    view.setCurrentRow(0)
+    qtbot.wait(20)
+    assert "rule mod 12" in main.order.panel.text()
+    # rows, not pixels: fonts differ between systems (9 rows on main here)
+    assert view.viewport().height() // view.sizeHintForRow(0) >= 10
+    # the order page no longer sets the window's width: another page asks
+    # more (1012 px on Linux, 1047 on macOS for the window; it was 1116 here)
+    others = max(p.minimumSizeHint().width() for p in main.pages if p is not main.order)
+    assert main.order.minimumSizeHint().width() <= others
+
+
+def test_move_to_a_row_that_matches_nothing_is_refused(qtbot, tmp_path):
+    from iemod_fetch_gui.pages.order import MoveDialog
+    others = [(n, f"x|{n}|0") for n in NAMES[1:]]
+    dialog = MoveDialog(None, 1, others, len(NAMES))
+    qtbot.addWidget(dialog)
+    ok = dialog.buttons.button(dialog.buttons.StandardButton.Ok)
+    dialog.row.setEditText("zzz")
+    assert not ok.isEnabled()
+    dialog.row.setEditText("mod10")
+    assert ok.isEnabled() and dialog.where() == ("after", "x|mod10|0")
+    dialog.row.setEditText("MOD11")                  # what is typed, not the first item
+    assert dialog.where() == ("after", "x|mod11|0")
+
+
+def test_move_to_finds_a_row_by_any_part_of_its_name(qtbot):
+    from iemod_fetch_gui.pages.order import MoveDialog
+    dialog = MoveDialog(None, 1, [("mod00", "x|mod00|0"), ("cdtweaks", "x|cdtweaks|0")], 3)
+    qtbot.addWidget(dialog)
+    completer = dialog.row.completer()
+    assert completer.filterMode() == Qt.MatchFlag.MatchContains
+    completer.setCompletionPrefix("tweaks")
+    assert completer.currentCompletion() == "cdtweaks"
+
+
+def test_the_moved_row_stays_in_view(qtbot, tmp_path):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    widget.resize(900, 500)
+    widget.show()
+    qtbot.waitExposed(widget)
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(len(NAMES) - 1)
+    view.scrollToItem(view.currentItem())
+    for _ in range(25):
+        with qtbot.waitSignal(widget.planned, timeout=5000):
+            widget.nudge(-1)
+    view = widget.tabs.widget(0)
+    rect = view.visualItemRect(view.currentItem())
+    assert view.viewport().rect().contains(rect)
+
+
+def test_move_to_checks_the_rules_at_once(qtbot, tmp_path):
+    import threading
+    gate, calls = threading.Event(), []
+    inner = by_saved_order(NAMES, after={"mod05": ["mod02"]})
+
+    def planner(*args):
+        if calls:
+            gate.wait(5)
+        calls.append(1)
+        return inner(*args)
+    widget, _ = page(qtbot, tmp_path, planner)
+    widget.tabs.widget(0).setCurrentRow(NAMES.index("mod05"))
+    widget.move_to("top")
+    assert "mod05 must come after mod02" in widget.problems.text()
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        gate.set()
+
+
+def test_move_to_shows_an_ignored_row_again(qtbot, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(api, "unignore_order", lambda folder, node: shown.append(node))
+    names = list(NAMES)
+
+    def planner(*args):
+        out = by_saved_order(names)(*args)
+        for u in out["phases"][0]["units"]:
+            if u["name"] == "mod05":
+                u.update(flagged=True, ignored={"why": "mine"}, broken=["a rule"])
+        return out
+    widget, _ = page(qtbot, tmp_path, planner)
+    widget.tabs.widget(0).setCurrentRow(NAMES.index("mod05"))
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.move_to("bottom")
+    assert shown == ["x|mod05|0"]
+
+
+def test_a_move_the_rules_undo_is_said_with_the_rule(qtbot, tmp_path):
+    """The review: the plan puts back a move that breaks a rule, while
+    install-order.txt keeps the player's order - say so, and which rule."""
+    widget, _ = page(qtbot, tmp_path, enforcing(NAMES, {"mod05": ["mod02"]}))
+    widget.tabs.widget(0).setCurrentRow(NAMES.index("mod05"))
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.move_to("top")
+    assert texts(widget, 0).index("mod05") == NAMES.index("mod02") + 1
+    said = widget.problems.text()
+    assert "mod05" in said and "must come after mod02" in said
+    assert "the install uses" in said and api.INSTALL_ORDER_FILE in said
+
+
+def test_move_to_on_850_rows_does_not_freeze_the_window(qtbot, tmp_path):
+    import time
+    many = [f"m{n:03}" for n in range(850)]
+    widget, _ = page(qtbot, tmp_path, by_saved_order(many))
+    widget.show()
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(400)
+    started = time.perf_counter()
+    widget.move_to("top")
+    took = time.perf_counter() - started
+    with qtbot.waitSignal(widget.planned, timeout=10000):
+        pass
+    assert took < 0.4, took
+
+
+def test_up_and_down_wait_for_a_selection_and_the_panels_have_names(qtbot, tmp_path):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    assert not widget.up.isEnabled() and not widget.down.isEnabled()
+    widget.tabs.widget(0).setCurrentRow(3)
+    assert widget.up.isEnabled() and widget.down.isEnabled()
+    assert widget.tabs.widget(0).accessibleName()
+    assert widget.rules_area.accessibleName() and widget.problems_area.accessibleName()
+
+
+def test_enter_in_move_to_says_why_it_waits_or_moves(qtbot):
+    from iemod_fetch_gui.pages.order import MoveDialog
+    dialog = MoveDialog(None, 1, [("mod00", "a"), ("cdtweaks", "b"), ("mod10", "c")], 4)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    dialog.row.lineEdit().clear()
+    qtbot.keyClicks(dialog.row.lineEdit(), "zzz")
+    qtbot.keyClick(dialog.row.lineEdit(), Qt.Key.Key_Return)
+    assert dialog.isVisible() and '"zzz"' in dialog.hint.text()
+    dialog.row.lineEdit().clear()
+    qtbot.keyClicks(dialog.row.lineEdit(), "mod10")
+    with qtbot.waitSignal(dialog.accepted, timeout=2000):
+        qtbot.keyClick(dialog.row.lineEdit(), Qt.Key.Key_Return)
+    assert dialog.where() == ("after", "c")
+
+
+# --- the second review of #190 ------------------------------------------------
+def ruled_at(names, name, count=13):
+    """by_saved_order, with `count` rules on the row `name`."""
+    inner = by_saved_order(names)
+
+    def planner(*args):
+        out = inner(*args)
+        for u in out["phases"][0]["units"]:
+            if u["name"] == name:
+                u["rules"] = [{"node": f"x|r{i}|0", "name": f"rule mod {i}",
+                               "must": "after", "rule": f"{name} after r{i} " + "x " * 40,
+                               "source": "cdtweaks.json", "severity": "warning",
+                               "whole": True} for i in range(count)]
+        return out
+    return planner
+
+
+def window_with(qtbot, tmp_path, planner, height=640):
+    from iemod_fetch_gui.window import MainWindow
+    main = MainWindow(str(tmp_path), load=lambda game, project: [], plan=planner)
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(2)
+    main.order.show_result(planner("EET", [], {}, str(tmp_path)))
+    main.resize(960, height)
+    main.show()
+    qtbot.waitExposed(main)
+    qtbot.wait(20)
+    return main
+
+
+@pytest.mark.parametrize("from_bottom", [1, 2])
+def test_a_click_selects_the_row_clicked_although_the_panel_opens(qtbot, tmp_path,
+                                                                  from_bottom):
+    """The second review: a click on one of the last rows shown, of a mod with
+    13 rules, opened the panel and scrolled the list during the click - the
+    row below was selected, and Up moved it."""
+    from PySide6.QtTest import QTest
+    probe = window_with(qtbot, tmp_path, by_saved_order(NAMES))
+    view = probe.order.tabs.widget(0)
+    last = view.indexAt(view.viewport().rect().bottomLeft()).row()
+    last = last if last >= 0 else view.count() - 1
+    target = NAMES[last - from_bottom + 1]
+    probe.close()
+    main = window_with(qtbot, tmp_path, ruled_at(NAMES, target))
+    view = main.order.tabs.widget(0)
+    row = NAMES.index(target)
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton,
+                     pos=view.visualItemRect(view.item(row)).center())
+    qtbot.wait(50)
+    assert view.currentItem().data(ROLE)["name"] == target
+    assert [i.data(ROLE)["name"] for i in view.selectedItems()] == [target]
+    assert f"<b>{target}</b>" in main.order.panel.text()
+    rect = view.visualItemRect(view.currentItem())
+    assert view.viewport().rect().contains(rect)
+
+
+@pytest.mark.parametrize("start, end", [(900, 640), (640, 900)])
+def test_the_current_row_stays_in_view_when_the_window_is_resized(qtbot, tmp_path,
+                                                                  start, end):
+    main = window_with(qtbot, tmp_path, by_saved_order(NAMES), height=start)
+    view = main.order.tabs.widget(0)
+    last = view.indexAt(view.viewport().rect().bottomLeft()).row()
+    view.setCurrentRow((last if last >= 0 else view.count() - 1) - 1)
+    qtbot.wait(20)
+    main.resize(960, end)
+    qtbot.wait(50)
+    rect = view.visualItemRect(view.currentItem())
+    assert view.viewport().rect().contains(rect)
+
+
+def test_the_computed_order_asked_before_the_plan_is_not_said_kept(qtbot, tmp_path):
+    """The second review: a move against a rule, then "Use the computed
+    order" before the plan came back, said install-order.txt keeps yours."""
+    import threading
+    gate, calls = threading.Event(), []
+    inner = enforcing(NAMES, {"mod05": ["mod02"]})
+
+    def planner(*args):
+        if calls:
+            gate.wait(5)
+        calls.append(1)
+        return inner(*args)
+    widget, _ = page(qtbot, tmp_path, planner)
+    widget.tabs.widget(0).setCurrentRow(NAMES.index("mod05"))
+    widget.move_to("top")
+    widget._reset()
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        gate.set()
+    assert not os.path.exists(os.path.join(str(tmp_path), api.INSTALL_ORDER_FILE))
+    assert api.INSTALL_ORDER_FILE not in widget.problems.text()
+
+
+def test_a_plan_that_changed_the_order_without_a_rule_named_says_so(qtbot, tmp_path):
+    """The second review: 19 plans of 284 differed from the order saved and
+    said nothing."""
+    inner = by_saved_order(NAMES)
+
+    def planner(*args):
+        out = inner(*args)
+        units = out["phases"][0]["units"]
+        units.append(units.pop(0))                 # the plan places one row elsewhere
+        return out
+    widget, _ = page(qtbot, tmp_path, planner)
+    widget.tabs.widget(0).setCurrentRow(3)
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.nudge(1)
+    said = widget.problems.text()
+    assert "did not keep" in said and "the install uses" in said
+
+
+def test_the_notice_counts_the_rules_and_says_how_long_the_file_keeps_yours(
+        qtbot, tmp_path):
+    widget, _ = page(qtbot, tmp_path,
+                     enforcing(NAMES, {"mod05": ["mod02"], "mod06": ["mod03"]}))
+    view = widget.tabs.widget(0)
+    select(view, NAMES.index("mod05"), NAMES.index("mod06"))
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget.move_to("top")
+    said = widget.problems.text()
+    assert "2 rule(s) changed your order" in said
+    assert "until your next move" in said
+
+
+def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path):
+    import threading
+    gate, calls = threading.Event(), []
+    inner = by_saved_order(NAMES)
+
+    def planner(*args):
+        if calls:
+            gate.wait(5)
+        calls.append(1)
+        return inner(*args)
+    widget, _ = page(qtbot, tmp_path, planner)
+    widget.resize(900, 500)
+    widget.show()
+    qtbot.waitExposed(widget)
+    view = widget.tabs.widget(0)
+    view.setCurrentRow(1)
+    widget.nudge(1)
+    qtbot.wait(20)                   # the move laid out, as before the player can scroll
+    view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        gate.set()
+    view = widget.tabs.widget(0)
+    assert view.verticalScrollBar().value() == view.verticalScrollBar().maximum()
+
+
+def test_move_to_takes_the_row_chosen_among_two_of_the_same_name(qtbot):
+    from iemod_fetch_gui.pages.order import MoveDialog
+    dialog = MoveDialog(None, 1, [("ub", "x|ub|0"), ("ub", "x|ub|1")], 3)
+    qtbot.addWidget(dialog)
+    dialog.row.setCurrentIndex(1)
+    assert dialog.where() == ("after", "x|ub|1")
+
+
+def test_selecting_many_rows_checks_the_buttons_once(qtbot, tmp_path, monkeypatch):
+    widget, _ = page(qtbot, tmp_path, by_saved_order(NAMES))
+    calls = []
+    real = widget._rows
+    monkeypatch.setattr(widget, "_rows", lambda w: calls.append(1) or real(w))
+    widget.find.setText("mod")                       # selects 40 rows, one by one
+    qtbot.wait(20)
+    assert len(calls) <= 3
+    assert widget.up.isEnabled()                     # mod00 is under cdtweaks: row 1
+    assert not widget.down.isEnabled()               # the last row is selected
