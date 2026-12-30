@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -424,6 +425,11 @@ def test_a_button_disabled_under_the_focus_moves_nothing(qtbot, tmp_path):
         main.next.setEnabled(False)             # Next, on the last page
         assert main.page_area.widget().isAncestorOf(QApplication.focusWidget())
         assert bar.value() == start
+        main.next.setEnabled(True)
+        main.next.setFocus()
+        main.next.hide()                        # the same for one that goes away
+        assert bar.value() == start
+        main.next.show()
 
 
 @pytest.mark.parametrize("which", ["restore", "start over"])
@@ -534,6 +540,13 @@ def test_no_dialog_is_larger_than_the_screen_and_each_can_be_resized(qtbot, tmp_
         dialog.close()
 
 
+def test_the_restore_opens_on_the_list_of_backups(qtbot, tmp_path):
+    """It opened on what the restore changes, out of sight in a small window."""
+    dialog = dialogs(str(tmp_path))["restore"]
+    qtbot.addWidget(dialog)
+    assert dialog.focusWidget() is dialog.pick["BGEE"]
+
+
 def test_the_buttons_of_a_narrow_dialog_go_on_more_rows(qtbot, tmp_path):
     dialog = dialogs(str(tmp_path))["restore"]
     qtbot.addWidget(dialog)
@@ -618,7 +631,8 @@ def asked(folder):
 
 
 @pytest.mark.parametrize("screen, bigger", [((911, 485), 1.0), ((960, 500), 1.0), ((640, 420), 1.0),
-                                            ((800, 600), 2.0), ((911, 485), 1.5)])
+                                            ((800, 600), 2.0), ((911, 485), 1.5),
+                                            ((640, 420), 2.0)])
 @pytest.mark.parametrize("which", ["restore", "forget", "stop the restore", "close", "question",
                                    "details", "dependents"])
 def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monkeypatch, qapp,
@@ -651,10 +665,13 @@ def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monk
         if read_above:                      # it opens there
             assert area.toPlainText().endswith(question)
             assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
-            question = ""
+            asked_for, question = question, ""
         whole = area.toPlainText() + "\n\n" + question
         assert whole.replace("\n", "").strip().startswith(box.text().replace("\n", "").strip()[:200])
-        assert area.toPlainText().split() == box.text().removesuffix(question).split()
+        text = box.text() if read_above else box.text().removesuffix(question)
+        if read_above and box.windowTitle() == asked_for:
+            text += f" {asked_for}"         # the title's, which the text has not
+        assert area.toPlainText().split() == text.split()
         area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
         assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
     finally:
@@ -728,6 +745,11 @@ def test_a_restore_that_cannot_see_the_game_says_so_with_its_question(
     box, _below = held(monkeypatch, dialog.restore)
     qtbot.addWidget(box)
     assert given[0].startswith(WARNINGS["Restore"]) and "game is closed" in given[0]
+    # not said with another question after it
+    dialog.services = replace(dialog.services, half=lambda _f: ["/g"])
+    dialog.offered = {"EET": {"backups": [], "stuck": []}}
+    held(monkeypatch, dialog.forget)
+    assert given[1] == WARNINGS["Forget it"]
 
 
 def test_a_short_message_is_qts_own(qtbot):

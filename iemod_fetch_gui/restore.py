@@ -181,6 +181,8 @@ class RestoreDialog(QDialog):
             box.currentIndexChanged.connect(self._changed)
             self.pick[name] = box
             self.rows.addWidget(box, row * 2 + 1, 1)
+        if self.pick and self.focusWidget() in (None, self.details):    # not moved by the player
+            next(iter(self.pick.values())).setFocus()
         self._say("Choose what to go back to." if self.pick else
                   "No backup of these game folders: there is nothing to restore. Backups are "
                   "made on the installation page, before installing.")

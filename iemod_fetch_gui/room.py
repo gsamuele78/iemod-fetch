@@ -23,7 +23,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import cast
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QResizeEvent, QTextCursor, QWheelEvent
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame,
                                QGridLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
@@ -400,6 +400,8 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     label.hide()
     if at_end:
         area.moveCursor(QTextCursor.MoveOperation.End)
+        # moved to before the text is laid out, it would open at its beginning
+        QTimer.singleShot(0, area, area.ensureCursorVisible)
     return box
 
 
