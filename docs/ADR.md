@@ -6811,6 +6811,10 @@ text of it is here. Every fact below was read again in the mod it is about.
   - **an issue** for EET before v15 on 2.7;
   - **a note** for the three mods of the specialist's line: only words, and no
     known remedy.
+- **Each game of the plan by itself.** For an EET build, what is on BG:EE does not count
+  for the EET game: of the interface, EET reads only `bgee.lua` and `ui.menu` from
+  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard puts EE Fixpack on BG:EE alone, so the remedy says
+  BG2:EE, before EET.
 - **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
   declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
   say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.

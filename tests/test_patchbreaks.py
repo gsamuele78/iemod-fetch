@@ -185,6 +185,22 @@ def test_ee_fixpacks_release_and_master_are_told_apart_by_their_files(tmp_path):
     assert look().issues == []
 
 
+def test_a_provider_on_bgee_does_not_reach_the_eet_game(tmp_path):
+    """EET reads no util.lua of BG:EE's (EET.tp2 L449 at 76b77e1), and the
+    wizard puts EE Fixpack there alone."""
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0))
+    put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL)
+    put(tmp_path / "mods", "eefixpack/setup-eefixpack.tp2", "VERSION ~x~\n")
+    put(tmp_path / "mods", "eefixpack/files/tph/function_t.tph", "  t = getUiString\n")
+    line = "~eefixpack/setup-eefixpack.tp2~ #0 #0 // x\n"
+    (tmp_path / "plan" / install_run.PRE_EET_LOG).write_text(line, encoding="utf-8")
+    said, = look().issues
+    assert "on BG:EE alone it does not reach the EET game" in said
+    with open(tmp_path / "plan" / install_run.EET_LOG, "a", encoding="utf-8") as fh:
+        fh.write(line)
+    assert look().issues == []
+
+
 def test_eets_version_is_read_from_its_copy(tmp_path):
     look = world(tmp_path, ("EET/EET.TP2", 0))
     put(tmp_path / "mods", "EET/EET.tp2", "VERSION ~v14.0~\n")

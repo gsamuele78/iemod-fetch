@@ -174,5 +174,6 @@ def _empty_labels(level: str, mods: list[str], outdated: list[str]) -> str:
     return (f"Some labels and buttons of {_join(mods)} will be empty: patch 2.7 renamed the function "
             f"that gives them their texts, t(), and nothing in this plan puts it back.{old} "
             f"Add Hidden Gameplay Options v5.1 or later (any of its components does it), or EE "
-            f"Fixpack's current master from GitHub, not its Beta 2 release (for EET, before "
-            f"EET). EEex v1.1.0 or later does it too.")
+            f"Fixpack's current master from GitHub, not its Beta 2 release. For EET, EE Fixpack "
+            f"has to be on BG2:EE, before EET: on BG:EE alone it does not reach the EET game. "
+            f"EEex v1.1.0 or later does it too.")
