@@ -41,6 +41,7 @@ Python API, which is internal.
 - **EET no longer asks for the BG:EE folder** (ADR-0075), neither in the questions
   before the install nor in a window during it: the project knows it, and EET v15
   is told where it looks first. It was answered only when EET asked in English.
+  The Windows script `install-eet.cmd` does not do this: there EET asks as before.
 - BWS-NG's new `item` category is read as "spells and items".
 - **On Linux and macOS the package made for the system is taken, however it is
   named** (ADR-0076): `Mod_linux.zip` and `WeiDU-Linux-251.zip` were not

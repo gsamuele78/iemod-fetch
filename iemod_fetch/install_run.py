@@ -1002,9 +1002,12 @@ def tell_eet(game: str, bgee_dir: str) -> None:
     Write the BG:EE folder where EET v15 looks before it asks for it
     (lib/bgee_dir.tph: `weidu_external/data/EET/bgee_dir.txt`), so that it does
     not: the project knows it, and mod_installer answers in English only
-    (ADR-0075). An earlier EET asks as before. Nothing here stops the install.
+    (ADR-0075). An earlier EET asks as before, and so does this one when the
+    file cannot be written - but one left there naming another game would be
+    believed: it goes, or the install does not start.
     """
     folder = os.path.join(game, "weidu_external", "data", "EET")
+    path = os.path.join(folder, "bgee_dir.txt")
     try:
         # as WeiDU reads a path: the system's bytes, no line end
         data = os.path.abspath(bgee_dir).encode("mbcs" if sys.platform == "win32"
@@ -1012,10 +1015,16 @@ def tell_eet(game: str, bgee_dir: str) -> None:
                                                 "strict" if sys.platform == "win32"
                                                 else "surrogateescape")
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "bgee_dir.txt"), "wb") as fh:
+        with open(path, "wb") as fh:
             fh.write(data)
-    except (OSError, UnicodeError):
-        return                                # EET asks
+    except (OSError, UnicodeError) as exc:
+        try:
+            os.remove(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return                            # EET asks
+        except OSError:
+            raise ConfigError(f"EET would import the game named in {path}, which can be "
+                              f"neither written nor removed ({exc})") from exc
 
 
 def prepare_eet(game: str, mods_dir: str) -> str | None:

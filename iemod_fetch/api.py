@@ -1007,7 +1007,9 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
       "partial"     fewer answers than the questions it surely asks;
       "unanswered"  questions it surely asks, no answer.
     A question that repeats until valid counts once: the recorded answer is
-    taken to be valid. "unattended" holds only with components and every one
+    taken to be valid. A component EET v15 is told the answer of beforehand has
+    "told": [{"key", "text", "raw", "known"}], questions it asks only if it
+    refuses what it was told. "unattended" holds only with components and every one
     "none" or "answered" - a forecast, not a promise: a lexical reading misses
     what runs at install time. The wizard's planned logs carry no answers yet
     (the phase-5 questionnaire is to write them), so there a component that
@@ -1035,7 +1037,9 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             if (key, lang) not in scans:
                 scans[(key, lang)] = readln.scan(key, files, language_index=lang)
             found = scans[(key, lang)]
-            asked = [q for q in found.of(number) if not _told(q.file, files)]
+            every = found.of(number)
+            asked = [q for q in every if not _told(q.file, files)]
+            told = [q for q in every if q not in asked]
             unread = found.unread_of(number) if key in files else list(found.unread)
             recorded = prompts.wlb_inputs(line) or []
             read = key in files and not unread and all(q.keyed for q in asked)
@@ -1050,6 +1054,9 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
                                "beforehand": i < ahead} for i, q in enumerate(asked)],
                 "recorded": recorded, "status": _status(read, asked, recorded),
                 "unread": unread})
+            if told:
+                components[-1]["told"] = [{"key": q.key, "text": q.text, "raw": q.raw,
+                                           "known": q.keyed} for q in told]
     _one_batch_at_a_time(components)
     _by_question(components)
     return _coverage(components)
@@ -1338,10 +1345,12 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
     raw: dict[tuple[prompts.Key, str], str] = {}     # as WeiDU prints them (ADR-0057)
     for component in questions.get("components", []):
         key = (prompts.tp2_name(component["tp2"]), component["number"])
-        expected[key] = [(q["key"], q["text"] if q["known"] else "")
-                         for q in component["questions"]]
+        # the ones it is told the answer of too: refused, EET asks after all, and
+        # mod_installer must know the question to show it (review of #182)
+        may_come = [*component["questions"], *component.get("told", ())]
+        expected[key] = [(q["key"], q["text"] if q["known"] else "") for q in may_come]
         raw.update({(key, q["key"]): q.get("raw") or q["text"]
-                    for q in component["questions"] if q["known"] and q["text"]})
+                    for q in may_come if q["known"] and q["text"]})
         given = (answers or {}).get(answer_key(component), {})
         unclear = {q["key"] for q in component["questions"] if q.get("ambiguous")}
         by_key[key] = {k: v for k, v in given.items() if v is not None and k not in unclear}

@@ -6282,7 +6282,9 @@ EET's files - they are the author's, and a pinned sha256 would no longer say so.
   questionnaire leaves the question out. The owner's install, in Italian, had asked
   for it in both places: `mod_installer` and this program knew the question in
   English only. With the file, EET does not run its `homepath.sh` either, whose
-  Windows line ends a Linux shell refuses (`/bin/sh^M`).
+  Windows line ends a Linux shell refuses (`/bin/sh^M`). If EET refuses the
+  folder it asks after all, and the question is shown. `install-eet.cmd` writes
+  no file: `cmd` would write an accented path in another code page than WeiDU's.
 
 ### Consequences
 

@@ -186,8 +186,29 @@ def test_a_folder_that_cannot_be_written_only_leaves_eet_asking(eet):
     install_run.tell_eet(str(game), str(game))
 
 
+def test_a_file_naming_another_game_does_not_stay(eet, monkeypatch):
+    """Review of #182: EET would have imported the game of an earlier install."""
+    import builtins
+    game, _mods = eet
+    install_run.tell_eet(str(game), "/old")
+    told = game / "weidu_external" / "data" / "EET" / "bgee_dir.txt"
+    real = builtins.open
+
+    def refused(path, *args, **kwargs):
+        if str(path) == str(told):
+            raise PermissionError("read-only")
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(builtins, "open", refused)
+    install_run.tell_eet(str(game), "/new")
+    assert not told.exists()
+    told.mkdir()                                  # nothing removes this one
+    monkeypatch.setattr(os, "remove", lambda _path: (_ for _ in ()).throw(PermissionError()))
+    with pytest.raises(ConfigError, match="neither written nor removed"):
+        install_run.tell_eet(str(game), "/new")
+
+
 @pytest.mark.parametrize("lib,asked", [(ASKS, []), ("ACTION_READLN bgee_dir\n", ["bgee_dir"])])
-def test_the_questionnaire_leaves_out_what_eet_is_told(tmp_path, lib, asked):
+def test_the_questionnaire_leaves_out_what_eet_is_told(tmp_path, monkeypatch, lib, asked):
     from iemod_fetch import api
     (tmp_path / "mods" / "eet" / "lib").mkdir(parents=True)
     (tmp_path / "mods" / "eet" / "lib" / "bgee_dir.tph").write_text(lib)
@@ -197,6 +218,12 @@ def test_the_questionnaire_leaves_out_what_eet_is_told(tmp_path, lib, asked):
     (tmp_path / "plan" / "WeiDU.log").write_text("~eet\\eet.tp2~ #0 #0 // core\n")
     (one,) = api.install_questions(str(tmp_path / "plan"), str(tmp_path / "mods"))["components"]
     assert len(one["questions"]) == len(asked)
+    if not asked:                      # kept aside: EET asks if it refuses the folder
+        assert len(one["told"]) == 1
+    given = {}
+    monkeypatch.setattr(install_run, "start", lambda *_a, **kw: given.update(kw))
+    api.start_install(str(tmp_path / "plan"), {}, str(tmp_path / "mods"), "", "", lambda *_a: "")
+    assert len(given["expected"][("eet.tp2", 0)]) == 1
 
 
 @pytest.mark.skipif(not os.path.isfile(WEIDU) or os.name == "nt",
