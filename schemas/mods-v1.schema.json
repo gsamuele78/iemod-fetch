@@ -41,6 +41,7 @@
                 "github": {"type": "string"},
                 "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 "release_tag": {"type": "string"},
+                "asset": {"type": "string"},
                 "version": {"type": "string"}
               }
             }

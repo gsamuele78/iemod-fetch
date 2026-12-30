@@ -196,3 +196,94 @@ def test_the_scan_day_tag_and_date_are_text_with_a_cap():
     assert set(releases) == {"a/b"}
     assert len(releases["a/b"].tag) <= 104 and releases["a/b"].date is None
     assert releases["a/b"].checked == "2026-03-14T08:00:00Z"
+
+
+# ------------------- a newer release, offered for any copy (ADR-0079) ------
+from iemod_fetch.freshness import from_github, release_offer, repo_of  # noqa: E402
+
+REPO = "Gibberlings3/EndlessBG1"
+ASSET_URL = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v1.0/m.zip"
+
+
+def offer(**copy):
+    base = {"copy_url": ASSET_URL, "origin": "release-asset", "copy_tag": "v1.0",
+            "version": "v1.0", "pinned": ""}
+    base.update(copy)
+    return release_offer(REPO, "v2.0", "2026-05-18", "https://x/tag/v2.0", **base)
+
+
+def test_a_copy_from_github_is_offered_a_newer_release_of_its_repository():
+    """Measured: EndlessBG1 v1.0 from GitHub, the scan at v2.0 - skipped, never
+    offered, and --take-newer could not take it either."""
+    newer, note = offer()
+    assert newer == {"version": "v2.0", "installed": "v1.0", "repo": REPO,
+                     "date": "2026-05-18", "url": "https://x/tag/v2.0",
+                     "installed_from": "release"}
+    assert note is None
+
+
+def test_a_github_copy_is_compared_by_the_tag_it_came_from_not_its_tp2():
+    """EET's snapshot of v14.1 says v14.0 in its tp2: its own release is not newer."""
+    assert offer(copy_tag="v2.0", version="v1.0") == (None, None)
+
+
+def test_a_github_copy_without_a_tag_or_from_a_branch_is_not_offered():
+    no_tag = "https://api.github.com/repos/Gibberlings3/EndlessBG1/zipball"
+    assert offer(copy_url=no_tag, origin="source-snapshot", copy_tag=None) == (None, None)
+    assert offer(origin="branch-snapshot", copy_tag="master") == (None, None)
+
+
+def test_a_copy_from_another_repository_is_not_offered_this_ones_release():
+    other = "https://github.com/someone/EndlessBG1/releases/download/v1.0/m.zip"
+    assert offer(copy_url=other) == (None, None)
+
+
+def test_a_pinned_entry_is_never_offered():
+    assert offer(pinned="sha256 abc") == (None, None)
+    assert offer(copy_url="https://forum/x.zip", origin="url", copy_tag=None, version="v1.0",
+                 pinned="release_tag v1.0") == (None, None)
+
+
+def test_versions_that_cannot_be_ranked_are_said_and_not_offered():
+    newer, note = release_offer(REPO, "v1_Beta260923", None, None,
+                                copy_url="https://forum/x.zip", origin="url", copy_tag=None,
+                                version="EAOB.9", pinned="")
+    assert newer is None
+    assert "v1_Beta260923" in note and "EAOB.9" in note and "cannot be compared" in note
+
+
+def test_a_copy_from_elsewhere_keeps_its_tp2_comparison():
+    newer, _ = release_offer(REPO, "v2.0", None, None, copy_url="https://forum/x.zip",
+                             origin="url", copy_tag=None, version="v1.5 BETA", pinned="")
+    assert newer["installed"] == "v1.5 BETA" and newer["installed_from"] == "tp2"
+
+
+@pytest.mark.parametrize("url, repo", [
+    (ASSET_URL, "gibberlings3/endlessbg1"),
+    ("https://api.github.com/repos/Gibberlings3/EndlessBG1/zipball/v2.0",
+     "gibberlings3/endlessbg1"),
+    ("https://codeload.github.com/Gibberlings3/EndlessBG1/zip/refs/tags/v2.0",
+     "gibberlings3/endlessbg1"),
+    ("https://objects.githubusercontent.com/github-production-release-asset/1/2", None),
+])
+def test_the_repository_a_copy_came_from(url, repo):
+    assert repo_of(url) == repo
+
+
+def test_from_github_reads_the_host_or_the_origin():
+    assert from_github("https://example.org/m.zip", "release-asset")
+    assert not from_github("https://example.org/m.zip", "url")
+
+
+def test_a_direct_link_to_a_release_asset_is_compared_by_the_tag_in_its_url():
+    """A catalogue's own link to github.com/O/R/releases/download/TAG/x.zip
+    comes as "direct": the tag is in the URL."""
+    newer, _ = offer(origin="direct", copy_tag=None)
+    assert newer["installed"] == "v1.0" and newer["installed_from"] == "release"
+    archive = "https://github.com/Gibberlings3/EndlessBG1/archive/refs/heads/master.zip"
+    assert offer(copy_url=archive, origin="direct", copy_tag=None) == (None, None)
+
+
+def test_a_release_asset_recorded_without_its_tag_reads_it_from_its_url():
+    newer, _ = offer(copy_tag=None)              # origin release-asset, the tag in the URL
+    assert newer and newer["installed"] == "v1.0"

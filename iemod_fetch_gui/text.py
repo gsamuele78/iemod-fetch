@@ -101,3 +101,21 @@ def information(parent: QWidget | None, title: str, text: str) -> QMessageBox.St
 def question(parent: QWidget | None, title: str, text: str) -> QMessageBox.StandardButton:
     return _box(parent, QMessageBox.Icon.Question, title, text,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+
+
+def question_box(parent: QWidget | None, title: str, text: str,
+                 details: str) -> QMessageBox:
+    """A Yes/No question whose long list is its scrolling details, so the box
+    fits the screen (review of #192: 200 mods made it 3192 px high); No is
+    the default."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, str(text),
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setDetailedText(str(details))
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return box
+
+
+def question_with_details(parent: QWidget | None, title: str, text: str,
+                          details: str) -> QMessageBox.StandardButton:
+    return QMessageBox.StandardButton(question_box(parent, title, text, details).exec())

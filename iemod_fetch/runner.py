@@ -1,10 +1,11 @@
 """Per-mod pipeline and concurrent orchestration."""
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
-import urllib.parse
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -17,6 +18,7 @@ from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
                      TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
 from .install import State, install_from_archive, verify_mod_dir
+from .tp2 import read_mod_tp2
 from .manifest import ModSource
 from .naming import archive_filename, normalize_key
 from .net import DownloadResult, sha256_file
@@ -26,29 +28,12 @@ from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resoluti
                         repo_from_url,
                         unpinnable_branch)
 from .urls import is_forum_post
-from .versions import newer_release
+from .freshness import from_github, release_offer, repo_of
 
-
-
-
-# A copy from GitHub, whatever the URL it came by: a release asset, or the
-# source snapshot GitHub's API serves (api.github.com/repos/O/R/zipball/...,
-# codeload.github.com). Measured on 2026-10-23: EET's snapshot was offered its
-# own release (v14.1, whose tp2 still says v14.0) because the API's URL did
-# not read as GitHub.
-_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot", "branch-snapshot",
-                             "branch-head"})
-_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
-                           "codeload.github.com", "objects.githubusercontent.com",
-                           "release-assets.githubusercontent.com"})
+# where a copy came from: freshness decides it, for the run and the wizard alike
+_from_github = from_github
 
 _LOG = logging.getLogger("iemod_fetch.download")
-
-
-def _from_github(url, origin) -> bool:
-    if origin in _GITHUB_ORIGINS:
-        return True
-    return (urllib.parse.urlsplit(url or "").hostname or "").lower() in _GITHUB_HOSTS
 
 
 # A source that gave no file to look into: the next one is tried. Not here: a
@@ -58,6 +43,47 @@ _NO_FILE = (NetworkError, NotAnArchive, ExtractionError, InsecureURL, TooLarge,
 
 
 _WRONG = "it is not this mod"
+
+# A game with the mod's folder keeps its own copy: mod_installer copies no mod
+# over its folder there, and --overwrite would delete WeiDU's backups in it too
+# (review of #192: v1 in the game, v2 in Mods - v1 ran).
+_IN_THE_GAME = ("A game that already has the mod's folder keeps running its own copy: mod_installer does not copy a mod over its folder in the game. To use the new version there, restore the game's clean backup (Restore a backup...) and install again, or uninstall the mod with WeiDU and then remove its folder from the game")
+
+
+CHANGED = "the new release changed its components: "
+# a version in a title (`Portraits v1.5`) is not the component changing
+_VERSION_WORD = re.compile(r"\s*\(?\bv?\d+(?:\.\d+)+[a-z]?\)?|\s*\(?\bv\d+[a-z]?\)?",
+                           re.IGNORECASE)
+
+
+def _title(text: str) -> str:
+    """A component's title as compared: no version in it, no accents, no case."""
+    plain = unicodedata.normalize("NFKD", _VERSION_WORD.sub("", text or ""))
+    return " ".join("".join(c for c in plain if not unicodedata.combining(c)).lower().split())
+
+
+def changed_components_of(detail: str | None) -> str:
+    """What a take's detail says it changed of the components, or ''."""
+    head, _, rest = (detail or "").partition(CHANGED)
+    return rest.split(" - check what your selection installs", 1)[0] if _ else ""
+
+
+def _changed_components(before: dict, after: dict) -> str:
+    """
+    What a newer release changed of the components a selection names by
+    number: one renamed (0 was "Portraits", is now "Delete all NPCs") would
+    install another thing, one gone would fail (review of #192).
+    """
+    if not before or not after:
+        return ""
+    lines = [f'component {n} was "{before[n]}", is now "{after[n]}"'
+             for n in sorted(before) if n in after and _title(after[n]) != _title(before[n])]
+    lines += [f'component {n} ("{before[n]}") is gone' for n in sorted(before)
+              if n not in after]
+    if not lines:
+        return ""
+    shown = ", ".join(lines[:5]) + (f" and {len(lines) - 5} more" if len(lines) > 5 else "")
+    return f"{CHANGED}{shown} - check what your selection installs"
 
 
 @dataclass(frozen=True)
@@ -121,11 +147,21 @@ class Runner:
     """
 
     def __init__(self, client, options: Options, stream=None, org_index=None,
-                 catalogue=None, on_event=None, cancel=None, releases=None):
+                 catalogue=None, on_event=None, cancel=None, releases=None,
+                 release_cache=None, components_of=None):
         self.client = client
         self.options = options
-        # mod key -> (owner/repo, the latest release krion64's daily scan saw)
+        # mod key -> (owner/repo, the latest release krion64's weekly scan saw)
         self.releases = releases or {}
+        # owner/repo (lowercased) -> release: the whole scan, for the
+        # repository a copy from GitHub came from (ADR-0079)
+        self.release_cache = release_cache or {}
+        # (mod folder, tp2 file) -> {component number: name}: what a take
+        # changed is said (review of #192); api passes its reader
+        self.components_of = components_of
+        # what the copies were compared with, so that no offer is not read as
+        # "up to date" (review of #192): compared, offered, not compared
+        self.release_stats = {"compared": 0, "offered": 0, "not_compared": 0}
         self.org_index = org_index
         self.catalogue = catalogue
         self.github = GitHubResolver(client, allow_exe=options.allow_exe)
@@ -240,7 +276,7 @@ class Runner:
         expect_tp2 = ((source.expect_tp2 if source else None)
                       or (entry.expected_tp2 if entry else None))
 
-        taking = self._taking_newer(folder, expect_tp2)
+        taking = self._taking_newer(folder, expect_tp2, source)
         if taking:
             return self._take_newer(item, taking, expect_tp2, advisories)
         supplied = self.options.supplied.get(folder.lower())
@@ -261,14 +297,13 @@ class Runner:
                 if existing:
                     dest = here
             if existing:
-                kept = self.state.get(os.path.basename(dest)) or {}
-                newer = self._newer(folder, kept.get("url"), kept.get("mod_version"),
-                                    kept.get("origin"))
+                kept = self._as_on_disk(dest, self.state.get(os.path.basename(dest)) or {})
+                newer, note = self._compared(folder, kept, source)
                 return Record(folder, Status.SKIPPED,
                               f"already installed and verified ({existing})",
                               source_key=source.key if source else None,
                               tp2_file=existing,
-                              advisories=advisories + self._offer(folder, newer),
+                              advisories=advisories + self._offer(folder, newer, note),
                               newer=newer)
 
         if source is None:
@@ -406,8 +441,10 @@ class Runner:
             advisories.append(
                 f"installed from a forum post ({candidate.url}), which may be older "
                 f"than the author's release: the mod declares {declared}")
-        newer = self._newer(folder, candidate.url, outcome.version, candidate.origin)
-        advisories += self._offer(folder, newer)   # the name --take-newer reads
+        newer, note = self._compared(folder, {
+            "url": candidate.url, "origin": candidate.origin, "version": candidate.version,
+            "mod_version": outcome.version}, source)
+        advisories += self._offer(folder, newer, note)   # the name --take-newer reads
 
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
@@ -515,34 +552,94 @@ class Runner:
                       advisories=advisories)
 
     # ------------------------------------------------- a newer GitHub release
-    def _newer(self, folder, url, version, origin=None):
+    def _compared(self, folder, kept, source, count=True):
         """
-        The GitHub release to offer instead of a copy that came from elsewhere:
-        the latest release of the repository named like the mod, as krion64's
-        daily scan saw it, when it is newer than the VERSION the copy's tp2
-        declares. None when it cannot be told - no such repository or release,
-        a copy from GitHub already, versions that cannot be ranked. Offered,
-        never taken unasked (ADR-0005, ADR-0039 amendment).
+        (the GitHub release to offer instead of the copy `kept` describes - its
+        "url", "origin", "version" (the tag it came as) and "mod_version" (its
+        tp2's VERSION) - or None, a note when it cannot be told). The latest
+        release of the repository named like the mod, as krion64's weekly scan
+        saw it: for a copy from GitHub, compared by the tag it came from and
+        only from that same repository; never for a source pinned to a file
+        (ADR-0079, freshness.release_offer).
         """
-        known = self.releases.get(normalize_key(folder))
-        if not known or not version or _from_github(url, origin):
-            return None
+        pinned = _pinned(source) if source else ""
+        known = self._release_of(folder, kept)
+        if not known:
+            if count and not pinned:
+                self._count("not_compared")
+            return None, None
         repo, release = known
-        if not newer_release(release.tag, version):
-            return None
-        return {"version": release.tag, "installed": version, "repo": repo,
-                "date": release.date, "url": release.url}
+        newer, note = release_offer(repo, release.tag, release.date, release.url,
+                                    copy_url=kept.get("url"), origin=kept.get("origin"),
+                                    copy_tag=kept.get("version"),
+                                    version=kept.get("mod_version"), pinned=pinned)
+        if count and not pinned:
+            self._count("offered" if newer else "not_compared" if note else "compared")
+        return newer, note
+
+    def _count(self, what):
+        with self._lock:
+            self.release_stats[what] += 1
+            if what == "offered":
+                self.release_stats["compared"] += 1
+
 
     @staticmethod
-    def _offer(folder, newer):
-        if not newer:
-            return []
-        when = f", {newer['date']}" if newer.get("date") else ""
-        return [(f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when}); "
-                 f"this copy declares {newer['installed']}. To install it instead: "
-                 f"--take-newer {folder}")]
+    def _as_on_disk(dest, kept):
+        """
+        The record of the copy at `dest`, if it still is that copy: where the
+        record has the tp2's VERSION and the tp2 says another, the player
+        unpacked a release over it by hand - judged by what is on disk, as a
+        copy from nowhere known (review of #192: v3.0 by hand, recorded v1.0,
+        --take-newer all brought back v2.0; the wizard's _fetched_copies
+        checks the same).
+        """
+        recorded, tp2_file = kept.get("mod_version"), kept.get("tp2_file")
+        if not recorded or not tp2_file:
+            return kept
+        info = read_mod_tp2(dest, tp2_file)
+        if info is None:
+            return {}
+        if info.version != recorded:
+            return {"mod_version": info.version}
+        return kept
 
-    def _taking_newer(self, folder, expect_tp2):
+    def _components(self, folder, kept):
+        """{number: name} of the copy of `folder` in the mods folder, or {}."""
+        tp2_file = kept.get("tp2_file")
+        if self.components_of is None or not tp2_file:
+            return {}
+        try:
+            return self.components_of(folder, tp2_file) or {}
+        except (OSError, ValueError):
+            return {}
+
+    def _release_of(self, folder, kept):
+        """(repo, release) a copy is compared with: for one from GitHub, the
+        repository it came from when the scan has it; else the mod's."""
+        if from_github(kept.get("url"), kept.get("origin")):
+            came = repo_of(kept.get("url"))
+            release = self.release_cache.get(came) if came else None
+            if release and not release.archived:
+                mine = self.releases.get(normalize_key(folder))
+                # as a source spells it where one does; GitHub's API reads
+                # names in any case (the scan's keys are lowercased)
+                spelled = mine[0] if mine and mine[0].lower() == came else came
+                return spelled, release
+        return self.releases.get(normalize_key(folder))
+
+    @staticmethod
+    def _offer(folder, newer, note=None):
+        if not newer:
+            return [note] if note else []
+        when = f", {newer['date']}" if newer.get("date") else ""
+        copy = ("is release" if newer.get("installed_from") == "release"
+                else "declares")
+        return [(f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when}); "
+                 f"this copy {copy} {newer['installed']}. To install it instead: "
+                 f"--take-newer {folder}. {_IN_THE_GAME}")]
+
+    def _taking_newer(self, folder, expect_tp2, source=None):
         """
         The (repo, release) to install for `folder` under --take-newer: only
         one offered for the copy on disk, named or by `all`. Asking by name
@@ -552,11 +649,16 @@ class Runner:
         wanted = self.options.take_newer
         if not wanted or not (folder.lower() in wanted or "all" in wanted):
             return None
-        kept = self.state.get(folder) or (self.state.get(expect_tp2) if expect_tp2 else None) or {}
-        if not self._newer(folder, kept.get("url"), kept.get("mod_version"),
-                           kept.get("origin")):
+        name = folder if self.state.get(folder) else expect_tp2
+        kept = (self.state.get(folder) or (self.state.get(expect_tp2) if expect_tp2 else None)
+                or {})
+        here = os.path.join(self.options.target_dir, name or folder)
+        if not os.path.isdir(here):
+            here = os.path.join(self.options.target_dir, casing.lower(name or folder))
+        kept = self._as_on_disk(here, kept)
+        if not self._compared(folder, kept, source, count=False)[0]:
             return None
-        return self.releases.get(normalize_key(folder))
+        return self._release_of(folder, kept)
 
     def _take_newer(self, item, known, expect_tp2, advisories) -> Record:
         """
@@ -568,6 +670,7 @@ class Runner:
         """
         folder = item.folder
         repo, release = known
+        before = self._components(folder, self.state.get(folder) or {})
         source = _replace(item.source or ModSource(key=folder, name=folder),
                           url=None, github=repo, release_tag=release.tag, asset=None,
                           sha256=None)
@@ -610,6 +713,10 @@ class Runner:
                               source_key=source.key, origin=candidate.origin)
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
+        changed = _changed_components(before, self._components(
+            outcome.folder, {"tp2_file": outcome.tp2_file}))
+        if changed:
+            detail += "; " + changed
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
         if outcome.note:
