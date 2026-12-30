@@ -57,6 +57,7 @@ from . import __version__, atomic
 from .atomic import write_text
 from .catalogues import CatalogueSet
 from .errors import ModFetchError
+from . import eetlist
 from .freshness import parse_release_cache
 from .moddb import ModDatabase
 from .naming import normalize_key, safe_component
@@ -114,6 +115,17 @@ def check_krion64(root: str) -> Measure:
             "releases": len(releases)}, facts
 
 
+EET_LIST = "EET-Compatibility-List.html"
+
+
+def check_eet_list(root: str) -> Measure:
+    with open(os.path.join(root, EET_LIST), "rb") as fh:
+        data = fh.read(eetlist.MAX_BYTES + 1)
+    entries = eetlist.parse(data.decode("utf-8", errors="replace"))
+    return ({"mods": len(entries)},
+            {e.name: e.minimum or "" for e in entries if not e.superseded})
+
+
 @dataclass(frozen=True)
 class Source:
     name: str                     # the cache directory
@@ -131,6 +143,9 @@ SOURCES = (
     Source("krion64", "krion64/krion64.github.io",
            ("data/categories.json", "data/mods/", "data/version_cache.json"), "MIT",
            check_krion64),
+    # K4thos's list has no licence: fetched by the player's own run, never
+    # bundled or copied into this project (ADR-0084)
+    Source("eet-list", "K4thos/EET-Compatibility-List", (EET_LIST,), "", check_eet_list),
 )
 
 
@@ -162,6 +177,7 @@ class DataPaths:
     order_catalogue: str | None = None     # --order-catalogue
     eet_sequence: str | None = None        # --eet-sequence
     releases: str | None = None            # --releases
+    eet_list: str | None = None            # K4thos's EET compatibility list
 
 
 def default_data_dir() -> str:
@@ -198,7 +214,8 @@ def _save_manifest(data_dir: str, manifest: dict[str, dict]) -> None:
 
 
 def _wanted(source: Source, path: str) -> bool:
-    if not path.lower().endswith(".json"):
+    # JSON, or a file the source names by itself
+    if not path.lower().endswith(".json") and path not in source.paths:
         return False
     try:
         for part in path.split("/"):
@@ -327,6 +344,8 @@ def _guard(source: Source, staging: str, entry: dict) -> Measure:
     for root, _dirs, names in os.walk(staging):
         for name in names:
             path = os.path.join(root, name)
+            if not name.lower().endswith(".json"):
+                continue                         # read by the source's own check
             try:
                 with open(path, encoding="utf-8") as fh:
                     json.load(fh)
@@ -462,6 +481,8 @@ def data_paths(data_dir: str, sources: Sequence[Source] = SOURCES) -> DataPaths:
         if mods:
             paths.rules.append(mods)
         paths.releases = there("krion64", "data", "version_cache.json")
+    if "eet-list" in names:
+        paths.eet_list = there("eet-list", EET_LIST)
     return paths
 
 

@@ -9,12 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
-- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
-  release, else the newest tag, else the default branch, by GitLab's public
-  API with no account, pinned to the commit. An uploaded package is chosen for
-  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
-  Over gitlab.com's request limit a mod is left to be tried again, with the time,
-  and the others go on.
+- **The official EET compatibility list on the mods page** (ADR-0084), for an
+  EET project: each mod says whether K4thos's list names it and from which
+  version, a copy older than that is warned about, and the filter *In the EET
+  list* shows only those. Advice only: a mod not in the list is not
+  incompatible, and nothing is hidden or refused. The list is older than EET
+  v15; it is fetched with the other community data, never bundled.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
@@ -25,11 +25,12 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
-- **A pinned manifest names the release's tag, not the mod's VERSION** (from
-  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
-  resolve again.
-- A manifest or catalogue link to one file of a GitHub release still takes the
-  latest release, and now says so when that is not the file named.
+- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
+  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **EET's archive is downloaded once** for EET and EET_end, and so is any
+  archive several mods of a run come from.
+- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
+  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The

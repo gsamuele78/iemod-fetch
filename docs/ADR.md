@@ -6825,81 +6825,81 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0081 — Mods published on gitlab.com
+## ADR-0084 — The official EET compatibility list, as advice
 
 **Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
 
-Only github.com was known as a place with releases: a GitLab project's page
-went to the landing-page reader, which found "no download link". Measured on
-the real catalogues on 2026-12-30:
+The player asked whether the EET mod list is used to see which mods work with
+EET. It was not. K4thos's list (`K4thos/EET-Compatibility-List`, an HTML page,
+no licence, last changed 2026-06-27: before EET v15 and the 2.7 patch),
+measured on 2026-12-30 (`656d316`):
 
-- lcc-docs names 9 mods whose only link is a gitlab.com project; krion64 one
-  more (PathfinderHitDice); BWS-NG none. None of the ten has a GitHub
-  repository.
-- 9 answer; PathfinderHitDice is a 404 (removed or private), and only krion64,
-  which is no download source, names it.
-- Of the 9, six have releases and none uploads a file; three have no release
-  and no tag.
-- Seven of the 9 hold the `.tp2` lcc-docs names. Two do not, by lcc-docs'
-  spelling: `continious-npcs` (the project has `continuous-npcs.tp2`) and
-  `all-the-thing-revised` (`setup-all-the-things-revised.tp2`). The strict
-  check refuses them; `expect_tp2` in a manifest takes them.
-- gitlab.com limits requests per address: the web's `/-/archive/` answered 429
-  where the API's archive answered 200.
+- before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
+  after it: 378, 290 with a minimum version;
+- 348 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
+  name, all of a mod's links asked and a forum thread compared by its number;
+  of the 1105 mods lcc-docs marks for EET, 733 are not found in the list;
+- EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
+  matched, and the struck ones' mods too.
+
+Nothing citable names a mod broken by patch 2.7: krion64's note that EEex
+needs a new release is older than EEex's own "2.7 since v1.1.0".
 
 ### Decision
 
-- **A `GitLabResolver`, reached from the landing-page resolver**: a manifest or
-  catalogue link to a project, or a page that redirects to one. The runner does
-  not change, so ADR-0076's next link and the strict `.tp2` check apply.
-- **Order:** the latest release that is not upcoming; else the newest tag; else
-  the default branch. A pinned `release_tag` is that release or nothing.
-- **Files:** a release's uploaded links are chosen as GitHub assets are (same
-  system choice, `asset` pin). Else the API's source archive **of the commit**,
-  whose address names the commit: a pinned manifest keeps that address and its
-  sha256.
-- **State as for GitHub:** origin `release-asset`, `source-snapshot` or
-  `branch-snapshot`, the URL and the version.
-- **No account, no token**, and the GitHub token is never sent to GitLab.
-- **A link to a file stays that file** (`/-/releases/<tag>/downloads/...`,
-  `/-/raw/...`, the addresses from before `/-/`): only a project's own pages
-  are read as the project. A page that names a release, a tag or a branch gets
-  the latest, as on GitHub, with a warning when the two differ. `release_tag`
-  pins a release, or a tag without one (its source); a branch cannot be pinned
-  by name.
-- **Releases switched off** (403) leave the tags and the branch; "removed or
-  private" is said only when the project itself answers 404.
-- **What GitLab does not say**: a release has no pre-release mark, so only an
-  upcoming one is skipped; "the newest tag" is the API's default order, by
-  update date; a release's link may point to another site, and then it is said.
+- **Fetched at run time** with the other community data, never copied into this
+  project (it has no licence). Read with a real HTML parser, size and entry
+  limits; a page that is not the list leaves the last copy.
+- **A minimum is only what the list says is one**, and only where the whole of
+  what follows the name is understood ("or above", "or later", "and above",
+  "since"): 270 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
+  "Pre-Release 1.1", "v4 Beta", "v.90", "v7 dated 17020" are not compared:
+  compared, they called newer copies older. The list's own words
+  are shown, quoted: its head says versions below those stated are not
+  compatible, and some lines carry a warning of their own.
+- **Matched by repository or page, and by name.** A mod no key reaches is said
+  "not found, it may be there under another name". Nothing is said where the two
+  reach different entries (lcc-docs' Isra), where two entries share what was
+  tried, or where several mods reach one entry and a name does not agree (two
+  mods of one repository).
+- **krion64's note that EEex needs a release for 2.7 is put right** where it is
+  read, and only that one: shown as a note saying EEex 1.1.0 or newer works.
+- **Shown, never enforced**, and only for an EET project: the mod's details,
+  a warning for an older copy (ADR-0079's comparison; "cannot be compared"
+  said), and a filter offered only while the list is there. A struck entry is
+  a superseded version, never a ban.
+- **EET's `compatibility.tbl` still decides** what goes on BG:EE before EET.
 
-**Alternatives**: the web archive URL - it is limited harder. A GitLab token -
-nothing measured needs one.
+**Alternatives**: hiding what is not listed - it names under a third of the EET
+mods. A built-in copy - no licence allows it.
 
 ### Consequences
 
-- A source archive is the whole repository: `crucible`'s is 262 MB.
-- No update notice for a GitLab copy: ADR-0079's notices come from krion64's
-  scan of GitHub releases, which does not list these projects, so such a copy is
-  among those "not compared". **Next step** (after 4.4.0): reading a
-  repository's tags by git's `info/refs`, planned for GitHub, covers gitlab.com
-  too and would compare them.
-- A project's default branch is whatever is committed that day; the pin holds it.
-- Only gitlab.com, not other GitLab servers.
-- **Over gitlab.com's limit a run does not stand still:** a wait of up to 15 s
-  is made (*Cancel* ends it at once); a longer one is not. The mod's next link is
-  tried, else the mod is `failed` - *Retry the failed* takes it - with the time
-  to try again. The other mods go on.
-- A tp2 name lcc-docs misspells stays refused, the message naming both names:
-  the project has no list of corrections, and the check is not loosened.
+- 30 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- The list is one `Source` entry in `datasync.py`: removing it turns the
+  feature off, should its author ask.
+- The warning is on the mods page; the command line says nothing, as it does
+  not know the project's game.
+- A change of the page's layout stops the updates until the parser is changed.
+- No list of mods broken by patch 2.7.
+
+### Also decided with it, on the same install
+
+- **One archive for the mods that share it** (EET and EET_end were 205 MB
+  twice): where several mods of a run name the same repository or link first,
+  the file is downloaded once and removed when the last of them has had it, or
+  the run ends; each run keeps its own directory. 26 such groups are
+  in lcc-docs for EET.
+- **Another system's direct link comes after the repository and the pages.**
+  lcc-docs has two (`*_WIN.zip`), both with another link.
+
+`tests/test_shared_download.py`.
 
 ### Validation
 
-`tests/test_gitlab.py`, with gitlab.com's answers cut down. Against
-gitlab.com: eight of the nine resolved in one pass (the ninth, refused by the
-limit then, had answered before), and two downloaded and accepted by the real
-command (`skills-and-abilities`, `fight-the-heavens`).
+`tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,
+`tests/gui/test_mods.py`; the figures above, from the real list and lcc-docs.
 

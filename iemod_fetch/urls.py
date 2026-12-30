@@ -72,9 +72,22 @@ def is_forum_post(url: str) -> bool:
             or route.startswith("threads/"))
 
 
+def is_url(url: str) -> bool:
+    """False for what cannot be read as an address at all ("https://[bad")."""
+    try:
+        urllib.parse.urlsplit(url or "")
+    except ValueError:
+        return False
+    return True
+
+
 def repo_from_url(url: str) -> str | None:
-    """Extract owner/repo from a github.com URL. Returns None for profile URLs."""
-    parsed = urllib.parse.urlparse(url or "")
+    """Extract owner/repo from a github.com URL. None for a profile URL, and
+    for what is no URL ("https://[bad"): one bad link is one bad link."""
+    try:
+        parsed = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return None
     if parsed.hostname not in ("github.com", "www.github.com"):
         return None
     parts = [p for p in parsed.path.split("/") if p]
@@ -85,92 +98,6 @@ def repo_from_url(url: str) -> str | None:
     if not _REPO_PART.fullmatch(owner) or not _REPO_PART.fullmatch(repo):
         return None
     return f"{owner}/{repo}"
-
-
-# gitlab.com's own pages: no group or person is called so
-_NOT_PROJECTS = frozenset({"api", "groups", "users", "explore", "dashboard", "help",
-                           "search", "snippets"})
-# a project's pages that name no file
-_PROJECT_PAGES = ("releases", "tags", "tree")
-# pages of a project that are not the project
-_OTHER_PAGES = frozenset({"issues", "merge_requests", "wikis", "snippets", "search",
-                          "builds", "pipelines", "commits"})
-
-
-def _old_file(parts: list[str]) -> bool:
-    """A file's address from before "/-/": by the shape of each way, so that a
-    group or project called `archive` or `repository` stays one."""
-    for i in range(2, len(parts) - 1):
-        word, after = parts[i], parts[i + 1:]
-        if word in ("raw", "blob") and len(after) >= 2 and "." in after[-1]:
-            return True
-        if word == "archive" and has_archive_ext(after[-1]):
-            return True
-        if word == "repository" and after[0].startswith("archive"):
-            return True
-    return False
-
-
-def _gitlab_page(url: str) -> tuple[str, str] | None:
-    """(project, the release, tag or branch the address names) for a page of
-    a gitlab.com project - a project may sit under groups. None for anything
-    else: a link to a file stays that file."""
-    parsed = urllib.parse.urlparse(url or "")
-    if parsed.hostname not in ("gitlab.com", "www.gitlab.com"):
-        return None
-    path, mark, under = parsed.path.partition("/-/")
-    parts = [p for p in path.split("/") if p]
-    rest: list[str] = []
-    if mark:
-        rest = [p for p in under.split("/") if p]
-        if not rest or rest[0] not in _PROJECT_PAGES:
-            return None
-    else:
-        if _old_file(parts) or (len(parts) > 2 and parts[2] in _OTHER_PAGES):
-            return None
-        # "owner/project/releases" or ".../releases/<tag>/downloads/..." -
-        # followed by anything else, such a word is a group's name
-        if (len(parts) > 2 and parts[2] in _PROJECT_PAGES
-                and (len(parts) == 3 or "downloads" in parts[3:])):
-            parts, rest = parts[:2], parts[2:]
-    if rest[:1] == ["releases"] and "downloads" in rest[1:]:         # its file
-        return None
-    if len(parts) < 2 or parts[0] in _NOT_PROJECTS or "uploads" in parts:
-        return None
-    parts[-1] = parts[-1].removesuffix(".git")
-    if not all(_REPO_PART.fullmatch(part) for part in parts):
-        return None
-    named = urllib.parse.unquote("/".join(rest[1:]))
-    return "/".join(parts), "" if named.startswith("permalink") else named
-
-
-def gitlab_project(url: str) -> str | None:
-    """The project of a gitlab.com page (ADR-0081), else None."""
-    page = _gitlab_page(url)
-    return page[0] if page else None
-
-
-def gitlab_named(url: str) -> str:
-    """The release, tag or branch a project's page names, or ''."""
-    page = _gitlab_page(url)
-    return page[1] if page else ""
-
-
-def gitlab_archive_url(project: str, commit: str) -> str:
-    """GitLab's source archive of a commit, by its public API."""
-    return (f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
-            f"/repository/archive.zip?sha={commit}")
-
-
-_GITLAB_ARCHIVE = re.compile(
-    r"https://gitlab\.com/api/v4/projects/([\w.%-]+)/repository/archive\.zip\?sha=([0-9a-f]{40})")
-
-
-def gitlab_archive(url: str) -> tuple[str, str] | None:
-    """(project, commit) when `url` is GitLab's source archive of a commit,
-    else None."""
-    match = _GITLAB_ARCHIVE.fullmatch(url or "")
-    return (urllib.parse.unquote(match.group(1)), match.group(2)) if match else None
 
 
 def normalize_dropbox(url: str) -> str:

@@ -12,20 +12,17 @@ import fnmatch
 import posixpath
 import re
 import sys
-import urllib.error
 import urllib.parse
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-from .errors import TRY_LATER, InsecureURL, ModFetchError, NetworkError  # noqa: F401
+from .errors import InsecureURL, ModFetchError, NetworkError  # noqa: F401
 from .manifest import ModSource
 from .net import same_site
 # Re-exported: these are URL facts, not networking, and live in `urls` so the
 # catalogue layer can use them without importing anything that opens a socket.
 from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F401
-                   commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect,
-                   gitlab_archive, gitlab_archive_url, gitlab_named,
-                   gitlab_project)
+                   commit_zipball, normalize_dropbox, repo_from_url, unwrap_redirect)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
@@ -196,18 +193,32 @@ class Resolution:
 
 def _pinned_commit(source: ModSource) -> Resolution | None:
     """A branch pin: the commit's archive, taken as named, no question asked."""
-    named = commit_zipball(source.url or "")
-    on_gitlab = gitlab_archive(source.url or "")
-    if source.release_tag or not (named or on_gitlab):
+    found = None if source.release_tag else commit_zipball(source.url or "")
+    if not found:
         return None
-    if named:
-        repo, commit = named
-        filename = f"{repo.replace('/', '-')}-{commit}.zip"
-    else:
-        repo, commit = on_gitlab  # type: ignore[misc]
-        filename = f"{repo.rsplit('/', 1)[-1]}-{commit}.zip"
+    repo, commit = found
     return Resolution(candidate=Candidate(
-        source.url or "", filename, origin="branch-snapshot", sha256=source.sha256))
+        source.url or "", f"{repo.replace('/', '-')}-{commit}.zip",
+        origin="branch-snapshot", sha256=source.sha256))
+
+
+def for_another_system(url: str, platform: str | None = None) -> bool:
+    """A file link whose name says it is another system's (`Mod_WIN.zip`, or
+    any `.exe` off Windows): taken only when nothing else gives the mod."""
+    here = _platform_family(platform or sys.platform)
+    name = posixpath.basename(urllib.parse.urlparse(url).path)
+    if name.lower().endswith(".exe"):
+        return here != "win"
+    family = _asset_platforms([name]).get(name)
+    words = re.split(r"[-_. +]+", re.sub(r"(\.tar)?\.\w+$", "", name.lower()))
+    # a first word is a system's prefix (`osx-EET-v15.0`) when a version
+    # follows: `mac_and_cheese` is the mod's own name. A prefix with no number
+    # after it (`win-mymod.zip`) reads as this system's file too: it is taken
+    # in the catalogue's order, never refused
+    if (family and not any(words[-1] in known for known in _PLATFORM_WORDS.values())
+            and not any(char.isdigit() for word in words[1:] for char in word)):
+        return False
+    return family is not None and family != here
 
 
 def unpinnable_branch(candidate: Candidate) -> str:
@@ -279,7 +290,6 @@ class GitHubResolver:
                   res.candidate.filename if res.candidate else None,
                   "" if res.ok else f" ({res.reason})")
         if res.ok:
-            self._say_another_file(source, res, version)
             return res
 
         for key, origin in (("zipball_url", "source-snapshot"),
@@ -292,24 +302,9 @@ class GitHubResolver:
                     f"{source.key}: release {version or '?'} publishes no archive asset; "
                     f"falling back to a source snapshot, which for many mods is NOT a "
                     f"ready-to-install package")
-                self._say_another_file(source, res, version)
                 return res
         res.reason = res.reason or f"release {version or '?'} of {repo} has no usable asset"
         return res
-
-    @staticmethod
-    def _say_another_file(source: ModSource, res: Resolution, version) -> None:
-        """A catalogue's old link to one file: the latest release is taken, and
-        it is said when that is not the file named."""
-        named = source.url or ""
-        if (not res.candidate or "/releases/download/" not in named
-                or source.release_tag or source.asset):
-            return
-        if named.split("?")[0].lower() == res.candidate.url.split("?")[0].lower():
-            return
-        res.warnings.append(f"{source.key}: the link names {named}; the latest release "
-                            f"{version} is taken instead. Pin it with \"release_tag\" "
-                            f"in the manifest to have that one.")
 
     def branch_snapshot(self, repo: str, source: ModSource) -> tuple[Candidate, str] | None:
         """(a snapshot of `repo`'s default branch, the branch), None if GitHub
@@ -360,10 +355,8 @@ class GitHubResolver:
 
         names = [a["name"] for a in assets]
         if source.asset:
-            # the name itself first: "Mod [EE].zip" is no pattern
-            wanted = source.asset.lower()
-            matched = ([a for a in assets if a["name"].lower() == wanted]
-                       or [a for a in assets if fnmatch.fnmatch(a["name"].lower(), wanted)])
+            matched = [a for a in assets
+                       if fnmatch.fnmatch(a["name"].lower(), source.asset.lower())]
             if not matched:
                 return Resolution(reason=f"pinned asset {source.asset!r} not in release "
                                          f"(available: {names})")
@@ -435,152 +428,6 @@ class GitHubResolver:
                          origin="release-asset", version=version, sha256=source.sha256)
 
 
-class GitLabResolver(GitHubResolver):
-    """
-    A project on gitlab.com, by its public API, with no account (ADR-0081):
-    its latest release, else its newest tag, else its default branch. A
-    package uploaded to the release is chosen as a GitHub asset is; else the
-    source at the commit, whose address names the commit.
-    """
-
-    def resolve_project(self, project: str, source: ModSource,
-                        link: str = "") -> Resolution:
-        """What `link` asks for by name is not taken: as for GitHub the latest
-        is, and it is said when the two differ."""
-        found = self._latest(project, source)
-        named = gitlab_named(link)
-        if (found.candidate and named and not source.release_tag
-                and named != found.candidate.version):
-            # a branch is no tag: nothing to pin it with
-            pin = ("" if "/tree/" in link else
-                   ' Pin it with "release_tag" in the manifest to have that one.')
-            found.warnings.append(
-                f"{source.key}: the link names '{named}' of {project}; the latest is "
-                f"taken instead ({found.candidate.version}).{pin}")
-        return found
-
-    def _latest(self, project: str, source: ModSource) -> Resolution:
-        api = f"https://gitlab.com/api/v4/projects/{urllib.parse.quote(project, safe='')}"
-        pin = source.release_tag
-        try:
-            if pin:
-                quoted = urllib.parse.quote(pin, safe="")
-                try:
-                    release = self.client.get_json(f"{api}/releases/{quoted}")
-                except ModFetchError as exc:
-                    # a tag with no release, or releases switched off
-                    if getattr(exc, "status", None) not in (403, 404) or source.asset:
-                        raise
-                    tag = self.client.get_json(f"{api}/repository/tags/{quoted}")
-                    return self._source(project, source, str(tag["commit"]["id"]), pin,
-                                        "source-snapshot")
-            else:
-                try:
-                    listed = self.client.get_json(f"{api}/releases?per_page=20")
-                except ModFetchError as exc:
-                    # 403 is a project with releases switched off: its tags stay
-                    if getattr(exc, "status", None) not in (403, 404):
-                        raise
-                    listed = []
-                release = next((r for r in listed if not r.get("upcoming_release")), None)
-            if release:
-                return self._release(project, source, release)
-            tags = self.client.get_json(f"{api}/repository/tags?per_page=1")
-            if tags:
-                return self._source(project, source, str(tags[0]["commit"]["id"]),
-                                    str(tags[0]["name"]), "source-snapshot")
-            branch = str(self.client.get_json(api).get("default_branch") or "")
-            if not branch:
-                return Resolution(reason=f"GitLab: {project} has nothing to download")
-            head = self.client.get_json(
-                f"{api}/repository/commits/{urllib.parse.quote(branch, safe='')}")
-            found = self._source(project, source, str(head.get("id")), branch,
-                                 "branch-snapshot")
-            found.warnings.append(
-                f"{source.key}: {project} publishes no releases and no tags; using its "
-                f"'{branch}' branch as it is today. Once you have a working copy, pin it "
-                f"with --emit-pinned-manifest.")
-            return found
-        except ModFetchError as exc:
-            hint = ""
-            if getattr(exc, "status", None) == 404:
-                if pin:
-                    hint = f" - {project} has no release tagged {pin}"
-                elif self._gone(api):
-                    hint = f" - {project} is removed or private"
-            return Resolution(reason=f"GitLab API: {exc}{hint}")
-
-    def _gone(self, api: str) -> bool:
-        try:
-            self.client.get_json(api)
-        except ModFetchError as exc:
-            return getattr(exc, "status", None) == 404
-        return False
-
-    def _release(self, project: str, source: ModSource, release: dict) -> Resolution:
-        version = str(release.get("tag_name"))
-        links = (release.get("assets") or {}).get("links") or []
-        assets = []
-        for link in links:
-            url = str(link.get("direct_asset_url") or link.get("url") or "")
-            # the address a direct one leads to is held to the same
-            behind = str(link.get("url") or url)
-            if not url.startswith("https://") or not behind.startswith("https://"):
-                continue
-            name = posixpath.basename(urllib.parse.urlparse(url).path)
-            if not _has_archive_ext(name) and not name.lower().endswith((".exe", ".iemod")):
-                name = str(link.get("name") or name)
-            assets.append({"name": name, "browser_download_url": url,
-                           "label": str(link.get("name") or ""), "behind": behind})
-        # two links to files of one name: the link's own name tells the system
-        names = [a["name"] for a in assets]
-        for asset in assets:
-            if names.count(asset["name"]) > 1:
-                asset["name"] = f"{asset['label']}-{asset['name']}"
-        unused = ""
-        if assets:
-            res = self._pick_asset(source, assets, version)
-            _LOG.info("%s: %s release %s offers %s; chosen %s", source.key, project, version,
-                      [a["name"] for a in assets],
-                      res.candidate.filename if res.candidate else res.reason)
-            if res.candidate:
-                behind = next((a["behind"] for a in assets
-                               if a["browser_download_url"] == res.candidate.url), "")
-                hosts = [urllib.parse.urlparse(u).hostname or ""
-                         for u in (res.candidate.url, behind) if u]
-                host = next((h for h in hosts if h not in ("gitlab.com", "www.gitlab.com")),
-                            "")
-                if host:
-                    res.warnings.append(f"{source.key}: {project}'s release links a file on "
-                                        f"{host}, not on gitlab.com")
-            if res.ok or source.asset:
-                return res
-            unused = f"{res.reason}"
-        elif source.asset:
-            return Resolution(reason=f"pinned asset {source.asset!r}: release {version} of "
-                                     f"{project} has no uploaded file that can be used "
-                                     f"({len(links)} link(s))")
-        elif links:
-            unused = f"none of its {len(links)} link(s) is an https address"
-        commit = str((release.get("commit") or {}).get("id") or "")
-        found = self._source(project, source, commit, version, "source-snapshot")
-        if unused and found.candidate:
-            found.warnings.append(f"{source.key}: {project}'s release {version} attaches "
-                                  f"nothing to install ({unused}); taking its source")
-        return found
-
-    @staticmethod
-    def _source(project: str, source: ModSource, commit: str, version: str,
-                origin: str) -> Resolution:
-        if not _COMMIT.fullmatch(commit):
-            return Resolution(reason=f"GitLab: no commit for {version} of {project}")
-        _LOG.info("%s: %s %s at commit %s", source.key, project, version, commit)
-        return Resolution(candidate=Candidate(
-            gitlab_archive_url(project, commit),
-            f"{project.rsplit('/', 1)[-1]}-{commit}.zip", origin=origin, version=version,
-            sha256=source.sha256))
-
-
 class _LinkExtractor(HTMLParser):
     def __init__(self, base_url):
         super().__init__(convert_charrefs=True)
@@ -633,10 +480,10 @@ class LandingPageResolver:
 
     def __init__(self, client, accept_offsite: bool = False, allow_exe: bool = False,
                  platform: str | None = None):
+        self.platform = platform              # None: the one this runs on
         self.client = client
         self.accept_offsite = accept_offsite
         self.allow_exe = allow_exe
-        self.gitlab = GitLabResolver(client, allow_exe=allow_exe, platform=platform)
 
     def resolve(self, source: ModSource) -> Resolution:
         url = source.url
@@ -653,10 +500,6 @@ class LandingPageResolver:
         if pinned:
             return pinned
 
-        project = gitlab_project(url)
-        if project:
-            return self.gitlab.resolve_project(project, source, url)
-
         if _has_archive_ext(urllib.parse.urlparse(url).path):
             return Resolution(candidate=Candidate(
                 url, posixpath.basename(urllib.parse.urlparse(url).path),
@@ -671,10 +514,6 @@ class LandingPageResolver:
                     name = self._filename(resp, final_url, source)
                     return Resolution(candidate=Candidate(final_url, name, "direct",
                                                           sha256=source.sha256))
-                # the same for a page that sends to the mod's project on GitLab
-                moved = gitlab_project(final_url) if final_url != url else None
-                if moved:
-                    return self.gitlab.resolve_project(moved, source, final_url)
                 led = repo_from_url(final_url) if final_url != url else None
                 if led:
                     # baldurs-gate.de's `/download` answers 301 to the mod's
@@ -687,14 +526,6 @@ class LandingPageResolver:
         except (InsecureURL, NetworkError, ModFetchError) as exc:
             return Resolution(reason=str(exc))
         except OSError as exc:
-            # a page is opened once, not through the retries: gitlab.com's limit
-            # on it is one to try again, like the API's
-            if isinstance(exc, urllib.error.HTTPError):
-                exc.close()                     # it holds the response's socket
-            if (getattr(exc, "code", None) == 429
-                    and urllib.parse.urlparse(url).hostname in ("gitlab.com",
-                                                                "www.gitlab.com")):
-                return Resolution(reason=f"{url}: gitlab.com's {TRY_LATER} a few minutes")
             return Resolution(reason=f"cannot fetch landing page: {exc}")
 
         found = self._from_html(source, final_url, body)
@@ -752,7 +583,9 @@ class LandingPageResolver:
                        "use unattended (navigation links to other mods are ignored); "
                        "open the page and pin the real URL in the manifest")
 
-        scored.sort(key=lambda pair: -pair[0])
+        # another system's file (Mod_WIN.zip) after this system's, whatever it scores
+        scored.sort(key=lambda pair: (for_another_system(pair[1].url, self.platform),
+                                      -pair[0]))
         onsite = [c for _, c in scored if not c.offsite]
         offsite = [c for _, c in scored if c.offsite]
 
