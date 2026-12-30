@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable
 
 from .errors import ConfigError
-from .naming import normalize_key
+from .naming import normalize_key, where_shipped
 from .selection import Choice, Install, Selection, parse_selection, selection_to_json
 from .weidu import KNOWN_GAMES
 
@@ -101,7 +101,7 @@ def add_krion(index: LabelIndex, records: Iterable[dict]) -> LabelIndex:
         for component in components if isinstance(components, list) else []:
             if not isinstance(component, dict) or not isinstance(component.get("wp"), str):
                 continue
-            path = component["wp"].replace("\\", "/")
+            path = where_shipped(component["wp"]).replace("\\", "/")
             if "/" not in path:
                 continue
             index.add_tp2(path, KRION)

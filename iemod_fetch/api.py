@@ -96,7 +96,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
@@ -718,6 +718,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
             # A path selection.json would refuse cannot be chosen: say why.
             described["refused"] = tp2_problem(tp2.tp2)
             described["key"] = tp2_key(tp2.tp2)      # what rules and options name
+            for component in described["components"]:         # EET's core: EET_end
+                component["finished_by"] = choices.finishes(described["key"],
+                                                            component["number"])
             entry["tp2s"].append(described)
         out.append(entry)
     return out
@@ -1004,7 +1007,9 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
       "partial"     fewer answers than the questions it surely asks;
       "unanswered"  questions it surely asks, no answer.
     A question that repeats until valid counts once: the recorded answer is
-    taken to be valid. "unattended" holds only with components and every one
+    taken to be valid. A component EET v15 is told the answer of beforehand has
+    "told": [{"key", "text", "raw", "known"}], questions it asks only if it
+    refuses what it was told. "unattended" holds only with components and every one
     "none" or "answered" - a forecast, not a promise: a lexical reading misses
     what runs at install time. The wizard's planned logs carry no answers yet
     (the phase-5 questionnaire is to write them), so there a component that
@@ -1032,7 +1037,9 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
             if (key, lang) not in scans:
                 scans[(key, lang)] = readln.scan(key, files, language_index=lang)
             found = scans[(key, lang)]
-            asked = found.of(number)
+            every = found.of(number)
+            asked = [q for q in every if not _told(q.file, files)]
+            told = [q for q in every if q not in asked]
             unread = found.unread_of(number) if key in files else list(found.unread)
             recorded = prompts.wlb_inputs(line) or []
             read = key in files and not unread and all(q.keyed for q in asked)
@@ -1047,9 +1054,20 @@ def install_questions(plan_dir: str, mods_dir: str) -> dict:
                                "beforehand": i < ahead} for i, q in enumerate(asked)],
                 "recorded": recorded, "status": _status(read, asked, recorded),
                 "unread": unread})
+            if told:
+                components[-1]["told"] = [{"key": q.key, "text": q.text, "raw": q.raw,
+                                           "known": q.keyed} for q in told]
     _one_batch_at_a_time(components)
     _by_question(components)
     return _coverage(components)
+
+
+def _told(path: str | None, files: Mapping[str, str]) -> bool:
+    """The question is EET v15's for the BG:EE folder: not asked, since the
+    install writes the answer where EET looks first (install_run.tell_eet)."""
+    if not (path or "").lower().endswith("eet/lib/bgee_dir.tph"):
+        return False
+    return "/bgee_dir.txt" in files.get(path or "", "")
 
 
 def _status(read: bool, asked: Sequence[Any], recorded: Sequence[str]) -> str:
@@ -1327,10 +1345,12 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
     raw: dict[tuple[prompts.Key, str], str] = {}     # as WeiDU prints them (ADR-0057)
     for component in questions.get("components", []):
         key = (prompts.tp2_name(component["tp2"]), component["number"])
-        expected[key] = [(q["key"], q["text"] if q["known"] else "")
-                         for q in component["questions"]]
+        # the ones it is told the answer of too: refused, EET asks after all, and
+        # mod_installer must know the question to show it (review of #182)
+        may_come = [*component["questions"], *component.get("told", ())]
+        expected[key] = [(q["key"], q["text"] if q["known"] else "") for q in may_come]
         raw.update({(key, q["key"]): q.get("raw") or q["text"]
-                    for q in component["questions"] if q["known"] and q["text"]})
+                    for q in may_come if q["known"] and q["text"]})
         given = (answers or {}).get(answer_key(component), {})
         unclear = {q["key"] for q in component["questions"] if q.get("ambiguous")}
         by_key[key] = {k: v for k, v in given.items() if v is not None and k not in unclear}
@@ -1459,6 +1479,12 @@ def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[di
         except OSError:
             continue
     return launch.launch_advice(logs, platform or sys.platform)
+
+
+def install_unfinished(chosen: Sequence[tuple[str, int]]) -> str | None:
+    """What to say, before installing, of (tp2, component) choices that lack
+    the mod that must end them - EET's core without EET_end (ADR-0075)."""
+    return choices.unfinished((tp2_key(tp2), number) for tp2, number in chosen)
 
 
 def install_readiness(games: dict[str, str], mods_dir: str, weidu: str | None,

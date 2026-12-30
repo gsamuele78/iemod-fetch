@@ -72,7 +72,7 @@ def test_the_corrected_manifest_still_joins_against_the_weidu_logs():
     logs = parse_weidu_files([os.path.join(DATA, "WeiDU.log"),
                               os.path.join(DATA, "WeiDUBGEE.log")])
     plan = build_plan(logs, corrected())
-    assert len(plan.items) == 138 and len(plan.unresolved) == 10
+    assert len(plan.items) == 139 and len(plan.unresolved) == 10
 
 
 def test_applying_the_corrections_twice_is_a_no_op(tmp_path):

@@ -114,11 +114,11 @@ def test_units_are_ordered_by_log_line_not_by_folder_grouping(tmp_path):
 
 def test_display_distinguishes_two_tp2s_in_one_folder(tmp_path):
     log = write_log(tmp_path, "WeiDU.log", [
-        r"~eet\EET.TP2~ #0 #0 // EET core",
-        r"~eet\EET_end\EET_end.tp2~ #0 #0 // Standard installation",
+        r"~pack\pack.tp2~ #0 #0 // Pack",
+        r"~pack\extra\extra.tp2~ #0 #0 // Extra",
     ])
     units, _ = collect_units([(log, EET_LOG)])
-    assert [u.display for u in units] == ["eet", "eet/EET_end"]
+    assert [u.display for u in units] == ["pack", "pack/extra"]
 
 
 # ---------------------------------------------------------------- the ordering
@@ -260,7 +260,9 @@ def test_the_plan_contains_exactly_the_input_components(index):
     original = []
     for path in (REAL_EET, REAL_BGEE):
         with open(path, encoding="utf-8") as fh:
-            original.extend(line.strip() for line in fh
+            # EET_end is written where its archives have it (ADR-0075)
+            original.extend(line.strip().replace("~eet\\EET_end\\", "~EET_end\\")
+                            for line in fh
                             if line.strip().startswith("~"))
     original.sort()
     assert emitted == original
@@ -274,7 +276,7 @@ def test_written_files_are_named_what_weidu_expects(tmp_path, index):
         "WeiDU-BGEE.log", "WeiDU.log"]
     text = (tmp_path / "plan" / "WeiDU.log").read_text(encoding="utf-8")
     assert text.startswith("// Log of Currently Installed WeiDU Mods")
-    assert text.splitlines()[-1].startswith(r"~eet\EET_end")
+    assert text.splitlines()[-1].startswith(r"~EET_end\EET_end.tp2~")
 
 
 def test_a_component_with_no_comment_round_trips(tmp_path, index):
