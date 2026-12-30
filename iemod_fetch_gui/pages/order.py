@@ -65,6 +65,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 from .mods import Key, _in_thread, _target, selection_digest
@@ -182,11 +183,12 @@ class FixDialog(QDialog):
         layout.addWidget(_plain(f"{name} is in the wrong place for a rule. Choose a fix: "
                                 "each is previewed here, and only one that mends the rule "
                                 "without breaking another or adding an error is applied."))
-        layout.addWidget(self.options)
-        layout.addWidget(self.preview)
+        layout.addWidget(self.options, 1)
+        layout.addWidget(room.scrolled(self.preview), 1)   # as long as the rules it names
         layout.addWidget(self.buttons)
         self.options.setCurrentRow(0)
         self._show()
+        room.fit(self, 560, 420)
 
     def chosen(self) -> dict | None:
         row = self.options.currentRow()
@@ -237,7 +239,7 @@ class MoveDialog(QDialog):
         self.kind = QComboBox()
         for key, label in self.KINDS:
             self.kind.addItem(label, key)
-        self.row = QComboBox()
+        self.row = room.short(QComboBox())
         self.row.setEditable(True)               # type to find among hundreds
         self.row.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         for name, node in others:
@@ -266,6 +268,7 @@ class MoveDialog(QDialog):
         layout.addWidget(self.hint)
         layout.addWidget(self.buttons)
         self._enable()
+        room.fit(self, 420, 0)
 
     def _named(self) -> object:
         """The node of the row whose name is the text typed, or None."""

@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineE
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 from .conflicts import ConflictsPanel, open_findings
@@ -950,7 +951,7 @@ class ModsPage(QWidget):
         everything = box.addButton("Untick those too", QMessageBox.ButtonRole.AcceptRole)
         keep = box.addButton("Keep it", QMessageBox.ButtonRole.RejectRole)
         box.addButton("Untick it alone", QMessageBox.ButtonRole.DestructiveRole)
-        box.exec()
+        room.fit_box(box).exec()
         clicked = box.clickedButton()
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 

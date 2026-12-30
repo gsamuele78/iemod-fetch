@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, 
 
 from iemod_fetch import api
 
+from . import room
 from .pages.install import RESTORE, _plain, _size
 from .pages.mods import _in_thread
 
@@ -50,7 +51,6 @@ class StartOverDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Start over")
         self.setModal(True)
-        self.resize(680, 480)
         self.project_dir = project_dir
         self.services = services or StartOverServices()
         self.what: dict = {}
@@ -89,6 +89,7 @@ class StartOverDialog(QDialog):
         layout.addLayout(game)
         layout.addWidget(self.status)
         layout.addLayout(buttons)
+        room.fit(self, 680, 480)
         self.look()
 
     def look(self) -> None:

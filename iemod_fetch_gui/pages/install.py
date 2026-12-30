@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 from .mods import _in_thread
@@ -1130,7 +1131,10 @@ class _Ask(QDialog):
         font.setBold(True)
         self.question.setFont(font)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.question)
+        asked = QWidget()               # as long as the mod's own words
+        words = QVBoxLayout(asked)
+        words.setContentsMargins(0, 0, 0, 0)
+        words.addWidget(self.question)
         parts = []
         if shown.get("choices"):
             parts.append("\n".join(shown["choices"]))
@@ -1140,7 +1144,9 @@ class _Ask(QDialog):
             parts.append("This question was not recognised among the mod's own: if it "
                          "does not read as one, see mod_installer's output.")
         for part in parts:
-            layout.addWidget(_plain(part))
+            words.addWidget(_plain(part))
+        words.addStretch(1)
+        layout.addWidget(room.scrolled(asked), 1)
         self.answer = QLineEdit()
         self.answer.setAccessibleName("Your answer")
         layout.addWidget(self.answer)
@@ -1153,7 +1159,7 @@ class _Ask(QDialog):
         self.toggle.setCheckable(True)
         self.toggle.toggled.connect(self.details.setVisible)
         layout.addWidget(self.toggle)
-        layout.addWidget(self.details)
+        layout.addWidget(self.details, 1)
         # not recognised: what is above is a guess, so all of it is in sight
         self.toggle.setChecked(not shown.get("recognised"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1163,6 +1169,7 @@ class _Ask(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        room.fit(self, 560, 0)
         self.answer.setFocus()
         if gone is not None:
             timer = QTimer(self)
@@ -1220,9 +1227,10 @@ class _Questionnaire(QDialog):
             "asks it again (the answer was refused), you are asked. A field left "
             "empty is asked during the install. A question marked \"asked only in "
             "some cases\" may not come at all."))
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, 1)
         layout.addWidget(self.problem)
         layout.addWidget(buttons)
+        room.fit(self, 640, 480)
 
     def _accept(self) -> None:
         bad = [edit.accessibleName() for _name, _key, edit in self.fields

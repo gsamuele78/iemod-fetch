@@ -86,6 +86,13 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **The wizard's window fits the screen, and remembers its place.** It could not be
+  made smaller than 910x612. Now a page that needs more room scrolls, with *Back*
+  and *Next* always in sight; the steps' names give up their width first. The window
+  opens where it was closed, maximized too, and comes back onto a screen that is
+  there; the first time it takes a part of the screen. Its size is kept beside the
+  log (`window.ini`), not in the project. No window of the wizard opens larger than
+  the screen: a message that would be has its whole text in its details.
 - **The mods page can be read at the size the wizard opens at.** At 960x640 the
   search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
   the page forced the window wider than it asked for. The preset buttons and

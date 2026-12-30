@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QInputDialog, QLabel, QMess
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
+
 _LOG = logging.getLogger("iemod_fetch.window")
 
 
@@ -85,7 +87,7 @@ def _box(parent: QWidget | None, icon: QMessageBox.Icon, title: str, text: str,
          buttons: QMessageBox.StandardButton) -> QMessageBox.StandardButton:
     box = QMessageBox(icon, title, str(text), buttons, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
-    return QMessageBox.StandardButton(box.exec())
+    return QMessageBox.StandardButton(room.fit_box(box).exec())
 
 
 def critical(parent: QWidget | None, title: str, text: str) -> QMessageBox.StandardButton:
@@ -113,7 +115,7 @@ def question_box(parent: QWidget | None, title: str, text: str,
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setDetailedText(str(details))
     box.setDefaultButton(QMessageBox.StandardButton.No)
-    return box
+    return room.fit_box(box)
 
 
 def question_with_details(parent: QWidget | None, title: str, text: str,

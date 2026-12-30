@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QGroupBox, QHBox
 
 from iemod_fetch import api
 
+from . import room
 from .pages.install import _Bridge, _plain, _size
 from .pages.mods import _in_thread
 
@@ -82,7 +83,6 @@ class RestoreDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(TITLE)
         self.setModal(True)
-        self.resize(720, 520)
         self.services = services or RestoreServices()
         self.games: dict[str, str] = {}
         self.offered: dict[str, dict] = {}
@@ -138,6 +138,7 @@ class RestoreDialog(QDialog):
         layout.addWidget(self.bar)
         layout.addWidget(self.details, 1)
         layout.addLayout(buttons)
+        room.fit(self, 720, 520)
 
         self.project_dir = project_dir
         self.damaged: set[str] = set()   # the backups a check found to be
@@ -163,7 +164,7 @@ class RestoreDialog(QDialog):
             if not offered["backups"]:
                 self.rows.addWidget(_plain("no backup of this folder"), row * 2 + 1, 1)
                 continue
-            box = QComboBox()
+            box = room.short(QComboBox())
             box.setAccessibleName(f"Backup of {name} to restore")
             for backup in offered["backups"]:
                 box.addItem(describe(backup), backup["path"])
@@ -266,7 +267,7 @@ class RestoreDialog(QDialog):
         no = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(no)
         box.setEscapeButton(no)
-        box.exec()
+        room.fit_box(box).exec()
         return box.clickedButton() is yes
 
     def restore(self) -> None:

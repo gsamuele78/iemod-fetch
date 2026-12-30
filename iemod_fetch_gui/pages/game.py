@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout,
                                QRadioButton, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 GAMES = {
@@ -80,8 +81,8 @@ class GamePage(QWidget):
         for row in (self.bgee, self.bg2ee):
             row.edit.textChanged.connect(self._schedule_check)
 
-        self.preferred = QComboBox()
-        self.fallback = QComboBox()
+        self.preferred = room.Choice()
+        self.fallback = room.Choice()
         self.fallback.addItem("(none)", None)
         for language in api.languages():
             label = f"{language['name']} ({language['code']})"
