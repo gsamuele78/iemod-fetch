@@ -32,6 +32,8 @@ Python API, which is internal.
   native Linux was found; what to try first, and how. Nothing was tried in a game.
   Which interface goes with which mods, measured with the real WeiDU on a mock
   game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
+  A selection for EET 2.7 with Infinity UI++, three quest mods and SCS's AI, simulated
+  only. Of Baldur's Gate Graphical Overhaul a PC needs component 0 alone.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
