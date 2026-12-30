@@ -1375,7 +1375,8 @@ def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path, in_window):
     # a resize of the window does not bring the player back either
     bar.setValue(20)
     main.resize(main.width() + 40, main.height() + 60)
-    assert settled_list(qtbot, widget).verticalScrollBar().value() == 20
+    bar = settled_list(qtbot, widget).verticalScrollBar()
+    assert bar.value() == min(20, bar.maximum()) > 5        # taller, it may end sooner
 
 
 def test_move_to_takes_the_row_chosen_among_two_of_the_same_name(qtbot):
