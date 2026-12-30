@@ -9,6 +9,8 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Decided: snapshots of the game, installations side by side, a mod taken out by
+  rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
