@@ -127,6 +127,9 @@ class StartOverDialog(QDialog):
         self.mods_too.setVisible(mods["there"])
         self.mods_too.setEnabled(movable and not self.working())
         too = movable and self.mods_too.isChecked()
+        if self.what.get("half_restored"):
+            self.games_too.setChecked(False)
+        self.games_too.setEnabled(not self.what.get("half_restored") and not self.working())
         forget = self.games_too.isChecked()
         lines = ["Stays:"] + [f"  - {kept}" for kept in (
             ("the languages, and any other setting of iemod-fetch.ini", *KEPT[1:])
@@ -153,13 +156,19 @@ class StartOverDialog(QDialog):
             lines.append("  nothing: there is nothing chosen, planned or answered yet")
         self.text.setPlainText("\n".join(lines))
         installed = self.what["installed"]
-        self.modded.setText("" if not installed else (
-            "; ".join(f"{name} has {count} component(s) installed"
-                      for name, count in installed.items())
-            + ". Starting over leaves the games as they are, and a new installation needs them "
-              "without mods: restore their backup, before or after."))
-        self.modded.setVisible(bool(installed))
-        self.restore_button.setVisible(bool(installed))
+        half = self.what.get("half_restored") or []
+        said = [f"A restore of {name} stopped half-way: finish it first. Until then its folder "
+                "cannot be forgotten." for name in half]
+        if installed:
+            said.append("; ".join(f"{name} has {count} component(s) installed"
+                                  for name, count in installed.items())
+                        + ". Starting over leaves the games as they are, and a new installation "
+                          "needs them without mods: restore their backup"
+                        + (" first. Once the folders are forgotten, it is not found from here."
+                           if forget else ", before or after."))
+        self.modded.setText("\n".join(said))
+        self.modded.setVisible(bool(said))
+        self.restore_button.setVisible(bool(said))
         self._buttons()
         room.fit(self, 680, 480, self.inside)          # what there is has come
 

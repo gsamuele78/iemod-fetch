@@ -3261,8 +3261,13 @@ def start_over_look(folder: str, programs: dict[str, str] | None = None, cancel=
     ADR-0078). Changes nothing. `programs`: {name: path} of WeiDU and
     mod_installer where the player chose them; they must stay."""
     games = _games_or_none(folder)
-    return startover.look(folder, _STARTED, project_settings(folder).target, games,
-                          _staying(games, programs), cancel)
+    return {**startover.look(folder, _STARTED, project_settings(folder).target, games,
+                             _staying(games, programs), cancel), "half_restored": _half(games)}
+
+
+def _half(games: dict[str, str]) -> list[str]:
+    """The games a restore stopped half-way in, by name (ADR-0078)."""
+    return [name for name, path in games.items() if path and half_restored([path])]
 
 
 def start_over(folder: str, mods_too: bool = False,
@@ -3271,45 +3276,86 @@ def start_over(folder: str, mods_too: bool = False,
     languages, every other setting, the backups and the presets stay. The
     ini's lines that name a file moved (`sorting_order`, `decisions`) go with
     it: the next run would look for it. `forget_games`: the game folders'
-    lines go too (ADR-0098), and the ini as it was is kept with what is moved:
-    startover.begin's answer, with "forgot" when they went."""
+    lines go too (ADR-0098), once the ini as it was is safe beside what is
+    moved: startover.begin's answer, with "forgot" when they went."""
     games, mods = _games_or_none(folder), project_settings(folder).target
     ini = os.path.join(folder, PROJECT_FILE)
     named = _naming_moved(folder, ini)
     folders = {key: value for key, value in _ini_lines(ini).items()
                if key in ("bgee_dir", "bg2ee_dir")} if forget_games else {}
-    before = ""
-    if named or folders:
-        # first: killed in between, a file no line names is only left unused
+    if folders:
+        half = half_restored(list(games.values()))
+        if half:
+            raise ConfigError(f"nothing changed: a restore of {', '.join(half)} stopped half-way, and "
+                              "without the game folders it could not be finished: finish it first")
+    before, copy = b"", ""
+
+    def first(aside: str) -> None:
+        nonlocal before, copy
+        if not (named or folders):
+            return
+        with open(ini, "rb") as fh:                     # line ends and comments as they are
+            before = fh.read()
+        if folders:
+            copy = os.path.join(aside, PROJECT_FILE)
+            _keep_copy(copy, before)
         try:
-            with open(ini, encoding="utf-8", newline="") as fh:    # line ends as they are
-                before = fh.read()
             _config.write_values(ini, dict.fromkeys([*named, *folders]))
-        except OSError as exc:
-            raise ConfigError(f"nothing changed: {exc}") from exc
+        except (OSError, ConfigError):
+            _drop(copy)
+            raise
     try:
         done = startover.begin(folder, _STARTED, mods if mods_too else None, games,
-                               _staying(games, programs), {"the downloaded mods": mods})
-        if folders:
-            done["aside"] = done["aside"] or startover.new_place(folder)
-            with contextlib.suppress(OSError):          # everything else is moved already
-                write_text(os.path.join(done["aside"], PROJECT_FILE), before, newline="")
-            done["forgot"] = True
-        return done
+                               _staying(games, programs), {"the downloaded mods": mods},
+                               first=first, always=bool(folders))
     except BaseException as exc:
         # what could not be moved back is not named again: a run would fail on it
         back = {key: value for key, value in named.items()
                 if os.path.lexists(os.path.join(folder, value))}
         try:
             if before and len(back) == len(named):
-                write_text(ini, before, newline="")
-            elif back or folders:
+                write_text(ini, before.decode("utf-8"), newline="")
+            elif before and (back or folders):
                 _config.write_values(ini, {**back, **folders})
         except OSError as second:
             lines = ", ".join(f"{key} = {value}" for key, value in {**back, **folders}.items())
             raise ConfigError(f"{exc}. And {ini} could not be put back ({second}): write in it "
                               f"again {lines}") from exc
+        if len(back) == len(named):             # else it has what the ini lost: it stays
+            _drop(copy)
         raise
+    if folders:
+        done["forgot"] = True
+    last = lastuse.load(folder)
+    if last["patches"]:                 # they were of the choices that went
+        with contextlib.suppress(OSError):
+            lastuse.save(folder, last["version"], {})
+    return done
+
+
+def _keep_copy(path: str, data: bytes) -> None:
+    """Write `data` to a new file and read it back; OSError, and no file left,
+    when it is not all there."""
+    try:
+        with open(path, "xb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        with open(path, "rb") as fh:
+            if fh.read() != data:
+                raise OSError(f"{path} is not what was written")
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        raise
+
+
+def _drop(copy: str) -> None:
+    """The copy, and its folder when nothing else is in it: nothing changed."""
+    if copy:
+        with contextlib.suppress(OSError):
+            os.remove(copy)
+            os.rmdir(os.path.dirname(copy))
 
 
 WIZARD_STATE_FILE = lastuse.FILE
@@ -3324,7 +3370,8 @@ def project_look(folder: str) -> dict:
     wizard's that last used it, or None, "other_version": whether that is not
     this one, "missing": [games whose folder is not there], "patches": [[game,
     then, now]] of those another patch since, "installed": {game: components in
-    it}, "unfinished": [done, total] of an install that stopped, or None,
+    it}, "half_restored": [games a restore stopped half-way in], "unfinished":
+    [done, total] of an install that stopped, or None,
     "at_work": an installation that runs now, or None}.
     """
     project, games = load_project(folder), _games_or_none(folder)
@@ -3336,7 +3383,9 @@ def project_look(folder: str) -> dict:
         "game": project["game"], "folders": games, "version": last["version"],
         "other_version": last["version"] != __version__,
         "missing": [name for name, path in games.items() if path and not os.path.isdir(path)],
-        "patches": [], "installed": {}, "unfinished": None, "at_work": None}
+        "patches": [], "installed": {}, "half_restored": [], "unfinished": None, "at_work": None}
+    with contextlib.suppress(OSError):
+        out["half_restored"] = _half(games)
     if not there:
         return out
     chosen = os.path.join(folder, SELECTION_FILE)
@@ -3363,12 +3412,18 @@ def project_look(folder: str) -> dict:
     return out
 
 
-def project_used(folder: str) -> None:
-    """Write down that this version uses the project, and its games' patches.
-    OSError when it cannot be: it asks again the next time."""
-    patches = {name: patch for name, path in _games_or_none(folder).items()
-               if (patch := _patch(path))}
-    lastuse.save(folder, __version__, patches)
+def project_used(folder: str, chosen_now: bool = False) -> None:
+    """
+    Write down that this version uses the project, and the patch its games are
+    at. One written before stays, so that what changed since the choices were
+    made goes on being said - until they are made again: `chosen_now`. A game
+    that is not there now keeps what is known of it. OSError when it cannot
+    be written: it asks again the next time.
+    """
+    then = lastuse.load(folder)["patches"]
+    now = {name: patch for name, path in _games_or_none(folder).items()
+           if (patch := _patch(path))}
+    lastuse.save(folder, __version__, {**then, **now} if chosen_now else {**now, **then})
 
 
 def hold_project(folder: str):

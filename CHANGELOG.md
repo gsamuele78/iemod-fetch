@@ -27,8 +27,9 @@ Python API, which is internal.
   folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
   the same game folders, or with others. Nothing is deleted. With the same version there is no
   question: the first page has a line with it, and *Start over...* beside. It also says when a game
-  folder is gone, a game is at another patch than last time, or an install stopped half-way. *Start
-  over...* has a box to forget the game folders too.
+  folder is gone, a game is at another patch than the one the mods were chosen for, an install or
+  a restore stopped half-way, or a game has mods to be taken out first, with *Restore a backup...*
+  beside. *Start over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was

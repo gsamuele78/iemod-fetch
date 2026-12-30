@@ -41,7 +41,7 @@ def load(project: str) -> dict[str, Any]:
     return out
 
 
-def save(project: str, version: str, patches: dict[str, str]) -> None:
+def save(project: str, version: str | None, patches: dict[str, str]) -> None:
     write_text(os.path.join(project, FILE), json.dumps(
         {"schema_version": SCHEMA_VERSION, "version": version, "patches": patches},
         indent=2) + "\n")

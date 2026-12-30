@@ -534,7 +534,9 @@ the box only to have them downloaded again; the window says how much room they t
 where they are moved.
 
 If a game still has mods in it, the window says so: *Restore a backup...* there brings it
-back (above). A new installation needs the game without mods.
+back (above). A new installation needs the game without mods. Do it before you forget the game
+folders: a backup is found from its game's folder. After a restore that stopped half-way
+the folders cannot be forgotten until it is finished.
 
 To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
 the project. If `install-order.txt` is among them, also put this line back under

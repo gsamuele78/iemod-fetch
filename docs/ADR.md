@@ -8250,25 +8250,33 @@ copy of the games needs.
 - **Opened by another version than last time, a project with choices asks once**: what is in it -
   game and folders, how many mods and components, from which day - and three ways on. *Continue*,
   the default, changes nothing. *New installation, same game folders* is *Start over...* without
-  the downloaded mods. *New installation, other game folders* forgets the folders as well.
-  Escape goes on for now, and the question comes again.
+  the downloaded mods. *New installation, other game folders* forgets the folders as well. Under each
+  is written what it leaves as it is. Escape goes on for now, and the question comes again.
 - **By the same version it asks nothing**: the first page has a line, "Choices from 2026-12-30: 112
   mod(s), 796 component(s).", with *Start over...* beside it.
 - **Both say what is not as it was**: a game folder that is not there, a game at another patch than
-  last time, an installation that stopped half-way, components in a game that a new installation
-  needs clean.
+  the one the mods were chosen for, an installation or a restore that stopped half-way, components in
+  a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
+  the choices are changed or begun again; a game that is not there now keeps what is known of it.
+- **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
+  A backup is found from the game's folder: once that is forgotten, "before or after" is no
+  longer true. While a restore is half done the folders cannot be forgotten at all, for only
+  the same folders let it be finished.
 - ***Start over...* has a box, off: *Forget the game folders too*.** The games are not touched. The
-  ini as it was is copied among what is moved aside: the paths are not lost. When nothing can be
-  moved, the ini comes back as it was.
+  ini as it was is first copied into the folder of what is moved aside, and read back; only then do the
+  lines go, and the moves come last. A disk that is full stops it with nothing changed, and
+  a program killed at any point leaves the paths in the ini or in the copy. When nothing can be moved,
+  the ini comes back as it was.
 - **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
   Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
   has none, and counts as another version's. It is written at *Continue*, at a new start, and when
-  the first page is left; opening a folder writes nothing. Not readable, it says nothing: the
+  the first page is left, and when the choices are changed; opening a folder writes nothing. Not readable, it says nothing: the
   cost is a question.
 - **The day is the file's own**, `selection.json`'s: nothing more is kept for it.
 - **No new start under another window** of the program with the same project open, or while an
   installation runs: the first would write the old choices back. A lock beside the log tells, one a
-  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen.
+  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen. The question
+  looks again every two seconds until nothing is in the way.
 - **However the project was named**: `--project`, or the folder the program was started in. `--check`
   asks nothing.
 
@@ -8279,12 +8287,15 @@ player who does not look at the first page goes on with old choices, which is wh
 ### Consequences
 
 - One question for each project at each new version.
-- Two versions used in turn on one project ask each time.
+- Two versions used in turn on one project ask each time, if both have this. 4.5.0 and before write
+  nothing down: after one of them, the version that asked last does not ask again, and
+  its first page shows the choices made meanwhile.
 - A selection copied from elsewhere has the day of the copy.
 
 ### Validation
 
 `tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
 of before, the same version, a new one, folders that went, a file not readable or not writable, two
-windows (the lock, from another process), and the question on a 640x420 screen. Not tried by hand on
+windows (the lock, from another process), a disk that is full at the copy, a process killed before each
+of its writes, a restore half done, and the question on a 640x420 screen. Not tried by hand on
 an AppImage.

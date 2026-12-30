@@ -225,14 +225,21 @@ class MainWindow(QMainWindow):
     def ask_resume(self) -> None:
         """Once, when the program starts: a project with choices in it that
         another version used last is not gone on with in silence (ADR-0098)."""
-        alone = self.alone()
+        self.alone()                            # held as open here from now on
         seen = self._say_before()
         if not seen.get("choices") or not seen.get("other_version"):
             return
-        self.asking = ResumeDialog(self, self.project_dir, seen, alone, self.resume_services,
-                                   self.install.programs())
+        self.asking = ResumeDialog(self, self.project_dir, seen, self.resume_services,
+                                   self.install.programs(), self.alone)
         self.asking.started.connect(self._started_over)
+        self.asking.restoreWanted.connect(self.open_restore)
+        self.asking.finished.connect(self._asked)
         self.asking.open()
+
+    def _asked(self, _result: int) -> None:
+        if self.asking is not None:
+            self.asking.deleteLater()
+            self.asking = None
 
     def _say_before(self) -> dict:
         """On the first page, what was chosen before and what changed since."""
@@ -241,8 +248,7 @@ class MainWindow(QMainWindow):
         except Exception:                   # a check that fails stops nothing
             _LOG.exception("what is in the project could not be looked at")
             seen = {}
-        self.game.say_before("\n".join(filter(None, [chosen_text(seen), *changes_text(seen)]))
-                             if seen.get("choices") else "")
+        self.game.say_before("\n".join(filter(None, [chosen_text(seen), *changes_text(seen)])))
         return seen
 
     @property
@@ -264,12 +270,16 @@ class MainWindow(QMainWindow):
                 self.resume_services.used(self.project_dir)
             self.mods.start(self.game.game() or "EET")
         elif self.current == 1:
+            before = self._selection_text()
             try:
                 path = self.mods.save()
             except Exception as exc:     # refused by selection.json's own checks
                 qtext.critical(self, "Cannot save the selection", str(exc))
                 return
             self.status.setText(f"saved {path}")
+            if self._selection_text() != before:     # chosen for the games as they are now
+                with contextlib.suppress(Exception):
+                    self.resume_services.used(self.project_dir, chosen_now=True)
             self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         elif self.current == 2:
             self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
@@ -279,6 +289,13 @@ class MainWindow(QMainWindow):
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
+
+    def _selection_text(self) -> bytes:
+        try:
+            with open(os.path.join(self.project_dir, api.SELECTION_FILE), "rb") as fh:
+                return fh.read()
+        except OSError:
+            return b""
 
     def _leave_out(self, keys: list) -> None:
         """The components WeiDU would leave out, unticked from the install
@@ -334,7 +351,7 @@ class MainWindow(QMainWindow):
         if self.busy() or self.restoring is not None:
             return
         # over the window it was asked in: "Start over..." has its button too
-        dialog = RestoreDialog(self.starting or self, self.project_dir, self.restore_services)
+        dialog = RestoreDialog(self.starting or self.asking or self, self.project_dir, self.restore_services)
         self.restoring = dialog
         dialog.restored.connect(self.install.after_restore)
         dialog.finished.connect(self._restore_closed)
@@ -348,6 +365,10 @@ class MainWindow(QMainWindow):
             self.install.refresh()       # finished or not, what it said may no longer hold
         if self.starting is not None:           # the game may have no mods now
             self.starting.look()
+        if self.asking is not None:
+            self.asking.look()
+        if self.current == 0:
+            self._say_before()
         self._refresh()
 
     def writing(self) -> bool:

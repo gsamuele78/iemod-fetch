@@ -180,3 +180,178 @@ def test_the_state_goes_nowhere_else(project):
     assert json.loads((project / lastuse.FILE).read_text())["patches"] == {"BGEE": "2.6", "EET": "2.6"}
     api.start_over(str(project))
     assert (project / lastuse.FILE).is_file()
+
+
+# -------------------------------------------------------- the review of ADR-0098
+def everything(folder):
+    return {path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in folder.rglob("*") if path.is_file()}
+
+
+def copies(project):
+    """The game folders' lines, wherever in the project they are written."""
+    return [name for name, data in everything(project).items() if b"bgee_dir" in data and b"# mine" in data]
+
+
+@pytest.fixture
+def commented(project):
+    ini = project / api.PROJECT_FILE
+    ini.write_bytes(b"# mine\n" + ini.read_bytes())
+    return project
+
+
+def test_a_disk_that_is_full_at_the_copy_changes_nothing(commented, monkeypatch):
+    before = everything(commented)
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(api.os, "fsync", full)
+    with pytest.raises(ConfigError, match="nothing changed.*No space left"):
+        api.start_over(str(commented), forget_games=True)
+    assert everything(commented) == before
+    assert not [name for name in os.listdir(commented) if name.startswith("before-")]
+
+
+def test_a_copy_that_is_not_what_was_written_changes_nothing(commented, monkeypatch):
+    before = everything(commented)
+    real = open
+
+    class Short:
+        def __init__(self, path):
+            self.fh = real(path, "xb")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            self.fh.close()
+
+        def write(self, data):
+            self.fh.write(data[:5])
+
+        def __getattr__(self, name):
+            return getattr(self.fh, name)
+    monkeypatch.setattr("builtins.open", lambda path, mode="r", *a, **k:
+                        Short(path) if mode == "xb" else real(path, mode, *a, **k))
+    with pytest.raises(ConfigError, match="nothing changed.*not what was written"):
+        api.start_over(str(commented), forget_games=True)
+    monkeypatch.undo()
+    assert everything(commented) == before
+
+
+@pytest.mark.parametrize("step", range(8))
+def test_killed_at_any_step_the_folders_are_written_somewhere(commented, step):
+    """A process that ends there and then, before its nth change on the disk."""
+    code = f"""
+import os, sys
+from iemod_fetch import api, atomic, gamelock
+gamelock.running_executables = list
+left = [{step}]
+def cut(real):
+    def call(*args, **more):
+        if left[0] == 0:
+            os._exit(9)
+        left[0] -= 1
+        return real(*args, **more)
+    return call
+api._config.write_values, api._keep_copy = cut(api._config.write_values), cut(api._keep_copy)
+atomic.rename, os.fsync = cut(atomic.rename), cut(os.fsync)
+api.start_over(sys.argv[1], forget_games=True)
+"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    subprocess.run([sys.executable, "-c", code, str(commented)], check=False, capture_output=True,
+                   env={**os.environ, "PYTHONPATH": root})
+    assert copies(commented)
+    assert [n for n in everything(commented) if n.endswith("selection.json")]
+
+
+def test_a_move_that_fails_leaves_no_copy_behind(commented, monkeypatch):
+    before = everything(commented)
+    monkeypatch.setattr(api.startover.atomic, "rename",
+                        lambda *_a: (_ for _ in ()).throw(OSError("in use")))
+    with pytest.raises(ConfigError, match="nothing changed"):
+        api.start_over(str(commented), forget_games=True)
+    assert everything(commented) == before
+    assert not [name for name in os.listdir(commented) if name.startswith("before-")]
+
+
+def test_an_ini_that_cannot_be_put_back_names_the_folders(commented, monkeypatch):
+    monkeypatch.setattr(api.startover.atomic, "rename",
+                        lambda *_a: (_ for _ in ()).throw(OSError("in use")))
+    monkeypatch.setattr(api, "write_text", lambda *_a, **_k: (_ for _ in ()).throw(OSError("read-only")))
+    with pytest.raises(ConfigError, match="in use.*bgee_dir = .*bg2ee_dir = "):
+        api.start_over(str(commented), forget_games=True)
+    assert copies(commented)
+
+
+def test_what_could_not_be_moved_back_is_not_named_and_the_folders_are(commented, monkeypatch):
+    """The order's file is stuck in its new place: its line stays out, the games' come back."""
+    (commented / "install-order.txt").write_text("")
+    api._config.write_values(str(commented / api.PROJECT_FILE), {"sorting_order": "install-order.txt"})
+    real = api.startover.atomic.rename
+    done = []
+
+    def rename(source, target):
+        if done and (len(done) > 1 or "decisions" in source or "before-" in source):
+            raise OSError("in use")
+        done.append(source)
+        return real(source, target)
+    (commented / "decisions.json").write_text("{}")
+    (commented / "selection.json").unlink()
+    monkeypatch.setattr(api.startover.atomic, "rename", rename)
+    with pytest.raises(ConfigError, match="half-way"):
+        api.start_over(str(commented), forget_games=True)
+    lines = api._ini_lines(str(commented / api.PROJECT_FILE))
+    assert "sorting_order" not in lines and lines["bgee_dir"] and lines["bg2ee_dir"]
+
+
+def test_a_restore_that_stopped_is_said_and_keeps_the_folders(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "half_restored", lambda folders, *_a: [f for f in folders if "bg2ee" in f])
+    assert look(project)["half_restored"] == ["EET"]
+    assert api.start_over_look(str(project))["half_restored"] == ["EET"]
+    before = everything(project)
+    with pytest.raises(ConfigError, match="nothing changed.*finish it first"):
+        api.start_over(str(project), forget_games=True)
+    assert everything(project) == before
+    (project / "selection.json").unlink()
+    assert look(project)["half_restored"] == ["EET"]               # though nothing is chosen
+    api.start_over(str(project))                                    # the folders stay: it can
+
+
+def test_the_patch_of_the_choices_stays_until_they_are_made_again(project, tmp_path):
+    api.project_used(str(project))
+    patched(tmp_path / "bg2ee", 27)
+    api.project_used(str(project))
+    assert look(project)["patches"] == [["EET", "2.6", "2.7"]]
+    os.rename(tmp_path / "bg2ee", tmp_path / "unplugged")
+    api.project_used(str(project), chosen_now=True)                 # not there: still known
+    os.rename(tmp_path / "unplugged", tmp_path / "bg2ee")
+    assert look(project)["patches"] == [["EET", "2.6", "2.7"]]
+    api.project_used(str(project), chosen_now=True)
+    assert look(project)["patches"] == []
+
+
+def test_a_new_start_forgets_the_patch_of_the_old_choices(project):
+    api.project_used(str(project))
+    api.start_over(str(project))
+    assert lastuse.load(str(project)) == {"version": __version__, "patches": {}}
+
+
+def test_an_install_that_ended_did_not_stop_half_way(project, monkeypatch):
+    monkeypatch.setattr(api, "install_progress", lambda *_a: {"state": "finished", "done": 3, "total": 3})
+    assert look(project)["unfinished"] is None
+
+
+def test_a_folder_never_given_is_not_missing(tmp_path):
+    api.save_project(str(tmp_path), "EET", None, None)
+    assert look(tmp_path)["missing"] == []
+
+
+def test_a_project_reached_by_a_link_is_the_same(project, tmp_path):
+    try:
+        os.symlink(project, tmp_path / "link", target_is_directory=True)
+    except OSError:
+        pytest.skip("no links here")
+    held = api.hold_project(str(project))
+    assert held is not None and api.hold_project(str(tmp_path / "link")) is None
+    held.release()
