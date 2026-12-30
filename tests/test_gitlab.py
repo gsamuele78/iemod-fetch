@@ -7,6 +7,7 @@ import json
 import threading
 import time
 import urllib.error
+import urllib.parse
 import zipfile
 
 import pytest
@@ -234,7 +235,7 @@ def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_pat
     archive_bytes = buf.getvalue()
 
     def answer(request):
-        if "gitlab.com" in request.full_url:
+        if urllib.parse.urlsplit(request.full_url).hostname == "gitlab.com":
             raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests",
                                          {"Retry-After": "600"}, None)
         return FakeResponse(archive_bytes, headers={"Content-Type": "application/zip"},
