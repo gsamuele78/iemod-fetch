@@ -33,10 +33,6 @@ class Record:
     sha256: str | None = None
     version: str | None = None
     tp2_file: str | None = None
-    # the release tag and asset name it came as: `version` is the tp2's own
-    # VERSION when it declares one, which names neither (a pin needs these)
-    tag: str | None = None
-    asset: str | None = None
     advisories: list[str] = field(default_factory=list)
     origin: str | None = None
     discovered_github: str | None = None
