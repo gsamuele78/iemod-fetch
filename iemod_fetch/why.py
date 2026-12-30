@@ -149,11 +149,12 @@ def _weidu(result: SimulationResult | None) -> list[str]:
 def render(plan: OrderPlan, ruleset: RuleSet, context: Context | None, *, when: str,
            simulation: SimulationResult | None, constraints: str = "", choices: Sequence[str] = (),
            languages: Sequence[str] = (), hidden: Sequence[str] | None = None,
-           plain: Callable[[str], str] = str) -> str:
+           patch: Sequence[str] = (), plain: Callable[[str], str] = str) -> str:
     """
     The whole text. `choices`: what the player had chosen, a line each.
     `hidden`: the mods the language preference `languages` hides from the
-    list; None where no list was shown (the command line). `plain` cleans a
+    list; None where no list was shown (the command line). `patch`: what cannot
+    run on the game's patch, a line each; said when there is any. `plain` cleans a
     line of what a mod's own text may hold.
     """
     context = context or Context()
@@ -169,6 +170,8 @@ def render(plan: OrderPlan, ruleset: RuleSet, context: Context | None, *, when: 
         *_resolution(plan),
         *_section("STILL AGAINST A RULE", counted),
         *_weidu(simulation),
+        *(_section("MADE FOR ANOTHER PATCH OF THE GAME", [f"  {line}" for line in patch])
+          if patch else []),
         *_section("PLACED WITHOUT A RULE, or with no place of their own", placed),
         *_section("RULES NOT USED", _not_used(plan, ruleset, context, constraints) + held_back),
         *_section("WHAT YOU CHOSE", [f"  {line}" for line in choices],

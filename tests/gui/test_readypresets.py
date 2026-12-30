@@ -26,11 +26,6 @@ def texts(window):
     return [label.text() for label in window.area.widget().findChildren(QLabel)]
 
 
-@pytest.fixture
-def enough(monkeypatch):
-    monkeypatch.setattr(readypresets, "OFFERED_FROM", readypresets.CHECKED)
-
-
 def test_each_is_under_its_kind_of_game_and_a_heading_is_not_chosen(qtbot):
     window = ReadyPresets(None, [shown("Native Linux games"),
                                  shown("Windows games", ident="b")])
@@ -54,12 +49,13 @@ def test_ui_plus_plus_is_never_cut_at_the_end_of_a_line(qtbot):
     assert window.list.item(1).text().endswith("UI\u2060+\u2060+")
 
 
-def test_with_none_tried_enough_there_is_no_button(qtbot, tmp_path):
+def test_with_none_tried_enough_there_is_no_button(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(readypresets, "OFFERED_FROM", readypresets.PLAYED)
     widget = page(qtbot, tmp_path)
     assert widget.ready_preset.isHidden() and not widget.load_preset.isHidden()
 
 
-def test_one_is_taken_as_it_is_and_a_change_is_said(qtbot, tmp_path, monkeypatch, enough):
+def test_one_is_taken_as_it_is_and_a_change_is_said(qtbot, tmp_path, monkeypatch):
     widget = page(qtbot, tmp_path)
     assert not widget.ready_preset.isHidden()
     check(widget, (TP2, 10))
@@ -71,6 +67,16 @@ def test_one_is_taken_as_it_is_and_a_change_is_said(qtbot, tmp_path, monkeypatch
     widget.ready_preset.click()
     assert not asked and widget.chosen() == [(TP2, 10)]
     monkeypatch.setattr(ReadyPresets, "exec", lambda self: QDialog.DialogCode.Accepted)
+    warned = []
+    monkeypatch.setattr(qtext, "question_with_details", lambda *a: warned.append(a[2:]) or
+                        qtext.QMessageBox.StandardButton.No)
+    widget.ready_preset.click()
+    text, details = warned[0]
+    assert text.startswith("Not proven yet: back up both games first.")
+    assert "Never installed in a real one." in text and "Nobody has installed" in details
+    assert not asked and widget.chosen() == [(TP2, 10)]                 # No
+    monkeypatch.setattr(qtext, "question_with_details",
+                        lambda *a: qtext.QMessageBox.StandardButton.Yes)
     widget.ready_preset.click()
     assert len(asked) == 1 and widget.chosen() == [(TP2, 10)]           # No
     monkeypatch.setattr(qtext, "question", lambda *a: qtext.QMessageBox.StandardButton.Yes)

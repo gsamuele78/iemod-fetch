@@ -23,6 +23,7 @@ scripts/manager/tp2.py in https://github.com/RiwsPy/lcc-docs (MIT,
 import os
 import re
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from .predicates import PLANNED, Node, State, evaluate, leaves, parse, parse_group, reduce
 from .weidu_lex import _skip, _string, _strip, keyword_ends, languages
@@ -359,17 +360,22 @@ def is_deprecated(flags: str) -> bool:
     return _DEPRECATED.search(_IN_QUOTES.sub("~~", flags)) is not None
 
 
-def parse_components(content: str) -> list[Tp2Component]:
-    """Every component of a tp2 with the constraints WeiDU enforces on it."""
+def component_texts(content: str) -> list[tuple[int, str]]:
+    """(number, its text) of every component of a tp2, comments left out."""
     clean = _INLINED_FILE.sub("", strip_comments(content))
     starts = [m.start() for m in _COMPONENT_START.finditer(clean)]
+    out, previous = [], -1
+    for start, end in pairwise([*starts, len(clean)]):
+        previous = component_number(clean[start:end], previous)
+        out.append((previous, clean[start:end]))
+    return out
+
+
+def parse_components(content: str) -> list[Tp2Component]:
+    """Every component of a tp2 with the constraints WeiDU enforces on it."""
     components: list[Tp2Component] = []
-    previous = -1
-    for position, start in enumerate(starts):
-        end = starts[position + 1] if position + 1 < len(starts) else len(clean)
-        chunk = clean[start:end]
-        previous = component_number(chunk, previous)
-        component = Tp2Component(number=previous)
+    for designated, chunk in component_texts(content):
+        component = Tp2Component(number=designated)
         group = _SUBCOMPONENT.search(chunk)
         component.deprecated = is_deprecated(_flags(chunk))
         component.group = group.group(1) if group else ""

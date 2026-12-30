@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -35,13 +36,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume
+from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume, unfit
 from . import results as verdicts
 from .atomic import replace, write_text
 from . import childenv, timeline
 from .childenv import child_env
 from .errors import ConfigError
-from .tp2 import read_mod_tp2
+from .tp2 import component_texts, read_mod_tp2
 from .versions import compare_published
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
@@ -1498,6 +1499,7 @@ def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[
 
 
 _MAX_SOURCE_BYTES = 8 * 1024 * 1024        # as a tp2's: a menu is 1-2 MB
+_MAX_SCRIPT_BYTES = 32 * 1024 * 1024       # of all a mod's scripts: the real ones have under 1
 
 
 def _sources(folder: str, look: str | None) -> list[str]:
@@ -1518,6 +1520,60 @@ def _sources(folder: str, look: str | None) -> list[str]:
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     texts.append(fh.read())
     return texts
+
+
+def _every_script(folder: str) -> tuple[str, ...]:
+    """Every Lua file of a mod's folder, or OSError: one passed over could be
+    the one that says the mod is good. A link is not followed, so it is one."""
+    def stop(error: OSError) -> None:
+        raise error
+    texts, left = [], _MAX_SCRIPT_BYTES
+    for here, dirs, names in os.walk(folder, onerror=stop):
+        for name in dirs:
+            if os.path.islink(sub := os.path.join(here, name)) or os.path.isjunction(sub):
+                raise OSError(f"{name}: a link to another folder")
+        for name in names:
+            if not name.lower().endswith(".lua"):
+                continue
+            path = os.path.join(here, name)
+            found = os.lstat(path)
+            left -= found.st_size
+            if not stat.S_ISREG(found.st_mode) or found.st_size > _MAX_SOURCE_BYTES or left < 0:
+                raise OSError(f"{name}: a link, no file, or too much to read")
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                texts.append(fh.read())
+    return tuple(texts)
+
+
+def unfit_copy(game: str, mods_dir: str, tp2: str) -> unfit.Copy | None:
+    """
+    What unfit.py asks of the copy of `tp2` that WeiDU would run, as in
+    patch_breaks (ADR-0093). None when it is no mod of its table, is not here,
+    or cannot be read whole: half of it could be the half that proves nothing.
+    """
+    folder, _slash, name = tp2.replace("\\", "/").rpartition("/")
+    key = patchbreaks.tp2_name(tp2)
+    if key not in unfit.ROWS or not folder:
+        return None
+    with contextlib.suppress(OSError):
+        copy = (_in_folder(game, folder) if game else None) or _in_folder(mods_dir, folder)
+        texts = _sources(copy, name) if copy else []
+        if copy and texts:
+            loader = _in_folder(copy, "loader")
+            return unfit.Copy(
+                key, dict(component_texts(texts[0])),
+                tuple(os.listdir(loader)) if loader and os.path.isdir(loader) else (),
+                () if key == unfit.EEEX else _every_script(copy),
+                tp2_version(copy))
+    return None
+
+
+def cannot_start(game: str) -> str:
+    """Why the mods of unfit.py run on no patch in this game folder, or ""."""
+    try:
+        return launch.eeex_never(os.listdir(game)) if game else ""
+    except OSError:
+        return ""
 
 
 def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,

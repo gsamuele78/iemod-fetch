@@ -20,7 +20,8 @@ SCHEMA_VERSION = 1
 SIMULATION, WEIDU, PLAYED_BY = "simulation", "weidu", "played"      # a try's `kind`
 
 NOTHING, CHECKED, PARTLY, ACCEPTED, PLAYED = range(5)
-OFFERED_FROM = ACCEPTED         # the owner's: "tried, without errors". The one place.
+OFFERED_FROM = CHECKED          # the owner's word (ADR-0095, point 3). The one place.
+PROVEN_FROM = ACCEPTED          # below it, taking one is asked about first
 WORDS = {
     NOTHING: "Nothing of it was tried.",
     CHECKED: "Only checked. Never installed in a real game.",
@@ -133,6 +134,10 @@ def said(preset: Mapping, have: Mapping[str, str] | None = None) -> str:
     if other:
         return "Tried with other versions of the mods: " + ", ".join(other) + "."
     return WORDS[level(preset)]
+
+
+def proven(preset: Mapping, have: Mapping[str, str] | None = None) -> bool:
+    return level(preset) >= PROVEN_FROM and not other_versions(preset, have or {})
 
 
 def sections(preset: Mapping) -> list[tuple[str, list[str]]]:

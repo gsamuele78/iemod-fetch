@@ -3,7 +3,7 @@
   "preset": {
     "id": "eet-infinity-ui-linux",
     "revision": 1,
-    "selection": "eet-infinity-ui.json",
+    "selection": "eet-infinity-ui-linux.json",
     "name": "EET with Infinity UI++, quests and smarter enemies",
     "summary": "Both games in one, a new interface, portraits for characters without one, restored content, a few short quests, and enemies that fight better.",
     "game": "EET",

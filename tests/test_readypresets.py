@@ -61,13 +61,22 @@ def test_the_level_comes_from_the_tries_of_that_very_list(tries, level):
 
 
 def test_below_the_owners_threshold_a_preset_is_not_offered():
-    """Tried by the real WeiDU, all of it: what the owner asked for."""
-    assert readypresets.OFFERED_FROM == readypresets.ACCEPTED
-    partly = preset(CHECK, tried("weidu", accepted=5))
+    """From the first level: the owner's word of 2026-12-30 (ADR-0095, point 3)."""
+    assert readypresets.OFFERED_FROM == readypresets.CHECKED
+    assert readypresets.offered([preset(CHECK)], "EET", None)
+    partly = preset(tried("simulation", accepted=5), tried("weidu", accepted=5))
     assert readypresets.offered([partly], "EET", None) == []
     whole, played = preset(CHECK, WEIDU, name="A"), preset(CHECK, tried("played"), name="B")
     assert readypresets.offered([partly, whole, played], "eet", None) == [played, whole]
     assert readypresets.offered([whole], "BGEE", None) == []
+
+
+def test_one_is_proven_once_weidu_has_taken_all_of_it_in_these_versions():
+    assert not readypresets.proven(preset(CHECK))
+    assert not readypresets.proven(preset(CHECK, tried("weidu", accepted=5)))
+    whole = preset(CHECK, WEIDU)
+    assert readypresets.proven(whole) and readypresets.proven(whole, {"stratagems": "35.21"})
+    assert not readypresets.proven(whole, {"stratagems": "35.22"})
 
 
 def test_only_those_for_the_game_in_the_folder_are_offered():
@@ -113,10 +122,11 @@ def test_before_installing_a_ready_preset_says_what_it_is_and_what_is_left():
 
 # --------------------------------------------------------- those in the package
 def test_each_has_all_the_window_shows_and_its_own_tries():
-    assert {each["kind"] for each in OURS} == set(readypresets.KINDS)
+    assert OURS and {each["kind"] for each in OURS} <= set(readypresets.KINDS)
     assert len({each["id"] for each in OURS}) == len(OURS)
     for each in OURS:
         assert parse_selection(readypresets.selection_text(each)).installs
+        assert each["selection"] == f"{each['id']}.json"         # where the nightly run looks
         assert each["tries"] and all(t["list"] == each["list"] for t in each["tries"])
         assert all(lines for _heading, lines in readypresets.sections(each))
         keys = {readypresets.tp2_key(tp2) for _g, tp2, _n in readypresets.selected(each)}
@@ -139,11 +149,11 @@ def test_none_says_that_it_works_or_was_tested():
 
 def test_one_is_loaded_and_recognised_in_its_plan(tmp_path, monkeypatch):
     ours = OURS[0]
-    monkeypatch.setattr(readypresets, "OFFERED_FROM", readypresets.CHECKED)
     loaded = api.import_ready(ours["id"], "EET")
     assert len(loaded["chosen"]) == len(readypresets.selected(ours)) and not loaded["unmatched"]
-    assert [each["kind"] for each in api.ready_presets("EET")] == \
-        ["Native Linux games", "Windows games"]
+    (one,) = api.ready_presets("EET")
+    assert one["kind"] == "Native Linux games" and one["proven"] is False
+    assert "Never installed in a real one." in one["said"]
     game, mods, plan = tmp_path / "game", tmp_path / "Mods", tmp_path / "plan"
     for folder in (game, mods / "stratagems", plan):
         folder.mkdir(parents=True)
@@ -158,6 +168,8 @@ def test_one_is_loaded_and_recognised_in_its_plan(tmp_path, monkeypatch):
             if on == which))
     said = api.install_preset_notes(str(plan), str(mods))
     assert said[0].startswith("this is the ready preset") and "stratagems.ini" in said[-1]
-    monkeypatch.undo()
+    (game / "BaldursGateII").rename(game / "Baldur.exe")
+    assert api.ready_presets("EET", str(game)) == []        # none for a Windows game yet
+    monkeypatch.setattr(readypresets, "OFFERED_FROM", readypresets.PLAYED)
     assert api.install_preset_notes(str(plan), str(mods)) == []
-    assert api.ready_presets("EET") == []           # today: none was tried enough
+    assert api.ready_presets("EET") == []

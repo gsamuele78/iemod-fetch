@@ -23,6 +23,11 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
+  at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
+  be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
+  taken out is listed with the reason, and *Put back* is remembered, in `selection-notes.json`
+  beside the selection. `--plan-order` only warns. Not tried on a real game.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
@@ -105,8 +110,21 @@ Python API, which is internal.
 - **A loaded preset ticks its own components and no other, before the download too**
   (ADR-0095). What the program does not know yet was dropped: with one preset of 78
   components, 7. It is kept now, shown as "known once downloaded" and saved, and once
-  the mod is here its own files decide. EET_end is not added to a preset without it:
-  the installation page says it is missing.
+  the mod is here its own files decide.
+- **EET without EET_end is said, and one click adds it**: when a list that has not it is
+  loaded, on the mods page, and at the top of the installation page, where *Install* then
+  asks about it apart, with No as the answer Enter gives. It is not added by itself to a
+  loaded list: who installs in two times puts it off.
+- **What was chosen and is not in today's list of mods stays in the saved selection**, and
+  is named, until *Forget them* is pressed: a list that loaded badly once, then *Next*,
+  lost it. A mod that came with its tp2 under the other of its two names keeps its choice.
+- **A ready preset to choose** (ADR-0095): *Choose a ready preset...* on the mods page shows a
+  list of mods that comes with the program, with what it was tried with and when, what nobody
+  has tried and what is to be done by hand. There is one, for EET with both games at patch
+  2.7.3, the native Linux ones: 79 components, checked, 24 of them installed on a made-up game,
+  **never installed in a real one**. That is said, and asked about, before it is taken.
+- **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
+  said** when it is not made: the file, the line and why.
 
 ## [4.5.0] - 2026-12-30
 
