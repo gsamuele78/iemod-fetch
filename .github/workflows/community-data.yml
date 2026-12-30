@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   refresh:
-    name: Refresh lcc-docs, BWS-NG and krion64 from GitHub, then parse them
+    name: Refresh the community data from GitHub, then parse it
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -41,7 +41,7 @@ jobs:
       - name: From nothing
         run: |
           python -m iemod_fetch --update-data --no-gh-cli --no-git-credential | tee first.txt
-          test "$(grep -c 'updated to' first.txt)" = 3
+          test "$(grep -c 'updated to' first.txt)" = 4        # one per source
 
       - name: Again - nothing changed upstream in a minute, so nothing is fetched
         run: |
@@ -61,6 +61,11 @@ jobs:
           bws = RuleSet.load([paths.rules[0]])
           krion = RuleSet.load([paths.rules[1]])
           index = OrderIndex.load(paths.order_catalogue)
+          from iemod_fetch import eetlist
+          with open(paths.eet_list, encoding="utf-8") as fh:
+              listed = eetlist.parse(fh.read())
+          print(f"eet-list : {len(listed)} entries")
+          assert len(listed) > 250, "the EET list collapsed - format change?"
           print(f"lcc-docs : {len(lcc)} mods")
           print(f"BWS-NG   : {len(bws)} rules, {len(bws.warnings)} warnings")
           print(f"krion64  : {len(krion)} rules, {len(krion.notes)} known issues")
