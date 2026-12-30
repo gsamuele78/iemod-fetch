@@ -12,6 +12,8 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+  Which interface goes with which mods, measured with the real WeiDU on a mock
+  game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
 
 ### Changed
 - **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two

@@ -248,6 +248,20 @@ I primi sei si possono togliere dal piano per EET con LeUI: non si installerebbe
 - Per krion64 è incompatibile con Talents of Faerûn, e SCS richiede
   `Force_Difficulty_Widget = 1` in `stratagems.ini`.
 
+**Spostare gli elementi dell'interfaccia di gioco.** Due modi, letti nei file e
+**non provati in gioco**:
+
+- *Con entrambe le interfacce*: Hidden Gameplay Options 5.3, componente 11,
+  "Enable UI Edit Mode". Con F11 si entra nella modalità e si trascinano gli
+  elementi, con F5 si vede l'anteprima (testo dell'opzione, `mod.tra` @1101).
+  L'opzione stessa richiede un riavvio per attivarsi. **Non è verificato che le
+  posizioni restino dopo il riavvio.** Il componente non si installa insieme allo
+  0 dello stesso mod (che le include tutte) né al 1010 di EEUITweaks (tp2).
+- *Con Infinity UI++ 1.42*: l'opzione "Finestra messaggi sbloccata" permette di
+  spostare e ridimensionare il riquadro dei messaggi. Il codice ne scrive la
+  posizione nelle impostazioni (`RgMessUnlockedCoor`) e la rilegge. Anche i
+  pulsanti di scelta rapida si trascinano (`rgDragHotkeyButton`).
+
 **Scelta consigliata.** Per restare vicini al piano attuale, l'interfaccia 1. Chi
 vuole Infinity UI++ prende la 2 e toglie EEUITweaks dal piano. In entrambi i casi
 la prima prova resta BGGO da solo, con l'interfaccia originale.
