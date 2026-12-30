@@ -8,8 +8,8 @@
 #   only sentences of its own;
 # * the job that downloads the zip can write nothing, has no secret, and gives
 #   what it reads only to its own summary;
-# * nothing is fixed, merged or closed here: a person does that, through a pull
-#   request with its tests and its review.
+# * nothing is fixed, merged or closed here: no workflow that reads an issue may
+#   write code. Who corrects, and when the owner is asked first, is in ADR-0089.
 name: Player report
 
 on:
@@ -72,3 +72,6 @@ jobs:
             --max-time 120 --max-filesize 26000000 --output "$RUNNER_TEMP/report.zip" -- "$REPORT"
       - name: What it says, and the same selection planned again
         run: python tools/report_replay.py "$RUNNER_TEMP/report.zip" --data "$IEMOD_DATA_DIR" >> "$GITHUB_STEP_SUMMARY"
+      - name: Say so when a step before failed
+        if: failure()
+        run: 'echo "The report was not read: a step before failed" >> "$GITHUB_STEP_SUMMARY"'

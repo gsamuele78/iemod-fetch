@@ -48,9 +48,13 @@ say which download and which system.
   answers once with what is missing. Edit the issue to add it: it checks again.
 - When the zip is there, it is read, and your list is planned again with today's data,
   to see whether the same order comes out.
-- **What happens after you send it**: when we can make the problem happen here with a
-  test of our own, it is corrected, checked by a second reader, and you are told which
-  version has the correction. When we cannot, we say so and ask you.
+- **After that**: if the defect is in iemod-fetch and we can make it happen with a test
+  of our own, we work on a correction, a second reader checks it, and we tell you which
+  version has it. Some changes need the owner's decision first. If the defect is in a mod
+  or elsewhere, or we cannot reproduce it, we say so.
+- Reports are read, and corrections written and checked, with AI assistants the owner has
+  started and authorised. The rules they follow are in
+  [SECURITY-MODEL.md](SECURITY-MODEL.md#the-repository-a-players-report-adr-0089).
 
 A problem that puts people at risk (a file written outside its folder, a password
 shown) is [reported in private](https://github.com/gsamuele78/iemod-fetch/security/advisories/new)
@@ -109,9 +113,13 @@ scrivi quale download e quale sistema.
   risponde una volta sola con quello che manca. Aggiungilo modificando la segnalazione: ricontrolla.
 - Quando c'è lo zip, viene letto, e la tua lista viene ordinata di nuovo con i dati di
   oggi, per vedere se esce lo stesso ordine.
-- **Che cosa succede dopo l'invio**: se riusciamo a far succedere il problema qui, con un
-  test nostro, lo correggiamo, un secondo lettore controlla, e ti diciamo quale versione
-  ha la correzione. Se non ci riusciamo, lo scriviamo e ti chiediamo.
+- **Poi**: se il difetto è in iemod-fetch e riusciamo a farlo accadere con un test nostro,
+  lavoriamo a una correzione, un secondo lettore la controlla e ti diciamo in quale
+  versione è. Alcune modifiche richiedono prima la decisione del proprietario. Se il
+  difetto è in un mod o altrove, o non lo riproduciamo, lo diciamo.
+- Le segnalazioni sono lette, e le correzioni scritte e controllate, con assistenti IA
+  avviati e autorizzati dal proprietario. Le regole che seguono sono in
+  [SECURITY-MODEL.md](SECURITY-MODEL.md#the-repository-a-players-report-adr-0089).
 
 Un problema che mette a rischio le persone (un file scritto fuori dalla sua cartella, una
 password visibile) si [segnala in privato](https://github.com/gsamuele78/iemod-fetch/security/advisories/new).

@@ -60,11 +60,13 @@ SENTENCES = {
 
 
 def fields(body: str) -> dict[str, str]:
-    """{heading: what was written under it} of an issue form's text."""
+    """{heading: what was written under it} of an issue form's text; under a
+    heading that comes twice, both."""
     parts = _HEADING.split(body[:MOST].replace("\r\n", "\n"))
     found: dict[str, str] = {}
     for name, text in zip(parts[1::2], parts[2::2], strict=True):
-        found.setdefault(name, "" if text.strip() == NOTHING else text.strip())
+        given = "" if text.strip() == NOTHING else text.strip()
+        found[name] = "\n".join(filter(None, (found.get(name), given)))
     return found
 
 
@@ -104,11 +106,14 @@ def words(lacks: list[str], report: bool = False) -> str:
     pairs = [SENTENCES[name].split(" | ") for name in lacks]
     english = "\n".join(f"- {pair[0]}" for pair in pairs)
     italian = "\n".join(f"- {pair[1]}" for pair in pairs)
+    drop, trascina = (("drop the zip there", "trascina lì lo zip") if ZIP in lacks
+                      else ("add it there", "aggiungilo lì"))
     return (f"{MARK}\nThank you for trying it. To look into this, something is still "
-            f"needed:\n\n{english}\n\n**Edit the issue (its ... menu, Edit) and drop the zip "
-            f"there**: it is then checked again by itself. An answer below is not seen by it. How: {HOW}\n\n---\n\nGrazie per averlo provato. Per guardarci serve "
-            f"ancora:\n\n{italian}\n\n**Modifica la segnalazione (menu ..., Edit) e trascina lì "
-            f"lo zip**: il controllo si ripete da solo. Una risposta qui sotto non la vede.\n\n_An automatic check: it reads only whether these are there._\n")
+            f"needed:\n\n{english}\n\n**Edit the issue (its ... menu, Edit) and {drop}**: "
+            f"it is then checked again by itself. An answer below is not seen by it. "
+            f"How: {HOW}\n\n---\n\nGrazie per averlo provato. Per guardarci serve "
+            f"ancora:\n\n{italian}\n\n**Modifica la segnalazione (menu ..., Edit) e {trascina}**: "
+            f"il controllo si ripete da solo. Una risposta qui sotto non la vede.\n\n_An automatic check: it reads only whether these are there._\n")
 
 
 def api(*args: str) -> object:

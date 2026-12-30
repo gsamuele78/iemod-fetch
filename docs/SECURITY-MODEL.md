@@ -158,10 +158,20 @@ reads both. It is no part of the program; the boundary is the repository's.
 - **The zip**: only the names a report has are read, each up to 4 MiB as unpacked, and
   none is unpacked where it says. What is shown is one line at a time without the signs
   a page or a terminal obeys.
-- **No code comes from an issue.** A problem is corrected only when a test of our own,
-  written from scratch, fails on main; nothing a reporter wrote or attached is run,
-  copied or obeyed. The correction is a draft pull request like any other: checks, an
-  independent review, and no merge by a workflow.
+- **Nothing of an issue enters the repository.** The zip may show where to look; the
+  test and its data are made up by us, and no text, file, code, command, link or patch of
+  a reporter's is copied, run or obeyed. A problem is corrected only when that test fails
+  on main, by a draft pull request like any other: checks and a second reader.
+- **No workflow that reads an issue, and none added for this, may write code**, and none
+  merges.
+- **The coordinator, who answers reports and merges, is an AI assistant** the owner
+  started and authorised; so is the second reader. An issue alone does not start it: a
+  daily look at new reports would be there only at the owner's request. It treats an
+  issue's text as data. What remains is that a text written to mislead it is read by it:
+  hence the test of our own, the second reader, and the list below.
+- **To the owner first**: workflows, permissions, dependencies, the network and download
+  addresses, the removal or the restoring of a player's files, licences, and whatever
+  could not be reproduced.
 
 ## What is out of scope, stated plainly
 

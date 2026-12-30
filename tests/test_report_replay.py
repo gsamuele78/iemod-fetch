@@ -155,6 +155,37 @@ def test_what_a_page_obeys_is_not_printed(tmp_path, capsys):
     assert not any(line.lstrip().startswith("::") for line in out.splitlines())
 
 
+ODD_LOG = "~a```<img>/x.tp2~ #0 #1 // x\n"
+
+
+def test_what_a_page_obeys_is_not_printed_of_the_order_either(tmp_path, report):
+    report["plan/WeiDU.log"] = ODD_LOG + report["plan/WeiDU.log"]
+    shown = "\n".join(replay.replay(replay.read(pack(tmp_path / "r.zip", report)),
+                                    str(tmp_path / "none"), **SOURCES))
+    assert "only then: a" in shown and "first difference at 1: a" in shown
+    assert not set("<>`") & set(shown)
+    odd = [("a```<img>/x.tp2", 1)]
+    assert not set("<>`") & set("\n".join(replay.compare([("b", 1)], odd)))      # only now
+
+
+def test_what_a_page_obeys_is_not_printed_of_an_error(tmp_path, report, monkeypatch):
+    def fails(*_args, **_kwargs):
+        raise ValueError(ODD_LOG)
+    monkeypatch.setattr(api, "write_install_plan", fails)
+    shown, = replay.replay(replay.read(pack(tmp_path / "r.zip", report)), None, **SOURCES)
+    assert shown.startswith("could not be planned again: ") and "img" in shown
+    assert not set("<>`") & set(shown)
+
+
+def test_more_ways_to_end_than_ours_are_said_to_be_there():
+    def line(kinds):
+        return next(line for line in replay.summary({
+            "manifest.json": MANIFEST, "plan/results.json": json.dumps(
+                {"components": [{"status": f"s{n}"} for n in range(kinds)]})})
+            if line.startswith("components: "))
+    assert line(13).endswith(", and others") and "others" not in line(12)
+
+
 def test_json_that_is_not_what_it_should_be_does_not_stop_it():
     for text in ("[]", "null", "[" * 100_000, '{"versions": 3, "components": {"a": 1}}'):
         assert replay.summary({"manifest.json": text, "plan/run.json": text,

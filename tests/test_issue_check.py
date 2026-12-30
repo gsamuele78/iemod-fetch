@@ -65,6 +65,13 @@ def test_a_long_text_is_read_at_once():
     assert time.perf_counter() - start < 1
 
 
+def test_a_heading_written_twice_keeps_both_answers():
+    """The form's own words, copied into an answer, hid what came after them."""
+    text = (f"### {check.VERSION}\n\n{check.NOTHING}\n\n### {check.VERSION}\n\n4.4.0\n\n"
+            f"### {check.HAPPENED}\n\none\n\n### {check.HAPPENED}\n\ntwo")
+    assert check.fields(text) == {check.VERSION: "4.4.0", check.HAPPENED: "one\ntwo"}
+
+
 def test_what_is_answered_in_a_comment_counts():
     text = body(system="Bazzite")
     assert check.missing(text, []) == [check.HAPPENED, check.ZIP, check.VERSION]
@@ -138,6 +145,14 @@ def test_what_is_missing_is_said_once_in_both_languages(github):
     github["written"].clear()
     github["run"]()
     assert github["written"] == []                    # nothing changed: nothing said
+
+
+def test_the_zip_is_spoken_of_only_when_it_lacks():
+    with_it, without = check.words([check.HAPPENED], True), check.words([check.ZIP])
+    assert "drop the zip there" in without and "trascina lì lo zip" in without
+    assert "zip" not in with_it
+    assert "Edit the issue" in with_it and "add it there" in with_it and "aggiungilo lì" in with_it
+    assert "zip" not in check.words([check.VERSION])       # why there is none was said
 
 
 def test_a_completed_report_changes_the_comment_and_the_labels(github):
@@ -219,4 +234,7 @@ def test_the_job_that_downloads_can_write_nothing():
     condition = re.search(r"^    if: (contains.*)$", check_job, re.MULTILINE)[1]
     assert re.findall(r"'([\w-]+)'", condition) == [check.FORM, check.WORKED]
     assert "if: needs.check.outputs.report != ''" in read_job
+    last = read_job.rsplit("      - name: ", 1)[1]
+    assert "if: failure()" in last and "The report was not read: a step before failed" in last
+    assert "GITHUB_STEP_SUMMARY" in last
     assert not re.search(r"git push|gh pr|pulls|merge", WORKFLOW.split("name: Player", 1)[1])

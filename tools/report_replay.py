@@ -97,12 +97,15 @@ def summary(found: dict[str, str]) -> list[str]:
     components = [c for c in components if isinstance(c, dict)] \
         if isinstance(components, list) else []
     tally: dict[str, int] = {}
+    others = False
     for item in components:
         status = said(item.get("status"), 40)
         if status in tally or len(tally) < 12:         # ours are six
             tally[status] = tally.get(status, 0) + 1
+        else:
+            others = True
     lines.append("components: " + (", ".join(f"{n} {status}" for status, n in sorted(
-        tally.items())) or "none recorded"))
+        tally.items())) or "none recorded") + (", and others" if others else ""))
     failed = [c for c in components if c.get("status") == "not installed (errors)"]
     for item in failed[:SHOWN]:
         lines.append(f"failed: {said(item.get('tp2'), 80)} #{said(item.get('component'), 8)} "

@@ -15,8 +15,10 @@ Python API, which is internal.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
-  of a problem lacks; the zip attached to either is read and its list planned again. A
-  problem we can reproduce with a test of our own is corrected, reviewed as any change.
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  the defect is in iemod-fetch and a test of our own can make it happen, we work on a
+  correction, a second reader checks it, and the reporter is told which version has it;
+  some changes need the owner's decision first.
 
 ### Fixed
 - **The diagnostic report names each component by its number**: `report.md` said
