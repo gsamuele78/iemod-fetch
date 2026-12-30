@@ -442,6 +442,7 @@ class OrderPage(QWidget):
         self.rules_area.setAccessibleName("Rules of the selected row")
         self.problems_area.setAccessibleName("Rules broken by the order")
         self.problems.setAccessibleName("Rules broken by the order")
+        self._restored = 0      # times the lists were put back as they were
         self._batch = False                    # rows moved as one: saved once
         self._planned = ""                     # the digest the plan shown answers
         self._planning_digest = ""
@@ -623,12 +624,25 @@ class OrderPage(QWidget):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         # a list's first size is its restore's (_restore_view), not a resize
         if (isinstance(watched, QListWidget) and event.type() == QEvent.Type.Resize
-                and isinstance(event, QResizeEvent) and event.oldSize().isValid()):
+                and isinstance(event, QResizeEvent) and event.oldSize().isValid()
+                and self._seen(watched)):
             # Once Qt has laid the list out at its new size, not during the
             # event: scrolled at once, a click that opened the panel selected
             # the row below the one clicked (the second review of #190).
-            QTimer.singleShot(0, watched, lambda: self._into_view(watched))
+            # Only a row in view until now - the viewport has its old size
+            # still: a player who scrolled away is not brought back. Nor by the
+            # resizes of a list being made again, whose place is set after them.
+            made = self._restored
+            QTimer.singleShot(0, watched, lambda: self._into_view(watched)
+                              if made == self._restored else None)
         return bool(super().eventFilter(watched, event))
+
+    @staticmethod
+    def _seen(widget: QListWidget) -> bool:
+        """Whether the current row is in view, if only in part."""
+        current = widget.currentItem()
+        return current is not None and bool(widget.viewport().rect().intersects(
+            widget.visualItemRect(current)))
 
     @staticmethod
     def _into_view(widget: QListWidget) -> None:
@@ -1037,12 +1051,10 @@ class OrderPage(QWidget):
                 continue
             title = self.tabs.tabText(index).rsplit(" (", 1)[0]
             current = widget.currentItem()
-            seen = (current is not None and widget.viewport().rect().intersects(
-                widget.visualItemRect(current)))
             state["tabs"][title] = {
                 "selected": [item.data(NODE) for item in widget.selectedItems()],
                 "current": current.data(NODE) if current is not None else None,
-                "seen": seen,           # in view: kept in view; else the player scrolled away
+                "seen": self._seen(widget),     # in view: kept in view; else the player scrolled away
                 "scroll": widget.verticalScrollBar().value()}
             state["focus"] = state["focus"] or widget.hasFocus()
         return state
@@ -1068,6 +1080,7 @@ class OrderPage(QWidget):
                 widget.scrollToItem(widget.currentItem())   # moved out of view: brought back
             if state["focus"] and widget is self.tabs.currentWidget():
                 widget.setFocus()
+        self._restored += 1
         self._can_split()
 
     def _set_rules(self, text: str) -> None:

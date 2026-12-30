@@ -3046,6 +3046,12 @@ are held to and tested on:
 - Debian 12, Ubuntu 22.04 and older are no longer what a release is checked
   against. A bundle may still start there; nothing says so.
 
+### Amendment (2026-12-30): the archive's own licence
+
+The `.pyz` carried the licences of filelock and publicsuffixlist, and not the program's: the
+MIT License asks for its text in every copy. `build.py` now puts the repository's `LICENSE`
+and `NOTICE` at the top of the archive, byte for byte. A build without either stops.
+
 ---
 
 ## ADR-0044 — lcc-docs' dates as a second update signal, never as a version
