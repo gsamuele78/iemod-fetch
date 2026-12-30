@@ -108,6 +108,33 @@ _ABORT = re.compile(r"^(?:ABORT:|.*\bbecause it was aborted\.)", re.MULTILINE)
 _LIST_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<comp>-?\d+)\s+//\s?(?P<text>.*)$",
                         re.MULTILINE)
 _REQUIRE_FILE = re.compile(r"^\s*REQUIRE_FILE\b", re.IGNORECASE | re.MULTILINE)
+# what a condition reads of the game itself, which a folder with no game lacks
+_GAME_READS = re.compile(r"\b(?:FILE_EXISTS_IN_GAME|FILE_EXISTS|FILE_CONTAINS(?:_EVALUATED)?|"
+                         r"RESOURCE_CONTAINS|GAME_INCLUDES|DIRECTORY_EXISTS|FILE_SIZE|FILE_MD5|"
+                         r"VARIABLE_IS_SET|TRA_ENTRY_EXISTS)\b", re.IGNORECASE)
+_PREDICATE = re.compile(r"^\s*REQUIRE_PREDICATE\b(?P<rest>[^\n]*(?:\n(?!\s*(?:BEGIN|REQUIRE_|"
+                        r"FORBID_|SUBCOMPONENT|GROUP|LABEL|DESIGNATED)\b)[^\n]*){0,5})",
+                        re.IGNORECASE | re.MULTILINE)
+_STOPS = re.compile(r"\b(?:FAIL|ABORT)\b")
+
+
+def reads_the_game(chunk: str, always: str = "") -> bool:
+    """Whether a component's condition reads the game's files - in its
+    REQUIRE_PREDICATE, or in a check that FAILs or ABORTs it, its own or the
+    tp2's ALWAYS - which only WeiDU on the real game can answer."""
+    if any(_GAME_READS.search(m["rest"]) for m in _PREDICATE.finditer(chunk)):
+        return True
+    return any(_GAME_READS.search(part) and _STOPS.search(part) for part in (chunk, always))
+
+
+def _always(text: str) -> str:
+    """The tp2's ALWAYS block, to its first component."""
+    from iemod_fetch.tp2 import _COMPONENT_START
+    found = re.search(r"^\s*ALWAYS\b", text, re.IGNORECASE | re.MULTILINE)
+    if not found:
+        return ""
+    start = _COMPONENT_START.search(text, found.end())
+    return text[found.start():start.start() if start else len(text)]
 
 
 def our_verdict(component: Tp2Component, game: str,
@@ -226,7 +253,7 @@ _MD = re.compile(r"([\\`*_\[\]<>|#!~{}()])")
 
 def md(text, limit: int = 160) -> str:
     """Text from third parties as plain text in markdown, on one line, cut."""
-    flat = " ".join(str(text).split())
+    flat = " ".join(_clean(str(text)).split())
     if len(flat) > limit:
         flat = flat[:limit - 1] + "…"
     return _MD.sub(r"\\\1", flat)
@@ -242,8 +269,13 @@ def cache_key(line: dict, judge: str) -> str:
 _STR = 300
 
 
+def _clean(text: str) -> str:
+    """What can be written as UTF-8: a lone surrogate (\\ud800) becomes '?'."""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def _s(value, limit: int = _STR) -> str:
-    return str(value)[:limit] if isinstance(value, (str, int)) else ""
+    return _clean(str(value)[:limit]) if isinstance(value, (str, int)) else ""
 
 
 def _n(value) -> int:
@@ -321,10 +353,13 @@ class Polite:
     """One ask at a time per host, a pause between two, robots.txt read with
     our name, a host that refused (403, 429) not asked again in the run."""
 
-    def __init__(self, fetch_robots: Callable[[str], str | None], pause: float = PAUSE,
-                 clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, fetch_robots: Callable[[str], object], pause: float = PAUSE,
+                 clock=time.monotonic, sleep=time.sleep, wall=time.time):
         self.fetch_robots, self.pause, self.clock, self.sleep = fetch_robots, pause, clock, sleep
+        self.wall = wall
         self.last: dict[str, float] = {}
+        # GitHub's API: the time its hourly limit resets, once it is spent
+        self.until: dict[str, float] = {}
         self.refused: set[str] = set()
         self.robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 
@@ -338,7 +373,12 @@ class Polite:
         if host in FORGES:
             return ""
         if host not in self.robots:
-            text = self.fetch_robots(host)
+            got = self.fetch_robots(host)
+            status, text = got if isinstance(got, tuple) else (200 if got is not None else None, got)
+            if status in (403, 429):        # the site refuses us: not asked at all
+                self.refused.add(host)
+                self.robots[host] = None
+                return f"{host} refused an earlier ask in this run"
             parser = None
             if text is not None:
                 parser = urllib.robotparser.RobotFileParser()
@@ -351,13 +391,30 @@ class Polite:
 
     def wait(self, url: str) -> None:
         host = host_of(url)
+        reset = self.until.pop(host, None)
+        if reset is not None:               # GitHub's hour: waited out, at most 65 min
+            self.sleep(max(0.0, min(reset - self.wall(), 65 * 60)) + 1)
         since = self.clock() - self.last.get(host, -self.pause)
         if since < self.pause:
             self.sleep(self.pause - since)
         self.last[host] = self.clock()
 
-    def refused_by(self, url: str, status: int | None) -> None:
+    def saw(self, url: str, headers) -> None:
+        """An answer's headers: GitHub's API spent for the hour is waited
+        for before the next ask, never taken as a refusal."""
+        try:
+            left = int((headers or {}).get("X-RateLimit-Remaining", "1"))
+            reset = float((headers or {}).get("X-RateLimit-Reset", "0"))
+        except (TypeError, ValueError):
+            return
+        if left <= 0 and reset:
+            self.until[host_of(url)] = reset
+
+    def refused_by(self, url: str, status: int | None, headers=None) -> None:
         if status in (403, 429):
+            self.saw(url, headers)
+            if host_of(url) in self.until:
+                return                      # the API's hour, not a refusal
             self.refused.add(host_of(url))
 
 
@@ -377,16 +434,26 @@ def polite_client(token: str | None, polite: Polite | None = None):
             return headers
 
     client = Client(token=token, max_bytes=MAX_BYTES, retries=1)
-    raw = urllib.request.build_opener(urllib.request.HTTPSHandler(context=https_context()))
 
-    def robots(host: str) -> str | None:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
+            return None                     # robots.txt elsewhere: not followed
+
+    raw = urllib.request.build_opener(NoRedirect(),
+                                      urllib.request.HTTPSHandler(context=https_context()))
+
+    def robots(host: str):
+        """(status, text): its robots.txt, never by a redirect."""
         try:
             req = urllib.request.Request(f"https://{host}/robots.txt",
                                          headers={"User-Agent": AGENT})
             with raw.open(req, timeout=20) as resp:
-                return resp.read(256 * 1024).decode("utf-8", "replace")
-        except Exception:                 # none, or no answer: nothing forbidden
-            return None
+                return 200, resp.read(256 * 1024).decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return exc.code, None
+        except Exception:                 # no answer: nothing forbidden
+            return None, None
     client.polite = polite or Polite(robots)
 
     def gate(url: str) -> None:
@@ -408,10 +475,12 @@ def polite_client(token: str | None, polite: Polite | None = None):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             gate(url)
             try:
-                return inner.open(req, timeout=timeout)
+                resp = inner.open(req, timeout=timeout)
             except urllib.error.HTTPError as exc:
-                client.polite.refused_by(url, exc.code)
+                client.polite.refused_by(url, exc.code, exc.headers)
                 raise
+            client.polite.saw(url, resp.headers)
+            return resp
     client._opener = Opener()
     return client
 
@@ -428,14 +497,20 @@ def catalogue_entries(data_dir: str):
     return sorted(seen.values(), key=lambda e: e.tp2.lower()), catalogue.skipped
 
 
-def census(entries, resolve: Callable, head: Callable) -> list[dict]:
-    """Each entry's line. `resolve(entry)` -> (url, version, repo) or
-    raises; `head(url)` -> (size, etag). The client underneath is polite:
-    a never-read host or a refusal comes back as an exception, said."""
+def census(entries, resolve: Callable, head: Callable, groups: set[int] | None = None,
+           of: int = 14, also: Iterable[str] = ()) -> list[dict]:
+    """Each entry's line, and its group - by the catalogue's link, so that
+    only tonight's `groups`, and the mods in `also`, are resolved: the
+    token's 1,000 asks an hour do not cover every mod in a night.
+    `resolve(entry)` -> (url, version, repo) or raises; `head(url)` ->
+    (size, etag). The client underneath is polite."""
+    also = {name.lower() for name in also}
     lines = []
     for entry in entries:
         line = {"mod": entry.tp2, "games": games_kind(entry.games)}
         urls = list(entry.urls)
+        where = "" if entry.github else next((u for u in urls if not never_read(u)), "")
+        line["group"] = group_of({"mod": entry.tp2, "url": where}, of)
         line["source"] = ("github" if entry.github else
                           "gitlab" if any(host_of(u) == "gitlab.com" for u in urls) else
                           "other site" if urls else "none")
@@ -450,7 +525,9 @@ def census(entries, resolve: Callable, head: Callable) -> list[dict]:
             why = "the catalogue gives no link"
         elif not entry.github and all(never_read(u) for u in urls):
             why = f"its links are on hosts this job never reads ({host_of(urls[0])})"
-        if not why:
+        tonight = (groups is None or line["group"] in groups or entry.tp2.lower() in also
+                   or tp2_identity(entry.tp2) in also)
+        if not why and tonight:
             try:
                 url, version, repo = resolve(entry)
                 line.update(url=github_archive(url), version=version, repo=repo)
@@ -549,6 +626,10 @@ def restore(root: str, pristine: str, before: dict[str, tuple]) -> None:
         if now.get(rel) == state:
             continue
         dest, src = os.path.join(root, rel), os.path.join(pristine, rel)
+        if not os.path.lexists(src):        # not the mod's: the fake game's, made again
+            if os.path.lexists(dest) and (os.path.islink(dest) or not os.path.isdir(dest)):
+                os.unlink(dest)
+            continue
         if os.path.lexists(dest) and (os.path.islink(dest) or not os.path.isdir(dest)):
             os.unlink(dest)
         if os.path.islink(src):
@@ -594,7 +675,9 @@ def weidu_call(weidu: str, cwd: str, args: list[str], timeout: float = CALL_TIME
         os.killpg(proc.pid, signal.SIGKILL)
     proc.stdout.close()
     proc.wait()
-    return b"".join(chunks)[:cap].decode("utf-8", "replace"), late
+    # latin-1: each byte as itself, as the tp2s and .tra files are read -
+    # names are compared byte for byte, whatever their encoding
+    return b"".join(chunks)[:cap].decode("latin-1"), late
 
 
 def tp2_files(root: str) -> list[str]:
@@ -637,17 +720,31 @@ def _reader(root: str):
     return read
 
 
-_LANGUAGE = re.compile(r"^\s*LANGUAGE\s+(?P<rest>.+)$", re.IGNORECASE | re.MULTILINE)
-_TILDE = re.compile(r"~([^~]*)~|\"([^\"]*)\"")
+_LANGUAGE = re.compile(r"^[ \t]*LANGUAGE\b", re.IGNORECASE | re.MULTILINE)
+_TOKEN = re.compile(r"\s+|//[^\n]*|/\*.*?\*/|~([^~]*)~|\"([^\"]*)\"", re.DOTALL)
+
+
+def _strings_after(text: str, at: int) -> list[str]:
+    """The strings that follow `at`, over lines and comments, to the first
+    thing that is not one."""
+    out = []
+    while True:
+        found = _TOKEN.match(text, at)
+        if not found or found.end() == at:
+            return out
+        if found.group(1) is not None or found.group(2) is not None:
+            out.append(found.group(1) if found.group(1) is not None else found.group(2))
+        at = found.end()
 
 
 def language_tras(tp2_text: str, language: int, read) -> list[str]:
     """The .tra files of language `language` of a tp2, read - the words
-    WeiDU may say in that language (results.Words)."""
+    WeiDU may say in that language (results.Words). A LANGUAGE may run over
+    several lines (EET, cdtweaks)."""
     found = list(_LANGUAGE.finditer(tp2_text))
     if not 0 <= language < len(found):
         return []
-    strings = [a or b for a, b in _TILDE.findall(found[language]["rest"])]
+    strings = _strings_after(tp2_text, found[language].end())
     texts = []
     for path in strings[2:]:
         text = read(path.replace("%MOD_FOLDER%", path.split("/")[0]))
@@ -669,10 +766,28 @@ def _chunks(text: str) -> dict[int, str]:
     return out
 
 
-def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
-    """Inside the container: each tp2 of the mod, alone, on each fake game."""
+BOX_ROOM = 2900 * 1024 * 1024                         # of the box's 3 GB tmpfs
+
+
+def tree_size(root: str) -> int:
+    total = 0
+    for dirpath, _dirs, files in os.walk(root, followlinks=False):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(dirpath, name)).st_size
+    return total
+
+
+def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
+            room: int = BOX_ROOM) -> dict:
+    """Inside the container: each tp2 of the mod, alone, on each fake game -
+    one copy of the mod in the work, put back from the read-only mod itself."""
     from iemod_fetch.tra import component_names
     started = time.monotonic()
+    size = tree_size(mod_dir)
+    if size > room:
+        return {"error": f"the mod unpacked is {size // 2**20} MB, bigger than the box's "
+                         f"{room // 2**20} MB"}
     out: dict = {"components": 0, "calls": 0, "names_same": 0, "names_differ": [],
                  "differ": [], "not_tried": [], "verdicts": Counter()}
     for tp2 in tp2_files(mod_dir):
@@ -680,6 +795,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
         chunks = _chunks(text)
+        always = _always(text)
         listed, _late = weidu_call(weidu, mod_dir, ["--nogame", "--list-components", tp2, "0"])
         out["calls"] += 1
         theirs = listed_names(listed)
@@ -701,13 +817,11 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
         out["components"] += len(numbers)
         words = Words().with_tra(language_tras(text, 0, read))
         for game in GAMES:
-            folder, pristine = os.path.join(work, game), os.path.join(work, game + ".pristine")
-            for path in (folder, pristine):
-                shutil.rmtree(path, ignore_errors=True)
+            folder = os.path.join(work, game)
+            shutil.rmtree(folder, ignore_errors=True)
             shutil.copytree(mod_dir, folder, symlinks=True)
             writable(folder)
             make_game(folder, game)
-            shutil.copytree(folder, pristine, symlinks=True)
             before = snapshot(folder)
             for number in numbers:
                 if time.monotonic() > deadline:
@@ -717,8 +831,10 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
                     out["verdicts"][f"{game}: {NOT_OFFERED}"] += 1
                     continue
                 component = ours.get(number)
+                chunk = chunks.get(number, "")
                 mine = (our_verdict(component, game,
-                                    reads_files=bool(_REQUIRE_FILE.search(chunks.get(number, ""))))
+                                    reads_files=bool(_REQUIRE_FILE.search(chunk))
+                                    or reads_the_game(chunk, always))
                         if component else (NOT_TRIED, "we do not read it"))
                 output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
                                                           "--noautoupdate", "--language", "0",
@@ -735,14 +851,14 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
                                           "ours": mine[0], "weidu": said[0],
                                           "why": mine[1] or said[1]})
                 try:
-                    restore(folder, pristine, before)
+                    restore(folder, mod_dir, before)    # the mod's own files
+                    make_game(folder, game)             # the fake game's
                 except OSError as exc:    # a folder that cannot be put back ends the game
                     out["not_tried"].append({"tp2": tp2, "game": game,
                                              "why": f"the folder could not be put back: "
                                                     f"{type(exc).__name__}"})
                     break
-            for path in (folder, pristine):
-                shutil.rmtree(path, ignore_errors=True)
+            shutil.rmtree(folder, ignore_errors=True)
     out["seconds"] = time.monotonic() - started
     out["verdicts"] = dict(out["verdicts"])
     return out
@@ -845,7 +961,8 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
         component = ours.get(number)
-        reads = bool(_REQUIRE_FILE.search(_chunks(text).get(number, "")))
+        chunk = _chunks(text).get(number, "")
+        reads = bool(_REQUIRE_FILE.search(chunk)) or reads_the_game(chunk, _always(text))
         mine = (our_verdict(component, game, _installed(folder), reads) if component
                 else (NOT_TRIED, ""))
         output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
@@ -869,7 +986,14 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
 
 
 def box_main(args) -> int:
-    """The container's entry: one JSON on standard output, nothing else."""
+    """The container's entry: the secret read from standard input first,
+    before any mod's code runs; signals a mod could send ignored; then one
+    answer on standard output: the secret, a line, the JSON."""
+    secret = sys.stdin.readline().strip()
+    sys.stdin.close()
+    os.close(0)
+    for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "SIGUSR1", "SIGUSR2", "SIGPIPE"):
+        signal.signal(getattr(signal, name), signal.SIG_IGN)
     deadline = time.monotonic() + args.minutes * 60
     try:
         if args.plan:
@@ -879,7 +1003,7 @@ def box_main(args) -> int:
             answer = box_mod(args.weidu, args.mods, args.work, deadline)
     except Exception as exc:              # our error, said as ours
         answer = {"error": f"our error: {type(exc).__name__}"}
-    sys.stdout.write(json.dumps(answer, default=dict))
+    sys.stdout.write(secret + "\n" + json.dumps(answer, default=dict))
     sys.stdout.flush()
     return 0
 
@@ -890,7 +1014,7 @@ def box_command(name: str, weidu: str, mods: str, *, plan: str | None = None,
     """The container: no network, a read-only root, no capability, no new
     privilege, user nobody, limits; the repository, WeiDU and the mod mounted
     read-only; the work in a tmpfs."""
-    command = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+    command = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none", "--read-only",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--user", "65534:65534", "--pids-limit", "256", "--memory", "4g",
                "--memory-swap", "4g", "--cpus", "2",
@@ -903,17 +1027,26 @@ def box_command(name: str, weidu: str, mods: str, *, plan: str | None = None,
     if plan:
         command += ["-v", f"{plan}:/plan.json:ro"]
         inner += ["--plan", "/plan.json"]
-    return [*command, IMAGE, *inner]
+    return [*command, os.environ.get("BOX_IMAGE") or IMAGE, *inner]
 
 
 def run_box(command: list[str], name: str, seconds: float, cap: int = BOX_OUTPUT,
-            popen=subprocess.Popen, kill=None) -> dict:
-    """The container run from outside: killed at `seconds`, its answer read
-    up to `cap` bytes and checked as untrusted."""
+            popen=subprocess.Popen, kill=None, secret: str | None = None) -> dict:
+    """The container run from outside: given a secret on its standard input
+    - read before any mod's code runs, so no mod can know it - killed at
+    `seconds`; its answer read up to `cap` bytes, taken only if it opens
+    with the secret and the box ended well, and checked as untrusted."""
+    import secrets as _secrets
+    secret = secret or _secrets.token_hex(16)
     kill = kill or (lambda: subprocess.run(["docker", "kill", name], stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, check=False, timeout=60))
-    proc = popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    proc = popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                  stderr=subprocess.DEVNULL)
+    try:
+        proc.stdin.write((secret + "\n").encode())
+        proc.stdin.close()
+    except (OSError, ValueError):
+        pass
     chunks, size, late = [], 0, False
     deadline = time.monotonic() + seconds
     fd = proc.stdout.fileno()
@@ -945,9 +1078,16 @@ def run_box(command: list[str], name: str, seconds: float, cap: int = BOX_OUTPUT
         return {"error": f"the container did not end in {seconds / 60:.0f} min"}
     if size > cap:
         return {"error": f"the container said more than {cap // 2**20} MB"}
+    code = proc.returncode if proc.returncode is not None else proc.poll()
+    if code != 0:
+        return {"error": f"the box ended with code {code}: its answer is not taken"}
+    body = b"".join(chunks)
+    head = (secret + "\n").encode()
+    if not body.startswith(head):
+        return {"error": "the container's answer is not ours: no secret"}
     try:
-        return valid_box(json.loads(b"".join(chunks).decode("utf-8")))
-    except (ValueError, UnicodeDecodeError) as exc:
+        return valid_box(json.loads(body[len(head):].decode("utf-8")))
+    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
         return {"error": f"the container's answer is not ours: {type(exc).__name__}"}
 
 
@@ -966,7 +1106,8 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
         if not line.get("repo"):
             return None, "", f"over {MAX_BYTES // 2**20} MB, and no git repository for its tp2"
         folder = _tp2_only(line, os.path.join(dest, "mod"))
-        return (folder, "", "tp2 only") if folder else (None, "", "its tp2s could not be had from git")
+        return ((game_root(folder), "", "tp2 only") if folder
+                else (None, "", "its tp2s could not be had from git"))
     except Exception as exc:
         return None, "", f"not downloaded: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
     try:
@@ -976,7 +1117,7 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
     finally:
         if os.path.exists(archive):
             os.remove(archive)
-    return os.path.join(dest, "mod"), got.sha256, ""
+    return game_root(os.path.join(dest, "mod")), got.sha256, ""
 
 
 def _tp2_only(line: dict, dest: str) -> str | None:
@@ -997,6 +1138,37 @@ def _tp2_only(line: dict, dest: str) -> str | None:
     return dest
 
 
+_BACKUP = re.compile(r"^\s*BACKUP\s+[~\"]([^~\"]+)[~\"]", re.IGNORECASE | re.MULTILINE)
+
+
+def game_root(root: str) -> str:
+    """The folder of an unpacked mod that WeiDU runs in: the one where its
+    tp2's BACKUP folder is - GitHub's source archives put it all under
+    `owner-repo-sha/`. Else the lone folders without a tp2, gone down."""
+    root = os.path.abspath(root)
+    for tp2 in tp2_files(root):
+        with open(os.path.join(root, tp2), "rb") as fh:
+            found = _BACKUP.search(fh.read(256 * 1024).decode("latin-1"))
+        if not found:
+            continue
+        folder = found.group(1).replace("\\", "/").strip("/").split("/")[0]
+        here = os.path.dirname(os.path.join(root, tp2))
+        while here.startswith(root):
+            if _find_dir(here, folder) is not None:
+                return here
+            if here == root:
+                break
+            here = os.path.dirname(here)
+    current = root
+    while True:
+        names = os.listdir(current)
+        only = os.path.join(current, names[0]) if len(names) == 1 else ""
+        if not only or os.path.islink(only) or not os.path.isdir(only) \
+                or any(n.lower().endswith(".tp2") for n in names):
+            return current
+        current = only
+
+
 def cached(cache: dict, line: dict, judge: str) -> dict | None:
     hit = cache.get(line["mod"].lower())
     if hit and hit.get("key") == cache_key(line, judge) and hit.get("status") in ("tried",
@@ -1014,7 +1186,8 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
     box = box or (lambda name, mods: run_box(box_command(name, weidu, mods), name,
                                              BOX_MINUTES * 60 + 120))
     results: list[dict] = []
-    for i, line in enumerate(ln for ln in lines if group_of(ln, of) == group):
+    for i, line in enumerate(ln for ln in lines
+                             if ln.get("group", group_of(ln, of)) == group and ln.get("url")):
         record = {"mod": line["mod"], "version": line.get("version", "")}
         try:
             if time.monotonic() > deadline:
@@ -1029,8 +1202,16 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                 else:
                     answer = box(f"real-mods-{os.getpid()}-{i}", folder)
                     record.update(answer)
+                    stuck = [d for d in answer.get("not_tried", [])
+                             if "could not be put back" in d.get("why", "")]
                     if answer.get("error"):
                         record.update(status="not tried", why=answer["error"])
+                    elif not answer.get("components"):
+                        record.update(status="not tried",
+                                      why="no component read: its tp2 could not be read, or has none")
+                    elif stuck:
+                        record.update(status="not tried",
+                                      why=f"{stuck[0]['why']} ({stuck[0].get('game', '?')})")
                     else:
                         record.update(status="tp2 only" if why == "tp2 only" else "tried",
                                       key=cache_key(line, judge), judge=judge)
@@ -1185,6 +1366,9 @@ def main(argv=None) -> int:
     c = sub.add_parser("census")
     c.add_argument("--data-dir", default=os.environ.get("IEMOD_DATA_DIR", ""))
     c.add_argument("--out", required=True)
+    c.add_argument("--groups", help="tonight's groups, as 2,3: only their mods are resolved")
+    c.add_argument("--of", type=int, default=14)
+    c.add_argument("--plans", help="the plans: their mods are resolved too")
     p = sub.add_parser("prior")
     p.add_argument("--group", type=int, required=True)
     p.add_argument("--out", required=True)
@@ -1215,7 +1399,15 @@ def main(argv=None) -> int:
     if args.command == "census":
         client = polite_client(os.environ.get("GITHUB_TOKEN") or None)
         entries, skipped = catalogue_entries(args.data_dir)
-        lines = census(entries, _resolver(client), _head(client))
+        groups = ({int(g) for g in args.groups.split(",") if g.strip()} if args.groups
+                  else None)
+        also: set[str] = set()
+        if args.plans:
+            with open(args.plans, encoding="utf-8") as fh:
+                also = {s["tp2"].replace("\\", "/").split("/")[0].lower()
+                        for p in json.load(fh) for s in p["steps"]}
+        lines = census(entries, _resolver(client), _head(client), groups=groups, of=args.of,
+                       also=also)
         with open(args.out, "w", encoding="utf-8") as fh:
             json.dump({"skipped by the loader": skipped, "mods": lines}, fh, indent=1)
         print("\n".join(counted(lines)))

@@ -6941,9 +6941,14 @@ request. `permissions: {}` and `cache-mode: none` for the whole workflow; a
 job gets only what it needs:
 
 1. **Census** (`contents: read`, the job's token for GitHub's API - 60
-   requests an hour without), every night: each mod of the catalogue resolved
-   as the program resolves it - its source, version, size, ETag - downloading
-   nothing. Each mod gets a line: to be tried, or why not.
+   requests an hour without, 1,000 with), every night: every mod of the
+   catalogue counted and given its group, by the catalogue's own link; the
+   mods of tonight's groups and of the plans resolved as the program resolves
+   them - source, version, size, ETag - downloading nothing. A thousand mods
+   at one to three asks each do not fit an hour: a night resolves a seventh.
+   When GitHub says its hour is spent, the next ask waits for its reset (65
+   minutes at most) - a spent hour is not a refusal. Each mod gets a line: to
+   be tried, or why not.
 2. **Prior** (`actions: read`): each of tonight's groups' earlier results,
    found by the artifact's name (`real-mods-cache-N`), the newest unexpired
    one made in this repository - not by a fork's branch called main - by
@@ -6969,24 +6974,40 @@ job gets only what it needs:
      is accepted by its condition - an error after it, for want of the game's
      files, is said as that and never "the mod is broken"; an error before it
      (a tp2 WeiDU cannot parse, a language) is "not tried"; a DEPRECATED
-     component "WeiDU does not offer it". The words WeiDU says in the mod's
-     language are read from that language's .tra files.
+     component "WeiDU does not offer it". A condition that reads the game's
+     own files - FILE_EXISTS_IN_GAME and the like, in a REQUIRE_PREDICATE or
+     a check that FAILs or ABORTs, the component's or the tp2's ALWAYS - is
+     left to WeiDU: with no game its answer is not the player's (EEUITweaks
+     asks for ui.menu). The words WeiDU says in the mod's language are read
+     from that language's .tra files, its LANGUAGE over as many lines as it
+     takes; names, output and files are compared as bytes.
+   An unpacked archive is opened where its tp2's BACKUP folder is: GitHub's
+   source archives put everything under `owner-repo-sha/`. A mod with no
+   component read, or whose folder could not be put back, is "not tried",
+   with why, and never kept.
 5. **The box.** Each mod, and each plan, runs in a container thrown away after
    it: `docker run --rm --network none --read-only --cap-drop ALL
    --security-opt no-new-privileges --user 65534:65534`, limits on processes
    (256), memory (4 GB), CPU (2) and time (40 minutes, enforced from outside
    with `docker kill`); the work in a tmpfs; the repository, WeiDU and the mod
-   mounted read-only; the image python 3.14 slim fixed by its digest. Inside,
-   the whole cycle - the fake games, each component, the folder put back
+   mounted read-only; the image tools/real_mods.Dockerfile - python 3.14
+   slim fixed by its digest, and unzip, which some mods run on their own
+   files (DlcMerger) - built in the job. Inside, the whole cycle - the fake
+   games, each component, the folder put back from the read-only mod itself
    (links removed or remade, never written through), each WeiDU call in its
-   own process group killed at its time or at 1 MB of output. The job reads
-   no file WeiDU wrote: the box answers one JSON on its standard output, cut
-   at 8 MB, taken as untrusted - its fields and types checked, every string
-   cut, and escaped where the summary shows it.
+   own process group killed at its time or at 1 MB of output. One copy of the
+   mod is in the tmpfs; one bigger than the box (2.9 of its 3 GB) is said so.
+   The job reads no file WeiDU wrote: the box answers on its standard output,
+   cut at 8 MB, and the answer is taken only if it opens with a secret the
+   job gave on the box's standard input - read before any mod's code runs -
+   and the box ended with 0; the signals a mod could send its python are
+   ignored. Then it is taken as untrusted: its fields and types checked, every
+   string cut and made writable, and escaped where the summary shows it.
 6. A mod is downloaded by the program's own client with manners in it - every
    request and every redirect: one ask at a time per host, a second between
-   two, robots.txt read under our own name, which the User-Agent says; no
-   retry, and a host that answered 403 or 429 not asked again in the run.
+   two, robots.txt read under our own name, which the User-Agent says - never
+   by a redirect, and a 403 on it a refusal; no retry, and a host that
+   answered 403 or 429 not asked again in the run.
    gibberlings3.net, nexusmods.com and shsforums.net, with every subdomain,
    are never read. GitHub's anonymous API archives are taken from github.com.
    Unpacked by the program's own extractor; over 300 MB, a mod with a GitHub
@@ -7026,38 +7047,51 @@ job gets only what it needs:
   job's time ran out" and the groups are made more.
 - Mods for IWDEE or PSTEE only (88) are counted among the EE ones and not
   tried: no fake game for them yet.
-- **What risk remains.** The box shares the runner's kernel: a mod that broke
-  out of the container would be on a machine thrown away after the job, with
-  no token and no secret - the jobs that run WeiDU have `permissions: {}`.
-  The runner's own token stays with every job, for its artifacts: one who
-  broke out could upload false artifacts of this run - this tool's results
-  and cache; they are checked as untrusted, and a forged result would show as
-  a mod tried, not as anything run. It cannot write the Actions cache that
-  other workflows restore: `cache-mode: none` - "`cache-mode` controls the
-  cache access granted to the job's token, and it is enforced with scoped
-  cache tokens" (docs.github.com, Dependency caching reference, read on
-  2026-12-30); without it a `schedule` or `workflow_dispatch` run on the
-  default branch may write its cache.
-- Not tried before the first run: the box with WeiDU 251 itself. The box with
-  every option above was run in this repository's development container
-  (Docker 29, cgroup v1) with a WeiDU written for the test and a hostile mod
-  - links to a file and a folder outside, a folder 0555, a process left
-  behind, output with no end, a fake answer written to the box's standard
-  output: the job's files untouched, the box gone, the fake answer not taken.
-  WeiDU 251 could not be downloaded there; the reviewing session ran it.
+- **What risk remains.** The box shares the runner's kernel. A mod that broke
+  out of the container would be on the runner: a machine thrown away after
+  the job, with no secret and no GITHUB_TOKEN - the jobs that run WeiDU have
+  `permissions: {}` - but with what the runner always has: its own token for
+  this run's artifacts, and the Internet. With them it could upload false
+  artifacts of this run - this tool's results and, for its group, a false
+  cache that the group's next run, a week later, would trust: mods marked
+  tried that were not. The cache is checked for its shape, not for its truth.
+  It cannot write the Actions cache that other workflows restore:
+  `cache-mode: none` - "`cache-mode` controls the cache access granted to the
+  job's token, and it is enforced with scoped cache tokens" (docs.github.com,
+  Dependency caching reference, read on 2026-12-30); without it a `schedule`
+  or `workflow_dispatch` run on the default branch may write its cache.
+- Inside its own box a mod can always spoil its own result - and, running as
+  the box's user beside our python, may falsify it; never another mod's,
+  each having its own box.
+- What was tried where. The box with every option above was run in this
+  repository's development container (Docker 29, cgroup v1) with a WeiDU
+  written for the test and a hostile mod - links to a file and a folder
+  outside, a folder 0555, a process left behind, output with no end, a fake
+  answer written to the box's standard output, SIGINT to the box's python:
+  the job's files untouched, the box gone, the fake answer not taken. WeiDU
+  251 could not be downloaded there; the reviewing session ran it in the box,
+  with 12 real mods, plans A and C1 and hostile tp2s: the box held. The image
+  with unzip could not be built there (its network does not reach Debian's
+  mirrors): it is built on the runner, and not yet tried.
 
 ### Verification
 
-`tests/test_real_mods.py` (53 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (66 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
 its shape; the cache's key; each component alone on each game with a fake
 WeiDU; a difference named in our words; the folder put back without writing
 through a link; a folder 0555; a call that floods or never ends; the box's
-answer checked and cut; a group going on after our own error; the plans in
-their order and their languages; the summary escaped; and, where Docker runs,
-a hostile mod in a real box. The workflow is checked by zizmor with the
+answer checked and cut, taken only with its secret and a box ended well;
+a lone surrogate and a deep JSON; a group going on after our own error; a mod
+with nothing read or not put back neither tried nor kept; an archive's outer
+folder; the census resolving tonight's groups only, and GitHub's hour waited
+for; LANGUAGE over lines; names as bytes; a condition on the game's files;
+robots.txt without its redirects; a mod bigger than the box; the workflow's
+guards (`cache-mode`, `permissions`); the plans in their order and their
+languages; the summary escaped; and, where Docker runs, a hostile mod in a
+real box. The workflow is checked by zizmor with the
 others.
 
 ---

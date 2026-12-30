@@ -317,6 +317,12 @@ if "--hostile" in text and n == 0:
         os.write(os.open("/proc/%d/fd/1" % os.getppid(), os.O_WRONLY), b'{"calls": 999999}')
     except OSError:
         pass
+    if os.path.exists("/.dockerenv"):                                # in a box only: the
+        import signal                                                # box's python told to
+        try:                                                         # stop, its answer gone
+            os.kill(os.getppid(), signal.SIGINT)
+        except OSError:
+            pass
 if "--flood" in text and n == 1:
     while True:
         sys.stdout.write("x" * 65536)
@@ -433,12 +439,13 @@ def test_a_call_that_floods_or_does_not_end_is_cut(tmp_path):
 
 def test_the_containers_answer_is_checked_and_cut(tmp_path):
     class Proc:
-        def __init__(self, body, ends=True):
+        def __init__(self, body):
             self.r, w = os.pipe()
             os.write(w, body)
-            if ends:
-                os.close(w)
+            os.close(w)
             self.stdout = os.fdopen(self.r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = 0
 
         def poll(self):
             return 0
@@ -446,15 +453,17 @@ def test_the_containers_answer_is_checked_and_cut(tmp_path):
         def wait(self, timeout=None):
             return 0
     killed = []
-    good = json.dumps({"calls": 3, "verdicts": {"BGEE: refused": 1, "x": 2},
-                       "differ": [{"tp2": "<b>", "component": "7"}]}).encode()
-    got = rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(good), kill=lambda: killed.append(1))
+    good = b"k\n" + json.dumps({"calls": 3, "verdicts": {"BGEE: refused": 1, "x": 2},
+                                "differ": [{"tp2": "<b>", "component": "7"}]}).encode()
+    got = rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(good),
+                     kill=lambda: killed.append(1), secret="k")
     assert got["calls"] == 3 and got["verdicts"] == {"BGEE: refused": 1}
     assert got["differ"][0]["component"] == 0                    # a string is no number
-    assert "not ours" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(b'{"a": 1}{"b"'),
-                                    kill=lambda: None)["error"]
+    assert "not ours" in rm.run_box(["x"], "n", 10,
+                                    popen=lambda *a, **k: Proc(b'k\n{"a": 1}{"b"'),
+                                    kill=lambda: None, secret="k")["error"]
     big = rm.run_box(["x"], "n", 10, cap=10, popen=lambda *a, **k: Proc(b"x" * 100),
-                     kill=lambda: killed.append(2))
+                     kill=lambda: killed.append(2), secret="k")
     assert "more than" in big["error"] and 2 in killed
 
 
@@ -473,7 +482,8 @@ def test_a_group_goes_on_after_our_own_error_and_writes_after_each_mod(tmp_path,
     out, cache = tmp_path / "r.json", tmp_path / "c.json"
     results = rm.test_group(lines, group=0, of=1, weidu="w", scratch=str(tmp_path), client=None,
                             cache={}, deadline=time.monotonic() + 60, out_path=str(out),
-                            cache_path=str(cache), box=lambda name, mods: {"calls": 2})
+                            cache_path=str(cache),
+                            box=lambda name, mods: {"calls": 2, "components": 1})
     assert [r["status"] for r in results] == ["not tried", "tried"]
     assert results[0]["why"] == "our error: RuntimeError"
     assert json.loads(out.read_text())[1]["mod"] == "b" and "b" in json.loads(cache.read_text())
@@ -575,9 +585,9 @@ def _docker() -> bool:
 @pytest.mark.skipif(not _docker(), reason="no Docker, or the pinned image is not pulled")
 def test_a_hostile_mod_in_its_box_reaches_nothing_of_the_job(tmp_path):
     """A mod that writes through links to a file and a folder outside, leaves
-    a process behind, floods its output and writes a fake answer of ours to
-    the box's standard output: the job's files are untouched, the box ends,
-    and the answer is checked - never trusted."""
+    a process behind, floods its output, writes a fake answer of ours to the
+    box's standard output and tells the box's python to stop: the job's files
+    are untouched, the box ends, and the fake answer is not taken."""
     home = tmp_path / "home"
     home.mkdir()
     target = home / "job-file.txt"
@@ -603,3 +613,209 @@ def test_a_hostile_mod_in_its_box_reaches_nothing_of_the_job(tmp_path):
     left = subprocess.run(["docker", "ps", "-q", "--filter", f"name={name}"],
                           capture_output=True, text=True, timeout=30).stdout.strip()
     assert left == ""                                            # the box, and its sleeper, gone
+
+
+# ------------------------------------------- the second security review (0eec1cb)
+def test_an_archive_with_an_outer_folder_is_opened_where_its_mod_is(tmp_path):
+    """1: GitHub's source archives put everything under `repo-sha/`: bgqe
+    gave 54 "not tried" and was called tried. The game's folder is the one
+    where the tp2's BACKUP folder is."""
+    outer = tmp_path / "x" / "Gibberlings3-bgqe-0123abc"
+    (outer / "bgqe").mkdir(parents=True)
+    (outer / "bgqe" / "setup-bgqe.tp2").write_text("BACKUP ~bgqe/backup~\nBEGIN ~a~\n")
+    assert rm.game_root(str(tmp_path / "x")) == str(outer)
+    flat = tmp_path / "y"                                  # setup-*.tp2 beside its folder
+    (flat / "o-r-sha" / "mymod").mkdir(parents=True)
+    (flat / "o-r-sha" / "setup-mymod.tp2").write_text("BACKUP ~mymod/backup~\n")
+    assert rm.game_root(str(flat)) == str(flat / "o-r-sha")
+    plain = tmp_path / "z"                                 # already right
+    (plain / "eefixpack").mkdir(parents=True)
+    (plain / "eefixpack" / "setup-eefixpack.tp2").write_text("BACKUP ~eefixpack/backup~\n")
+    assert rm.game_root(str(plain)) == str(plain)
+
+
+def test_the_census_resolves_only_tonights_groups_and_the_plans_mods():
+    """2: ~1,000 mods at 1-3 API asks each do not fit the token's 1,000 an
+    hour: tonight's groups are resolved, every mod still counted."""
+    entries = [Entry(f"m{n}", urls=(f"https://github.com/o/m{n}",), github=f"o/m{n}")
+               for n in range(60)]
+    asked = []
+
+    def resolve(entry):
+        asked.append(entry.tp2)
+        return f"https://github.com/o/{entry.tp2}/releases/download/v1/x.zip", "v1", "o/r"
+    lines = rm.census(entries, resolve, lambda url: (1, None), groups={3}, of=14,
+                      also={"m0"})
+    assert len(lines) == 60 and all("group" in line for line in lines)
+    tonight = {line["mod"] for line in lines if line["group"] == 3} | {"m0"}
+    assert set(asked) == tonight
+    assert all("url" not in line for line in lines if line["mod"] not in tonight)
+
+
+def test_githubs_rate_limit_is_waited_for_not_taken_as_a_refusal():
+    """2: the first 403 of the API closed api.github.com for the whole run."""
+    now, slept = [0.0], []
+    polite = rm.Polite(lambda host: None, pause=0, clock=lambda: now[0],
+                       sleep=lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)),
+                       wall=lambda: 1000.0)
+    polite.saw("https://api.github.com/repos/o/r", {"X-RateLimit-Remaining": "0",
+                                                     "X-RateLimit-Reset": "1600"})
+    assert polite.may("https://api.github.com/repos/o/s") == ""
+    polite.wait("https://api.github.com/repos/o/s")
+    assert slept and 599 <= slept[0] <= 602                   # until the reset
+    polite.refused_by("https://api.github.com/repos/o/s", 403,
+                      {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700"})
+    assert "api.github.com" not in polite.refused
+
+
+@pytest.mark.parametrize("answer, why", [
+    ({"components": 0, "calls": 1}, "no component"),
+    ({"components": 3, "calls": 4, "not_tried": [{"tp2": "m/m.tp2", "game": "BGEE",
+                                                  "why": "the folder could not be put back"}]},
+     "the folder could not be put back"),
+])
+def test_a_mod_with_nothing_read_or_not_put_back_is_not_tried_nor_kept(tmp_path, monkeypatch,
+                                                                       answer, why):
+    """3: an unreadable folder (0 components) and one that stopped the
+    folder being put back were "tried" and kept."""
+    def fake_download(client, line, dest):
+        os.makedirs(dest + "/mod")
+        return dest + "/mod", "sha", ""
+    monkeypatch.setattr(rm, "download", fake_download)
+    cache = {}
+    results = rm.test_group([{"mod": "m", "url": "https://github.com/o/m/archive/x.zip"}],
+                            group=0, of=1, weidu="w", scratch=str(tmp_path), client=None,
+                            cache=cache, deadline=time.monotonic() + 60,
+                            out_path=str(tmp_path / "r.json"), cache_path=str(tmp_path / "c.json"),
+                            box=lambda name, mods: rm.valid_box(answer))
+    assert results[0]["status"] == "not tried" and why in results[0]["why"]
+    assert cache == {}
+    assert why in rm.summary(results)
+
+
+def test_the_boxs_answer_must_carry_its_secret_and_its_exit():
+    """4: a fake answer on /proc/1/fd/1, then SIGINT to the box's python, was
+    taken. The answer must open with the secret the job gave on standard
+    input - which no mod can read - and the box must end well."""
+    class Proc:
+        def __init__(self, body, code=0):
+            self.r, w = os.pipe()
+            os.write(w, body)
+            os.close(w)
+            self.stdout = os.fdopen(self.r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = code
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+    secret = "s3cr3t"
+    ok = (secret + "\n" + json.dumps({"calls": 2})).encode()
+    assert rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(ok), kill=lambda: None,
+                      secret=secret)["calls"] == 2
+    fake = json.dumps({"calls": 999}).encode()
+    assert "not ours" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(fake),
+                                    kill=lambda: None, secret=secret)["error"]
+    assert "ended" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(ok, code=130),
+                                 kill=lambda: None, secret=secret)["error"]
+
+
+def test_a_lone_surrogate_or_a_deep_json_does_not_fell_the_job():
+    """5: \\ud800 broke the summary; a nested JSON a RecursionError."""
+    clean = rm.valid_box({"differ": [{"tp2": "a\ud800b", "why": "x\udfffy"}]})
+    text = rm.summary([{"mod": "m\ud800", "status": "tried", **clean}])
+    text.encode("utf-8")                                    # writable as it is
+    deep = ("[" * 100000 + "]" * 100000).encode()
+
+    class Proc:
+        def __init__(self):
+            r, w = os.pipe()
+            os.write(w, b"k\n" + deep[:60000])
+            os.close(w)
+            self.stdout = os.fdopen(r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+    assert "not ours" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(),
+                                    kill=lambda: None, secret="k")["error"]
+
+
+def test_a_language_block_on_several_lines_is_read():
+    """7: EET, cdtweaks, HGO and DlcMerger write LANGUAGE over lines."""
+    tp2 = ("BACKUP ~m/backup~\nLANGUAGE ~English~\n  ~english~\n  ~m/tra/en/a.tra~\n"
+           "  ~m/tra/en/b.tra~ // the second\n\nLANGUAGE\n ~Italiano~ ~italian~\n ~m/tra/it/a.tra~\n"
+           "BEGIN ~x~\n")
+    files = {"m/tra/en/a.tra": "A", "m/tra/en/b.tra": "B", "m/tra/it/a.tra": "C"}
+    assert rm.language_tras(tp2, 0, files.get) == ["A", "B"]
+    assert rm.language_tras(tp2, 1, files.get) == ["C"]
+
+
+def test_names_are_compared_byte_for_byte_whatever_the_encoding(tmp_path):
+    """7: our names read as latin-1, WeiDU's output as UTF-8 - an accented
+    name never matched. Both are bytes, as WeiDU prints them."""
+    script = tmp_path / "say"
+    script.write_bytes(b"#!/bin/sh\nprintf '~M/M.TP2~ #0 #0 // Caf\\303\\251\\n'\n")
+    script.chmod(0o755)
+    output, _late = rm.weidu_call(str(script), str(tmp_path), [])
+    assert rm.listed_names(output)[0] == "Caf\xc3\xa9"         # the bytes, as latin-1
+
+
+def test_a_condition_on_the_games_files_is_left_to_weidu():
+    """8: EEUITweaks asks for ui.menu, which a game with no files lacks: 54
+    differences that were ours."""
+    chunk = "BEGIN ~x~\nREQUIRE_PREDICATE FILE_EXISTS_IN_GAME ~ui.menu~ ~needs a UI~\n"
+    assert rm.reads_the_game(chunk)
+    always = "ALWAYS\n  ACTION_IF NOT FILE_EXISTS_IN_GAME ~ui.menu~ BEGIN FAIL ~no~ END\nEND\n"
+    assert rm.reads_the_game("BEGIN ~y~\n", always)
+    assert not rm.reads_the_game("BEGIN ~z~\nREQUIRE_PREDICATE GAME_IS ~bgee~ ~x~\n")
+
+
+def test_robots_txt_is_read_without_following_its_redirects_and_a_403_is_a_refusal(monkeypatch):
+    """9: robots.txt's redirect reached nexusmods.com; its 403 was ignored."""
+    import urllib.request
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            seen.append(req.full_url)
+            if req.full_url.endswith("/robots.txt") and "site" in req.full_url:
+                raise urllib.error.HTTPError(req.full_url, 403, "no", {}, io.BytesIO(b""))
+            raise urllib.error.HTTPError(req.full_url, 302, "moved",
+                                         {"Location": "https://www.nexusmods.com/robots.txt"},
+                                         io.BytesIO(b""))
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: Opener())
+    client = rm.polite_client(None, None)
+    assert "refused" in client.polite.may("https://site.example/m.zip")
+    assert client.polite.may("https://other.example/m.zip") == ""
+    assert not any("nexusmods" in url for url in seen)
+
+
+def test_a_mod_too_big_for_the_box_is_said_so(tmp_path):
+    """10: a mod over half the tmpfs did not fit twice: "our error". One copy
+    now, and one bigger than the box is said so."""
+    mod = tmp_path / "mod"
+    mod.mkdir()
+    (mod / "big.bin").write_bytes(b"x" * 2048)
+    out = rm.box_mod("weidu", str(mod), str(tmp_path / "w"), time.monotonic() + 60, room=1024)
+    assert "bigger than the box" in out["error"]
+
+
+def test_the_workflow_keeps_its_guards():
+    """zizmor does not see a typo in `cache-mode`: this does."""
+    with open(os.path.join(HERE, os.pardir, ".github", "workflows", "real-mods.yml"),
+              encoding="utf-8") as fh:
+        text = fh.read()
+    import re
+    assert re.search(r"^cache-mode: none$", text, re.MULTILINE)
+    assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
+    assert "pull_request" not in text.split("\njobs:")[0]
+    for job in ("plans", "mods", "summary"):
+        block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
+        assert "permissions: {}" in block, job

@@ -45,8 +45,9 @@ concurrency:
 env:
   WEIDU_URL: https://github.com/WeiDUorg/weidu/releases/download/v251.00/WeiDU-Linux-251.zip
   WEIDU_SHA256: 3e1a34ec5d6e934b1d4a34541a1312d0170b120c6efe903a732415acde3bd3c0
-  # python 3.14 slim, fixed by its digest; tools/real_mods.py IMAGE is the same
-  BOX_IMAGE: python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+  # the box: tools/real_mods.Dockerfile, python 3.14 slim fixed by its digest
+  # (tools/real_mods.py IMAGE) and unzip; built in each job that runs it
+  BOX_IMAGE: real-mods-box
   GROUP_COUNT: "14"
   IEMOD_DATA_DIR: iemod-data
 
@@ -68,12 +69,6 @@ jobs:
         run: pip install --require-hashes -r requirements/runtime.txt
       - name: Community data
         run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
-      # The token for GitHub's API (60 requests an hour without one); nothing
-      # is downloaded and no mod's code runs in this job.
-      - name: Census, one ask at a time per host
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python tools/real_mods.py census --out census.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Tonight's groups
         id: tonight
         env:
@@ -84,10 +79,22 @@ jobs:
               echo "::error::group is 0-13"; exit 1
             fi
             echo "groups=[$ONE]" >> "$GITHUB_OUTPUT"
+            echo "list=$ONE" >> "$GITHUB_OUTPUT"
           else
             day=$(( $(date -u +%s) / 86400 % 7 ))
             echo "groups=[$(( day * 2 )), $(( day * 2 + 1 ))]" >> "$GITHUB_OUTPUT"
+            echo "list=$(( day * 2 )),$(( day * 2 + 1 ))" >> "$GITHUB_OUTPUT"
           fi
+      # The token for GitHub's API (60 requests an hour without one, 1,000
+      # with): every mod counted, only tonight's groups and the plans' mods
+      # resolved - a night's asks. Nothing is downloaded and no mod's code runs.
+      - name: Census, one ask at a time per host
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TONIGHT: ${{ steps.tonight.outputs.list }}
+        run: |
+          python tools/real_mods.py census --out census.json --groups "$TONIGHT" \
+            --of "$GROUP_COUNT" --plans tools/real_mods_plans.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-mods-census
@@ -140,14 +147,14 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: real-mods-census }
-      - name: WeiDU, verified against its pinned digest; the box's image, by digest
+      - name: WeiDU, verified against its pinned digest; the box's image
         run: |
           mkdir -p "$RUNNER_TEMP/weidu"
           curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
           echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
           chmod 0755 "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
-          docker pull -q "$BOX_IMAGE"
+          docker build -q -t "$BOX_IMAGE" -f tools/real_mods.Dockerfile tools
       - name: The plans, each in its box
         run: |
           df -h "$RUNNER_TEMP" | tail -1
@@ -188,14 +195,14 @@ jobs:
         with:
           name: real-mods-prior-${{ matrix.group }}
           path: ${{ runner.temp }}/prior
-      - name: WeiDU, verified against its pinned digest; the box's image, by digest
+      - name: WeiDU, verified against its pinned digest; the box's image
         run: |
           mkdir -p "$RUNNER_TEMP/weidu"
           curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
           echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
           chmod 0755 "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
-          docker pull -q "$BOX_IMAGE"
+          docker build -q -t "$BOX_IMAGE" -f tools/real_mods.Dockerfile tools
       - name: Each mod downloaded, tried in its box, deleted
         env:
           GROUP: ${{ matrix.group }}
