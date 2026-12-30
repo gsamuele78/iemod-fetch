@@ -977,3 +977,18 @@ def test_a_predicate_on_the_games_scripts_is_left_to_weidu():
             "REQUIRE_PREDICATE (NOT GAME_IS ~pstee~ && VALID_SCRIPT_TRIGGERS ~NextTriggerObject(Player1)~) @25\n"
             "BEGIN ~b~ DESIGNATED 3350\nREQUIRE_PREDICATE VALID_SCRIPT_ACTIONS ~X()~ @1\n")
     assert rm.game_readers(text) == {3340, 3350}
+
+
+def test_a_condition_we_cannot_work_out_is_left_to_weidu():
+    """SCS #6000: `MOD_IS_INSTALLED ... 5900 || IS_AN_INT
+    stratagems_component_5900_installed` - a flag SCS sets itself in batch
+    mode. Its value is not known here; the program leaves it to WeiDU, and so
+    must our verdict: it was taken as accepted, 143 pairs of SCS."""
+    from iemod_fetch.tp2 import parse_components
+    text = ("BEGIN @61 DESIGNATED 6000\nREQUIRE_PREDICATE MOD_IS_INSTALLED \"setup-stratagems.tp2\" 5900"
+            " || IS_AN_INT stratagems_component_5900_installed @16025\n"
+            "BEGIN @62 DESIGNATED 6010\nREQUIRE_PREDICATE MOD_IS_INSTALLED \"setup-stratagems.tp2\" 5900 @1\n")
+    six, other = parse_components(text)
+    assert rm.our_verdict(six, "BGEE")[0] == rm.DECIDES
+    assert rm.our_verdict(six, "BGEE", [("stratagems", 5900)])[0] == rm.ACCEPTED
+    assert rm.our_verdict(other, "BGEE")[0] == rm.REFUSED

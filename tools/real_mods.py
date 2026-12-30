@@ -64,6 +64,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 from iemod_fetch.results import Words  # noqa: E402
+from iemod_fetch.predicates import State, evaluate  # noqa: E402
 from iemod_fetch.simulate import _check  # noqa: E402
 from iemod_fetch.tp2 import Tp2Component, parse_components, tp2_identity  # noqa: E402
 
@@ -244,6 +245,9 @@ def our_verdict(component: Tp2Component, game: str,
     refusal = _check(component, game, set(installed), labels or {})
     if refusal:
         return REFUSED, refusal[0]
+    state = State(game, set(installed), labels or {}, tp2_identity)
+    if any(evaluate(condition, state) is None for condition in component.conditions):
+        return DECIDES, "a condition whose value is not known here, which only WeiDU works out"
     if component.unread or reads_files:
         return DECIDES, ("a file it needs, which only WeiDU looks for" if reads_files else
                          f"{component.unread} condition(s) only WeiDU can read")
