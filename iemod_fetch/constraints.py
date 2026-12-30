@@ -109,6 +109,12 @@ def load_constraints(mods_dir: str,
     return result
 
 
+# What belongs at the end of an EET install: a FORBID naming one of these says
+# "install me before it" and nothing else. BWS-NG classes both the same way
+# (util/mod_sync/order_forbids.json); 27 of its mods carry one against EET_end.
+_ORDER_ONLY = frozenset({"eetend", "bpbgtworldmap"})
+
+
 def tp2_rules(constraints: ModConstraints) -> list[Rule]:
     """
     The staged mods' own constraints as rules.
@@ -118,8 +124,9 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
     WeiDU checks it only against what is already installed, and that is what
     one-sided FORBIDs mean in practice (EET: "EET should be installed BEFORE
     BP-BGT Worldmap"; Ascension forbids SCS #5900, which belongs after it).
-    Only a MUTUAL FORBID - each side refusing the other - is an
-    incompatibility: no order satisfies it.
+    A MUTUAL FORBID - each side refusing the other - is an incompatibility: no
+    order satisfies it. Any other one is also a coexistence warning, except
+    against what closes the install (_ORDER_ONLY).
     """
     forbidding = {(mod, number, other, refused)
                   for mod, components in constraints.by_mod.items()
@@ -156,6 +163,8 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
                     origin=ORIGIN, evidence="mechanism-verified",
                     message=(f"{mod} #{number}'s own tp2 refuses to install after "
                              f"{other} #{refused} (FORBID): it goes first")))
+                if other in _ORDER_ONLY:
+                    continue                # nothing to choose: the order is it
                 # One-sided FORBIDs mean either thing in practice: EET's means
                 # "install me first", SCS #4100's against Tweaks #2370 means
                 # "never together" (BWS-NG classes that pair incompatible). The

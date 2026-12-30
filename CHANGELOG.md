@@ -51,6 +51,11 @@ Python API, which is internal.
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
+  EET_end or BP-BGT Worldmap says "install me before it", which the planned
+  order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
+  the mod (or EET_end) as the way out; only the order rule remains, broken only
+  by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
