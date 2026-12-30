@@ -6936,9 +6936,12 @@ request, with `contents: read` and `actions: read` and no secret:
    resolves it - its source, version, size - downloading nothing. The one
    step with the job's token (GitHub's API allows 60 requests an hour
    without). Each mod gets a line: to be tried, or why not.
-2. **The fixed plans** (tools/real_mods_plans.json, a list of mods), every
-   night: run in their order on one folder per game, our verdict taken with
-   what WeiDU.log holds by then.
+2. **The fixed plans** (tools/real_mods_plans.json, a list of mods: A, B, and
+   C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has them),
+   every night: run in their order on one
+   folder per game, each step in its language, our verdict taken with what
+   WeiDU.log holds by then. C2 is a Windows game's: here only its conditions
+   are tried, as for every plan.
 3. **Each mod alone**, the mods split in 14 groups by their name's hash, two
    groups a night with two jobs at most: every mod for the EE games once a
    week. Downloaded from where the program would take it, tried, deleted
@@ -6992,7 +6995,7 @@ request, with `contents: read` and `actions: read` and no secret:
 
 ### Verification
 
-`tests/test_real_mods.py` (44 tests): WeiDU's verdict read from its output, in
+`tests/test_real_mods.py` (45 tests): WeiDU's verdict read from its output, in
 the mod's language too; ours; the comparison; the groups; the census's lines;
 the manners; a fake WeiDU that skips as WeiDU does, each component alone on
 each game, a difference named in our words; the folder put back between two

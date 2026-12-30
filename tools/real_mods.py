@@ -508,9 +508,10 @@ def cached(cache: dict, line: dict, judge: str) -> dict | None:
 
 
 # ---------------------------------------------------------------- the plans
-def plan_steps(plan: dict) -> list[tuple[str, str, int]]:
-    """(game, tp2, component) in the plan's order."""
-    return [(step["game"], step["tp2"], int(n))
+def plan_steps(plan: dict) -> list[tuple[str, str, int, int]]:
+    """(game, tp2, component, language) in the plan's order; language 0
+    where the step names none."""
+    return [(step["game"], step["tp2"], int(n), int(step.get("language", 0)))
             for step in plan["steps"] for n in step["components"]]
 
 
@@ -521,7 +522,7 @@ def try_plan(weidu: str, plan: dict, mods: dict[str, str], scratch: str,
     out = {"plan": plan["name"], "steps": 0, "same": 0, "differ": [], "not_tried": [],
            "verdicts": Counter()}
     folders: dict[str, str] = {}
-    for game, tp2, number in plan_steps(plan):
+    for game, tp2, number, language in plan_steps(plan):
         out["steps"] += 1
         folder = folders.get(game)
         if folder is None:
@@ -553,7 +554,7 @@ def try_plan(weidu: str, plan: dict, mods: dict[str, str], scratch: str,
         component = ours.get(number)
         mine = our_verdict(component, game, installed) if component else (NOT_TRIED, "")
         output, late = run(weidu, folder, ["--game", ".", "--no-exit-pause", "--noautoupdate",
-                                           "--language", "0", "--skip-at-view",
+                                           "--language", str(language), "--skip-at-view",
                                            "--force-install", str(number),
                                            os.path.relpath(path, folder)])
         said = weidu_verdict(output, Words().with_tra(_tra_texts(os.path.join(folder, mod))), late)

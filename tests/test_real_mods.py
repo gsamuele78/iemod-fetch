@@ -373,9 +373,28 @@ def test_a_plan_may_name_a_mod_by_its_folder_alone(tmp_path):
 def test_the_plans_file_is_a_list_of_mods_and_reads():
     with open(os.path.join(HERE, os.pardir, "tools", "real_mods_plans.json"), encoding="utf-8") as fh:
         plans = json.load(fh)
-    assert [p["name"] for p in plans] == ["A", "B"]
+    assert [p["name"] for p in plans] == ["A", "B", "C1", "C2"]
     steps = [s for p in plans for s in rm.plan_steps(p)]
-    assert all(game in rm.GAMES for game, _tp2, _n in steps)
-    for plan in plans:                          # EET's core first among a plan's EET steps
-        eet = [tp2.split("/")[0].lower() for game, tp2, _n in rm.plan_steps(plan) if game == "EET"]
+    assert all(game in rm.GAMES for game, _tp2, _n, _lang in steps)
+    for plan in plans[:2]:                      # EET's core first among A's and B's EET steps
+        eet = [tp2.split("/")[0].lower() for game, tp2, _n, _l in rm.plan_steps(plan)
+               if game == "EET"]
         assert eet[0] == "eet"
+    # C as its preset gives it: 80 and 87 components, each in its language
+    counts = {p["name"]: len(rm.plan_steps(p)) for p in plans}
+    assert counts["C1"] == 80 and counts["C2"] == 87
+    assert ("BGEE", "DlcMerger/DlcMerger.tp2", 1, 6) in rm.plan_steps(plans[2])
+
+
+def test_a_plan_step_is_run_in_its_language(tmp_path):
+    seen = []
+
+    def run(weidu, cwd, args, timeout=60):
+        seen.append(args[args.index("--language") + 1])
+        return "SKIPPING: [x]\n", False
+    mod = mod_tree(tmp_path / "mod")
+    plan = {"name": "L", "steps": [{"game": "BGEE", "tp2": "mymod/mymod.tp2",
+                                    "components": [0], "language": 6},
+                                   {"game": "BGEE", "tp2": "mymod/mymod.tp2", "components": [1]}]}
+    rm.try_plan("weidu", plan, {"mymod": mod}, str(tmp_path / "s"), run=run)
+    assert seen == ["6", "0"]
