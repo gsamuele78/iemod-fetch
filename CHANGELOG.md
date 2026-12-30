@@ -20,6 +20,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -97,6 +100,10 @@ Python API, which is internal.
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.
