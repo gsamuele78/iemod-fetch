@@ -66,7 +66,7 @@ from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
 from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness,
-               readln, restoring, sortorder, toolchain)
+               readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
@@ -90,6 +90,7 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
+           "start_over_look", "start_over",
            "restore_choices", "plan_restores", "restore_backups",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
@@ -2411,6 +2412,38 @@ def restore_backups(games: dict[str, str], picks: dict[str, str], on_event=None,
     """Do it, one game after the other, deleting nothing; refused while a game
     or an installation is running (restoring.restore_games)."""
     return restoring.restore_games(games, picks, on_event, cancel, confirmed_closed, planned)
+
+
+# What starting over moves aside: all the wizard writes in a project but the
+# settings in its ini
+_STARTED = {SELECTION_FILE: "the mods and components chosen",
+            INSTALL_ORDER_FILE: "the order set by hand",
+            DECISIONS_FILE: "the decisions on conflicts and ignored rules",
+            INSTALL_ANSWERS_FILE: "the answers to the mods' questions",
+            INSTALL_PLAN_DIR: "the install's plan, output and results"}
+
+
+def start_over_look(folder: str) -> dict:
+    """What starting the project in `folder` over would move aside, which of
+    its games have mods installed, and its downloaded mods (startover.look,
+    ADR-0078). Changes nothing."""
+    return startover.look(folder, _STARTED, project_settings(folder).target,
+                          _games_or_none(folder))
+
+
+def start_over(folder: str, mods_too: bool = False) -> dict:
+    """Move them, the downloaded mods too if asked; the game folders, the
+    languages, every other setting, the backups and the presets stay."""
+    return startover.begin(folder, _STARTED,
+                           project_settings(folder).target if mods_too else None,
+                           _games_or_none(folder))
+
+
+def _games_or_none(folder: str) -> dict[str, str]:
+    try:
+        return install_games(folder)
+    except ConfigError:                     # no game chosen yet
+        return {}
 
 
 def _backup_action(settings, stream, on_event, cancel) -> int:
