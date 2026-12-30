@@ -68,11 +68,14 @@ def test_what_the_order_breaks_comes_with_the_plan(tmp_path):
 
 
 def test_a_new_plan_replaces_the_last_ones_logs(tmp_path):
+    """Nothing for BG:EE: its log holds the header alone. mod_installer is
+    handed both, and without the file nothing was installed."""
     write(tmp_path)
-    bg2_only = chosen_of(os.path.join(MOCK, "WeiDU.log"))
-    result = write(tmp_path, bg2_only)
-    assert [os.path.basename(p) for p in result["logs"]] == ["WeiDU.log"]
-    assert not (tmp_path / api.INSTALL_PLAN_DIR / "WeiDU-BGEE.log").exists()
+    result = write(tmp_path, chosen_of(os.path.join(MOCK, "WeiDU.log")))
+    assert [os.path.basename(p) for p in result["logs"]] == ["WeiDU-BGEE.log", "WeiDU.log"]
+    bgee = tmp_path / api.INSTALL_PLAN_DIR / "WeiDU-BGEE.log"
+    assert components(bgee) == []
+    assert bgee.read_text().startswith("// Log of Currently Installed WeiDU Mods")
 
 
 def test_nothing_planned_is_said(tmp_path):

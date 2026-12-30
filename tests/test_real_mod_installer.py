@@ -650,3 +650,34 @@ def test_a_question_without_choice_words_is_asked_through_the_parser_config(tmp_
     assert (plan / "mod_installer-config").is_dir()
     assert (game / "plain-answer.txt").read_text().split() == ["4"], transcript
     assert [a.source for a in outcome.answered] == ["by question"], transcript
+
+
+EMPTY_BGEE = """// Log of Currently Installed WeiDU Mods
+// The top of the file is the 'oldest' mod
+// ~TP2_File~ #language_number #component_number // [Subcomponent Name -> ] Component Name [ : Version]
+"""
+
+
+def test_an_eet_plan_with_nothing_for_bgee_installs(tmp_path):
+    """mod_installer's eet run is always given BG:EE's log: one that holds the
+    header alone is taken, and the EET game gets its part."""
+    from test_real_weidu import make_game
+    games = {}
+    for name in ("BGEE", "BG2EE"):
+        make_game(str(tmp_path / name.lower()), name)
+        games[name] = str(tmp_path / name.lower())
+    mods = tmp_path / "mods"
+    (mods / "two").mkdir(parents=True)
+    (mods / "two" / "two.tp2").write_text(TWO)
+    plan = tmp_path / "plan"
+    plan.mkdir()
+    (plan / "WeiDU-BGEE.log").write_text(EMPTY_BGEE)
+    (plan / "WeiDU.log").write_text(EMPTY_BGEE + "~two/two.tp2~ #0 #0 // First: 1\n")
+    lines = []
+    outcome = api.start_install(str(plan), {"BGEE": games["BGEE"], "EET": games["BG2EE"]},
+                                str(mods), MOD_INSTALLER, WEIDU, ask=lambda q, b: None,
+                                on_event=lambda e: lines.append(e.text)).run()
+    transcript = "\n".join(lines)
+    assert outcome.ok, transcript
+    assert [(r.key, r.status) for r in outcome.results] == [(("two.tp2", 0), "installed")], \
+        transcript

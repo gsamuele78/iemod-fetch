@@ -62,7 +62,7 @@ from .moddb import ModDatabase
 from .modmeta import find_metadata
 from .naming import normalize_key
 from .net import DEFAULT_MAX_BYTES, HttpClient, https_context
-from .ordering import (EET_LOG, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
+from .ordering import (EET_LOG, HEADER, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
                        bws_sequence, plan_order, render_plan_summary, reverse, tp2_key)
 from .ordering import order_fixes as _order_fixes
 from .orgindex import OwnerIndex, load_trusted_owners
@@ -2124,6 +2124,10 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
             with contextlib.suppress(FileNotFoundError):
                 os.remove(os.path.join(plan_dir, stale))
         logs = plan.write(plan_dir)
+        # mod_installer's EET run is given both logs: with nothing for BG:EE,
+        # its own is the header alone, as installer.py writes it
+        if game.upper() == "EET" and EET_LOG in plan.logs and PRE_EET_LOG not in plan.logs:
+            logs.insert(0, _write_whole(plan_dir, PRE_EET_LOG, HEADER))
         violations = [v.summary for v in plan.residual]
         cycles = [list(c) for c in plan.cycles]
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
