@@ -395,7 +395,16 @@ install them, planned by the same planner as `--plan-order`, one tab per
 install - for EET, *BG:EE before the conversion* and *EET*, as krion64's
 categories place each component (the selection is saved as those two
 installs). A mod a rule places is shown in bold; one an order rule still finds
-in the wrong place is red, with the rule below. Drag a mod to move it: the
+in the wrong place is red, with the rule below. The selected row's rules are
+in a panel that scrolls and folds, and say between which rows the rules let
+it go. Move rows by dragging, with *Up* / *Down* (Ctrl+Up / Ctrl+Down), or
+with *Move to...* - the top, the bottom, a row number, just after or before a
+mod; after each move - by drag, key or *Move to...* - the list keeps its
+selection, scroll and focus with the moved row in view, the rules on it are
+checked at once and one it breaks is said in one line. Where the plan puts a
+move back because a rule wins, the page says which rule, and that the order
+shown is the one the install uses while `install-order.txt` keeps yours until
+your next move, which saves the order shown. Drag a mod to move it: the
 whole order is saved as `install-order.txt`, a Project Infinity Sorting Order
 file, and the project's ini names it (read relative to the ini), so
 `iemod-fetch --config PROJECT/iemod-fetch.ini --selection PROJECT/selection.json
