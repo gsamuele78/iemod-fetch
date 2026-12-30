@@ -13,6 +13,14 @@ Python API, which is internal.
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
 
+### Fixed
+- **The mods page can be read at the size the wizard opens at.** At 960x640 the
+  search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
+  the page forced the window wider than it asked for. The preset buttons and
+  *Resolve for this component* have a row of their own, the kinds and the columns
+  take the width of what they show, and the details give up room first. A width
+  you drag is kept while the wizard is open. The list is about two rows shorter.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says

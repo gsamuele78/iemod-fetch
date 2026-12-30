@@ -45,6 +45,7 @@ from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
@@ -66,6 +67,8 @@ FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
+# the least of a name and of the details shown, in average letters
+NAME_LETTERS, DETAILS_LETTERS = 24, 26
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
 # what a language verdict says in the row (api.language_verdict)
@@ -327,6 +330,18 @@ PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FIL
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 
+class _Split(QSplitter):
+    """A splitter that asks for its widths again when its own changes."""
+
+    def __init__(self, share: Callable[[], None]) -> None:
+        super().__init__()
+        self._share = share
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._share()
+
+
 class ModsPage(QWidget):
     LANGUAGES_COLUMN = LANGUAGES_COLUMN
     completeChanged = Signal(bool)
@@ -373,7 +388,6 @@ class ModsPage(QWidget):
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind",
                                    "Languages"])
-        self.tree.setColumnWidth(0, 420)
         self.tree.itemChanged.connect(self._changed)
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
@@ -435,27 +449,80 @@ class ModsPage(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(self.search, 1)
         bar.addWidget(self.filter)
-        bar.addWidget(self.load_preset)
-        bar.addWidget(self.save_preset)
-        bar.addWidget(self.resolve)
+        # on a row of their own: beside them the search had 38 pixels
+        actions = QHBoxLayout()
+        actions.addWidget(self.load_preset)
+        actions.addWidget(self.save_preset)
+        actions.addWidget(self.resolve)
+        actions.addStretch(1)
         middle = QWidget()
         middle_layout = QVBoxLayout(middle)
         middle_layout.setContentsMargins(0, 0, 0, 0)
         middle_layout.addLayout(bar)
+        middle_layout.addLayout(actions)
         language_bar = QHBoxLayout()
         language_bar.addWidget(self.languages_note, 1)
         language_bar.addWidget(self.show_all_languages)
         middle_layout.addLayout(language_bar)
         middle_layout.addWidget(self.tree, 1)
-        split = QSplitter()
+        split = _Split(self._share_room)
         split.addWidget(self.categories)
         split.addWidget(middle)
         split.addWidget(self.tabs)
-        split.setSizes([160, 520, 320])
+        self._split = split
+        self._sharing = False
+        self._dragged = False       # the player set a width: theirs from then on
+        self._sized = False         # the same, for the list's columns
+        split.splitterMoved.connect(lambda _at, _index: setattr(self, "_dragged", True))
+        self.tree.header().sectionResized.connect(self._column_sized)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>2. Mod selection</h2>"))
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
+
+    # --------------------------------------------------------------- room
+    def _column_sized(self, column: int, _old: int, _new: int) -> None:
+        # the last one is stretched by Qt whenever the list grows: not the player
+        if not self._sharing and column != self.tree.columnCount() - 1:
+            self._sized = True
+
+    def _share_room(self) -> None:
+        """
+        The width, by what each part has to show: the kinds their names, the
+        list its columns, and the details what is left, up to a third. A width
+        the player dragged is not touched again.
+        """
+        total = self._split.width()
+        if self._sharing or total <= 0:
+            return
+        self._sharing = True
+        try:
+            letter = self.fontMetrics().averageCharWidth()
+            bar = self.tree.verticalScrollBar().sizeHint().width()
+            header = self.tree.header()
+            # the name takes what the others leave; a long cell is elided
+            others = [max(header.sectionSizeHint(i),
+                          min(self.tree.sizeHintForColumn(i), most * letter))
+                      for i, most in ((1, 24), (2, 16), (3, 17), (4, 17))]
+            edges = bar + 2 * self.tree.frameWidth()
+            least = NAME_LETTERS * letter
+            if not self._dragged:
+                kinds = (self.categories.sizeHintForColumn(0) + bar
+                         + 2 * self.categories.frameWidth())
+                self.categories.setMinimumWidth(kinds)
+                left = total - kinds - 2 * self._split.handleWidth()
+                rest = left - edges - least
+                details = max(self.tabs.minimumSizeHint().width(),
+                              min(DETAILS_LETTERS * letter, rest - others[0]),
+                              min(rest - sum(others), total // 3))
+                self._split.setSizes([kinds, left - details, details])
+            if not self._sized:
+                for i, width in enumerate(others, start=1):
+                    self.tree.setColumnWidth(i, width)
+                self.tree.setColumnWidth(0, max(
+                    least, self._split.sizes()[1] - edges - sum(others)))
+        finally:
+            self._sharing = False
 
     # ------------------------------------------------------------ loading
     def start(self, game: str) -> None:
@@ -552,6 +619,7 @@ class ModsPage(QWidget):
             item.setData(ROLE, category)
             self.categories.addItem(item)
         self.categories.setCurrentRow(0)
+        self._share_room()
         self._updating = False
         self.apply_filter()
         self._count()
