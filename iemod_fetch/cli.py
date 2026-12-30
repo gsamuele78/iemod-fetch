@@ -5,6 +5,7 @@ Nothing is decided here. The parser turns flags into `api.Settings`; what the
 tool does with them is `api.run`, the same function a GUI calls (ADR-0029).
 """
 import argparse
+import logging
 import os
 import sys
 
@@ -318,20 +319,36 @@ def main(argv=None, stream=sys.stdout) -> int:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
+    where = api.start_log("iemod-fetch", sys.argv[1:] if argv is None else argv,
+                          {"PROJECT": None if args.project == "." else args.project,
+                           "MODS": args.target, "GAME_BGEE": args.bgee_dir,
+                           "GAME_BG2EE": args.bg2ee_dir})
+    log = logging.getLogger("iemod_fetch.cli")
+    code = None
     try:
         _check_diagnostics(parser_alone := build_parser(), parser_alone.parse_args(argv))
         if args.diagnostics:
             return _diagnostics(args, stream)
-        return api.run(api.Settings.from_namespace(args), stream, config).exit_code
+        code = api.run(api.Settings.from_namespace(args), stream, config).exit_code
+        return code
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
-        return 2
+        log.error("configuration error: %s", exc)
+        code = 2
+        return code
     except ModFetchError as exc:
         print(f"error: {exc}", file=sys.stderr)
-        return 1
+        log.exception("error: %s", exc)
+        code = 1
+        return code
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
+    finally:
+        if code is not None:
+            log.info("exit status %s", code)
+            if code and where:
+                print(f"log: {where}", file=sys.stderr)
 
 
 # what may be given with --diagnostics

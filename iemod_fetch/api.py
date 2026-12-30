@@ -32,7 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from .atomic import write_text
 from .auth import resolve_credential
-from . import backup
+from . import applog, backup
 from .available import AvailableMod, available_mods, mark_fetched, mods_document
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
@@ -68,7 +68,7 @@ from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
 from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness,
-               readln, sortorder, toolchain)
+               readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
@@ -92,10 +92,13 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
+           "start_over_look", "start_over",
+           "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "shown_errors",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
+           "start_log", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
@@ -249,6 +252,8 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
     path}) installs the file the player saved for a mod instead of
     downloading it (GUI-AUDIT item 68, ADR-0052).
     """
+    applog.note_folders({"MODS": settings.target, "GAME_BGEE": settings.bgee_dir,
+                         "GAME_BG2EE": settings.bg2ee_dir})
     settings = replace(settings, weidu_log=list(settings.weidu_log or []))
     stream = stream if stream is not None else _Silent()
     if not settings.restore_backup and (settings.apply or settings.restore_to):
@@ -632,6 +637,7 @@ def load_project(folder: str) -> dict:
     folders and the language preference. Missing values are None or []; a file
     that cannot be read is `problem`, with nothing else filled in.
     """
+    applog.note_folders({"PROJECT": folder})
     path = os.path.join(folder, PROJECT_FILE)
     project: dict = {"path": path, "game": None, "bgee_dir": None, "bg2ee_dir": None,
                      "language_preference": [], "target": None, "problem": None}
@@ -658,6 +664,7 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
     option there: `iemod-fetch` run in that folder then uses the same game
     folders and languages. A folder the game does not use is removed.
     """
+    applog.note_folders({"PROJECT": folder, "GAME_BGEE": bgee_dir, "GAME_BG2EE": bg2ee_dir})
     game = game.upper()
     if game not in GAMES:
         raise ConfigError(f"unknown game {game!r}: one of {', '.join(GAMES)}")
@@ -1433,6 +1440,10 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
     the running programs cannot be seen (games_unseen() says why, ADR-0063)
     the install is refused without it; elsewhere it changes nothing.
     """
+    applog.note_folders({"MODS": mods_dir, "PROJECT": os.path.dirname(os.path.abspath(plan_dir)),
+                         **{diagnostics.LABELS.get(name, "GAME"): folder
+                            for name, folder in games.items()}})
+    _not_half_restored(list(games.values()))
     if questions is None:
         try:
             questions = install_questions(plan_dir, mods_dir)
@@ -1494,7 +1505,25 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
         games = {"BGEE": bgee_dir, "EET": bg2ee_dir} if bgee_dir else {"BG2EE": bg2ee_dir}
     elif bgee_dir:
         games = {"BGEE": bgee_dir}
-    return diagnostics.write(dest, project, games, mods, error=error)
+    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files())
+
+
+def start_log(program: str, argv: Sequence[str] = (),
+              folders: Mapping[str, str | None] | None = None) -> str:
+    """Keep the application's log (ADR-0080); its folder, "" when it cannot be.
+    `folders` ({label: path}) are removed from the first line on."""
+    applog.note_folders(folders or {})
+    return applog.start(program, argv)
+
+
+def note_folders(folders: Mapping[str, str | None]) -> None:
+    """Folders the log writes as <label>, not by their path."""
+    applog.note_folders(folders)
+
+
+def log_folder() -> str:
+    """Where the application's log is."""
+    return applog.folder()
 
 
 def has_diagnostics(project: str) -> bool:
@@ -2488,6 +2517,7 @@ def backups_note(games: Sequence[str]) -> str:
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,
                 on_event=None, cancel=None) -> str:
     """Back a game folder up before installing (ADR-0042); the backup's path."""
+    _not_half_restored([game_dir], backups)
     advice = ("In a sandbox, only its own data and the folders it was given are on the "
               "disk: keep the backup in one of those") if sandbox() else ""
     return backup.create(game_dir, backups or backups_dir(game_dir), name=name,
@@ -2508,13 +2538,147 @@ def restore_backup(path: str, game_dir: str | None = None, on_event=None,
     """Bring a game folder back to a backup; deletes nothing (ADR-0042).
     Naming game_dir is what allows restoring into another folder than the
     one backed up."""
-    return backup.restore(path, game_dir or backup.read_manifest(path)["game_dir"],
-                          on_progress=on_event, cancel=cancel,
-                          other_folder=game_dir is not None)
+    folder = game_dir or backup.read_manifest(path)["game_dir"]
+    result = backup.restore(path, folder, on_progress=on_event, cancel=cancel,
+                            other_folder=game_dir is not None)
+    # a restore cut short from another backup is over too (ADR-0078)
+    backup.supersede(folder, [os.path.dirname(os.path.abspath(path)), backups_dir(folder)])
+    return result
+
+
+def half_restored(folders: Sequence[str], backups: str | None = None) -> list[str]:
+    """Which of these game folders a restore was cut short in (ADR-0078):
+    neither to be played, nor installed into, nor backed up until finished."""
+    return [folder for folder in folders if folder and backup.unfinished(
+        folder, [backups_dir(folder)] + ([backups] if backups else []))]
+
+
+def _not_half_restored(folders: Sequence[str], backups: str | None = None) -> None:
+    half = half_restored(folders, backups)
+    if half:
+        raise ConfigError(f"a restore of {', '.join(half)} stopped half-way: "
+                          f"restore the same backup again first, to finish it - or another, "
+                          f"if it is damaged; \"Restore a backup...\" in the wizard can also "
+                          f"forget it")
 
 
 def list_backups(game_dir: str, backups: str | None = None) -> list[dict]:
     return backup.list_backups(backups or backups_dir(game_dir))
+
+
+def restore_choices(games: dict[str, str]) -> dict[str, dict]:
+    """The backups each of `games` ({name: folder}, install_games') can go back
+    to, and the one to offer first (restoring.choices, ADR-0078)."""
+    return restoring.choices(games, backups_dir)
+
+
+def plan_restores(games: dict[str, str], picks: dict[str, str], on_event=None,
+                  cancel=None) -> dict:
+    """What bringing `games` back to `picks` ({name: backup}) would do, and
+    what stops it; changes nothing (restoring.plan_games)."""
+    return restoring.plan_games(games, picks, on_event, cancel)
+
+
+def restore_backups(games: dict[str, str], picks: dict[str, str], on_event=None, cancel=None,
+                    confirmed_closed: bool = False, planned: dict | None = None) -> dict:
+    """Do it, one game after the other, deleting nothing; refused while a game
+    or an installation is running (restoring.restore_games)."""
+    return restoring.restore_games(games, picks, on_event, cancel, confirmed_closed, planned)
+
+
+def forget_restore(games: dict[str, str], name: str, even_whole: bool = False) -> None:
+    """The way out when a restore of games[name] was cut short and will not be
+    finished: the mark goes, the game stays as it is. `even_whole`: also when
+    its backup could finish it (restoring.forget)."""
+    restoring.forget(games[name], backups_dir(games[name]), even_whole)
+
+
+# What starting over moves aside: all the wizard writes in a project but the
+# settings in its ini
+_STARTED = {SELECTION_FILE: "the mods and components chosen",
+            INSTALL_ORDER_FILE: "the order set by hand, and the line of the ini that names it",
+            DECISIONS_FILE: "the decisions on conflicts and ignored rules",
+            INSTALL_ANSWERS_FILE: "the answers to the mods' questions",
+            INSTALL_PLAN_DIR: "the install's plan, output and results"}
+
+
+def start_over_look(folder: str, programs: dict[str, str] | None = None, cancel=None) -> dict:
+    """What starting the project in `folder` over would move aside, which of
+    its games have mods installed, and its downloaded mods (startover.look,
+    ADR-0078). Changes nothing. `programs`: {name: path} of WeiDU and
+    mod_installer where the player chose them; they must stay."""
+    games = _games_or_none(folder)
+    return startover.look(folder, _STARTED, project_settings(folder).target, games,
+                          _staying(games, programs), cancel)
+
+
+def start_over(folder: str, mods_too: bool = False,
+               programs: dict[str, str] | None = None) -> dict:
+    """Move them, the downloaded mods too if asked; the game folders, the
+    languages, every other setting, the backups and the presets stay. The
+    ini's lines that name a file moved (`sorting_order`, `decisions`) go with
+    it: the next run would look for it."""
+    games, mods = _games_or_none(folder), project_settings(folder).target
+    ini = os.path.join(folder, PROJECT_FILE)
+    named = _naming_moved(folder, ini)
+    before = ""
+    if named:
+        # first: killed in between, a file no line names is only left unused
+        try:
+            with open(ini, encoding="utf-8", newline="") as fh:    # line ends as they are
+                before = fh.read()
+            _config.write_values(ini, dict.fromkeys(named))
+        except OSError as exc:
+            raise ConfigError(f"nothing changed: {exc}") from exc
+    try:
+        return startover.begin(folder, _STARTED, mods if mods_too else None, games,
+                               _staying(games, programs), {"the downloaded mods": mods})
+    except BaseException as exc:
+        # what could not be moved back is not named again: a run would fail on it
+        back = {key: value for key, value in named.items()
+                if os.path.lexists(os.path.join(folder, value))}
+        try:
+            if back and len(back) == len(named):
+                write_text(ini, before, newline="")
+            elif back:
+                _config.write_values(ini, back)
+        except OSError as second:
+            lines = ", ".join(f"{key} = {value}" for key, value in back.items())
+            raise ConfigError(f"{exc}. And {ini} could not be put back ({second}): write in it "
+                              f"again {lines}") from exc
+        raise
+
+
+def _naming_moved(folder: str, ini: str) -> dict[str, str]:
+    """The lines of the project's ini that name a file starting over moves,
+    however they are written: `sorting-order`, a whole path, other letters
+    where the disk takes them for the same."""
+    def same(one: str, other: str) -> bool:
+        if os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other)):
+            return True
+        try:
+            return os.path.samefile(one, other)
+        except OSError:
+            return False
+    lines = {key.replace("-", "_"): value
+             for key, value in _config.read_section(ini, _config.SECTION).items()}
+    return {key: lines[key] for key in ("sorting_order", "decisions")
+            if lines.get(key) and any(same(os.path.join(folder, lines[key]),
+                                           os.path.join(folder, name)) for name in _STARTED)}
+
+
+def _staying(games: dict[str, str], programs: dict[str, str] | None) -> dict[str, str]:
+    # the log is open: its folder stays, whatever else moves (ADR-0080)
+    return {**(programs or {}), "the downloaded programs": default_tools_dir(),
+            "the program's log": applog.folder(),
+            **{f"{name}'s backups": backups_dir(path) for name, path in games.items() if path}}
+
+
+def _games_or_none(folder: str) -> dict[str, str]:
+    try:
+        return install_games(folder)
+    except ConfigError:                     # no game chosen yet
+        return {}
 
 
 def _backup_action(settings, stream, on_event, cancel) -> int:

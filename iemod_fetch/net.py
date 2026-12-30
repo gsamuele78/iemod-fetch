@@ -19,6 +19,7 @@ import hashlib
 import http.client
 import importlib.resources
 import ipaddress
+import logging
 import math
 import os
 import random
@@ -39,7 +40,7 @@ from collections.abc import Callable
 
 from . import atomic
 from .archives import Kind, detect_kind
-from .errors import (Cancelled, ChecksumMismatch, HttpStatusError, InsecureURL,
+from .errors import (Cancelled, ChecksumMismatch, HttpStatusError, InsecureURL, ModFetchError,
                      NetworkError, NotAnArchive, TooLarge)
 
 if TYPE_CHECKING:
@@ -74,6 +75,8 @@ _MAX_WAIT = 300.0               # seconds; a longer Retry-After is not waited ou
 # Errors from the local filesystem, which no amount of retrying will fix.
 _LOCAL_ERRNOS = {errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS,
                  errno.ENAMETOOLONG, getattr(errno, "EDQUOT", errno.ENOSPC)}
+
+_LOG = logging.getLogger("iemod_fetch.net")
 
 
 def host_of(url: str) -> str:
@@ -270,6 +273,13 @@ def _unverified(error: BaseException | None) -> bool:
     return isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError)
 
 
+def _said(got: object) -> str:
+    """What a download came to, for the log."""
+    if isinstance(got, DownloadResult):
+        return f" -> {got.final_url}: {got.kind.name}, {got.size} bytes, sha256 {got.sha256}"
+    return ""
+
+
 class HttpClient:
     def __init__(self, token: str | None = None, allow_http: bool = False,
                  timeout: int = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
@@ -329,8 +339,11 @@ class HttpClient:
             if stop is not None and stop.is_set():
                 raise Cancelled(f"{url}: cancelled")
             try:
-                return action()
+                got = action()
+                _LOG.info("got %s%s", url, _said(got))
+                return got
             except urllib.error.HTTPError as exc:
+                _LOG.info("attempt %d of %s: HTTP %s %s", attempt, url, exc.code, exc.reason)
                 last = exc
                 secondary = self._secondary_limit(url, exc)
                 # The error owns the response socket. Only its status, headers
@@ -359,8 +372,12 @@ class HttpClient:
                 # it only downloads the whole file again to fail the same way.
                 if isinstance(exc, OSError) and exc.errno in _LOCAL_ERRNOS:
                     raise
+                _LOG.info("attempt %d of %s: %s", attempt, url, exc)
                 last = exc
                 delay = self._backoff(attempt)
+            except ModFetchError as exc:      # refused: not an archive, checksum, size
+                _LOG.info("refused %s: %s", url, exc)
+                raise
             if attempt == self.retries:
                 break
             self._wait(url, delay, stop)

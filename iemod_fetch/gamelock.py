@@ -40,6 +40,7 @@ during the run says nothing it cannot see.
 import contextlib
 import os
 import posixpath
+import re
 import subprocess
 import sys
 import time
@@ -250,6 +251,16 @@ def running_in(folders: dict[str, str], running: Iterable[Running] | Unverifiabl
                 seen.add(pid)
                 break
     return found
+
+
+def installers(running: Iterable[Running] | Unverifiable | None) -> list[str]:
+    """`path (pid N)` for each mod_installer or WeiDU at work anywhere: another
+    wizard's, a script's, or one left behind by a program that was killed."""
+    if running is None or isinstance(running, Unverifiable):
+        return []
+    return [f"{path} (pid {pid})" for pid, path in dict.fromkeys(running)
+            if re.fullmatch(r"(mod_installer|weidu)(\.exe)?",
+                            re.split(r"[\\/]", path)[-1].lower())]
 
 
 def _entries(folder: str) -> list[os.DirEntry]:

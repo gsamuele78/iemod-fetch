@@ -218,9 +218,9 @@ def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
 
 def test_the_reports_path_ends_in_zip_and_the_bar_shows_while_it_is_written(
         qtbot, world, monkeypatch):
-    from iemod_fetch_gui.pages import install
+    from iemod_fetch_gui import text
     asked, answers, seen = [], ["", "/x/report", "/x/r.ZIP"], []
-    monkeypatch.setattr(install.QFileDialog, "getSaveFileName",
+    monkeypatch.setattr(text.QFileDialog, "getSaveFileName",
                         lambda _parent, _title, start, _filter:
                         (asked.append(start), (answers.pop(0), ""))[1])
     release = threading.Event()
@@ -264,7 +264,7 @@ def test_cancelling_a_question_stops_the_install_and_says_how_to_start_again(qtb
     page.ask_player = lambda question: None
     run_to_end(qtbot, page)
     assert page.outcome.cancelled and not page.is_complete()
-    assert "restore the backup" in page.summary.text()
+    assert 'use "Restore a backup..."' in page.summary.text()
 
 
 def test_cancel_while_it_runs(qtbot, world, monkeypatch):
@@ -431,7 +431,7 @@ def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, worl
     page = page_of(qtbot, world)
     assert page.progress["state"] == "mismatch" and not page.install_button.isEnabled()
     assert "not this plan's install" in page.needs.text()
-    assert "Restore the backup to start again" in page.resume_state.text()
+    assert '"Restore a backup..." to start again' in page.resume_state.text()
 
 
 def test_while_resuming_the_backup_from_before_counts_though_the_game_changed(qtbot, world):
@@ -462,7 +462,7 @@ def test_a_component_stopped_half_way_is_said_and_not_installed_into(qtbot, worl
     page = page_of(qtbot, world)
     assert page.progress["state"] == "mismatch" and not page.install_button.isEnabled()
     assert "ub/setup-ub.tp2 #10 stopped half-way" in page.resume_state.text()
-    assert "Restore the backup to start again" in page.resume_state.text()
+    assert '"Restore a backup..." to start again' in page.resume_state.text()
 
 
 def test_resuming_after_a_cancel_inside_a_component_says_so(qtbot, world):
@@ -478,7 +478,7 @@ def test_resuming_after_a_cancel_inside_a_component_says_so(qtbot, world):
     title, text = page.confirmed[-1]
     assert title == "Resume"
     assert "cancelled while it installed setup-ub.tp2 #10" in text
-    assert "restoring the backup is the safe way" in text
+    assert '"Restore a backup..." is the safe way' in text
 
 
 def test_a_known_issue_is_said_before_installing_and_the_player_decides(qtbot, world):

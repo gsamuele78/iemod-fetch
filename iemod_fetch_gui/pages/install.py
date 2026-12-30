@@ -20,6 +20,7 @@ Three steps, each the player's:
 Every slow step runs in a worker thread; what it says reaches the page
 through a queued signal.
 """
+import logging
 import os
 import threading
 import time
@@ -29,7 +30,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
@@ -41,7 +42,10 @@ from .mods import _in_thread
 
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
 PROGRESS_EVERY_S = 0.1
+RESTORE = "Restore a backup..."                 # the button the messages name
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
+
+_LOG = logging.getLogger("iemod_fetch.page")
 
 
 def _plan(game: str, chosen: list, labels: dict, folder: str) -> dict:
@@ -61,6 +65,7 @@ class Services:
     download: Callable[..., Any] = api.download_tool
     backups: Callable[[str], list] = api.list_backups
     backup: Callable[..., str] = api.backup_game
+    half_restored: Callable[[list], list] = api.half_restored  # ADR-0078
     backups_note: Callable[[list], str] = api.backups_note     # a Flatpak (ADR-0042)
     plan: Callable[..., dict] = _plan
     games: Callable[[str], dict] = api.install_games
@@ -101,6 +106,7 @@ class _Bridge(QObject):
     line = Signal(str)
     status = Signal(str)
     question = Signal(object)
+    progress = Signal(dict)
 
 
 class _Question:
@@ -119,6 +125,8 @@ class _Question:
 class InstallPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a backup, download or install ended
+    restoreWanted = Signal()                    # "Restore a backup...": the window's
+    overWanted = Signal()                       # "Start over...": the window's too
 
     def __init__(self, project_dir: str, services: Services | None = None) -> None:
         super().__init__()
@@ -129,6 +137,7 @@ class InstallPage(QWidget):
         self.found: dict[str, Any] = {}
         self.games: dict[str, str] = {}
         self.backed_up: dict[str, str] = {}     # game folder -> its newest backup
+        self.restored: dict[str, str] = {}      # -> the one it was brought back to here
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
         self.last_error: str | None = None      # what stopped an install, for the report
@@ -185,6 +194,19 @@ class InstallPage(QWidget):
         kept = QVBoxLayout(backups)
         kept.addLayout(self.backup_rows)
         kept.addWidget(self.backups_note)
+        self.restore_button = QPushButton(RESTORE)
+        self.restore_button.setToolTip("Bring the game folders back to a backup: shows what "
+                                       "changes first, and deletes nothing")
+        self.restore_button.clicked.connect(self.restoreWanted)
+        restoring = QHBoxLayout()
+        restoring.addStretch(1)
+        restoring.addWidget(self.restore_button)
+        self.over_button = QPushButton("Start over...")
+        self.over_button.setToolTip("A new installation in this project: shows what stays and "
+                                    "what is moved aside first, and deletes nothing")
+        self.over_button.clicked.connect(self.overWanted)
+        restoring.addWidget(self.over_button)
+        kept.addLayout(restoring)
 
         # 3. the install
         self.install_button = QPushButton("Install")
@@ -247,6 +269,31 @@ class InstallPage(QWidget):
         self._refresh_progress()
         self._buttons()
 
+    def programs(self) -> dict[str, str]:
+        """Where WeiDU and mod_installer are, as far as this page knows."""
+        out = {}
+        for tool, name in TOOLS:
+            found = self.found.get(tool)
+            path = self.given[tool] or (found.path if found else None)
+            if path:
+                out[name] = path
+        return out
+
+    def after_restore(self, backups: dict[str, str]) -> None:
+        """The games were brought back to these backups: an install starts from
+        the beginning, and what the last one said no longer holds."""
+        self.restored.update(backups)
+        self.outcome = self.last_error = self.cancelled_in = self._running_batch = None
+        self.output.clear()
+        whole = set(filter(None, self.services.games(self.project_dir).values())) <= set(backups)
+        self._say(("Restored: the game folders are as they were in the backup." if whole else
+                   f"Restored: {', '.join(backups)} - as in the backup; no other game folder.")
+                  + (" Install starts from the beginning." if whole and self.wanted is not None
+                     else ""))
+        if self.wanted is not None:
+            self.refresh()
+        self.completeChanged.emit(self.is_complete())
+
     def plan_dir(self) -> str:
         return os.path.join(self.project_dir, api.INSTALL_PLAN_DIR)
 
@@ -257,6 +304,7 @@ class InstallPage(QWidget):
             self.progress = (self.services.progress(self.plan_dir(), self.games)
                              if self.games else {"state": "fresh"})
         except Exception as exc:          # an unreadable log: said, not a crash
+            _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
 
@@ -278,6 +326,7 @@ class InstallPage(QWidget):
         try:
             self.games = self.services.games(self.project_dir)
         except Exception as exc:          # no game chosen: said, not a crash
+            _LOG.exception("shown to the player")
             self.games = {}
             self._say(str(exc))
         while self.backup_rows.count():
@@ -312,6 +361,7 @@ class InstallPage(QWidget):
         try:
             listed = self.services.backups(folder) if folder else []
         except Exception as exc:          # an unreadable backups folder
+            _LOG.exception("shown to the player")
             self.backup_state[folder].setText(f"{folder}: {exc}")
             return None
         # only a backup of this very folder counts (review of #87): the
@@ -325,7 +375,14 @@ class InstallPage(QWidget):
         if not found:
             self.backup_state[folder].setText(f"{folder}\nno backup yet")
             return None
-        newest = found[0]
+        cut = next((b for b in found if b.get("interrupted")), None)
+        if cut is not None:                 # neither as it was nor as it was then
+            self.backup_state[folder].setText(
+                f"{folder}\na restore of the backup of {cut['created']} stopped half-way: "
+                f"finish it with \"{RESTORE}\" before installing")
+            return None
+        # the one it was just brought back to, though a later one may be there
+        newest = next((b for b in found if b["path"] == self.restored.get(folder)), found[0])
         self.backup_state[folder].setText(
             f"{folder}\nbacked up {newest['created']}: {newest['path']} - checking that "
             f"the game is still as it was then...")
@@ -346,6 +403,7 @@ class InstallPage(QWidget):
                 try:
                     out[folder] = restore_plan(backup["path"], folder)
                 except Exception as exc:  # unreadable: said, and not counted
+                    _LOG.exception("shown to the player")
                     out[folder] = {"error": str(exc)}
             return out
 
@@ -382,7 +440,7 @@ class InstallPage(QWidget):
                 label.setText(
                     f"{folder}\nbacked up {backup['created']}: {backup['path']} - before "
                     f"the install that stopped ({changed} file(s) changed since); "
-                    f"restoring it goes back to before that install")
+                    f"\"{RESTORE}\" goes back to before that install")
             elif changed:
                 label.setText(
                     f"{folder}\nthe game changed after the backup of {backup['created']} "
@@ -396,7 +454,8 @@ class InstallPage(QWidget):
 
     # ------------------------------------------------------------ the programs
     def _choose(self, tool: str) -> None:
-        path, _filter = QFileDialog.getOpenFileName(self, f"Where is {tool}?")
+        path = qtext.choose_file(self, f"Where is {tool}?",
+                                 known=f"found: {self.found.get(tool)}")
         if path:
             self.use(tool, path)
 
@@ -462,6 +521,7 @@ class InstallPage(QWidget):
                                    f"{_size(int(event.get('bytes') or 0))} of "
                                    f"{_size(int(event.get('total') or 0))}")
 
+        self.restored.pop(folder, None)         # the new one is what counts now
         self._say(f"Backing up {folder}...")
         self._run(lambda: backup(folder, on_event=on_event, cancel=cancel),
                   lambda path: self._say(f"Backed up {folder} to {path}"))
@@ -494,6 +554,12 @@ class InstallPage(QWidget):
         """
         if self.running() or self.ready() or self.wanted is None:
             return
+        half = self.services.half_restored(list(self.games.values()))
+        if half:                            # since the page was last looked at
+            self.refresh()
+            self._say(f"Not installed: a restore of {', '.join(half)} stopped half-way. "
+                      f"Finish it, or forget it, with \"{RESTORE}\" first.")
+            return
         game, chosen, labels = self.wanted
         services, folder = self.services, self.project_dir
         self._cancel = threading.Event()
@@ -520,8 +586,8 @@ class InstallPage(QWidget):
         progress = self.services.progress(plan["plan_dir"], self.games)
         state = progress.get("state")
         if state == "mismatch":
-            self._say(f"Not installed: {progress.get('problem')}. Restore the backup "
-                      f"to start again.")
+            self._say(f"Not installed: {progress.get('problem')}. \"{RESTORE}\" to start "
+                      f"again.")
             return
         if state == "finished":
             self._say("Nothing to install: every planned component is already in the games.")
@@ -575,12 +641,12 @@ class InstallPage(QWidget):
                   f"Make sure the game is closed: {unseen}. Going on confirms it is.\n\n")
         stopped = ("" if not (resuming and self.cancelled_in) else
                    f"The last run was cancelled while it installed {self.cancelled_in}: "
-                   f"if that left files in the game, restoring the backup is the safe "
+                   f"if that left files in the game, \"{RESTORE}\" is the safe "
                    f"way.\n\n")
         if not self.confirm(title, (
                 f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
                 f"mod_installer and WeiDU change these folders. Nothing is undone by "
-                f"itself: to start again, restore the backup -\n{backups}\n\nGo on?")):
+                f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")):
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return
@@ -614,6 +680,7 @@ class InstallPage(QWidget):
                 try:
                     done = services.lowercase(mods)
                 except Exception as exc:
+                    _LOG.exception("shown to the player")
                     raise RuntimeError(f"Not installed: {exc}") from exc
                 bridge.line.emit(f"Lower-cased {len(done)} name(s) in {mods}.")
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
@@ -701,11 +768,13 @@ class InstallPage(QWidget):
             try:
                 services.save_answers(folder, kept, coverage["components"])
             except OSError as exc:
+                _LOG.exception("shown to the player")
                 self._append(f"The answers could not be kept in the project: {exc}")
         self._kept = kept                 # answered by question during the install
         try:
             return services.write_answers(plan["plan_dir"], mods, kept, coverage=coverage)
         except (OSError, ValueError) as exc:
+            _LOG.exception("shown to the player")
             self._say(f"Not installed: the answers could not be written - {exc}")
             return None
 
@@ -802,11 +871,10 @@ class InstallPage(QWidget):
 
     def choose_report_path(self) -> str:
         """Where to write it; "" cancels (a test answers instead)."""
-        dest, _filter = QFileDialog.getSaveFileName(
+        dest = qtext.choose_save(
             self, "Save diagnostic report",
             os.path.join(os.path.expanduser("~"), "iemod-fetch-report.zip"),
             "Zip files (*.zip)")
-        dest = str(dest)
         return dest if not dest or dest.lower().endswith(".zip") else dest + ".zip"
 
     def _reported(self, done: dict) -> None:
@@ -834,7 +902,7 @@ class InstallPage(QWidget):
         # where it stopped decides what is said: a component stopped inside
         # cannot be resumed (resume.half_way), only restored
         self._refresh_progress()
-        state, restore = self.progress.get("state"), f"restore the backup ({backups})"
+        state, restore = self.progress.get("state"), f"use \"{RESTORE}\" ({backups})"
         if state == "mismatch":
             then = (f"It cannot resume - {self.progress.get('problem')}: {restore} to start "
                     f"again.")
@@ -853,6 +921,7 @@ class InstallPage(QWidget):
         stopped = f"mod_installer stopped with exit status {outcome.returncode}"
         plan_dir = (self._installing or {}).get("plan_dir", "")
         output = (f" All output: {os.path.join(plan_dir, 'output.log')}." if plan_dir else "")
+        output += f" Program log: {api.log_folder()} (Open the log folder)."
         failed = [r for r in getattr(outcome, "results", []) or []
                   if r.status == "not installed (errors)"]
         if not failed:
@@ -955,6 +1024,7 @@ class InstallPage(QWidget):
         self.output.appendPlainText(text)
 
     def _say(self, text: str) -> None:
+        _LOG.info("%s says: %s", type(self).__name__, text)
         self.summary.setText(text)
 
     def _buttons(self) -> None:
@@ -968,7 +1038,8 @@ class InstallPage(QWidget):
         self.download_weidu.setEnabled(not busy)
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
-        for button in (*self.choose.values(), *self.backup_button.values()):
+        for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
+                       self.over_button):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
                            "Before installing:\n" + "\n".join(f"- {m}" for m in missing))
@@ -1177,8 +1248,8 @@ def _progress_text(progress: dict) -> str:
     if state == "finished":
         return "Every planned component is in the games."
     if state == "mismatch":
-        return (f"The install cannot resume - {progress.get('problem')}. Restore the "
-                f"backup to start again.")
+        return (f"The install cannot resume - {progress.get('problem')}. Use "
+                f"\"{RESTORE}\" to start again.")
     return ""
 
 

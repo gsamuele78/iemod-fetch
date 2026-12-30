@@ -438,13 +438,64 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
 stops mod_installer and WeiDU at once: the component being installed may be left
-half done. Restore the backup to get the game back as it was, or use *Resume*
+half done. *Restore a backup...* gets the game back as it was, or use *Resume*
 when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
+
+## Going back to the game without mods, in the wizard
+
+1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on
+   the installation page too). The game folders are the project's: if the window says
+   it names none, set them on the first page and press *Next* once.
+2. Each game has its list of backups. The one from before any mod is chosen already;
+   for EET leave both games chosen. NOT CLEAN means that backup has traces of mods though
+   its log has none: prefer an older one, or repair the game in your store's launcher.
+3. *Check and show what changes* reads every copy - minutes, on a large game - and
+   says how many files come back and how many are moved aside. A file the backup only
+   lists, not copies, and that a mod changed is named: your store's launcher repairs it.
+4. *Restore...*, then *Restore* in the question. Nothing is deleted: the mods' files go
+   into `<game>-iemod-backups/<backup>/displaced-<time>/`, which you may delete once
+   you are sure.
+
+If it is stopped half-way, do not play or install: open it again, and the same backup,
+marked, finishes it (ADR-0078). *Finish* instead of *Restore...* means that every file
+is back already. If that backup is damaged, restore another one; with no other, repair
+the game in your store's launcher, then use *Forget the interrupted restore...*. Use that
+too if you deleted the game and installed it again since. Otherwise do not: the game may
+be incomplete.
+
+## A new installation from the beginning, in the wizard
+
+*Game* > *Start over...* (it is on the installation page too) lists what stays and what
+goes, and does nothing until you press *Start over*. The game folders and the languages
+stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
+the box only to have them downloaded again; the window says how much room they take and
+where they are moved.
+
+If a game still has mods in it, the window says so: *Restore a backup...* there brings it
+back (above). A new installation needs the game without mods.
+
+To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
+the project. If `install-order.txt` is among them, also put this line back under
+`[iemod-fetch]` in `iemod-fetch.ini`: `sorting_order = install-order.txt`. The same with
+`decisions = decisions.json`, only if you had written that line yourself. Mods moved
+aside go back to where the window said they were. Delete that folder once you do not
+need it.
 
 ---
 
 ## Reporting a problem
+
+The program keeps a log of what it did (ADR-0080): windows and their answers,
+links tried and refused, commands and exit statuses, errors with tracebacks.
+Your home folder, user and computer names and the game, mods, project and chosen
+folders are removed as it is written; a name elsewhere (another folder, a mod's
+own text) may remain, so read it before attaching it. Nothing is sent.
+*Open the log folder* in the wizard opens it; a failed command line run prints
+where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
+`~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on
+Linux (`IEMOD_FETCH_LOG_DIR` chooses another). Attach `iemod-fetch.log` when
+there is no install to report on.
 
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save
 diagnostic report...*) writes what a bug report needs, your names and folders
