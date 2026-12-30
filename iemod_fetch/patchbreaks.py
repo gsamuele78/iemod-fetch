@@ -146,7 +146,7 @@ def breaks(level: str | None, planned: Mapping[str, Iterable[int]],
             empty.append(row.name + (" (in part)" if uses.get else ""))
         elif level == OLD and uses.get:
             empty.append(row.name + (" (in part)" if uses.t and not uses.makes_t else ""))
-    if empty and not given:
+    if level and empty and not given:
         out.issues.append(_empty_labels(level, empty, [PROVIDERS[k].name for k in there]))
     if level == NEW:
         if 0 in planned.get(EET, ()) and compare(versions.get(EET), "15") == -1:
