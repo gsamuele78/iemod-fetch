@@ -87,7 +87,7 @@ class Services:
     lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
-    preset_notes: Callable[[str, str], list] = api.install_preset_notes     # ADR-0095
+    preset_notes: Callable[..., list] = api.install_preset_notes     # ADR-0095
     start: Callable[..., Any] = api.start_install
     # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
     refusals: Callable[..., dict] = api.selection_refusals
@@ -1475,7 +1475,8 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
     except Exception:
         plan["patch"] = {}
     try:
-        plan["readiness"] = [*services.preset_notes(plan["plan_dir"], services.mods_dir(folder)),
+        plan["readiness"] = [*services.preset_notes(plan["plan_dir"], services.mods_dir(folder),
+                                                    folder),
                              *plan["readiness"]]
     except Exception:
         _LOG.exception("the ready presets say nothing of this plan")

@@ -14,6 +14,8 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from importlib import resources
 from importlib.resources.abc import Traversable
 
+from .choices import FIXPACK, folder_key
+from .notes import FromPreset
 from .ordering import tp2_key
 
 SCHEMA_VERSION = 1
@@ -174,17 +176,45 @@ def undone(hand: Mapping, text: str | None) -> str | None:
     return f"in Mods/{hand['file']} write: {_setting(hand)}. {now} {hand['why']}"
 
 
+def compared(preset: FromPreset, presets: Iterable[Mapping],
+             same: Callable[[Mapping], bool]) -> str:
+    """What to say of a choice begun from `preset`: `presets` are the program's
+    own, `same` whether the choice is that one still."""
+    own = next((each for each in presets if each["id"] == preset.id
+                and each["revision"] == preset.revision), None)
+    if own is None:
+        return (f"Begun from the ready preset \"{preset.name}\", which this version of the "
+                "program does not have as it was: what it was tried with is not known here.")
+    if same(own):
+        return f"The ready preset \"{own['name']}\", as it is."
+    return (f"Begun from the ready preset \"{own['name']}\" and changed: what it was tried "
+            "with no longer holds.")
+
+
+def same_choice(preset: Mapping, chosen: Iterable[tuple[str, int, bool]]) -> bool:
+    """Whether (tp2, number, on BG2:EE's own copy) are the preset's components,
+    whatever game the others go to: the mods page does not know it."""
+    lines = selected(preset)
+    two = {game for game, _tp2, _number in lines} >= {"BGEE", "EET"}
+    own = {(tp2_key(tp2), number, two and game == "EET" and folder_key(tp2) == FIXPACK)
+           for game, tp2, number in lines}
+    return own == {(tp2_key(tp2), number, copy) for tp2, number, copy in chosen}
+
+
 def before_installing(presets: Sequence[Mapping], what: Sequence[Line],
-                      read: Callable[[str], str | None],
-                      have: Mapping[str, str]) -> list[str]:
+                      read: Callable[[str], str | None], have: Mapping[str, str],
+                      begun: FromPreset | None = None) -> list[str]:
     """
     What the ready presets offered have to say of a plan: that it is one of
     them and how far that one was tried, that its order is another, and the
     settings by hand not made yet - these for any plan with the mods they are
-    for, a preset changed after among them. `read(file)` is a mod's file.
+    for, a preset changed after among them. `read(file)` is a mod's file; `begun`
+    the preset the selection was begun from, said when the plan is it no more.
     """
     out: list[str] = []
     mods = {tp2_key(tp2) for _game, tp2, _number in what}
+    if begun is not None and list_print(what) not in {preset["list"] for preset in presets}:
+        out.append(compared(begun, presets, lambda _own: False))
     for preset in presets:
         if preset["list"] == list_print(what):
             out.append(f"this is the ready preset \"{preset['name']}\". {said(preset, have)}")

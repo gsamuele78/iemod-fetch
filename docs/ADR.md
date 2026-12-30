@@ -8236,8 +8236,7 @@ and a long silence. Not tried in an install on a real game.
 
 **Status:** accepted. Written: the exact list (part 1); the window, the level, the
 fingerprints, what is said before installing (part 2). One preset is
-offered, for the native Linux games. Not yet: one for the Windows games, and the copy of a
-preset's facts beside the project's selection (`selection-notes.json`, ADR-0093). Proposed
+offered, for the native Linux games. Not yet: one for the Windows games. Proposed
 only: "Do it for me" (point 6)
 **Date:** 2026-12-30
 
@@ -8270,7 +8269,9 @@ What was found reading and running today's code:
    `<id>.notes.json`, which has the format of `selection-notes.json` (ADR-0093) with its
    `preset` part alone: `id` and `revision`, name, whom it is for, the game and patch, the
    systems, the mods with version, source and size, what has to be set by hand, and the
-   tries. A project started from it copies that part beside its own selection. Facts only:
+   tries. A project started from it notes `id`, `revision` and `name` beside its own
+   selection (`preset` in `selection-notes.json`, ADR-0093), and none of the facts: those are
+   read from the package, where they cannot be changed by hand. Facts only:
    no text or file of a mod, no list copied from others. Sources in docs/CREDITS.md. A
    preset says what to
    install; a *profile* (ADR-0090) is a copy of the game with its list, and can start from one.
@@ -8294,7 +8295,9 @@ What was found reading and running today's code:
    Each try has the sha256 of what was tried:
    - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
      mods page saves in the catalogue's. Another list has no level: the page
-     says it was begun from the preset and changed, until the window is closed.
+     says it was begun from the preset and changed, and so does the
+     question before installing. A preset the package has no more, or in another revision, is
+     said to be not known.
    - `order`, where it is known: the same lines in the order tried, compared with the plan.
      Another order is said, and the level is then the simulation's, made there and then.
    - The language is in neither: the project's preference decides it. Another one is to be said (point 7).

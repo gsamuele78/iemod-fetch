@@ -9,6 +9,7 @@ import re
 import pytest
 
 from iemod_fetch import api, readypresets
+from iemod_fetch.notes import FromPreset, from_preset
 from iemod_fetch.launch import LINUX_GAME, WINDOWS_GAME
 from iemod_fetch.selection import parse_selection
 
@@ -120,6 +121,52 @@ def test_before_installing_a_ready_preset_says_what_it_is_and_what_is_left():
     # changed after: no preset any more, and the setting is still needed
     assert len(say([one], PLAN[1:], left, {})) == 1
     assert say([one], EXAMPLE, left, {}) == []              # without the mod it is for
+
+
+def test_what_a_choice_was_begun_from_is_compared_with_the_programs_own_copy():
+    ours = OURS[0]
+    begun = FromPreset(ours["id"], ours["revision"], "A name of their own")
+    lines = readypresets.selected(ours)
+    pairs = [(tp2, number, game == "EET" and tp2.startswith("eefixpack"))
+             for game, tp2, number in lines]
+    say = lambda what: readypresets.compared(  # noqa: E731
+        begun, OURS, lambda own: readypresets.same_choice(own, what))
+    assert say(pairs) == f'The ready preset "{ours["name"]}", as it is.'
+    assert "and changed" in say(pairs[1:]) and "and changed" in say([*pairs, ("x/x.tp2", 1, False)])
+    without_the_copy = [(tp2, number, False) for tp2, number, _copy in pairs]
+    assert "and changed" in say(without_the_copy)
+    for other in (FromPreset(ours["id"], 99, "N"), FromPreset("gone", 1, "N")):
+        said = readypresets.compared(other, OURS, lambda _own: True)
+        assert '"N"' in said and "not known here" in said
+    one = preset(CHECK, id=ours["id"], revision=1)
+    said = readypresets.before_installing([one], EXAMPLE, lambda _n: None, {},
+                                          FromPreset(one["id"], 1, "X"))
+    assert len(said) == 1 and "and changed" in said[0]
+
+
+def test_it_is_noted_beside_the_selection_and_keeps_what_else_is_there(tmp_path):
+    folder, path = str(tmp_path), tmp_path / api.NOTES_FILE
+    api.note_preset(folder, None)
+    assert not path.exists() and api.noted_preset(folder) is None      # no file for nothing
+    path.write_text(json.dumps({"schema_version": 1, "taken_out": [], "later": 5}))
+    one = {"id": "a", "revision": 2, "name": "A", "said": "not written"}
+    api.note_preset(folder, one)
+    kept = json.loads(path.read_text())
+    assert kept["later"] == 5 and kept["preset"] == {"id": "a", "revision": 2, "name": "A"}
+    assert api.noted_preset(folder) == kept["preset"]
+    api.note_preset(folder, None)
+    assert "preset" not in json.loads(path.read_text())
+    newer = json.dumps({"schema_version": 2})
+    path.write_text(newer)
+    api.note_preset(folder, one)                    # a newer version's: left as it is
+    assert path.read_text() == newer and api.noted_preset(folder) is None
+
+
+@pytest.mark.parametrize("raw", [5, [], {}, {"id": "a", "revision": True, "name": "A"},
+                                 {"id": "a", "revision": 1, "name": None},
+                                 {"id": "\ud800", "revision": 1, "name": "A"}])
+def test_a_note_that_is_not_one_is_passed_over(raw):
+    assert from_preset({"preset": raw}) is None
 
 
 # --------------------------------------------------------- those in the package

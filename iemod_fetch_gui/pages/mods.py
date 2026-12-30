@@ -527,7 +527,7 @@ class ModsPage(QWidget):
                                      "what it was tried with")
         self.ready_preset.setVisible(False)     # until there is one for this game
         self.ready_preset.clicked.connect(self._choose_ready)
-        self._ready: tuple[str, frozenset[Key]] | None = None   # the one taken, and its ticks
+        self._ready: dict | None = None         # the one this choice was begun from
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
                                     "share code or a Project Infinity list chooses")
@@ -727,7 +727,7 @@ class ModsPage(QWidget):
         if game == self.game and self.mods:
             self._carry = self._held()
         elif game != self.game:
-            self._carry = None
+            self._carry = self._ready = None
         # What was checked was the old list: no result for it may land on the new one.
         self.timer.stop()
         self._filter_timer.stop()
@@ -963,6 +963,7 @@ class ModsPage(QWidget):
                  else {self.game.upper()})
         out: set[Key] = set()
         self._names, self._saved_paths = {}, {}
+        self._ready = api.noted_preset(self.project_dir)
         for install in selection.installs:
             for c in install.components if install.game.upper() in games else ():
                 tp2 = c.tp2.lower()
@@ -1350,12 +1351,8 @@ class ModsPage(QWidget):
         preset = api.import_ready(shown["id"], self.game, sorted({k[0] for k in self.items}))
         if self._replace(preset):
             self._take(preset)
-            self._ready = (shown["name"], self._as_taken())
+            self._ready = shown
             self._count()
-
-    def _as_taken(self) -> frozenset[Key]:
-        """What is chosen, whatever capitals a mod comes with once downloaded."""
-        return frozenset((tp2.lower(), number) for tp2, number in self.chosen())
 
     def confirm_unproven(self, shown: dict) -> bool:
         """One nobody has installed is taken with open eyes: No by default."""
@@ -1553,10 +1550,8 @@ class ModsPage(QWidget):
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
-        ready = "" if self._ready is None or not chosen else (
-            f" The ready preset \"{self._ready[0]}\", as it is." if self._ready[1] == self._as_taken()
-            else f" Begun from the ready preset \"{self._ready[0]}\" and changed: what it was "
-            "tried with no longer holds.")
+        ready = "" if self._ready is None or not chosen else \
+            " " + api.preset_said(self._ready, chosen)
         missing = self._end_missing() is not None
         absent = [_left_out(*key) for key in sorted(self._absent)]
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
@@ -1587,6 +1582,7 @@ class ModsPage(QWidget):
 
     def save(self) -> str:
         api.note_chosen_again(self.project_dir, self.chosen())
+        api.note_preset(self.project_dir, self._ready)
         return api.save_selection(self.project_dir, self.game,
                                   [*self.chosen(), *sorted(self._absent)], self.labels())
 

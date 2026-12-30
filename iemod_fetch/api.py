@@ -124,7 +124,8 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
            "import_selection", "export_selection", "keep_awaited", "mod_is_staged",
-           "ready_presets", "import_ready", "install_preset_notes"]
+           "ready_presets", "import_ready", "note_preset", "noted_preset", "preset_said",
+            "install_preset_notes"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1129,7 +1130,7 @@ def ready_presets(game: str, bg2ee_dir: str | None = None,
                   target: str | None = None) -> list[dict]:
     """
     The presets in the package that a player of `game` is offered (ADR-0095),
-    ready to be shown: {"id", "name", "kind", "summary", "for", "said": how far
+    ready to be shown: {"id", "revision", "name", "kind", "summary", "for", "said": how far
     it was tried, "proven": whether that is enough not to be asked about first,
     "sections": [(heading, [lines])]}. Only those tried enough
     (readypresets.OFFERED_FROM), and for the kind of game in `bg2ee_dir`: a
@@ -1140,11 +1141,53 @@ def ready_presets(game: str, bg2ee_dir: str | None = None,
         kind = readypresets.kind_of(os.listdir(bg2ee_dir), launch.WINDOWS_GAME, launch.LINUX_GAME)
     offered = readypresets.offered(readypresets.ready(), game, kind)
     have = _copies_of(offered, target) if target else {}
-    return [{"id": each["id"], "name": each["name"], "kind": readypresets.KINDS[each["kind"]],
+    return [{"id": each["id"], "revision": each["revision"], "name": each["name"], "kind": readypresets.KINDS[each["kind"]],
              "summary": each["summary"], "for": each["for"],
              "said": readypresets.said(each, have), "proven": readypresets.proven(each, have),
              "sections": readypresets.sections(each)}
             for each in offered]
+
+
+def _noted_or_none(folder: str | None) -> dict:
+    with contextlib.suppress(ConfigError, OSError):
+        return _load_notes(folder) if folder else {}
+    return {}
+
+
+def note_preset(folder: str, preset: dict | None) -> None:
+    """Write beside the selection the ready preset it was begun from, one of
+    ready_presets', or that it was from none. Where it cannot be, it is not
+    remembered, and nothing else is lost."""
+    begun = None if preset is None else notes.FromPreset(preset["id"], preset["revision"],
+                                                         preset["name"])
+    with contextlib.suppress(ConfigError, OSError):
+        data = _load_notes(folder)
+        if notes.from_preset(data) != begun:
+            _write_whole(folder, NOTES_FILE, notes.render(notes.with_preset(data, begun)))
+
+
+def noted_preset(folder: str) -> dict | None:
+    """The ready preset `folder`'s selection was begun from: {"id", "revision",
+    "name"}, or None."""
+    with contextlib.suppress(ConfigError, OSError):
+        begun = notes.from_preset(_load_notes(folder))
+        return None if begun is None else {"id": begun.id, "revision": begun.revision,
+                                           "name": begun.name}
+    return None
+
+
+def preset_said(preset: dict, chosen: Sequence[tuple[str, int]]) -> str:
+    """Whether `chosen` is still the ready preset it was begun from, in words."""
+    pairs = [(*choices.split_bg2ee(tp2), number) for tp2, number in chosen]
+    return readypresets.compared(
+        notes.FromPreset(preset["id"], preset["revision"], preset["name"]), _ready_all(),
+        lambda own: readypresets.same_choice(own, [(tp2, number, copy)
+                                                   for tp2, copy, number in pairs]))
+
+
+@functools.lru_cache(maxsize=1)         # the package's own: asked at every tick
+def _ready_all() -> list[dict]:
+    return readypresets.ready()
 
 
 def import_ready(preset_id: str, game: str, known_tp2s: Sequence[str] = ()) -> dict:
@@ -1157,9 +1200,10 @@ def import_ready(preset_id: str, game: str, known_tp2s: Sequence[str] = ()) -> d
         return import_selection(path, game, known_tp2s)
 
 
-def install_preset_notes(plan_dir: str, mods_dir: str) -> list[str]:
+def install_preset_notes(plan_dir: str, mods_dir: str, folder: str | None = None) -> list[str]:
     """What the ready presets say before `plan_dir`'s plan is installed: that
-    it is one of them, another order, and settings by hand not made yet."""
+    it is one of them, or was begun from one (`folder` is the project's), another
+    order, and settings by hand not made yet."""
     logs = {}
     for name, game in ((PRE_EET_LOG, "BGEE"), (EET_LOG, "EET")):
         with contextlib.suppress(OSError), \
@@ -1170,7 +1214,8 @@ def install_preset_notes(plan_dir: str, mods_dir: str) -> list[str]:
         return []
     return readypresets.before_installing(
         offered, readypresets.planned(logs), lambda name: _text_under(mods_dir, name),
-        _copies_of(offered, mods_dir))
+        _copies_of(offered, mods_dir),
+        notes.from_preset(_noted_or_none(folder)))
 
 
 def mod_is_staged(target: str, tp2: str) -> bool:
