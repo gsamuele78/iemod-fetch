@@ -129,8 +129,9 @@ Python API, which is internal.
 - **Components that do not exist, and wrong names with them**: a `BEGIN` of
   code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
   number the mod has not stops the whole installation; a component whose name
-  runs over several lines was not read at all. `VERSION` is now read as WeiDU
-  prints it: empty (`Name: `), without quotes, or translated (`@7`).
+  runs over several lines was not read at all, and every number after it was one
+  off: one component was chosen and WeiDU installed another. `VERSION` is now
+  read as WeiDU prints it: empty (`Name: `), without quotes, or translated.
 - **A conflict the plan had ended was still shown as to decide**: where the side
   had been moved to the other game's install and removed there, or the rule
   named the folder and the mod was refused under its tp2's name.
@@ -382,6 +383,11 @@ yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **Component names of a mod that backs up outside its folder** (HPS
+  Portraits, and others with `BACKUP ~weidu_external/backup/…~`): the tp2's
+  `.tra` files were looked for under the BACKUP path and every name read
+  "UNDEFINED STRING: @0". `%MOD_FOLDER%` is now worked out as WeiDU does: the
+  tp2's own folder when it is named like the tp2, else BACKUP's first folder.
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.

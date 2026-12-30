@@ -61,7 +61,7 @@ def main(argv) -> int:
         with open(tp2_path, "rb") as fh:
             tp2 = fh.read().decode("latin-1")
         predicted = {c.number: c.name for c in component_names(
-            tp2, run["lang"], read, weidu_os="unix")}   # the oracle ran on Linux
+            tp2, run["lang"], read, weidu_os="unix", path=run["tp2"])}   # the oracle ran on Linux
         for number, text in run["components"]:
             total += 1
             got = predicted.get(number)
@@ -92,7 +92,8 @@ def _json_fields(oracle, show: int) -> float:
         read, find = reader(run["game"])
         with open(find(run["tp2"]), "rb") as fh:
             tp2 = fh.read().decode("latin-1")
-        ours = {c.number: c for c in component_names(tp2, 0, read, weidu_os="unix")
+        ours = {c.number: c for c in component_names(tp2, 0, read, weidu_os="unix",
+                                                     path=run["tp2"])
                 if not c.deprecated}
         want = {c["number"]: c for c in run["json"]}
         totals["listed"][1] += 1

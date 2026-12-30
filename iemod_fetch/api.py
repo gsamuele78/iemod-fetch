@@ -569,7 +569,8 @@ def _components_of(target: str, folder: str, tp2_file: str) -> dict:
             # in one language on both sides: a release that reorders its
             # LANGUAGEs would otherwise read as every title changed
             described = tra.describe(text, lambda p: _text_under(target, p),
-                                     ["en_US"], weidu_os=_WEIDU_OS)
+                                     ["en_US"], weidu_os=_WEIDU_OS,
+                                     path=f"{name}/{tp2_file}")
             # the title, with its subgroup: the name WeiDU prints ends in the
             # version, which every release changes
             return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
@@ -984,10 +985,11 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
     records: dict | None = None
     for tp2, rows in by_tp2.items():
         there = _tp2_on_disk(target, tp2)       # the file that came, its name read
-        text = _text_under(target, there[0] if len(there) == 1 else tp2)
+        came = there[0] if len(there) == 1 else tp2
+        text = _text_under(target, came)
         if text is None:
             continue
-        titles, now = _titles_of(target, text, [(number, _name_key(label))
+        titles, now = _titles_of(target, came, text, [(number, _name_key(label))
                                                 for _given, number, label in rows])
         moved = False
         unsure: list[tuple[str, int, str]] = []
@@ -1050,7 +1052,7 @@ def _nothing_alike(chosen: str, titles: set[str]) -> bool:
         difflib.SequenceMatcher(None, key, title, autojunk=False).ratio() < _NOT_ALIKE for title in titles)
 
 
-def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
+def _titles_of(target: str, path: str, text: str, wanted: Sequence[tuple[int, str]]
                ) -> tuple[dict[int, set[str]], dict[int, str]]:
     """Every title the tp2 gives each number, and the first one as written:
     English's languages first, and the others only if a name in `wanted` is
@@ -1062,7 +1064,7 @@ def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
     now: dict[int, str] = {}
     for index in [first, *(i for i in range(len(declared)) if i != first)]:
         for found in tra.component_names(text, index, lambda p: _text_under(target, p),
-                                         weidu_os=_WEIDU_OS):
+                                         weidu_os=_WEIDU_OS, path=path):
             known = titles.setdefault(found.number, set())
             both = f"{found.subgroup} -> {found.title}" if found.subgroup else found.title
             if not found.resolved or _NUMBER_ONLY.search(both):
@@ -3693,7 +3695,7 @@ def describe_mods(target: str = "./Mods", preferences: Sequence[str] = (),
             continue
         entry = {"tp2": relative}
         entry.update(tra.describe(text, lambda p: _text_under(root, p),
-                                  preferences, weidu_os=_WEIDU_OS))
+                                  preferences, weidu_os=_WEIDU_OS, path=relative))
         out.append(entry)
     return out
 

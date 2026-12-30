@@ -61,6 +61,11 @@ def test_mod_folder_is_the_backup_directory_not_the_tp2_directory():
     assert mod_folder("BACKUP ~LCA/backup~\n") == "LCA"
     assert mod_folder("BACKUP ~thepicturestandard\\backup~\n") == "thepicturestandard"
     assert mod_folder("AUTHOR ~x~\n") == ""
+    # the tp2's own folder first, when it is named like the tp2 (WeiDU tpstate.ml)
+    external = "BACKUP ~weidu_external/backup/hps~\n"
+    assert mod_folder(external, "hps/hps.tp2") == "hps"
+    assert mod_folder(external, "HPS\\setup-hps.tp2") == "HPS"
+    assert mod_folder("BACKUP ~LCA/backup~\n", "LCA/EE/LCA.tp2") == "LCA"
 
 
 # ---------------------------------------------------------------- names
@@ -388,3 +393,13 @@ def test_a_name_over_several_lines_is_a_component():
            'BEGIN\n~Own line,\ntwo lines~\nBEGIN "quoted\nname"\n')
     assert names(tp2) == [(0, "Zero"), (10, "Option 1 :  long words"),
                           (11, "Own line, two lines"), (12, "quoted name")]
+
+
+def test_names_are_found_beside_a_tp2_that_backs_up_outside_its_folder():
+    """HPS Portraits: --describe-mods showed "UNDEFINED STRING: @0" for all."""
+    tp2 = ("BACKUP ~weidu_external/backup/hps~\nAUTHOR ~a~\n"
+           "LANGUAGE ~English~ ~lang/english~ ~%MOD_FOLDER%/lang/english/setup.tra~\n"
+           "BEGIN @0\n")
+    files = {"hps/lang/english/setup.tra": "@0 = ~Add portraits~"}
+    [name] = component_names(tp2, 0, files.get, path="hps/hps.tp2")
+    assert (name.name, name.resolved) == ("Add portraits", True)
