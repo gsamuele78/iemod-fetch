@@ -8,6 +8,20 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-30
+
+A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
+once), and an EET install with nothing for BG:EE runs. What a mod needs is read in
+full, "A or B" included; before installing, the wizard says what would stop the
+whole install, which components WeiDU would leave out and why, and what the games'
+patch 2.7 breaks in the interface mods of your plan; at the end, which were left
+out. The EE Fixpack can go on BG2:EE as well. The wizard no longer closes by itself
+with a screen reader running, and a crash leaves a trace for the diagnostic report.
+Mods that krion64's scan does not cover are checked by their repository's tags, and
+a file downloaded off GitHub that changed on its site is said. IEX is recognised.
+No complete EET install on a real game at patch 2.7 has been done with this release
+yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
+
 ### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
