@@ -119,7 +119,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
-           "import_selection", "export_selection", "keep_awaited"]
+           "import_selection", "export_selection", "keep_awaited", "mod_is_staged"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1105,6 +1105,11 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
                 unknown.append([choice.tp2, choice.component])
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
             "unknown": unknown, "labels": labels, "notes": notes}
+
+
+def mod_is_staged(target: str, tp2: str) -> bool:
+    """Whether `tp2`, a path as the lists have it, is a file under `target`."""
+    return _text_under(target, tp2) is not None
 
 
 def keep_awaited(mods: Sequence[dict], wanted: Sequence[tuple[str, int]],

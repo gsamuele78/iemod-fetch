@@ -8217,6 +8217,11 @@ What was found reading and running today's code:
    (ADR-0092), and in the Conflicts tab. A component not known until the download is kept, shown
    as "known once downloaded", saved in `selection.json`, and checked when its tp2 is there.
    A list loaded from a file is treated the same way.
+   **EET_end is the one lack that is asked about** (review of part 1): a try on a real game
+   stopped there. It is still not ticked unasked, but one click adds it: when the list is
+   loaded, on the mods page and at the top of the installation page. Going on without it is
+   a question of its own, No by default, and can be the right answer: EET installed first,
+   more mods and EET_end later.
 6. **What has to be set by hand is said twice**, on choosing and before installing, with the
    file and the line (`Force_Difficulty_Widget = 1` in `stratagems.ini`). The program reads
    whether it is done and does not write it: the file is the mod's, a download again

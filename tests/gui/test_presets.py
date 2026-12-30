@@ -17,6 +17,8 @@ from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
 
 from .test_conflicts import NEED, TW, UB, choose, page  # noqa: E402
+from iemod_fetch_gui.pages.mods import ModsPage  # noqa: E402
+
 from .test_mods import MODS, TP2 as BG1UB, component, page as mods_page  # noqa: E402
 
 
@@ -240,7 +242,7 @@ def test_once_downloaded_the_mods_own_files_decide(qtbot, tmp_path, monkeypatch)
     again = mods_page(qtbot, tmp_path, here)
     assert again.chosen() == [(BG1UB, 77)]
     assert "Its real name" in again.items[BG1UB, 77].text(0)
-    assert "1 chosen before are not in this list: " + BG1UB + " #78" in again.status.text()
+    assert "stay in the saved selection: " + BG1UB + " #78" in again.status.text()
 
 
 def test_other_languages_keep_what_is_not_known_yet(qtbot, tmp_path, monkeypatch):
@@ -253,12 +255,154 @@ def test_other_languages_keep_what_is_not_known_yet(qtbot, tmp_path, monkeypatch
     assert widget.chosen() == [(BG1UB, 77)]
 
 
-def test_eet_end_is_not_added_to_a_preset_without_it(qtbot, tmp_path, monkeypatch):
-    eet = {"key": "eet", "name": "EET", "games": ["EET"], "categories": ["Core"], "tp2s": [
-        {"tp2": "EET/EET.tp2", "key": "eet", "origin": "krion64",
+EET, END = ("EET/EET.tp2", 0), ("EET_end/EET_end.tp2", 0)
+
+
+def eet_mods(end=True):
+    ends = [{"tp2": END[0], "key": "eetend", "origin": "krion64",
+             "components": [component(0, "end"), component(1, "end, saves too")]}]
+    return [{"key": "eet", "name": "EET", "games": ["EET"], "categories": ["Core"], "tp2s": [
+        {"tp2": EET[0], "key": "eet", "origin": "krion64",
          "components": [{**component(0, "core"), "finished_by": "eetend"}]},
-        {"tp2": "EET_end/EET_end.tp2", "key": "eetend", "origin": "krion64",
-         "components": [component(0, "end")]}]}
-    preset = listed(tmp_path, ("EET/EET.tp2", 0, "core"))
-    widget, _said = loaded(qtbot, tmp_path, [eet], preset, monkeypatch)
-    assert widget.chosen() == [("EET/EET.tp2", 0)]
+        *(ends if end else [])]}]
+
+
+@pytest.mark.parametrize("add", [True, False])
+def test_a_preset_without_eet_end_is_said_and_one_click_adds_it(qtbot, tmp_path, monkeypatch,
+                                                                add):
+    """Never ticked unasked (ADR-0095), never passed over in silence."""
+    asked = []
+    monkeypatch.setattr(ModsPage, "ask_end", lambda self, lines: asked.append(lines) or add)
+    preset = listed(tmp_path, (*EET, "core"), ("ghost/ghost.tp2", 1, "No"))
+    widget, said = loaded(qtbot, tmp_path, eet_mods(), preset, monkeypatch)
+    assert len(asked) == 1 and "ghost" in asked[0][0] and said == ""     # one box, not two
+    assert set(widget.chosen()) == ({EET, END} if add else {EET})
+    assert widget.add_eet_end.isHidden() == add
+    assert ("EET is chosen and EET_end is not" in widget.status.text()) != add
+    widget.add_eet_end.click()                          # later, on the page
+    assert set(widget.chosen()) == {EET, END} and widget.add_eet_end.isHidden()
+
+
+def test_the_question_about_eet_end_adds_it_unless_put_off(qtbot, tmp_path, monkeypatch):
+    widget = mods_page(qtbot, tmp_path, eet_mods())
+    seen = []
+
+    def press(which):
+        def exec_(box):
+            seen.append(box.text())
+            assert box.defaultButton().text() == "Add EET_end"
+            assert box.escapeButton().text() == "I will do it later"
+            monkeypatch.setattr(QMessageBox, "clickedButton", lambda _self: next(
+                b for b in box.buttons() if b.text() == which))
+            return 0
+        monkeypatch.setattr(QMessageBox, "exec", exec_)
+    press("Add EET_end")
+    assert widget.ask_end(["Something else."]) is True
+    press("I will do it later")
+    assert widget.ask_end([]) is False
+    assert "Something else." in seen[0] and "EET needs it" in seen[1]
+
+
+def test_a_preset_with_eet_end_asks_nothing(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(ModsPage, "ask_end", lambda *_a: pytest.fail("asked"))
+    preset = listed(tmp_path, (*EET, "core"), (*END, "end"))
+    widget, said = loaded(qtbot, tmp_path, eet_mods(), preset, monkeypatch)
+    assert set(widget.chosen()) == {EET, END} and said == ""
+
+
+def test_an_eet_end_no_list_has_is_said(qtbot, tmp_path, monkeypatch):
+    widget = mods_page(qtbot, tmp_path, eet_mods(end=False))
+    widget.items[EET].setCheckState(0, Qt.CheckState.Checked)
+    said = []
+    monkeypatch.setattr(qtext, "critical", lambda *a: said.append(a[1]))
+    assert widget.add_end() is False and said == ["Cannot add EET_end"]
+
+
+# --------------------------------------- what today's list does not have
+def saved_of(folder):
+    return {(c.tp2, c.component): c.label for i in
+            api.load_selection(str(folder / api.SELECTION_FILE)).installs for c in i.components}
+
+
+def reload(qtbot, widget, language):
+    """The same page, its list loaded again for another language."""
+    api.save_project(widget.project_dir, "EET", language_preference=[language])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+
+
+def test_a_list_read_badly_once_loses_no_choice(qtbot, tmp_path):
+    """Next writes selection.json: what the list lacks today stays in it."""
+    other = {"key": "tod", "name": "Tod", "games": ["EET"], "categories": ["Quests"], "tp2s": [
+        {"tp2": "ToD/ToD.tp2", "origin": "krion64", "components": [component(0, "Tower")]}]}
+    widget = mods_page(qtbot, tmp_path, [*MODS, other])
+    for key in ((BG1UB, 0), ("ToD/ToD.tp2", 0)):
+        widget.items[key].setCheckState(0, Qt.CheckState.Checked)
+    widget.save()
+    before = saved_of(tmp_path)
+    short = mods_page(qtbot, tmp_path, MODS)                # Tod is not in it today
+    assert short.chosen() == [(BG1UB, 0)] and not short.forget.isHidden()
+    assert "1 chosen before are not in this list" in short.status.text()
+    assert "ToD/ToD.tp2 #0" in short.status.text()
+    reload(qtbot, short, "it_IT")                           # nor in the next
+    short.save()
+    assert saved_of(tmp_path) == before
+    whole = mods_page(qtbot, tmp_path, [*MODS, other])
+    assert set(whole.chosen()) == set(before) and whole.forget.isHidden()
+    again = mods_page(qtbot, tmp_path, MODS)
+    again.forget.click()                                    # the player's word
+    assert again.forget.isHidden() and "not in this list" not in again.status.text()
+    again.save()
+    assert set(saved_of(tmp_path)) == {(BG1UB, 0)}
+
+
+def test_a_preset_replaces_what_the_list_did_not_have_too(qtbot, tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    listed(tmp_path, ("ghost/ghost.tp2", 1, "No")).rename(project / api.SELECTION_FILE)
+    widget = mods_page(qtbot, project, MODS)
+    assert not widget.forget.isHidden()
+    answer(monkeypatch, listed(tmp_path, (BG1UB, 0, "x"), (BG1UB, 77, "new")))
+    asked = []
+    monkeypatch.setattr(qtext, "question", lambda *a: asked.append(a[2]) or
+                        QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(qtext, "information", lambda *a: None)
+    widget.load_preset.click()
+    assert "Replace the 1 component" in asked[0] and widget.forget.isHidden()
+    widget.save()
+    assert set(saved_of(project)) == {(BG1UB, 0), (BG1UB, 77)}
+
+
+def test_a_mod_that_came_with_another_tp2_name_is_the_same(qtbot, tmp_path, monkeypatch):
+    """Chosen as x/x.tp2, downloaded as x/setup-x.tp2."""
+    preset = listed(tmp_path, ("Unknown/Unknown.tp2", 3, "Its third"))
+    widget, _said = loaded(qtbot, tmp_path, MODS, preset, monkeypatch)
+    widget.save()
+    mods = json.loads(json.dumps(MODS))
+    mods[1]["tp2s"] = [{"tp2": "Unknown/Setup-Unknown.tp2", "origin": "tp2",
+                        "components": [component(3, "Third")]}]
+    again = mods_page(qtbot, tmp_path, mods)
+    assert again.chosen() == [("Unknown/Setup-Unknown.tp2", 3)] and again.forget.isHidden()
+    again.save()
+    assert set(saved_of(tmp_path)) == {("Unknown/Setup-Unknown.tp2", 3)}
+
+
+def test_another_language_does_not_lose_a_name(qtbot, tmp_path, monkeypatch):
+    """Not saved in between."""
+    preset = listed(tmp_path, (BG1UB, 77, "Brand new"))
+    widget, _said = loaded(qtbot, tmp_path, MODS, preset, monkeypatch)
+    reload(qtbot, widget, "it_IT")
+    assert "Brand new (known once downloaded)" in widget.items[BG1UB, 77].text(0)
+    widget.save()
+    assert saved_of(tmp_path) == {(BG1UB, 77): "Brand new"}
+
+
+def test_a_tp2_that_cannot_be_chosen_from_is_only_left_out(qtbot, tmp_path, monkeypatch):
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["tp2s"][0]["refused"] = "its path cannot be written"
+    mods[0]["tp2s"].append({"tp2": "bg1ub/other.tp2", "origin": "krion64",
+                            "components": [component(0, "Another")]})
+    preset = listed(tmp_path, (BG1UB, 0, "x"), (BG1UB, 77, "new"))
+    widget, said = loaded(qtbot, tmp_path, mods, preset, monkeypatch)
+    assert "2 component(s) are not in the list" in said and "are kept" not in said
+    assert widget.chosen() == []

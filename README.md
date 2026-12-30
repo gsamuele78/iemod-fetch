@@ -412,8 +412,9 @@ downloaded is kept, as "known once downloaded", and the mod's own files decide
 then. Components of a mod the list does not have are named, not guessed.
 
 Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
-other mod, to finish the merge. It can be unticked (to add mods later); the
-install's confirmation then says it is missing (ADR-0075).
+other mod, to finish the merge. It can be unticked (to add mods later). A loaded
+preset without it says so, and *Add EET_end* adds it, there, on this page or on the
+installation page, which asks before going on without it (ADR-0075).
 
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options

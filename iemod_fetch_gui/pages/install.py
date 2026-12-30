@@ -137,6 +137,7 @@ class InstallPage(QWidget):
     finished = Signal()                         # a backup, download or install ended
     restoreWanted = Signal()                    # "Restore a backup...": the window's
     overWanted = Signal()                       # "Start over...": the window's too
+    endWanted = Signal()                        # add EET_end to the selection: the window's
     removeWanted = Signal(list)                 # [[tp2, number]] to untick: the window's
 
     def __init__(self, project_dir: str, services: Services | None = None) -> None:
@@ -184,6 +185,9 @@ class InstallPage(QWidget):
         self.refused_note = _plain("")
         self.stops_box, self.stops_text, self.remove_stops = self._warning_box(
             "The install will stop", "stops")
+        self.end_box, self.end_text, self.add_eet_end = self._warning_box(
+            "The merged game will not be finished", "end", self.endWanted.emit)
+        self.add_eet_end.setText("Add EET_end")
         self.refused_box, self.refused_text, self.remove_refused = self._warning_box(
             "WeiDU will leave these out", "refused")
         self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
@@ -278,7 +282,8 @@ class InstallPage(QWidget):
         self.view: SteadyScrollArea | None = None       # the window's, once in it
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
-        for box in (self.stops_box, self.refused_box, self.advised_box, self.unknown_box):
+        for box in (self.end_box, self.stops_box, self.refused_box, self.advised_box,
+                    self.unknown_box):
             layout.addWidget(box)
         layout.addWidget(self.refused_note)
         layout.addWidget(_plain(
@@ -290,15 +295,17 @@ class InstallPage(QWidget):
         layout.addWidget(installing, 1)
         self._buttons()
 
-    def _warning_box(self, title: str, which: str) -> tuple[QGroupBox, QLabel, QPushButton]:
+    def _warning_box(self, title: str, which: str, act: Callable[[], None] | None = None
+                     ) -> tuple[QGroupBox, QLabel, QPushButton]:
         """A box of components with the reason of each and a button to take
-        them out of the selection; hidden until there are any."""
+        them out of the selection, or to do `act`; hidden until there are any."""
         text, button = _plain(""), QPushButton("")
         warns = which != "not_known"             # those are no fault, only not known yet
         head = _plain(f"Warning: {title}" if warns else title)
         head.setStyleSheet((f"color: {RED.name()}; " if warns else "") + "font-weight: bold")
         text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        button.clicked.connect(lambda: self._remove(which) if warns else self._list(which))
+        button.clicked.connect(lambda: act() if act else self._remove(which) if warns
+                               else self._list(which))
         box = QGroupBox()
         box.setAccessibleName(title)
         inside = QVBoxLayout(box)
@@ -320,6 +327,9 @@ class InstallPage(QWidget):
             return
         self.wanted = (game, list(chosen), dict(labels))
         self.hidden = hidden                 # by the languages, for the plan's why.txt
+        missing = api.install_unfinished(chosen)            # EET's core without its end
+        self.end_text.setText(missing or "")
+        self.end_box.setVisible(missing is not None)
         self.refresh()
         self._judge()
 
@@ -781,6 +791,14 @@ class InstallPage(QWidget):
                 "\n".join(map(refused_text, refused))):
             self._not_installed(refusals, "WeiDU would leave out what is listed at the top of "
                                 "this page")
+            return
+        missing = api.install_unfinished(chosen)
+        if missing and not self.confirm("Install without EET_end", (
+                "EET_end is not in the selection: the merged game will not be finished, and is "
+                "not to be played yet. With No it can be added first, at the top of this page.\n\n"
+                "Install without it, and do it later?"), missing):
+            self._say("Not installed: EET_end is not in the selection. \"Add EET_end\", at the "
+                      "top of this page, adds it.")
             return
         lowercase = self._lowercased(plan)
         if lowercase is None:
@@ -1281,7 +1299,7 @@ class InstallPage(QWidget):
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
-                       self.over_button, self.remove_stops, self.remove_refused,
+                       self.over_button, self.add_eet_end, self.remove_stops, self.remove_refused,
                        self.remove_advised):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
@@ -1329,9 +1347,6 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                          if games else {})
     except Exception:
         plan["patch"] = {}
-    missing = api.install_unfinished([(tp2, number) for tp2, number in chosen])
-    if missing:
-        plan["readiness"] = [missing, *plan["readiness"]]
     return plan
 
 

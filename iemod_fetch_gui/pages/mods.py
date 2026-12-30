@@ -93,6 +93,12 @@ _LOG = logging.getLogger("iemod_fetch.page")
 FIXPACK_BOX = "EE Fixpack on BG2:EE too, before EET"
 
 
+ADD_END = "Add EET_end"
+END_MISSING = ("EET is chosen and EET_end is not: EET needs it, after every other mod, or the "
+               "merged game is not finished. Leave it out only if you will install more mods "
+               "later, and EET_end after them.")
+
+
 def _left_out(tp2: str, number: int) -> str:
     """A (tp2, number) as a message names it: the BG2:EE copy says so."""
     path, copy = api.split_bg2ee(tp2)
@@ -437,10 +443,14 @@ class ModsPage(QWidget):
         self._carry: set[Key] | None = None
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
-        # of selection.json: its names, and its tp2s' own capitals
-        self._saved_labels: dict[Key, str] = {}
+        # the names of what is chosen and not known yet, and the capitals of
+        # selection.json's tp2s
+        self._names: dict[Key, str] = {}
         self._saved_paths: dict[str, str] = {}
-        self._lost: list[str] = []          # chosen before, and in this list no more
+        # chosen before, and in this list no more: shown nowhere, and kept in
+        # selection.json until the player says to forget them - a catalogue read
+        # badly once must not lose a choice (review of cf3a1e0)
+        self._absent: set[Key] = set()
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
         self._fixpack: set[str] = set()         # the tp2s that may go on BG2:EE too
         # the copy's own components where a preset gave others than BG:EE's
@@ -587,7 +597,19 @@ class ModsPage(QWidget):
         layout.addWidget(self.waiting)
         layout.addWidget(self.busy)
         layout.addWidget(split, 1)
-        layout.addWidget(self.status)
+        self.forget = QPushButton("Forget them")
+        self.forget.setToolTip("Take what this list does not have out of the selection")
+        self.forget.setVisible(False)
+        self.forget.clicked.connect(self._forget_absent)
+        self.add_eet_end = QPushButton(ADD_END)
+        self.add_eet_end.setVisible(False)
+        self.add_eet_end.clicked.connect(self.add_end)
+        self.status.setWordWrap(True)
+        said = QHBoxLayout()
+        said.addWidget(self.status, 1)
+        said.addWidget(self.add_eet_end)
+        said.addWidget(self.forget)
+        layout.addLayout(said)
 
     def _wait(self, what: str) -> None:
         """Say that a list is on its way, with a bar that moves; "" when it is not."""
@@ -691,7 +713,7 @@ class ModsPage(QWidget):
         # saved or not, is what the new list ticks (second review of #183);
         # it is kept if this load fails, for the next.
         if game == self.game and self.mods:
-            self._carry = set(self.chosen())
+            self._carry = self._held()
         elif game != self.game:
             self._carry = None
         # What was checked was the old list: no result for it may land on the new one.
@@ -730,7 +752,8 @@ class ModsPage(QWidget):
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
         if self._carry is not None and self.mods:
-            self._carry = set(self.chosen())    # the ticks as they are now, for the next load
+            self._carry = self._held()          # the ticks as they are now, for the next load
+            self._note_names()
         self.mods = []
         self.tree.clear()
         # its items went with the tree: nothing is chosen, Next waits (third
@@ -765,7 +788,8 @@ class ModsPage(QWidget):
         # not when the load started, are what the new list ticks (third review
         # of #183).
         if self._carry is not None and self.mods:
-            self._carry = set(self.chosen())
+            self._carry = self._held()
+            self._note_names()
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
@@ -776,9 +800,9 @@ class ModsPage(QWidget):
         chosen = self._carry if self._carry is not None else self._saved_selection()
         self._carry = None
         # what no source knows yet is kept, to be known once downloaded (ADR-0095)
-        found = api.keep_awaited(mods, [(self._saved_paths.get(tp2, tp2), number)
-                                        for tp2, number in sorted(chosen)], self._saved_labels)
-        self._lost = [_left_out(*key) for key in found["gone"] + found["unlisted"]]
+        chosen = {(self._saved_paths.get(tp2, tp2), number) for tp2, number in chosen}
+        moved = api.keep_awaited(mods, sorted(chosen), self._names)["moved"]
+        chosen = {self._moved(key, moved) for key in chosen}
         # compared case-insensitively: a saved key may be lower-cased
         saved = {(tp2.lower(), number) for tp2, number in chosen}
         self._fixpack = {t["tp2"] for mod in mods if mod.get("bg2ee_too")
@@ -806,9 +830,35 @@ class ModsPage(QWidget):
         self._measure()                 # before a filter hides rows
         self._share_room()
         self._updating = False
+        held = {(tp2.lower(), number) for tp2, number in self.chosen()}
+        self._absent = {(tp2, number) for tp2, number in chosen
+                        if (tp2.lower(), number) not in held}
         self.apply_filter()
         self._count()
         self.check_conflicts()
+
+    @staticmethod
+    def _moved(key: Key, moved: dict[Key, Key]) -> Key:
+        """`key` as the list has it, the BG2:EE copy still marked."""
+        tp2, copy = api.split_bg2ee(key[0])
+        found, number = moved.get((tp2, key[1]), (tp2, key[1]))
+        return (api.on_bg2ee(found) if copy else found), number
+
+    def _held(self) -> set[Key]:
+        """What is ticked, and what was chosen and this list does not have."""
+        return set(self.chosen()) | self._absent
+
+    def _note_names(self) -> None:
+        """The names of what is not known yet, before the tree goes: another
+        list, in other languages, has them no more."""
+        for key, item in self.items.items():
+            component = item.data(0, ROLE)[2]
+            if component.get("awaited"):
+                self._names[key] = component["label"]
+
+    def _forget_absent(self) -> None:
+        self._absent = set()
+        self._count()
 
     def _mod_item(self, mod: dict, saved: set[Key]) -> QTreeWidgetItem:
         latest = mod.get("latest") or {}
@@ -899,7 +949,7 @@ class ModsPage(QWidget):
         games = ({"EET", "BGEE"} if self.game.upper() == "EET" and "EET" in saved
                  else {self.game.upper()})
         out: set[Key] = set()
-        self._saved_labels, self._saved_paths = {}, {}
+        self._names, self._saved_paths = {}, {}
         for install in selection.installs:
             for c in install.components if install.game.upper() in games else ():
                 tp2 = c.tp2.lower()
@@ -907,8 +957,8 @@ class ModsPage(QWidget):
                 if (install.game.upper() == "EET" and "BGEE" in saved
                         and tp2.split("/")[0] == "eefixpack"):
                     tp2 = api.on_bg2ee(tp2)
-                self._saved_labels[c.tp2, c.component] = c.label
-                self._saved_paths[c.tp2.lower()] = c.tp2
+                self._names[c.tp2, c.component] = c.label
+                self._saved_paths[tp2] = api.on_bg2ee(c.tp2) if api.split_bg2ee(tp2)[1] else c.tp2
                 out.add((tp2, c.component))
         return out
 
@@ -1262,9 +1312,9 @@ class ModsPage(QWidget):
             _LOG.exception("shown to the player")
             qtext.critical(self, "Cannot load the preset", str(exc))
             return
-        if self.chosen() and qtext.question(
+        if self._held() and qtext.question(
                 self, "Load the preset",
-                f"Replace the {len(self.chosen())} component(s) chosen now with the "
+                f"Replace the {len(self._held())} component(s) chosen now with the "
                 f"preset's {preset_size(preset)}?") \
                 != QMessageBox.StandardButton.Yes:
             return
@@ -1273,7 +1323,7 @@ class ModsPage(QWidget):
         if found["kept"]:                   # rows of their own, before they are ticked
             self._carry = set(self.chosen())
             self._fill(self.mods)
-        self._lost = []
+        self._absent = set()                # the preset's choice replaces all of it
         skipped = self.apply_preset(wanted)
         lines = list(preset["notes"])
         if found["kept"]:
@@ -1294,8 +1344,53 @@ class ModsPage(QWidget):
             lines.append(f"{len(lost)} component(s) were replaced by another option of "
                          f"the same group, which the preset also chose: "
                          + ", ".join(lost[:10]) + (", ..." if len(lost) > 10 else ""))
-        if lines:
+        if self._end_missing():
+            if self.ask_end(lines):
+                self.add_end()
+        elif lines:
             qtext.information(self, "Preset loaded", "\n\n".join(lines))
+
+    # ------------------------------------------------- EET's core and its end
+    def _end_missing(self) -> str | None:
+        """What to say when EET's core is chosen and EET_end is not (ADR-0075)."""
+        said: str | None = api.install_unfinished(self.chosen())
+        return said
+
+    def end_is_here(self) -> bool:
+        """Whether the chosen EET_end's own files are in the project."""
+        ends = [tp2 for tp2, _number in self.chosen() if self.tp2_keys.get(tp2) == "eetend"]
+        target = _target(api.load_project(self.project_dir))
+        return bool(ends) and api.mod_is_staged(target, ends[0])
+
+    def ask_end(self, lines: list[str]) -> bool:
+        """A list without EET_end was loaded, `lines` what else there is to
+        say: True to add it. It is never added unasked (ADR-0095)."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Preset loaded", "\n\n".join(
+            [*lines, f"{END_MISSING}\n\nAdd EET_end now?"]), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        add = box.addButton(ADD_END, QMessageBox.ButtonRole.AcceptRole)
+        later = box.addButton("I will do it later", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(add)
+        box.setEscapeButton(later)
+        room.hold(box).exec()
+        return box.clickedButton() is add
+
+    def add_end(self) -> bool:
+        """EET_end's first component ticked, at the player's word; False, and
+        said, when this list has none."""
+        self._updating = True
+        try:
+            for tp2, number in self._checked_in_order():
+                self._choose_end((tp2, number), self.items[tp2, number].data(0, ROLE)[2].get(
+                    "finished_by"), set())
+        finally:
+            self._updating = False
+        self._count()
+        if self._end_missing():
+            qtext.critical(self, "Cannot add EET_end", "EET_end is not in the list of mods. "
+                           "Look for it on the mods page once the list has loaded again.")
+            return False
+        return True
 
     def apply_preset(self, chosen: list[Key]) -> list[Key]:
         """Choose exactly `chosen`, and of two options of one SUBCOMPONENT the
@@ -1306,7 +1401,7 @@ class ModsPage(QWidget):
         wanted: dict[Key, bool] = {}
         for given in [key for key in chosen if not api.split_bg2ee(key[0])[1]]:
             key = by_lower.get((given[0].lower(), given[1]))
-            if key is None or self.items[key].isDisabled():
+            if key is None:
                 skipped.append(given)
                 continue
             _kind, _key, component = self.items[key].data(0, ROLE)
@@ -1399,15 +1494,20 @@ class ModsPage(QWidget):
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
+        missing = self._end_missing() is not None
+        absent = [_left_out(*key) for key in sorted(self._absent)]
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
                             f"of {len(self.mods)} mods for {self.game}."
                             + ("" if self.brought is None or not set(self.brought) <= set(chosen)
                                else f" {self._name(self.brought[1])} is among them: EET needs it, "
                                "after every other mod, to finish the merge.")
-                            + ("" if not self._lost else
-                               f" {len(self._lost)} chosen before are not in this list: "
-                               + ", ".join(self._lost[:3])
-                               + (", ..." if len(self._lost) > 3 else "") + "."))
+                            + (f" {END_MISSING}" if missing else "")
+                            + ("" if not absent else
+                               f" {len(absent)} chosen before are not in this list, and stay "
+                               "in the saved selection: " + ", ".join(absent[:3])
+                               + (", ..." if len(absent) > 3 else "") + "."))
+        self.add_eet_end.setVisible(missing)
+        self.forget.setVisible(bool(absent))
         self.completeChanged.emit(self.is_complete())
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
@@ -1419,10 +1519,11 @@ class ModsPage(QWidget):
     def labels(self) -> dict[Key, str]:
         """The components' names; of one not known yet, the list's it came from."""
         parts = {key: item.data(0, ROLE)[2] for key, item in self.items.items()}
-        return {key: c["label"] if c.get("awaited") else c["name"] for key, c in parts.items()}
+        return self._names | {key: c["label"] if c.get("awaited") else c["name"] for key, c in parts.items()}
 
     def save(self) -> str:
-        return api.save_selection(self.project_dir, self.game, self.chosen(), self.labels())
+        return api.save_selection(self.project_dir, self.game,
+                                  [*self.chosen(), *sorted(self._absent)], self.labels())
 
     # ---------------------------------------------------------- conflicts
     def check_conflicts(self) -> None:

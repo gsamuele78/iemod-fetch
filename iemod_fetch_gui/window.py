@@ -162,6 +162,7 @@ class MainWindow(QMainWindow):
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
         self.install.removeWanted.connect(self._leave_out)
+        self.install.endWanted.connect(self._add_end)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
@@ -240,10 +241,28 @@ class MainWindow(QMainWindow):
                                  self.mods.hidden_by_language())
             self._refresh()
 
+    def _add_end(self) -> None:
+        """EET_end added from the install page: saved, planned and looked at
+        again; back on the download page when its files are not here yet."""
+        if self.busy() or not self.mods.add_end() or not self._saved_and_planned():
+            return
+        if self.mods.end_is_here():
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
+        else:
+            self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+            self.stack.setCurrentIndex(self.pages.index(self.download))
+            self.status.setText("EET_end was added, and is not downloaded yet: download it "
+                                "here, then go on.")
+        self._refresh()
+
     def _turn_off(self, keys: list) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
+        return self._saved_and_planned()
+
+    def _saved_and_planned(self) -> bool:
         try:
             path = self.mods.save()
         except Exception as exc:     # refused by selection.json's own checks

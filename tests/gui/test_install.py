@@ -1603,3 +1603,62 @@ def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, 
     with qtbot.waitSignal(page.finished, timeout=30000):
         page.install()
         qtbot.waitUntil(lambda: page.running() and in_sight(page.output), timeout=10000)
+
+
+# ------------------------------------------------- EET without its end
+CORE, END = ("EET/EET.tp2", 0), ("EET_end/EET_end.tp2", 0)
+
+
+def test_eet_without_its_end_is_said_above_all_and_asked_apart(qtbot, world):
+    """The question is its own, and No is its default (it has details)."""
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    assert page.end_box.isHidden()
+    asked = []
+    page.endWanted.connect(lambda: asked.append(True))
+    page.prepare("BG2EE", [CORE], {})
+    settled(qtbot, page)
+    assert not page.end_box.isHidden() and "EET_end" in page.end_text.text()
+    assert page.layout().indexOf(page.end_box) < page.layout().indexOf(page.stops_box)
+    page.add_eet_end.click()
+    assert asked == [True] and page.confirmed == []
+    run_to_end(qtbot, page)                             # No: nothing was installed
+    assert [title for title, _text in page.confirmed] == ["Install without EET_end"]
+    assert page.details[0] and page.outcome is None and "Add EET_end" in page.summary.text()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)                             # Yes: "I do it later"
+    assert [title for title, _text in page.confirmed[1:]] == ["Install without EET_end",
+                                                             "Install"]
+    assert "EET_end" not in page.confirmed[2][1]        # said once
+    page.prepare("BG2EE", [CORE, END], {})
+    assert page.end_box.isHidden()
+
+
+@pytest.mark.parametrize("here", [True, False])
+def test_the_window_adds_eet_end_from_the_install_page(qtbot, world, monkeypatch, here):
+    from iemod_fetch_gui.window import MainWindow
+
+    from .test_presets import eet_mods
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      check=lambda *a: {}, install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "EET"
+    main.mods._fill(eet_mods())
+    main.mods._tick_only({CORE})
+    main.mods._count()
+    planned, prepared = [], []
+    monkeypatch.setattr(main.order, "start", lambda game, chosen, labels: planned.append(chosen))
+    monkeypatch.setattr(main.download, "prepare", prepared.append)
+    if here:
+        (world["tmp"] / "Mods" / "EET_end").mkdir(parents=True)
+        (world["tmp"] / "Mods" / "EET_end" / "EET_end.tp2").write_text("BEGIN ~x~")
+    main.install.prepare("EET", main.mods.chosen(), {})
+    main.stack.setCurrentIndex(4)
+    main.install.add_eet_end.click()
+    assert sorted(planned[0]) == [CORE, END]
+    saved = api.load_selection(str(world["tmp"] / api.SELECTION_FILE))
+    assert {(c.tp2, c.component) for i in saved.installs for c in i.components} == {CORE, END}
+    # what is not downloaded yet is downloaded first
+    assert main.current == (4 if here else 3) and len(prepared) == (0 if here else 1)
+    assert main.install.end_box.isHidden() == here
+    settled(qtbot, main.install)

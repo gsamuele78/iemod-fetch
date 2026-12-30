@@ -105,8 +105,14 @@ Python API, which is internal.
 - **A loaded preset ticks its own components and no other, before the download too**
   (ADR-0095). What the program does not know yet was dropped: with one preset of 78
   components, 7. It is kept now, shown as "known once downloaded" and saved, and once
-  the mod is here its own files decide. EET_end is not added to a preset without it:
-  the installation page says it is missing.
+  the mod is here its own files decide.
+- **EET without EET_end is said, and one click adds it**: when a list that has not it is
+  loaded, on the mods page, and at the top of the installation page, where *Install* then
+  asks about it apart, with No as the answer Enter gives. It is not added by itself to a
+  loaded list: who installs in two times puts it off.
+- **What was chosen and is not in today's list of mods stays in the saved selection**, and
+  is named, until *Forget them* is pressed: a list that loaded badly once, then *Next*,
+  lost it. A mod that came with its tp2 under the other of its two names keeps its choice.
 
 ## [4.5.0] - 2026-12-30
 
