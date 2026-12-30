@@ -7014,7 +7014,7 @@ job gets only what it needs:
      which runs before each. A check on the game beside an unrelated FAIL, or
      a FAIL on a file being there (cdtweaks and bgqe stop if the SoD archive
      is still unmerged), is no reason: such a reading made 1,016 of
-     cdtweaks's 1,377 components on a game WeiDU's (251 now), and hid its
+     cdtweaks's 1,377 components on a game WeiDU's (287 now), and hid its
      #1310. A check through a function (DlcMerger's LAF that looks for the
      SoD archive, then an ABORT on its answer) is not seen: such a
      difference is the missing game's, and is named. The words WeiDU says in the mod's language are read
@@ -7132,19 +7132,20 @@ job gets only what it needs:
   release; after, right in all 36. Per mod, the three games summed - tried,
   refused by WeiDU, differences, left to WeiDU by us - before -> after, with
   main (b9fab1f) in, whose simulator reads more conditions: EET 3/0/0/0 (one
-  tp2, its checker's) -> 18/16/0/0; cdtweaks 1323/557/0/1016 -> 1323/557/2/251
-  (#1310, a difference with the old simulator, is now refused by both; #2300
-  on two games); bgqe 54/18/0/36 -> 54/18/0/0; EEUITweaks 183/181/54/126 ->
+  tp2, its checker's) -> 18/16/0/0; cdtweaks 1323/557/0/1016 -> 1323/557/0/287
+  (#1310, a difference with the old simulator, is now refused by both); bgqe 54/18/0/36 -> 54/18/0/0; EEUITweaks 183/181/54/126 ->
   183/181/0/162; tod 12/10/0/11 -> 12/10/0/9; SCS 423/263/23/230 ->
-  423/263/143/18 (the 15 components before, #100 aborting itself with no
-  game's files among them, and now #3022 and 57 of the 6000-8190 range);
+  423/263/24/164 (the 15 components before, #100 aborting itself with no
+  game's files among them, and now #3022 on BG2:EE, which WeiDU skips "for
+  its requirements", its SUBCOMPONENT group's);
   DlcMerger 12/9/0/7 -> 12/9/4/1 (#1 and #3 abort for want of the SoD archive,
   the check through a function above); HiddenGameplayOptions 132/132/0/107 ->
   132/132/0/103; LeUI 9/0/0/0, eefixpack 9/7/0/6, remastered_spell_icons
-  6/0/0/0 and c#sb_silber 3/1/0/0 the same. SCS's new differences and
-  cdtweaks's #2300 are the simulator's, not this tool's: they hang on
-  `IS_AN_INT` and `VARIABLE_IS_SET` of a variable never set, which WeiDU
-  answers false - what the job is for. Every HiddenGameplayOptions
+  6/0/0/0 and c#sb_silber 3/1/0/0 the same. A condition whose value is not
+  known here - `IS_AN_INT` or `VARIABLE_IS_SET` of a flag the mod sets
+  itself in batch mode (SCS's batch_mode.tpc, cdtweaks's comp_0.tpa) - is
+  WeiDU's, as the program has it: taken for accepted, it made 143 pairs of
+  SCS and 2 of cdtweaks differ, called alone where no flag is set. Every HiddenGameplayOptions
   component asks for ui.menu, which a folder with no game lacks: WeiDU
   refuses all, and what is compared (29) are the ones our own check refuses
   too - a mod with nothing compared is said to prove nothing. GitHub's
@@ -7153,7 +7154,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (77 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (78 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7166,7 +7167,7 @@ with nothing read or not put back neither tried nor kept; an archive's outer
 folder, and the game's folder from the main tp2 in each form an archive
 comes in; what WeiDU decides - a stop that hangs on the game and fires
 with none of its files, a SUBCOMPONENT group's predicate, and cdtweaks's
-ALWAYS no reason, a predicate on the game's scripts; the box not dumpable; the census resolving tonight's
+ALWAYS no reason, a predicate on the game's scripts, a value not known here; the box not dumpable; the census resolving tonight's
 groups only, and GitHub's hour waited for; LANGUAGE over lines, and seven
 .tra in one; names as bytes; a condition on the game's files;
 robots.txt without its redirects; a mod bigger than the box; the workflow's
