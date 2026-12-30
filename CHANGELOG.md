@@ -56,6 +56,10 @@ Python API, which is internal.
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
 
 ## [4.4.0] - 2026-12-30
 

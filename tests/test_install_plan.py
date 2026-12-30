@@ -88,3 +88,16 @@ def test_nothing_planned_is_said(tmp_path):
 def test_the_projects_games_as_the_install_takes_them(tmp_path, game, expected):
     api.save_project(str(tmp_path), game, "/g/bgee", "/g/bg2ee")
     assert api.install_games(str(tmp_path)) == expected
+
+
+@pytest.mark.parametrize("game", ["BGEE", "BG2EE", "IWDEE"])
+def test_one_game_alone_runs_the_log_its_plan_wrote(tmp_path, game):
+    """BG2:EE alone: the plan was WeiDU-BGEE.log, the command opened WeiDU.log,
+    and mod_installer stopped at once: "No such file or directory"."""
+    from iemod_fetch import install_run
+    planned = write(tmp_path, [("ub/setup-ub.tp2", 0)], game)
+    games = {game: str(tmp_path / "game")}
+    argv = install_run.command(planned["plan_dir"], games, "mods", "mi", "weidu")
+    assert argv[argv.index("--log-file") + 1] in planned["logs"]
+    assert [log for log, _folder in install_run.phases(planned["plan_dir"], games)] == planned["logs"]
+    assert api.install_progress(planned["plan_dir"], games)["total"] == 1
