@@ -6390,7 +6390,7 @@ from the beginning, its files had to be known by name and removed by hand.
   behind by a killed program is seen. What runs is looked at again right before each
   game's first change: checking a backup takes minutes. In a sandbox the player confirms the game is
   closed (ADR-0063).
-- **Nothing is deleted**: ADR-0042's rule and its code, unchanged.
+- **Nothing is deleted**: ADR-0042's rule. Its journal now begins before a copy too.
 - **Cut short** by Cancel, a failure or the program's end, it says the game is half
   restored. The backup is then marked, offered first, and finishes it; the installation
   page installs nothing into such a game. A finished restore of another backup ends it
