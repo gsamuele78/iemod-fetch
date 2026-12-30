@@ -1242,6 +1242,35 @@ def test_one_games_copy_refused_is_said_and_unticked_alone(qtbot, tmp_path):
     assert widget.chosen() == [(FIXPACK, 0)]
 
 
+# ------------------------------------------------ the EET list (ADR-0084)
+def eet_mods():
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["eet_list"] = {"listed": True, "section": "native", "minimum": "18",
+                           "copy": "older", "said": "v18 or above <CAUTION> both games"}
+    mods[1]["eet_list"] = {"listed": False}
+    return mods
+
+
+def test_the_card_says_what_the_eet_list_says_and_the_filter_keeps_its_mods(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, eet_mods())
+    widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
+    card = widget.details.toPlainText()
+    assert "In the official EET list, from v18 up" in card and "older than v18" in card
+    assert "\u201cv18 or above <CAUTION> both games\u201d" in card
+    widget._show(widget.tree.topLevelItem(1))       # a row with no components
+    card = widget.details.toPlainText()
+    assert "Not found in the official EET list" in card and "under another name" in card
+    widget.filter.setCurrentText("In the EET list")
+    assert [widget.tree.topLevelItem(i).isHidden() for i in range(2)] == [False, True]
+
+
+def test_with_no_list_there_is_no_filter_and_no_word_of_it(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    assert widget.filter.findText("In the EET list") < 0
+    widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
+    assert "EET list" not in widget.details.toPlainText()
+
+
 def test_a_choice_made_before_the_download_ticks_the_file_that_came(qtbot, tmp_path):
     (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
         {"game": "EET", "components": [{"tp2": "eefixpack/eefixpack.tp2", "component": 2}]}]}))
