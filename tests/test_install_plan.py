@@ -104,3 +104,16 @@ def test_one_game_alone_runs_the_log_its_plan_wrote(tmp_path, game):
     assert argv[argv.index("--log-file") + 1] in planned["logs"]
     assert [log for log, _folder in install_run.phases(planned["plan_dir"], games)] == planned["logs"]
     assert api.install_progress(planned["plan_dir"], games)["total"] == 1
+
+
+def test_what_would_install_before_the_core_comes_with_the_written_plan(tmp_path):
+    """Review of #205: the install page reads `violations`."""
+    kwargs = {"folder": str(tmp_path), "rules": [os.path.join(MOCK, "rules")],
+              "target": os.path.join(MOCK, "Mods"), "data_dir": str(tmp_path / "no-cache"),
+              "order_catalogue": KRION}
+    chosen = [("mystery/mystery.tp2", 0), ("eet/eet.tp2", 0)]
+    units, = [p["units"] for p in api.selection_plan("EET", chosen, **kwargs)["phases"]]
+    units.sort(key=lambda u: u["key"] != "mystery")
+    api.save_install_order(str(tmp_path), [units])
+    written = api.write_install_plan("EET", chosen, **kwargs)
+    assert any("before the EET core" in line for line in written["violations"])
