@@ -382,16 +382,17 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
         numbers = entry.get("components")
         components = (frozenset(int(n) for n in numbers)
                       if isinstance(numbers, list) and numbers else None)
+        said = entry
         if normalize_key(me) == "eeex" and _EEEX_BEFORE_2_7 in summary:
-            entry = {**entry, "severity": "info", "workaround": "", "evidenceLevel": ""}
+            said = {**entry, "severity": "info", "workaround": "", "evidenceLevel": ""}
             summary = _EEEX_SINCE_2_7
         out.append(ComponentNote(
             mod=normalize_key(me), display=me, components=components,
             severity=_KRION_NOTE_SEVERITY.get(
-                str(entry.get("severity") or ""), "warning"),
-            summary=summary, workaround=entry.get("workaround") or "",
-            evidence=entry.get("evidenceLevel") or "",
-            forum=entry.get("forum") or "", origin=origin))
+                str(said.get("severity") or ""), "warning"),
+            summary=summary, workaround=said.get("workaround") or "",
+            evidence=said.get("evidenceLevel") or "",
+            forum=said.get("forum") or "", origin=origin))
     return out
 
 
