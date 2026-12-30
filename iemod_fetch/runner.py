@@ -5,9 +5,9 @@ import contextlib
 import os
 import re
 import shutil
-import time
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
