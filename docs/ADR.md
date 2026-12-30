@@ -7301,6 +7301,14 @@ its own list and its own play button.
 - Saves apart, by a name of its own in `engine.lua`, written after the last component:
   EET writes that line itself.
 - An installation is removed by moving it aside, as everything else here (ADR-0007).
+- **A profile is not a preset.** A preset says what to install; a profile is a copy of the
+  game with its list. A profile can start from a preset, and the list is written the same
+  way in both: `selection.json`. That file has the components, their order and
+  languages, and refuses keys it does not know; what else making the installation again
+  needs is kept beside it, as a project does today: the decisions, the player's order, the
+  answers to the mods' questions. The copies of the mods it was made with have to be known
+  too: a pinned manifest (`pinning.py`) already names a downloaded one by release and sha256.
+  New is only what an installation alone has: its name, its folder, the saves' name.
 
 **B. "Take this mod out."** The installation is **made again from the clean copy without
 that mod**, beside the one in use, which stays playable until the new one is finished and
@@ -7327,8 +7335,9 @@ goes at the end or needs a rebuild (B).
   not put back by itself.
 
 **D. The text's size, and a window that remembers.** The text's size can be chosen; the
-window's size, the columns' widths and the divider are remembered, and one command puts
-everything back. Every action has a way from the keyboard.
+columns' widths and the divider are remembered, and one command puts everything back. Every
+action has a way from the keyboard. The window's own size and place are remembered by
+another change, on the windows.
 
 Two defects of the page where mods are chosen, found in a screenshot at 1000x600 and
 measured offscreen on Linux (widths in pixels; they change with the font):
