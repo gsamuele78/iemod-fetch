@@ -115,8 +115,8 @@ def _page_of(url: str) -> str:
 
 def _plain(name: str) -> str:
     """A mod's name without case, punctuation and the words that come and go."""
-    words = re.sub(r"\(.*?\)", " ", name.lower().replace("'", "").replace("’", ""))
-    words = re.findall(r"[a-z0-9]+", words)
+    bare = re.sub(r"\(.*?\)", " ", name.lower().replace("'", "").replace("’", ""))
+    words = re.findall(r"[a-z0-9]+", bare)
     return "".join(w for w in words if w not in ("the", "mod", "a", "an", "for", "bg2ee",
                                                  "bgee", "bg2", "ee"))
 
