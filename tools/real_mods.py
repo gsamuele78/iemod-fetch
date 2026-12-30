@@ -2,62 +2,66 @@
 """
 The real mods against the real WeiDU (ADR-0094), on game folders with no game.
 
-    python3 tools/real_mods.py census --out census.json [--plans plans.json]
+    python3 tools/real_mods.py census --out census.json
+    python3 tools/real_mods.py prior --group K --out DIR        (actions: read)
     python3 tools/real_mods.py test --census census.json --weidu WEIDU
-        (--plans plans.json | --group K --of N) [--cache cache.json]
-        --out results.json [--minutes M]
-    python3 tools/real_mods.py summary results.json [census.json]
+        (--plans plans.json | --group K --of N) [--prior cache.json]
+        --out results.json --cache-out cache.json [--minutes M]
+    python3 tools/real_mods.py summary results.json... [--census census.json]
 
 `census` reads the catalogue the program uses (no manifest: what the wizard
-does) and resolves each mod as a download would - its source, version and
-size - downloading nothing. Every mod gets a line: where it comes from, or
-why it cannot be tried here ("provati N di M" is counted from it).
+does) and resolves each mod as a download would - its source, version, size
+and ETag - downloading nothing. Every mod gets a line: where it comes from, or
+why it cannot be tried here ("tried N of M" is counted from it).
 
-`test` downloads the mods of one group, or of the plans, one at a time, from
-the place the census found; tries them; and deletes them before the next.
-For each mod alone, on a BG:EE, a BG2:EE and an EET folder that hold no game -
-an empty chitin.key and dialog.tlk and WeiDU's marker file (as
-tests/test_real_weidu.py) - it compares, component by component:
+`test` takes one group, or the plans: each mod downloaded - one ask at a time
+per host, its robots.txt read, our own name said - checked and unpacked by
+the program's own extractor, then handed READ-ONLY to a container thrown away
+after it (`box`): no network, a read-only root, no capability, no new
+privilege, user nobody, limits on processes, memory, CPU and time, the work
+in a tmpfs. Inside, for each tp2, on a BG:EE, a BG2:EE and an EET folder that
+hold no game (WeiDU's marker, an empty chitin.key and dialog.tlk):
 
-  * our names with `weidu --nogame --list-components` (language 0);
-  * our verdict (simulate._check, read from the tp2 as the program reads it)
-    with what WeiDU 251 does when told to install that component alone:
-    `SKIPPING` is refused, `Installing` is accepted by the predicate - what
-    follows, an error with no game files, is said as that and is never "the
-    mod works" or "the mod is broken" - and anything before the predicate (a
-    tp2 WeiDU cannot parse, a language, an ALWAYS block) is "not tried".
+  * our names against `weidu --nogame --list-components`, byte for byte;
+  * our verdict (simulate._check, the tp2 read as the program reads it)
+    against what WeiDU 251 does with the component alone: `SKIPPING` or
+    "fails its requirements" is refused, ABORT is refused by the mod itself,
+    `Installing` is accepted by its condition - an error after it is the
+    missing game's files, never "the mod is broken" - and anything before
+    the condition is "not tried".
 
-The plans are run in their order on one folder per game, our verdict taken
-with what WeiDU's own WeiDU.log holds by then.
+The job never reads a file WeiDU wrote: the container's one answer is a JSON
+on its standard output, cut at a size, and taken as untrusted - its shape
+checked, every string cut and escaped where it is shown.
 
-Nothing of a mod is kept: not in the results, the cache, the job's log or an
-artifact. The results hold the mod's name, version, sha256, each component's
-number and, where ours and WeiDU's differ, its name and one line of why in
-our words; WeiDU's output stays in memory. The tp2s are third parties' code:
-WeiDU runs them with an empty environment, a timeout, in a folder thrown
-away; no token reaches it - and, with --isolate, as a user with no sudo and
-none of the job's files, with no network. BGGO is left out (LEFT_OUT).
+Nothing of a mod is kept: names, numbers, versions, sha256, one line of why.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import urllib.robotparser
+import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(HERE))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
 
 from iemod_fetch.results import Words  # noqa: E402
 from iemod_fetch.simulate import _check  # noqa: E402
@@ -67,76 +71,119 @@ GAMES = ("BGEE", "BG2EE", "EET")
 EE_GAMES = {"bgee", "bg2ee", "eet", "sod"}          # a fake game for each
 OTHER_EE = {"iwdee", "pstee"}                         # EE, but no fake game here
 MAX_BYTES = 300 * 1024 * 1024
-CALL_TIMEOUT = 60
-# hosts this job never reads (ADR-0094): a forum, a site that wants an
-# account, Cloudflare's refusals measured on the runners (download-sources.yml)
-NEVER = ("gibberlings3.net/forums", "www.gibberlings3.net", "gibberlings3.net",
-         "nexusmods.com", "www.nexusmods.com", "www.shsforums.net", "shsforums.net")
-PAUSE = 1.0                                           # seconds between two asks of a host
+CALL_TIMEOUT = 60                                     # one WeiDU call
+CALL_OUTPUT = 1024 * 1024                             # what one call may say
+BOX_OUTPUT = 8 * 1024 * 1024                          # what one container may answer
+BOX_MINUTES = 40                                      # one mod, from outside
+# the image the container runs, fixed by its digest (python 3.14 slim)
+IMAGE = ("python:3.14-slim@sha256:"
+         "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0")
+# domains this job never reads, with every subdomain, at every redirect
+NEVER = ("gibberlings3.net", "nexusmods.com", "shsforums.net")
 # mods left out by name, and why (the owner's call, ADR-0094)
 LEFT_OUT = {"bggo": "left out, waiting for the owner"}
-# the user WeiDU runs as, when set (--isolate): no sudo, no network, no access
-# to the job's files - tp2s are third parties' code
-ISOLATE: str | None = None
+PAUSE = 1.0                                           # seconds between two asks of a host
+AGENT = "iemod-fetch-real-mods (+https://github.com/gsamuele78/iemod-fetch; ADR-0094)"
+# hosts of the forges: an archive or an API answer, not a site to crawl; their
+# mods are spread over the groups by name, a site's all in one group
+FORGES = ("github.com", "api.github.com", "codeload.github.com",
+          "objects.githubusercontent.com", "release-assets.githubusercontent.com",
+          "gitlab.com")
+WORKFLOW = ".github/workflows/real-mods.yml"
 # the code our verdict comes from: a mod tried with another of it is tried again
 JUDGE = ("iemod_fetch/simulate.py", "iemod_fetch/tp2.py", "iemod_fetch/tra.py",
-         "tools/real_mods.py")
+         "iemod_fetch/results.py", "tools/real_mods.py")
 
-# ---------------------------------------------------------------- pure parts
+# ---------------------------------------------------------------- verdicts
 REFUSED, ACCEPTED, DECIDES, NOT_TRIED = "refused", "accepted", "WeiDU decides", "not tried"
 ACCEPTED_THEN_ERROR = "accepted, then an error with no game files"
+ABORTED = "refused by the mod itself (ABORT)"
+REQUIREMENTS = "skipped for its requirements"
+NOT_OFFERED = "WeiDU does not offer it (DEPRECATED)"
+VERDICTS = (REFUSED, ACCEPTED, ACCEPTED_THEN_ERROR, ABORTED, REQUIREMENTS, NOT_OFFERED,
+            DECIDES, NOT_TRIED)
 _SKIPPING = re.compile(r"^SKIPPING: \[", re.MULTILINE)
+_REQUIREMENTS = re.compile(r"^Skipping \[.*\] because it fails its requirements\.", re.MULTILINE)
+_ABORT = re.compile(r"^(?:ABORT:|.*\bbecause it was aborted\.)", re.MULTILINE)
 _LIST_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<comp>-?\d+)\s+//\s?(?P<text>.*)$",
                         re.MULTILINE)
+_REQUIRE_FILE = re.compile(r"^\s*REQUIRE_FILE\b", re.IGNORECASE | re.MULTILINE)
 
 
 def our_verdict(component: Tp2Component, game: str,
-                installed: Iterable[tuple[str, int]] = ()) -> tuple[str, str]:
+                installed: Iterable[tuple[str, int]] = (), reads_files: bool = False
+                ) -> tuple[str, str]:
     """(refused / accepted / WeiDU decides, our reason) - the program's own
-    check of a component on `game`, with `installed` already in."""
+    check of a component on `game`, with `installed` already in. A
+    REQUIRE_FILE, which we do not read, leaves it to WeiDU."""
     reason = _check(component, game, set(installed))
     if reason:
         return REFUSED, reason
-    if component.unread:
-        return DECIDES, f"{component.unread} condition(s) only WeiDU can read"
+    if component.unread or reads_files:
+        return DECIDES, ("a file it needs, which only WeiDU looks for" if reads_files else
+                         f"{component.unread} condition(s) only WeiDU can read")
     return ACCEPTED, ""
 
 
 def weidu_verdict(output: str, words: Words | None = None,
                   timed_out: bool = False) -> tuple[str, str]:
     """What WeiDU did with one component, from its output - in our words,
-    never its lines: refused, accepted (and what came after), or not tried."""
+    never its lines."""
     words = words or Words()
     if timed_out:
         return NOT_TRIED, f"WeiDU did not finish in {CALL_TIMEOUT} s"
     if _SKIPPING.search(output):
         return REFUSED, "WeiDU skipped it (its condition is false)"
+    if _REQUIREMENTS.search(output):
+        return REQUIREMENTS, "WeiDU skipped it: it fails its requirements"
     starts = [line for line in output.splitlines()
               if any(line.startswith(f"{w} [") for w in words.installing)]
     if not starts:
         if "PARSE ERROR" in output or "Parse error" in output:
             return NOT_TRIED, "WeiDU could not parse the tp2"
         return NOT_TRIED, "WeiDU stopped before the component's condition"
+    if _ABORT.search(output):
+        return ABORTED, "the component aborted itself"
     if any(w in output for w in words.ok + words.warnings):
         return ACCEPTED, "WeiDU installed it, with no game files"
     return ACCEPTED_THEN_ERROR, "accepted by its condition; then an error with no game files"
 
 
+_ACCEPTED = {ACCEPTED, ACCEPTED_THEN_ERROR}
+_REFUSED = {REFUSED, ABORTED, REQUIREMENTS}
+
+
 def agree(ours: str, theirs: str) -> str | None:
-    """"same", "differs", or None when nothing can be said (not tried, or
-    ours leaves it to WeiDU)."""
-    if theirs == NOT_TRIED or ours == DECIDES:
+    """"same", "differs", or None when nothing can be said (not tried, not
+    offered, or ours leaves it to WeiDU)."""
+    if ours == DECIDES or theirs in (NOT_TRIED, NOT_OFFERED, DECIDES):
         return None
-    accepted = {ACCEPTED, ACCEPTED_THEN_ERROR}
-    return "same" if (ours in accepted) == (theirs in accepted) else "differs"
+    return "same" if (ours in _ACCEPTED) == (theirs in _ACCEPTED) else "differs"
 
 
-def group_of(name: str, groups: int) -> int:
-    """A mod's group, the same every week: by its name, not its place."""
-    return int(hashlib.sha256(name.lower().encode()).hexdigest(), 16) % groups
+# ---------------------------------------------------------------- small pure parts
+def host_of(url: str) -> str:
+    return (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
 
 
-def judge_version(root: str = os.path.dirname(HERE)) -> str:
+def never_read(url: str) -> bool:
+    """A host this job never reads: the domain or any of its subdomains."""
+    host = host_of(url)
+    return any(host == d or host.endswith("." + d) for d in NEVER)
+
+
+def group_of(line: dict | str, groups: int) -> int:
+    """A mod's group, the same every week. A site's mods all go in one group
+    - two jobs never ask one site at once; a forge's are spread by name."""
+    if isinstance(line, str):
+        key = line.lower()
+    else:
+        host = host_of(line.get("url") or "")
+        key = (line.get("mod") or "").lower() if host in FORGES or not host else host
+    return int(hashlib.sha256(key.encode()).hexdigest(), 16) % groups
+
+
+def judge_version(root: str = ROOT) -> str:
     digest = hashlib.sha256()
     for rel in JUDGE:
         try:
@@ -148,7 +195,6 @@ def judge_version(root: str = os.path.dirname(HERE)) -> str:
 
 
 def games_kind(games: Iterable[str]) -> str:
-    """EE (a fake game here), EE without one, classic only, or unsaid."""
     said = {g.lower() for g in games}
     if not said:
         return "no game said"
@@ -159,73 +205,152 @@ def games_kind(games: Iterable[str]) -> str:
     return "classic only"
 
 
-def never_read(url: str) -> bool:
-    parts = urllib.parse.urlsplit(url)
-    where = (parts.hostname or "") + parts.path
-    return any(where == host or where.startswith(host + "/") or (parts.hostname or "") == host
-               for host in NEVER)
-
-
 def listed_names(output: str) -> dict[int, str]:
-    return {int(m["comp"]): m["text"].strip() for m in _LIST_LINE.finditer(output)}
+    return {int(m["comp"]): m["text"].rstrip("\r") for m in _LIST_LINE.finditer(output)}
 
 
-# ---------------------------------------------------------------- the census
-@dataclass
-class Line:
-    """One mod of the catalogue: where it comes from, or why not tried."""
-    mod: str
-    games: str
-    source: str = ""             # github / gitlab / other site / none
-    url: str = ""
-    version: str = ""
-    repo: str = ""
-    size: int | None = None
-    why: str = ""                # empty: to be tried
-
-    def to_json(self) -> dict:
-        return {k: v for k, v in vars(self).items() if v not in ("", None)}
+def github_archive(url: str) -> str:
+    """An archive of GitHub's anonymous API (`api.github.com/repos/O/R/
+    zipball/REF`) as github.com serves it: the API allows 60 an hour."""
+    found = re.match(r"^https://api\.github\.com/repos/([^/]+/[^/]+)/zipball/(.+)$", url)
+    if not found:
+        return url
+    repo, ref = found.groups()
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        return f"https://github.com/{repo}/archive/{ref}.zip"
+    return f"https://github.com/{repo}/archive/refs/tags/{ref}.zip"
 
 
+_MD = re.compile(r"([\\`*_\[\]<>|#!~{}()])")
+
+
+def md(text, limit: int = 160) -> str:
+    """Text from third parties as plain text in markdown, on one line, cut."""
+    flat = " ".join(str(text).split())
+    if len(flat) > limit:
+        flat = flat[:limit - 1] + "…"
+    return _MD.sub(r"\\\1", flat)
+
+
+def cache_key(line: dict, judge: str) -> str:
+    """What must be the same for a result to stand: the file (its address,
+    its ETag or size) and our code."""
+    return "|".join([line.get("url", ""), str(line.get("etag") or line.get("size") or ""), judge])
+
+
+# ---------------------------------------------------------------- untrusted answers
+_STR = 300
+
+
+def _s(value, limit: int = _STR) -> str:
+    return str(value)[:limit] if isinstance(value, (str, int)) else ""
+
+
+def _n(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and \
+        -10**9 < value < 10**9 else 0
+
+
+def valid_box(answer) -> dict:
+    """The container's answer, as untrusted as the mod it ran: only the
+    fields this tool writes, of their type, cut; anything else dropped."""
+    if not isinstance(answer, dict):
+        raise ValueError("the container answered no object")
+    out = {"components": _n(answer.get("components")), "calls": _n(answer.get("calls")),
+           "names_same": _n(answer.get("names_same")),
+           "seconds": float(answer["seconds"]) if isinstance(answer.get("seconds"), (int, float))
+           and 0 <= answer["seconds"] < 10**6 else 0.0}
+    verdicts = answer.get("verdicts") if isinstance(answer.get("verdicts"), dict) else {}
+    out["verdicts"] = {}
+    for key, n in list(verdicts.items())[:64]:
+        game, _, said = _s(key, 80).partition(": ")
+        if game in GAMES and said in VERDICTS:
+            out["verdicts"][f"{game}: {said}"] = _n(n)
+    for name in ("differ", "names_differ", "not_tried"):
+        items = answer.get(name) if isinstance(answer.get(name), list) else []
+        out[name] = [{k: (_n(v) if k == "component" else _s(v))
+                      for k, v in item.items()
+                      if k in ("tp2", "component", "game", "ours", "weidu", "why")}
+                     for item in items[:2000] if isinstance(item, dict)]
+    for name in ("steps", "same"):
+        if name in answer:
+            out[name] = _n(answer[name])
+    if "error" in answer:
+        out["error"] = _s(answer["error"])
+    return out
+
+
+def valid_cache(value) -> dict:
+    """A cache artifact of an earlier run, checked as the container's answer:
+    a mod's name to its result, nothing else."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for mod, record in list(value.items())[:20000]:
+        if not isinstance(mod, str) or not isinstance(record, dict):
+            continue
+        clean = valid_box(record)
+        clean.update({k: _s(record.get(k)) for k in ("mod", "version", "sha256", "status",
+                                                      "key", "judge")})
+        out[mod[:_STR]] = clean
+    return out
+
+
+# ---------------------------------------------------------------- an earlier run's cache
+def pick_cache(listing: dict, group: int, repository_id: int,
+               run_of: Callable[[int], dict | None]) -> int | None:
+    """The run whose `real-mods-cache-<group>` is the newest one to trust:
+    unexpired, made in this repository - not a fork's branch named main - by
+    real-mods.yml on a schedule or by hand."""
+    name = f"real-mods-cache-{group}"
+    found = [a for a in listing.get("artifacts") or []
+             if a.get("name") == name and not a.get("expired")
+             and (a.get("workflow_run") or {}).get("head_branch") == "main"
+             and (a.get("workflow_run") or {}).get("head_repository_id") == repository_id
+             and (a.get("workflow_run") or {}).get("repository_id") == repository_id]
+    for item in sorted(found, key=lambda a: a.get("created_at") or "", reverse=True):
+        run = run_of(item["workflow_run"]["id"]) or {}
+        if (run.get("path") == WORKFLOW and run.get("event") in ("schedule", "workflow_dispatch")
+                and (run.get("head_repository") or {}).get("id") == repository_id):
+            return item["workflow_run"]["id"]
+    return None
+
+
+# ---------------------------------------------------------------- a polite client
 class Polite:
-    """One ask at a time per host, a pause between two, robots.txt read,
-    a host that refused (403, 429) not asked again in this run."""
+    """One ask at a time per host, a pause between two, robots.txt read with
+    our name, a host that refused (403, 429) not asked again in the run."""
 
-    def __init__(self, client, pause: float = PAUSE, clock=time.monotonic, sleep=time.sleep):
-        self.client, self.pause, self.clock, self.sleep = client, pause, clock, sleep
+    def __init__(self, fetch_robots: Callable[[str], str | None], pause: float = PAUSE,
+                 clock=time.monotonic, sleep=time.sleep):
+        self.fetch_robots, self.pause, self.clock, self.sleep = fetch_robots, pause, clock, sleep
         self.last: dict[str, float] = {}
         self.refused: set[str] = set()
         self.robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
 
     def may(self, url: str) -> str:
         """Empty, or why this URL is not asked."""
-        host = urllib.parse.urlsplit(url).hostname or ""
+        host = host_of(url)
         if never_read(url):
             return f"{host} is never read by this job"
         if host in self.refused:
             return f"{host} refused an earlier ask in this run"
-        robots = self.robots.get(host, False)
-        if robots is False:
-            robots = self._robots(host)
-            self.robots[host] = robots
-        if robots is not None and not robots.can_fetch("iemod-fetch", url):
+        if host in FORGES:
+            return ""
+        if host not in self.robots:
+            text = self.fetch_robots(host)
+            parser = None
+            if text is not None:
+                parser = urllib.robotparser.RobotFileParser()
+                parser.parse(text.splitlines())
+            self.robots[host] = parser
+        robots = self.robots[host]
+        if robots is not None and not robots.can_fetch(AGENT, url):
             return f"{host}'s robots.txt does not allow it"
         return ""
 
-    def _robots(self, host: str):
-        if host in ("github.com", "api.github.com", "objects.githubusercontent.com",
-                    "codeload.github.com", "gitlab.com"):
-            return None                  # the hosts' API and archives, not crawled
-        parser = urllib.robotparser.RobotFileParser()
-        try:
-            with self.client.open(f"https://{host}/robots.txt") as resp:
-                parser.parse(resp.read(256 * 1024).decode("utf-8", "replace").splitlines())
-        except Exception:                # no robots.txt: nothing forbidden
-            return None
-        return parser
-
     def wait(self, url: str) -> None:
-        host = urllib.parse.urlsplit(url).hostname or ""
+        host = host_of(url)
         since = self.clock() - self.last.get(host, -self.pause)
         if since < self.pause:
             self.sleep(self.pause - since)
@@ -233,9 +358,65 @@ class Polite:
 
     def refused_by(self, url: str, status: int | None) -> None:
         if status in (403, 429):
-            self.refused.add(urllib.parse.urlsplit(url).hostname or "")
+            self.refused.add(host_of(url))
 
 
+class NotAsked(urllib.error.URLError):
+    """A request Polite does not let go out."""
+
+
+def polite_client(token: str | None, polite: Polite | None = None):
+    """The program's HttpClient, every request and every redirect through
+    Polite, our own name in User-Agent, no retry (a 429 is an answer)."""
+    from iemod_fetch.net import HttpClient, SafeRedirectHandler, https_context
+
+    class Client(HttpClient):
+        def headers_for(self, url):
+            headers = super().headers_for(url)
+            headers["User-Agent"] = AGENT
+            return headers
+
+    client = Client(token=token, max_bytes=MAX_BYTES, retries=1)
+    raw = urllib.request.build_opener(urllib.request.HTTPSHandler(context=https_context()))
+
+    def robots(host: str) -> str | None:
+        try:
+            req = urllib.request.Request(f"https://{host}/robots.txt",
+                                         headers={"User-Agent": AGENT})
+            with raw.open(req, timeout=20) as resp:
+                return resp.read(256 * 1024).decode("utf-8", "replace")
+        except Exception:                 # none, or no answer: nothing forbidden
+            return None
+    client.polite = polite or Polite(robots)
+
+    def gate(url: str) -> None:
+        why = client.polite.may(url)
+        if why:
+            raise NotAsked(why)
+        client.polite.wait(url)
+
+    class Redirect(SafeRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            gate(newurl)                  # every hop, never-read and manners
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    inner = urllib.request.build_opener(Redirect(False),
+                                        urllib.request.HTTPSHandler(context=https_context()))
+
+    class Opener:
+        def open(self, req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            gate(url)
+            try:
+                return inner.open(req, timeout=timeout)
+            except urllib.error.HTTPError as exc:
+                client.polite.refused_by(url, exc.code)
+                raise
+    client._opener = Opener()
+    return client
+
+
+# ---------------------------------------------------------------- the census
 def catalogue_entries(data_dir: str):
     from iemod_fetch.catalogues import CatalogueSet
     from iemod_fetch.datasync import data_paths
@@ -247,72 +428,67 @@ def catalogue_entries(data_dir: str):
     return sorted(seen.values(), key=lambda e: e.tp2.lower()), catalogue.skipped
 
 
-def census(entries, resolve: Callable, size_of: Callable, polite: Polite) -> list[Line]:
-    """Each entry's line. `resolve(entry)` -> (url, version, repo) or raises;
-    `size_of(url)` -> bytes or None."""
+def census(entries, resolve: Callable, head: Callable) -> list[dict]:
+    """Each entry's line. `resolve(entry)` -> (url, version, repo) or
+    raises; `head(url)` -> (size, etag). The client underneath is polite:
+    a never-read host or a refusal comes back as an exception, said."""
     lines = []
     for entry in entries:
-        line = Line(mod=entry.tp2, games=games_kind(entry.games))
+        line = {"mod": entry.tp2, "games": games_kind(entry.games)}
         urls = list(entry.urls)
-        line.source = ("github" if entry.github else
-                       "gitlab" if any("gitlab.com" in u for u in urls) else
-                       "other site" if urls else "none")
+        line["source"] = ("github" if entry.github else
+                          "gitlab" if any(host_of(u) == "gitlab.com" for u in urls) else
+                          "other site" if urls else "none")
+        why = ""
         if tp2_identity(entry.tp2) in LEFT_OUT:
-            line.why = f"not tried: {LEFT_OUT[tp2_identity(entry.tp2)]}"
-        elif line.games == "classic only":
-            line.why = "for the classic games only: counted, not tried"
-        elif line.games == "IWDEE/PSTEE only":
-            line.why = "for IWDEE or PSTEE only: no game folder for them here"
+            why = f"not tried: {LEFT_OUT[tp2_identity(entry.tp2)]}"
+        elif line["games"] == "classic only":
+            why = "for the classic games only: counted, not tried"
+        elif line["games"] == "IWDEE/PSTEE only":
+            why = "for IWDEE or PSTEE only: no game folder for them here"
         elif not urls:
-            line.why = "the catalogue gives no link"
+            why = "the catalogue gives no link"
         elif not entry.github and all(never_read(u) for u in urls):
-            line.why = f"its links are on hosts this job never reads ({urllib.parse.urlsplit(urls[0]).hostname})"
-        if line.why:
-            lines.append(line)
-            continue
-        try:
-            line.url, line.version, line.repo = resolve(entry)
-        except Exception as exc:          # said, never silent
-            line.why = f"not resolved: {str(exc).splitlines()[0][:160]}"
-            lines.append(line)
-            continue
-        why = polite.may(line.url)
+            why = f"its links are on hosts this job never reads ({host_of(urls[0])})"
+        if not why:
+            try:
+                url, version, repo = resolve(entry)
+                line.update(url=github_archive(url), version=version, repo=repo)
+                if never_read(line["url"]):
+                    why = f"it leads to {host_of(line['url'])}, never read by this job"
+                else:
+                    size, etag = head(line["url"])
+                    line.update({k: v for k, v in (("size", size), ("etag", etag)) if v})
+            except Exception as exc:      # said, never silent
+                why = f"not resolved: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
         if why:
-            line.why = why
-        else:
-            polite.wait(line.url)
-            line.size = size_of(line.url)
+            line["why"] = why
         lines.append(line)
     return lines
 
 
-def counted(lines: list[Line], tried: Iterable[str] = ()) -> list[str]:
-    """The census in a few lines: M by kind, and why the rest is not tried."""
+def counted(lines: list[dict], tried: Iterable[str] = ()) -> list[str]:
     tried = set(tried)
-    # the EE games are what counts for a player; IWDEE and PSTEE are among
-    # them, though no fake game for them is made here
-    ee = [ln for ln in lines if ln.games in ("EE", "IWDEE/PSTEE only")]
+    ee = [ln for ln in lines if ln.get("games") in ("EE", "IWDEE/PSTEE only")]
     rest = [ln for ln in lines if ln not in ee]
     out = [(f"- mods of the catalogue for the EE games: {len(ee)} "
-            f"({sum(1 for ln in ee if not ln.why)} to try, "
-            f"{sum(1 for ln in ee if ln.mod in tried)} tried)"),
+            f"({sum(1 for ln in ee if not ln.get('why'))} to try, "
+            f"{sum(1 for ln in ee if ln['mod'] in tried)} tried)"),
            f"- the rest: {len(rest)} (" + ", ".join(
-               f"{n} {k}" for k, n in sorted(Counter(ln.games for ln in rest).items())) + ")"]
-    why = Counter(re.sub(r"\d[\d,.]*", "N", ln.why.split(":")[0]) for ln in ee if ln.why)
+               f"{n} {k}" for k, n in sorted(Counter(ln.get("games") for ln in rest).items())) + ")"]
+    why = Counter(re.sub(r"\d[\d,.]*", "N", ln["why"].split(":")[0]) for ln in ee if ln.get("why"))
     out += [f"  - not tried: {n} - {md(k)}" for k, n in why.most_common()]
-    big = [ln for ln in ee if ln.size and ln.size > MAX_BYTES]
+    big = [ln for ln in ee if (ln.get("size") or 0) > MAX_BYTES]
     if big:
         out.append(f"- over {MAX_BYTES // 2**20} MB: {len(big)} (their tp2s only, from git)")
     return out
 
 
-# ---------------------------------------------------------------- the trial
+# ================================================================ inside the box
 MARKER = {"BGEE": "oh1000.are", "BG2EE": "oh6000.are", "EET": "oh6000.are"}
 
 
 def make_game(root: str, game: str) -> None:
-    """A folder WeiDU takes for `game`: its marker, an empty chitin.key and
-    dialog.tlk (tests/test_real_weidu.py); EET's flag too, for EET."""
     import struct
     os.makedirs(os.path.join(root, "override"), exist_ok=True)
     os.makedirs(os.path.join(root, "lang", "en_US"), exist_ok=True)
@@ -327,167 +503,109 @@ def make_game(root: str, game: str) -> None:
         open(os.path.join(root, "override", "EET.flag"), "wb").close()
 
 
-def open_up(root: str) -> None:
-    """Writable by the user WeiDU runs as (--isolate): it has no other way
-    into the folder, and the job none into its files but this."""
-    if not ISOLATE:
-        return
-    for dirpath, dirs, files in os.walk(root):
-        for name in dirs + files:
-            # the folder alone, for WeiDU's own user (ADR-0094)
-            os.chmod(os.path.join(dirpath, name), 0o777 if name in dirs else 0o666)  # noqa: S103
-    os.chmod(root, 0o777)  # noqa: S103
+def writable(root: str) -> None:
+    """The mod's own folders writable by the box's user: one shipped 0555
+    stopped every component after it (the review of ADR-0094's workflow).
+    Links are left as they are."""
+    for dirpath, dirs, _files in os.walk(root, followlinks=False):
+        for name in dirs:
+            path = os.path.join(dirpath, name)
+            if not os.path.islink(path):
+                os.chmod(path, (os.lstat(path).st_mode & 0o7777) | 0o700)
+    os.chmod(root, (os.lstat(root).st_mode & 0o7777) | 0o700)
 
 
-def snapshot(root: str) -> dict[str, tuple[int, int]]:
+def snapshot(root: str) -> dict[str, tuple]:
+    """Every entry under root, links as links - never followed."""
     out = {}
-    for dirpath, _dirs, files in os.walk(root):
-        for name in files:
+    for dirpath, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
             path = os.path.join(dirpath, name)
             try:
-                stat = os.lstat(path)
+                st = os.lstat(path)
             except OSError:
                 continue
-            out[os.path.relpath(path, root)] = (stat.st_size, stat.st_mtime_ns)
+            out[os.path.relpath(path, root)] = (st.st_mode, st.st_size, st.st_mtime_ns)
     return out
 
 
-def restore(root: str, pristine: str, before: dict[str, tuple[int, int]]) -> None:
-    """The folder as it was: what a run added removed, what it changed put back."""
+def _remove(path: str) -> None:
+    if os.path.islink(path) or not os.path.isdir(path):
+        os.unlink(path)
+    else:
+        shutil.rmtree(path)
+
+
+def restore(root: str, pristine: str, before: dict[str, tuple]) -> None:
+    """The folder as it was: what a run added removed, what it changed
+    copied back from `pristine` - a link is removed or remade as a link,
+    never written through."""
     now = snapshot(root)
-    for rel in now.keys() - before.keys():
-        os.remove(os.path.join(root, rel))
-    for rel, state in before.items():
-        if now.get(rel) != state:
-            dest = os.path.join(root, rel)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.copy2(os.path.join(pristine, rel), dest)
-    for dirpath, dirs, _files in os.walk(root, topdown=False):
-        for name in dirs:
-            path = os.path.join(dirpath, name)
-            if not os.listdir(path):
-                os.rmdir(path)
+    for rel in sorted(now.keys() - before.keys(), key=len, reverse=True):
+        path = os.path.join(root, rel)
+        if os.path.lexists(path):
+            _remove(path)
+    for rel, state in sorted(before.items()):
+        if now.get(rel) == state:
+            continue
+        dest, src = os.path.join(root, rel), os.path.join(pristine, rel)
+        if os.path.lexists(dest) and (os.path.islink(dest) or not os.path.isdir(dest)):
+            os.unlink(dest)
+        if os.path.islink(src):
+            os.symlink(os.readlink(src), dest)
+        elif os.path.isdir(src):
+            os.makedirs(dest, exist_ok=True)
+            os.chmod(dest, before[rel][0] & 0o7777)
+        else:
+            shutil.copy2(src, dest, follow_symlinks=False)
 
 
-def weidu_run(weidu: str, cwd: str, args: list[str], timeout: int = CALL_TIMEOUT,
-              isolate: str | None = None) -> tuple[str, bool]:
-    """WeiDU with an empty environment (no token, no HOME of the runner's),
-    no input, a timeout. Its output is returned, never printed. With
-    `isolate` (a user's name): as that user - no sudo, none of the job's
-    files - in a network namespace with no network, what it creates left
-    writable for the job to put the folder back."""
-    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": cwd}
-    command = [weidu, *args]
-    user = isolate if isolate is not None else ISOLATE
-    if user:
-        command = ["sudo", "-n", "unshare", "--net", "--",
-                   "setpriv", f"--reuid={user}", f"--regid={user}", "--clear-groups", "--",
-                   "env", "-i", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", f"HOME={cwd}",
-                   "sh", "-c", 'umask 000; exec "$0" "$@"', *command]
-        env = {"PATH": "/usr/bin:/bin"}
-    try:
-        proc = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=timeout, check=False)
-    except subprocess.TimeoutExpired:
-        return "", True
-    return proc.stdout.decode("utf-8", "replace"), False
+def weidu_call(weidu: str, cwd: str, args: list[str], timeout: float = CALL_TIMEOUT,
+               cap: int = CALL_OUTPUT) -> tuple[str, bool]:
+    """One WeiDU run: an empty environment, no input, its own process
+    group killed at the time or the output's cap. Its output is returned,
+    never printed."""
+    proc = subprocess.Popen([weidu, *args], cwd=cwd, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": cwd},
+                            start_new_session=True)
+    chunks, size, late = [], 0, False
+    deadline = time.monotonic() + timeout
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            late = True
+            break
+        ready, _, _ = select.select([fd], [], [], min(left, 1.0))
+        if not ready:
+            if proc.poll() is not None:
+                break
+            continue
+        piece = os.read(fd, 65536)
+        if not piece:
+            break
+        chunks.append(piece)
+        size += len(piece)
+        if size >= cap:
+            break
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.stdout.close()
+    proc.wait()
+    return b"".join(chunks)[:cap].decode("utf-8", "replace"), late
 
 
 def tp2_files(root: str) -> list[str]:
-    """Every tp2 under the mod's tree, relative to the folder WeiDU runs in:
-    the parent of the mod's own folder (tools/tra_oracle.py)."""
     found = []
-    for dirpath, dirs, files in os.walk(root):
+    for dirpath, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d != ".git")
         for name in sorted(files):
-            if name.lower().endswith(".tp2"):
-                found.append(os.path.relpath(os.path.join(dirpath, name), root))
+            path = os.path.join(dirpath, name)
+            if name.lower().endswith(".tp2") and not os.path.islink(path):
+                found.append(os.path.relpath(path, root))
     return found
-
-
-@dataclass
-class ModResult:
-    mod: str
-    version: str = ""
-    sha256: str = ""
-    status: str = ""             # tried / tp2 only / not tried
-    why: str = ""
-    seconds: float = 0.0
-    calls: int = 0
-    components: int = 0
-    names_same: int = 0
-    names_differ: list[dict] = field(default_factory=list)
-    verdicts: Counter = field(default_factory=Counter)
-    differ: list[dict] = field(default_factory=list)
-
-    def to_json(self) -> dict:
-        out = {k: v for k, v in vars(self).items() if v not in ("", None, [], 0)}
-        out["verdicts"] = dict(self.verdicts)
-        return out
-
-
-def try_mod(weidu: str, mod_dir: str, scratch: str, result: ModResult,
-            run=weidu_run, deadline: float = float("inf")) -> ModResult:
-    """Each tp2 of the mod in `mod_dir`, alone, on each fake game."""
-    from iemod_fetch.tra import component_names
-    started = time.monotonic()
-    for tp2 in tp2_files(mod_dir):
-        with open(os.path.join(mod_dir, tp2), "rb") as fh:
-            text = fh.read().decode("latin-1")
-        ours = {c.number: c for c in parse_components(text)}
-        listed, _late = run(weidu, mod_dir, ["--nogame", "--list-components", tp2, "0"])
-        result.calls += 1
-        theirs = listed_names(listed)
-        read = _reader(mod_dir)
-        try:
-            named = {c.number: c.name for c in component_names(text, 0, read)}
-        except Exception as exc:          # our reading failing is a finding
-            named = {}
-            result.names_differ.append({"tp2": tp2, "why": f"our names: {type(exc).__name__}"})
-        for number, name in sorted(theirs.items()):
-            if named.get(number) == name:
-                result.names_same += 1
-            else:
-                result.names_differ.append({"tp2": tp2, "component": number,
-                                            "why": "our name differs" if number in named
-                                            else "we do not list it"})
-        numbers = sorted(set(theirs) | set(ours))
-        result.components += len(numbers)
-        for game in GAMES:
-            folder = os.path.join(scratch, game)
-            shutil.rmtree(folder, ignore_errors=True)
-            shutil.copytree(mod_dir, folder, symlinks=False)
-            make_game(folder, game)
-            open_up(folder)
-            pristine = folder + ".pristine"           # what a run changed is put back from
-            shutil.rmtree(pristine, ignore_errors=True)
-            shutil.copytree(folder, pristine, symlinks=False)
-            before = snapshot(folder)
-            for number in numbers:
-                if time.monotonic() > deadline:
-                    result.why = "the job's time ran out during this mod"
-                    break
-                component = ours.get(number)
-                mine = our_verdict(component, game) if component else (NOT_TRIED, "we do not read it")
-                output, late = run(weidu, folder, ["--game", ".", "--no-exit-pause", "--noautoupdate",
-                                                   "--language", "0", "--skip-at-view",
-                                                   "--force-install", str(number), tp2])
-                result.calls += 1
-                said = weidu_verdict(output, Words().with_tra(_tra_texts(folder)), late)
-                result.verdicts[f"{game}: {said[0]}"] += 1
-                if component is None:
-                    result.differ.append({"tp2": tp2, "component": number, "game": game,
-                                          "why": "WeiDU lists it, we do not read it"})
-                elif agree(mine[0], said[0]) == "differs":
-                    result.differ.append({"tp2": tp2, "component": number, "game": game,
-                                          "ours": mine[0], "weidu": said[0],
-                                          "why": mine[1] or said[1]})
-                restore(folder, pristine, before)
-            shutil.rmtree(folder, ignore_errors=True)
-            shutil.rmtree(pristine, ignore_errors=True)
-    result.seconds += time.monotonic() - started
-    return result
 
 
 def _reader(root: str):
@@ -498,6 +616,8 @@ def _reader(root: str):
         for part in path.replace("\\", "/").split("/"):
             if part in ("", "."):
                 continue
+            if part == "..":
+                return None
             try:
                 names = cache.setdefault(current, os.listdir(current))
             except OSError:
@@ -513,122 +633,129 @@ def _reader(root: str):
         if found is None:
             return None
         with open(found, "rb") as fh:
-            return fh.read().decode("latin-1")
+            return fh.read(16 * 1024 * 1024).decode("latin-1")
     return read
 
 
-def _tra_texts(folder: str) -> list[str]:
-    """The mod's .tra files, for the words WeiDU may say in its language."""
+_LANGUAGE = re.compile(r"^\s*LANGUAGE\s+(?P<rest>.+)$", re.IGNORECASE | re.MULTILINE)
+_TILDE = re.compile(r"~([^~]*)~|\"([^\"]*)\"")
+
+
+def language_tras(tp2_text: str, language: int, read) -> list[str]:
+    """The .tra files of language `language` of a tp2, read - the words
+    WeiDU may say in that language (results.Words)."""
+    found = list(_LANGUAGE.finditer(tp2_text))
+    if not 0 <= language < len(found):
+        return []
+    strings = [a or b for a, b in _TILDE.findall(found[language]["rest"])]
     texts = []
-    for dirpath, _dirs, files in os.walk(folder):
-        for name in files:
-            if name.lower().endswith(".tra") and len(texts) < 40:
-                try:
-                    with open(os.path.join(dirpath, name), "rb") as fh:
-                        texts.append(fh.read(512 * 1024).decode("latin-1"))
-                except OSError:
-                    pass
+    for path in strings[2:]:
+        text = read(path.replace("%MOD_FOLDER%", path.split("/")[0]))
+        if text is not None:
+            texts.append(text)
     return texts
 
 
-def cached(cache: dict, line: dict, judge: str) -> dict | None:
-    """The result of the same mod at the same version, tried by the same
-    code of ours - never its files."""
-    hit = cache.get(line["mod"].lower())
-    if hit and hit.get("version") == line.get("version") and hit.get("judge") == judge:
-        return hit
-    return None
+def _chunks(text: str) -> dict[int, str]:
+    """Each component's own text, by its number, as tp2.parse_components cuts it."""
+    from iemod_fetch.tp2 import _COMPONENT_START, _INLINED_FILE, component_number, strip_comments
+    clean = _INLINED_FILE.sub("", strip_comments(text))
+    starts = [m.start() for m in _COMPONENT_START.finditer(clean)]
+    out, previous = {}, -1
+    for i, start in enumerate(starts):
+        chunk = clean[start:starts[i + 1] if i + 1 < len(starts) else len(clean)]
+        previous = component_number(chunk, previous)
+        out[previous] = chunk
+    return out
 
 
-def pick_cache(listing: dict, group: int) -> int | None:
-    """The run whose `real-mods-cache-<group>` is the newest unexpired one
-    made on main: each group is tried once a week, so the last run's own
-    artifact is another group's, or none."""
-    name = f"real-mods-cache-{group}"
-    found = [a for a in listing.get("artifacts") or []
-             if a.get("name") == name and not a.get("expired")
-             and (a.get("workflow_run") or {}).get("head_branch") == "main"]
-    if not found:
-        return None
-    return max(found, key=lambda a: a.get("created_at") or "")["workflow_run"]["id"]
-
-
-# ---------------------------------------------------------------- the plans
-def plan_steps(plan: dict) -> list[tuple[str, str, int, int]]:
-    """(game, tp2, component, language) in the plan's order; language 0
-    where the step names none."""
-    return [(step["game"], step["tp2"], int(n), int(step.get("language", 0)))
-            for step in plan["steps"] for n in step["components"]]
-
-
-def try_plan(weidu: str, plan: dict, mods: dict[str, str], scratch: str,
-             run=weidu_run) -> dict:
-    """The plan in its order, one folder per game, each component's verdict -
-    ours, with what WeiDU.log holds by then - against WeiDU's."""
-    out = {"plan": plan["name"], "steps": 0, "same": 0, "differ": [], "not_tried": [],
-           "verdicts": Counter()}
-    folders: dict[str, str] = {}
-    for game, tp2, number, language in plan_steps(plan):
-        out["steps"] += 1
-        mod = tp2.replace("\\", "/").split("/")[0].lower()
-        if tp2_identity(mod) in LEFT_OUT:
-            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
-                                     "why": LEFT_OUT[tp2_identity(mod)]})
-            continue
-        folder = folders.get(game)
-        if folder is None:
-            folder = folders[game] = os.path.join(scratch, f"plan-{plan['name']}-{game}")
-            shutil.rmtree(folder, ignore_errors=True)
-            os.makedirs(folder)
+def box_mod(weidu: str, mod_dir: str, work: str, deadline: float) -> dict:
+    """Inside the container: each tp2 of the mod, alone, on each fake game."""
+    from iemod_fetch.tra import component_names
+    started = time.monotonic()
+    out: dict = {"components": 0, "calls": 0, "names_same": 0, "names_differ": [],
+                 "differ": [], "not_tried": [], "verdicts": Counter()}
+    for tp2 in tp2_files(mod_dir):
+        with open(os.path.join(mod_dir, tp2), "rb") as fh:
+            text = fh.read(16 * 1024 * 1024).decode("latin-1")
+        ours = {c.number: c for c in parse_components(text)}
+        chunks = _chunks(text)
+        listed, _late = weidu_call(weidu, mod_dir, ["--nogame", "--list-components", tp2, "0"])
+        out["calls"] += 1
+        theirs = listed_names(listed)
+        read = _reader(mod_dir)
+        try:
+            named = {c.number: c for c in component_names(text, 0, read)}
+        except Exception as exc:          # our reading failing is a finding
+            named = {}
+            out["names_differ"].append({"tp2": tp2, "why": f"our names: {type(exc).__name__}"})
+        deprecated = {n for n, c in named.items() if c.deprecated}
+        for number, name in sorted(theirs.items()):
+            if number in named and named[number].name == name:
+                out["names_same"] += 1
+            else:
+                out["names_differ"].append({"tp2": tp2, "component": number,
+                                            "why": "our name differs" if number in named
+                                            else "we do not list it"})
+        numbers = sorted(set(theirs) | set(ours))
+        out["components"] += len(numbers)
+        words = Words().with_tra(language_tras(text, 0, read))
+        for game in GAMES:
+            folder, pristine = os.path.join(work, game), os.path.join(work, game + ".pristine")
+            for path in (folder, pristine):
+                shutil.rmtree(path, ignore_errors=True)
+            shutil.copytree(mod_dir, folder, symlinks=True)
+            writable(folder)
             make_game(folder, game)
-            open_up(folder)
-        source = mods.get(mod)
-        if source is None:
-            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
-                                     "why": "the mod could not be had"})
-            continue
-        if not os.path.isdir(os.path.join(folder, mod)):
-            for name in os.listdir(source):
-                src, dest = os.path.join(source, name), os.path.join(folder, name)
-                if os.path.isdir(src):
-                    shutil.copytree(src, dest, dirs_exist_ok=True)
-                elif not os.path.exists(dest):
-                    shutil.copy2(src, dest)
-            open_up(folder)
-        path = locate_tp2(folder, tp2)
-        if path is None:
-            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
-                                     "why": "the tp2 is not in the mod as had"})
-            continue
-        with open(path, "rb") as fh:
-            ours = {c.number: c for c in parse_components(fh.read().decode("latin-1"))}
-        installed = _installed(folder)
-        component = ours.get(number)
-        mine = our_verdict(component, game, installed) if component else (NOT_TRIED, "")
-        output, late = run(weidu, folder, ["--game", ".", "--no-exit-pause", "--noautoupdate",
-                                           "--language", str(language), "--skip-at-view",
-                                           "--force-install", str(number),
-                                           os.path.relpath(path, folder)])
-        said = weidu_verdict(output, Words().with_tra(_tra_texts(os.path.join(folder, mod))), late)
-        out["verdicts"][said[0]] += 1
-        verdict = agree(mine[0], said[0])
-        if verdict == "same":
-            out["same"] += 1
-        elif verdict == "differs":
-            out["differ"].append({"tp2": tp2, "component": number, "game": game,
-                                  "ours": mine[0], "weidu": said[0], "why": mine[1] or said[1]})
-        else:
-            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
-                                     "why": said[1] or mine[1]})
-    for folder in folders.values():
-        shutil.rmtree(folder, ignore_errors=True)
+            shutil.copytree(folder, pristine, symlinks=True)
+            before = snapshot(folder)
+            for number in numbers:
+                if time.monotonic() > deadline:
+                    out["error"] = "the mod's time ran out"
+                    break
+                if number in deprecated:
+                    out["verdicts"][f"{game}: {NOT_OFFERED}"] += 1
+                    continue
+                component = ours.get(number)
+                mine = (our_verdict(component, game,
+                                    reads_files=bool(_REQUIRE_FILE.search(chunks.get(number, ""))))
+                        if component else (NOT_TRIED, "we do not read it"))
+                output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
+                                                          "--noautoupdate", "--language", "0",
+                                                          "--skip-at-view", "--force-install",
+                                                          str(number), tp2])
+                out["calls"] += 1
+                said = weidu_verdict(output, words, late)
+                out["verdicts"][f"{game}: {said[0]}"] += 1
+                if component is None:
+                    out["differ"].append({"tp2": tp2, "component": number, "game": game,
+                                          "why": "WeiDU lists it, we do not read it"})
+                elif agree(mine[0], said[0]) == "differs":
+                    out["differ"].append({"tp2": tp2, "component": number, "game": game,
+                                          "ours": mine[0], "weidu": said[0],
+                                          "why": mine[1] or said[1]})
+                try:
+                    restore(folder, pristine, before)
+                except OSError as exc:    # a folder that cannot be put back ends the game
+                    out["not_tried"].append({"tp2": tp2, "game": game,
+                                             "why": f"the folder could not be put back: "
+                                                    f"{type(exc).__name__}"})
+                    break
+            for path in (folder, pristine):
+                shutil.rmtree(path, ignore_errors=True)
+    out["seconds"] = time.monotonic() - started
     out["verdicts"] = dict(out["verdicts"])
     return out
 
 
+def plan_steps(plan: dict) -> list[tuple[str, str, int, int]]:
+    """(game, tp2, component, language) in the plan's order."""
+    return [(step["game"], step["tp2"], int(n), int(step.get("language", 0)))
+            for step in plan["steps"] for n in step["components"]]
+
+
 def locate_tp2(root: str, tp2: str) -> str | None:
-    """A plan's tp2, as a path or by its mod's folder alone (`eefixpack`):
-    the folder's own tp2, `setup-` or not."""
+    """A plan's tp2, as a path or by its mod's folder alone (`eefixpack`)."""
     if tp2.lower().endswith(".tp2"):
         return _find_ci(root, tp2)
     folder = _find_dir(root, tp2)
@@ -647,12 +774,14 @@ def _find_dir(root: str, name: str) -> str | None:
     except OSError:
         return None
     path = os.path.join(root, hit) if hit else None
-    return path if path and os.path.isdir(path) else None
+    return path if path and os.path.isdir(path) and not os.path.islink(path) else None
 
 
 def _find_ci(root: str, rel: str) -> str | None:
     current = root
     for part in rel.replace("\\", "/").split("/"):
+        if part in ("", ".", ".."):
+            return None
         try:
             hit = next((n for n in os.listdir(current) if n.lower() == part.lower()), None)
         except OSError:
@@ -660,48 +789,276 @@ def _find_ci(root: str, rel: str) -> str | None:
         if hit is None:
             return None
         current = os.path.join(current, hit)
-    return current if os.path.isfile(current) else None
+    return current if os.path.isfile(current) and not os.path.islink(current) else None
 
 
 def _installed(folder: str) -> set[tuple[str, int]]:
     path = os.path.join(folder, "WeiDU.log")
-    found = set()
-    if os.path.exists(path):
+    found: set[tuple[str, int]] = set()
+    if os.path.isfile(path) and not os.path.islink(path):
         with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
+            for line in fh.read(4 * 1024 * 1024).splitlines():
                 match = re.match(r"^~([^~]+)~\s+#\d+\s+#(\d+)", line)
                 if match:
                     found.add((tp2_identity(match.group(1)), int(match.group(2))))
     return found
 
 
+def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float) -> dict:
+    """Inside the container: the plan in its order, one folder per game, our
+    verdict taken with what WeiDU.log holds by then."""
+    out: dict = {"plan": plan["name"], "steps": 0, "same": 0, "differ": [], "not_tried": [],
+                 "verdicts": Counter()}
+    folders: dict[str, str] = {}
+    for game, tp2, number, language in plan_steps(plan):
+        out["steps"] += 1
+        mod = tp2.replace("\\", "/").split("/")[0].lower()
+        if tp2_identity(mod) in LEFT_OUT:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": LEFT_OUT[tp2_identity(mod)]})
+            continue
+        if time.monotonic() > deadline:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": "the plan's time ran out"})
+            continue
+        source = _find_dir(mods_root, mod)
+        if source is None:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": "the mod could not be had"})
+            continue
+        folder = folders.get(game)
+        if folder is None:
+            folder = folders[game] = os.path.join(work, f"plan-{game}")
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+            make_game(folder, game)
+        if not os.path.isdir(os.path.join(folder, mod)):
+            shutil.copytree(source, os.path.join(folder, os.path.basename(source)),
+                            symlinks=True, dirs_exist_ok=True)
+            writable(folder)
+        path = locate_tp2(folder, tp2)
+        if path is None:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": "the tp2 is not in the mod as had"})
+            continue
+        with open(path, "rb") as fh:
+            text = fh.read(16 * 1024 * 1024).decode("latin-1")
+        ours = {c.number: c for c in parse_components(text)}
+        component = ours.get(number)
+        reads = bool(_REQUIRE_FILE.search(_chunks(text).get(number, "")))
+        mine = (our_verdict(component, game, _installed(folder), reads) if component
+                else (NOT_TRIED, ""))
+        output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
+                                                  "--noautoupdate", "--language", str(language),
+                                                  "--skip-at-view", "--force-install",
+                                                  str(number), os.path.relpath(path, folder)])
+        words = Words().with_tra(language_tras(text, language, _reader(folder)))
+        said = weidu_verdict(output, words, late)
+        out["verdicts"][f"{game}: {said[0]}"] += 1
+        verdict = agree(mine[0], said[0])
+        if verdict == "same":
+            out["same"] += 1
+        elif verdict == "differs":
+            out["differ"].append({"tp2": tp2, "component": number, "game": game,
+                                  "ours": mine[0], "weidu": said[0], "why": mine[1] or said[1]})
+        else:
+            out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
+                                     "why": said[1] or mine[1]})
+    out["verdicts"] = dict(out["verdicts"])
+    return out
+
+
+def box_main(args) -> int:
+    """The container's entry: one JSON on standard output, nothing else."""
+    deadline = time.monotonic() + args.minutes * 60
+    try:
+        if args.plan:
+            with open(args.plan, encoding="utf-8") as fh:
+                answer = box_plan(args.weidu, json.load(fh), args.mods, args.work, deadline)
+        else:
+            answer = box_mod(args.weidu, args.mods, args.work, deadline)
+    except Exception as exc:              # our error, said as ours
+        answer = {"error": f"our error: {type(exc).__name__}"}
+    sys.stdout.write(json.dumps(answer, default=dict))
+    sys.stdout.flush()
+    return 0
+
+
+# ================================================================ on the host
+def box_command(name: str, weidu: str, mods: str, *, plan: str | None = None,
+                minutes: float = BOX_MINUTES) -> list[str]:
+    """The container: no network, a read-only root, no capability, no new
+    privilege, user nobody, limits; the repository, WeiDU and the mod mounted
+    read-only; the work in a tmpfs."""
+    command = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+               "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "--user", "65534:65534", "--pids-limit", "256", "--memory", "4g",
+               "--memory-swap", "4g", "--cpus", "2",
+               # the container's own /tmp, a tmpfs, not the host's
+               "--tmpfs", "/work:rw,size=3g,mode=1777",
+               "--tmpfs", "/tmp:rw,size=64m,mode=1777",  # noqa: S108
+               "-v", f"{ROOT}:/repo:ro", "-v", f"{weidu}:/weidu:ro", "-v", f"{mods}:/mods:ro"]
+    inner = ["python", "-E", "-s", "-B", "/repo/tools/real_mods.py", "box", "--weidu", "/weidu",
+             "--mods", "/mods", "--work", "/work", "--minutes", str(minutes)]
+    if plan:
+        command += ["-v", f"{plan}:/plan.json:ro"]
+        inner += ["--plan", "/plan.json"]
+    return [*command, IMAGE, *inner]
+
+
+def run_box(command: list[str], name: str, seconds: float, cap: int = BOX_OUTPUT,
+            popen=subprocess.Popen, kill=None) -> dict:
+    """The container run from outside: killed at `seconds`, its answer read
+    up to `cap` bytes and checked as untrusted."""
+    kill = kill or (lambda: subprocess.run(["docker", "kill", name], stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, check=False, timeout=60))
+    proc = popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                 stderr=subprocess.DEVNULL)
+    chunks, size, late = [], 0, False
+    deadline = time.monotonic() + seconds
+    fd = proc.stdout.fileno()
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            late = True
+            break
+        ready, _, _ = select.select([fd], [], [], min(left, 1.0))
+        if not ready:
+            if proc.poll() is not None:
+                break
+            continue
+        piece = os.read(fd, 65536)
+        if not piece:
+            break
+        chunks.append(piece)
+        size += len(piece)
+        if size > cap:
+            break
+    if late or size > cap:
+        kill()
+    proc.stdout.close()
+    try:
+        proc.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        kill()
+    if late:
+        return {"error": f"the container did not end in {seconds / 60:.0f} min"}
+    if size > cap:
+        return {"error": f"the container said more than {cap // 2**20} MB"}
+    try:
+        return valid_box(json.loads(b"".join(chunks).decode("utf-8")))
+    except (ValueError, UnicodeDecodeError) as exc:
+        return {"error": f"the container's answer is not ours: {type(exc).__name__}"}
+
+
+def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
+    """(the mod's folder, sha256, why): downloaded, checked and unpacked by
+    the program's own extractor; over the cap, the tp2s and their languages of
+    its git repository."""
+    from iemod_fetch.archives import safe_extract
+    from iemod_fetch.errors import TooLarge
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    archive = dest + ".archive"
+    try:
+        got = client.download(line["url"], archive)
+    except TooLarge:
+        if not line.get("repo"):
+            return None, "", f"over {MAX_BYTES // 2**20} MB, and no git repository for its tp2"
+        folder = _tp2_only(line, os.path.join(dest, "mod"))
+        return (folder, "", "tp2 only") if folder else (None, "", "its tp2s could not be had from git")
+    except Exception as exc:
+        return None, "", f"not downloaded: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
+    try:
+        safe_extract(archive, os.path.join(dest, "mod"))
+    except Exception as exc:
+        return None, got.sha256, f"not unpacked: {type(exc).__name__}"
+    finally:
+        if os.path.exists(archive):
+            os.remove(archive)
+    return os.path.join(dest, "mod"), got.sha256, ""
+
+
+def _tp2_only(line: dict, dest: str) -> str | None:
+    url = f"https://github.com/{line['repo']}.git"
+    env = {"PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1",
+           "HOME": tempfile.gettempdir()}
+    steps = [["git", "-c", "core.symlinks=false", "clone", "--depth", "1", "--filter=blob:none",
+              "--no-checkout", *(["--branch", line["version"]] if line.get("version") else []),
+              url, dest],
+             ["git", "-C", dest, "-c", "core.symlinks=false", "sparse-checkout", "set",
+              "--no-cone", "*.tp2", "*.tph", "*.tpa", "*.tra"],
+             ["git", "-C", dest, "-c", "core.symlinks=false", "checkout"]]
+    for step in steps:
+        if subprocess.run(step, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          timeout=300, check=False).returncode:
+            return None
+    shutil.rmtree(os.path.join(dest, ".git"), ignore_errors=True)
+    return dest
+
+
+def cached(cache: dict, line: dict, judge: str) -> dict | None:
+    hit = cache.get(line["mod"].lower())
+    if hit and hit.get("key") == cache_key(line, judge) and hit.get("status") in ("tried",
+                                                                                  "tp2 only"):
+        return hit
+    return None
+
+
+def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: str,
+               client, cache: dict, deadline: float, out_path: str, cache_path: str,
+               box=None) -> list[dict]:
+    """Each mod of the group: downloaded, tried in its box, deleted - its
+    result written before the next. Our own error is a mod's "not tried"."""
+    judge = judge_version()
+    box = box or (lambda name, mods: run_box(box_command(name, weidu, mods), name,
+                                             BOX_MINUTES * 60 + 120))
+    results: list[dict] = []
+    for i, line in enumerate(ln for ln in lines if group_of(ln, of) == group):
+        record = {"mod": line["mod"], "version": line.get("version", "")}
+        try:
+            if time.monotonic() > deadline:
+                record.update(status="not tried", why="the job's time ran out before it")
+            elif (hit := cached(cache, line, judge)) is not None:
+                record = dict(hit)
+            else:
+                folder, sha, why = download(client, line, os.path.join(scratch, f"mod-{i}"))
+                record["sha256"] = sha
+                if folder is None:
+                    record.update(status="not tried", why=why)
+                else:
+                    answer = box(f"real-mods-{os.getpid()}-{i}", folder)
+                    record.update(answer)
+                    if answer.get("error"):
+                        record.update(status="not tried", why=answer["error"])
+                    else:
+                        record.update(status="tp2 only" if why == "tp2 only" else "tried",
+                                      key=cache_key(line, judge), judge=judge)
+                        cache[line["mod"].lower()] = record
+        except Exception as exc:          # ours: the mod is not tried, the group goes on
+            record.update(status="not tried", why=f"our error: {type(exc).__name__}")
+        finally:
+            shutil.rmtree(os.path.join(scratch, f"mod-{i}"), ignore_errors=True)
+        results.append(record)
+        for path, value in ((out_path, results), (cache_path, cache)):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(value, fh, indent=1, default=dict)
+    return results
+
+
 # ---------------------------------------------------------------- the summary
-_MD = re.compile(r"([\\`*_\[\]<>|#!~{}()])")
-
-
-def md(text, limit: int = 160) -> str:
-    """Text from third parties - a mod's name, its tp2's path, a server's
-    word - as plain text in the summary's markdown, on one line, cut."""
-    flat = " ".join(str(text).split())
-    if len(flat) > limit:
-        flat = flat[:limit - 1] + "…"
-    return _MD.sub(r"\\\1", flat)
-
-
-
 def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
-    """The job's summary: counts, and each difference by name and number -
-    nothing of a mod's files."""
+    """Counts, each difference by name and number - nothing of a mod's files;
+    every string from outside escaped and cut."""
     out = ["## Real mods against WeiDU 251, with no game (ADR-0094)", ""]
     if census_lines is not None:
-        lines = [Line(**{k: v for k, v in ln.items() if k in Line.__dataclass_fields__})
-                 for ln in census_lines]
-        out += counted(lines, [r["mod"] for r in results if r.get("status") == "tried"])
+        out += counted(census_lines, [r.get("mod") for r in results if r.get("status") == "tried"])
         out.append("")
     mods = [r for r in results if "mod" in r]
     tried = [r for r in mods if r.get("status") in ("tried", "tp2 only")]
+    left = len(mods) - len(tried)
     out.append(f"Tried {len(tried)} of {len(mods)} mods of this job"
-               f"{'; ' + str(len(mods) - len(tried)) + ' not tried, each named below' if len(mods) > len(tried) else ''}.")
+               + (f"; {left} not tried, each named below." if left else "."))
     calls = sum(r.get("calls", 0) for r in mods)
     seconds = sum(r.get("seconds", 0.0) for r in mods)
     if calls:
@@ -709,9 +1066,20 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     totals: Counter = Counter()
     for r in mods:
         totals.update(r.get("verdicts", {}))
-    if totals:
+    pairs = sum(totals.values())
+    if pairs:
+        compared = sum(n for k, n in totals.items() if k.split(": ", 1)[-1] in _ACCEPTED | _REFUSED)
+        out.append(f"Components on a game: {pairs}; WeiDU gave a verdict on {compared} "
+                   f"({100 * compared / pairs:.0f}%); the rest were not tried, or not offered.")
         out += ["", "| game: WeiDU's verdict | components |", "|---|---|"]
-        out += [f"| {k} | {n} |" for k, n in sorted(totals.items())]
+        out += [f"| {md(k)} | {n} |" for k, n in sorted(totals.items())]
+        out += ["", "| mod | compared | WeiDU decides | not tried |", "|---|---|---|---|"]
+        for r in tried[:300]:
+            v = r.get("verdicts", {})
+            decided = sum(n for k, n in v.items() if k.split(": ", 1)[-1] in _ACCEPTED | _REFUSED)
+            out.append(f"| {md(r['mod'], 60)} | {decided} | "
+                       f"{sum(n for k, n in v.items() if k.endswith(DECIDES))} | "
+                       f"{sum(n for k, n in v.items() if k.endswith(NOT_TRIED))} |")
     differ = [(r["mod"], d) for r in mods for d in r.get("differ", [])]
     names = [(r["mod"], d) for r in mods for d in r.get("names_differ", [])]
     out += ["", f"Ours and WeiDU's verdict differ: {len(differ)}; names differ: {len(names)}."]
@@ -721,29 +1089,28 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
                    f"{md(d.get('weidu', '-'))} ({md(d.get('why', ''))})")
     for mod, d in names[:200]:
         out.append(f"- name: {md(mod)} {md(d.get('tp2', ''))} #{md(d.get('component', '?'))}: "
-                   f"{md(d['why'])}")
+                   f"{md(d.get('why', ''))}")
     for r in mods:
         if r.get("status") not in ("tried", "tp2 only"):
             out.append(f"- not tried: {md(r['mod'])}: {md(r.get('why', '?'))}")
     for plan in (r for r in results if "plan" in r):
-        out += ["", (f"### Plan {md(plan['plan'])}: {plan['steps']} steps, {plan['same']} the same, "
-                     f"{len(plan['differ'])} different, {len(plan['not_tried'])} not tried")]
-        out += [f"- {md(d['tp2'])} #{d['component']} on {d['game']}: ours {d['ours']}, "
-                f"WeiDU {d['weidu']} ({md(d['why'])})" for d in plan["differ"]]
-        out += [f"- not tried: {md(d['tp2'])} #{d['component']} on {d['game']}: {md(d['why'])}"
-                for d in plan["not_tried"]]
+        out += ["", (f"### Plan {md(plan['plan'])}: {plan.get('steps', 0)} steps, "
+                     f"{plan.get('same', 0)} the same, {len(plan.get('differ', []))} different, "
+                     f"{len(plan.get('not_tried', []))} not tried")]
+        if plan.get("error"):
+            out.append(f"- the plan was not tried: {md(plan['error'])}")
+        out += [f"- {md(d.get('tp2'))} #{md(d.get('component'))} on {md(d.get('game'))}: "
+                f"ours {md(d.get('ours'))}, WeiDU {md(d.get('weidu'))} ({md(d.get('why'))})"
+                for d in plan.get("differ", [])]
+        out += [f"- not tried: {md(d.get('tp2'))} #{md(d.get('component'))} on "
+                f"{md(d.get('game'))}: {md(d.get('why'))}" for d in plan.get("not_tried", [])]
     out += ["", ("No game was used: a component accepted by its condition then failing "
                  "is the missing game's files, not the mod. IEX and EEex are not started: "
-                 "only what WeiDU does is tried.")]
+                 "only what WeiDU does is tried. BGGO is left out, waiting for the owner.")]
     return "\n".join(out) + "\n"
 
 
 # ---------------------------------------------------------------- the command
-def _client(token: str | None):
-    from iemod_fetch.net import HttpClient
-    return HttpClient(token=token, max_bytes=MAX_BYTES, retries=2)
-
-
 def _resolver(client):
     from iemod_fetch.manifest import ModSource
     from iemod_fetch.resolvers import GitHubResolver, LandingPageResolver
@@ -762,60 +1129,54 @@ def _resolver(client):
     return resolve
 
 
-def _size_of(client):
-    def size(url):
+def _head(client):
+    def head(url):
         try:
             with client.open(url, method="HEAD", timeout=20) as resp:
                 length = resp.headers.get("Content-Length")
-                return int(length) if length and length.isdigit() else None
+                return (int(length) if length and length.isdigit() else None,
+                        resp.headers.get("ETag"))
+        except Exception:
+            return None, None
+    return head
+
+
+def prior(group: int, out_dir: str, repo: str, token: str) -> str | None:
+    """The cache of a group's last trusted run, its cache.json alone, its
+    shape checked, written in `out_dir` (empty, outside the checkout)."""
+    from iemod_fetch.net import HttpClient
+    client = HttpClient(token=token, retries=2)
+    api = f"https://api.github.com/repos/{repo}"
+    repository_id = client.get_json(api)["id"]
+    listing = client.get_json(f"{api}/actions/artifacts?name=real-mods-cache-{group}&per_page=100")
+
+    def run_of(run_id):
+        try:
+            return client.get_json(f"{api}/actions/runs/{int(run_id)}")
         except Exception:
             return None
-    return size
-
-
-def _download(client, line: dict, scratch: str) -> tuple[str | None, str, str]:
-    """(the mod's folder, sha256, why) - downloaded, checked and unpacked;
-    over the size cap, the tp2s and their languages of its git repository."""
-    from iemod_fetch.archives import safe_extract
-    from iemod_fetch.errors import TooLarge
-    dest = os.path.join(scratch, "mod")
-    shutil.rmtree(dest, ignore_errors=True)
-    archive = os.path.join(scratch, "mod.archive")
+    run_id = pick_cache(listing, group, repository_id, run_of)
+    if run_id is None:
+        return None
+    artifact = next(a for a in listing["artifacts"] if a["workflow_run"]["id"] == run_id
+                    and a["name"] == f"real-mods-cache-{group}")
+    os.makedirs(out_dir, exist_ok=True)
+    zipped = os.path.join(out_dir, "artifact.zip")
+    client.download(artifact["archive_download_url"], zipped, require_archive=True)
     try:
-        got = client.download(line["url"], archive)
-    except TooLarge:
-        if not line.get("repo"):
-            return None, "", f"over {MAX_BYTES // 2**20} MB, and no git repository for its tp2"
-        return _tp2_only(line, dest), "", "tp2 only"
-    except Exception as exc:
-        return None, "", f"not downloaded: {str(exc).splitlines()[0][:160]}"
-    try:
-        safe_extract(archive, dest)
-    except Exception as exc:
-        return None, got.sha256, f"not unpacked: {str(exc).splitlines()[0][:160]}"
+        with zipfile.ZipFile(zipped) as zf:
+            info = zf.getinfo("cache.json")
+            if info.file_size > 64 * 1024 * 1024:
+                return None
+            value = json.loads(zf.read(info).decode("utf-8"))
+    except (KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError):
+        return None
     finally:
-        if os.path.exists(archive):
-            os.remove(archive)
-    return dest, got.sha256, ""
-
-
-def _tp2_only(line: dict, dest: str) -> str | None:
-    """The tp2s, tph/tpa and .tra of the repository at the version, nothing else."""
-    url = f"https://github.com/{line['repo']}.git"
-    env = {"PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1",
-           "HOME": tempfile.gettempdir()}
-    steps = [["git", "-c", "core.symlinks=false", "clone", "--depth", "1", "--filter=blob:none",
-              "--no-checkout", *(["--branch", line["version"]] if line.get("version") else []),
-              url, dest],
-             ["git", "-C", dest, "sparse-checkout", "set", "--no-cone",
-              "*.tp2", "*.tph", "*.tpa", "*.tra"],
-             ["git", "-C", dest, "checkout"]]
-    for step in steps:
-        if subprocess.run(step, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                          timeout=300, check=False).returncode:
-            return None
-    shutil.rmtree(os.path.join(dest, ".git"), ignore_errors=True)
-    return dest
+        os.remove(zipped)
+    path = os.path.join(out_dir, "cache.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(valid_cache(value), fh)
+    return path
 
 
 def main(argv=None) -> int:
@@ -824,47 +1185,54 @@ def main(argv=None) -> int:
     c = sub.add_parser("census")
     c.add_argument("--data-dir", default=os.environ.get("IEMOD_DATA_DIR", ""))
     c.add_argument("--out", required=True)
+    p = sub.add_parser("prior")
+    p.add_argument("--group", type=int, required=True)
+    p.add_argument("--out", required=True)
     t = sub.add_parser("test")
     t.add_argument("--census", required=True)
     t.add_argument("--weidu", required=True)
     t.add_argument("--plans")
     t.add_argument("--group", type=int)
     t.add_argument("--of", type=int)
-    t.add_argument("--cache")
+    t.add_argument("--prior")
     t.add_argument("--out", required=True)
+    t.add_argument("--cache-out")
     t.add_argument("--minutes", type=float, default=300)
-    t.add_argument("--isolate", metavar="USER",
-                   help="run WeiDU as USER, with no network (sudo, unshare, setpriv)")
-    t.add_argument("--scratch", help="where the mods and fake games go (outside the job's home)")
-    k = sub.add_parser("pick-cache", help="the run of a group's newest cache, from the "
-                                          "artifacts' listing on standard input")
-    k.add_argument("--group", type=int, required=True)
+    t.add_argument("--scratch")
+    b = sub.add_parser("box", help="inside the container only")
+    b.add_argument("--weidu", required=True)
+    b.add_argument("--mods", required=True)
+    b.add_argument("--work", required=True)
+    b.add_argument("--plan")
+    b.add_argument("--minutes", type=float, default=BOX_MINUTES)
     s = sub.add_parser("summary")
     s.add_argument("results", nargs="+")
     s.add_argument("--census")
     args = parser.parse_args(argv)
 
+    if args.command == "box":
+        return box_main(args)
     if args.command == "census":
-        client = _client(os.environ.get("GITHUB_TOKEN") or None)
+        client = polite_client(os.environ.get("GITHUB_TOKEN") or None)
         entries, skipped = catalogue_entries(args.data_dir)
-        lines = census(entries, _resolver(client), _size_of(client), Polite(client))
+        lines = census(entries, _resolver(client), _head(client))
         with open(args.out, "w", encoding="utf-8") as fh:
-            json.dump({"skipped by the loader": skipped,
-                       "mods": [ln.to_json() for ln in lines]}, fh, indent=1)
+            json.dump({"skipped by the loader": skipped, "mods": lines}, fh, indent=1)
         print("\n".join(counted(lines)))
         return 0
-
-    if args.command == "pick-cache":
-        run_id = pick_cache(json.load(sys.stdin), args.group)
-        if run_id:
-            print(run_id)
+    if args.command == "prior":
+        found = prior(args.group, args.out, os.environ["GITHUB_REPOSITORY"],
+                      os.environ["GITHUB_TOKEN"])
+        print(f"group {args.group}: {'cache of an earlier run' if found else 'no earlier cache'}")
         return 0
-
     if args.command == "summary":
-        results = []
+        results: list[dict] = []
         for path in args.results:
             with open(path, encoding="utf-8") as fh:
-                results += json.load(fh)
+                loaded = json.load(fh)
+            results += [valid_box(r) | {k: _s(r.get(k)) for k in ("mod", "status", "why", "plan")
+                                        if k in r}
+                        for r in (loaded if isinstance(loaded, list) else []) if isinstance(r, dict)]
         census_lines = None
         if args.census:
             with open(args.census, encoding="utf-8") as fh:
@@ -872,78 +1240,72 @@ def main(argv=None) -> int:
         print(summary(results, census_lines), end="")
         return 0
 
-    # test: no token from here on - WeiDU runs third parties' code
-    for name in ("GITHUB_TOKEN", "GH_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
+    # test: no token anywhere from here on
+    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
         os.environ.pop(name, None)
     with open(args.census, encoding="utf-8") as fh:
         lines = [ln for ln in json.load(fh)["mods"] if not ln.get("why")]
     deadline = time.monotonic() + args.minutes * 60
-    cache = {}
-    if args.cache and os.path.exists(args.cache):
-        with open(args.cache, encoding="utf-8") as fh:
-            cache = json.load(fh)
-    judge = judge_version()
-    client = _client(None)
-    global ISOLATE  # noqa: PLW0603 - one setting for the whole run, read by weidu_run
-    ISOLATE = args.isolate
-    if ISOLATE:
-        os.umask(0)                     # what the job makes, WeiDU's user may change
     scratch = tempfile.mkdtemp(prefix="real-mods-", dir=args.scratch)
-    if ISOLATE:
-        os.chmod(scratch, 0o777)  # noqa: S103 - WeiDU's own user writes in it
-    results: list[dict] = []
+    client = polite_client(None)
     try:
         if args.plans:
-            with open(args.plans, encoding="utf-8") as fh:
-                plans = json.load(fh)
-            wanted = {s["tp2"].replace("\\", "/").split("/")[0].lower()
-                      for p in plans for s in p["steps"]}
-            by_mod = {ln["mod"].lower(): ln for ln in lines}
-            had: dict[str, str] = {}
-            for mod in sorted(wanted):
-                line = by_mod.get(mod)
-                if line is None:
-                    results.append({"mod": mod, "status": "not tried",
-                                    "why": "not in the census, or not to be tried"})
-                    continue
-                folder, sha, why = _download(client, line, os.path.join(scratch, mod))
-                if folder:
-                    had[mod] = folder
-                results.append({"mod": mod, "version": line.get("version", ""), "sha256": sha,
-                                "status": "had" if folder else "not tried", "why": why})
-            for plan in plans:
-                results.append(try_plan(args.weidu, plan, had, scratch))
+            results = test_plans(args, lines, client, scratch, deadline)
         else:
-            mine = [ln for ln in lines if group_of(ln["mod"], args.of) == args.group]
-            for line in mine:
-                if time.monotonic() > deadline:
-                    results.append({"mod": line["mod"], "status": "not tried",
-                                    "why": "the job's time ran out before it"})
-                    continue
-                hit = cached(cache, line, judge)
-                if hit:
-                    results.append(dict(hit, status=hit.get("status", "tried")))
-                    continue
-                folder, sha, why = _download(client, line, scratch)
-                result = ModResult(mod=line["mod"], version=line.get("version", ""), sha256=sha)
-                if folder is None:
-                    result.status, result.why = "not tried", why
-                else:
-                    try_mod(args.weidu, folder, scratch, result, deadline=deadline)
-                    result.status = "tp2 only" if why == "tp2 only" else "tried"
-                    shutil.rmtree(folder, ignore_errors=True)   # before the next
-                record = dict(result.to_json(), judge=judge)
-                results.append(record)
-                if result.status != "not tried":
-                    cache[line["mod"].lower()] = record
+            cache = {}
+            if args.prior and os.path.exists(args.prior):
+                with open(args.prior, encoding="utf-8") as fh:
+                    cache = valid_cache(json.load(fh))
+            test_group(lines, group=args.group, of=args.of, weidu=args.weidu, scratch=scratch,
+                       client=client, cache=cache, deadline=deadline, out_path=args.out,
+                       cache_path=args.cache_out or os.path.join(scratch, "cache.json"))
+            return 0
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(results, fh, indent=1, default=dict)
-    if args.cache:
-        with open(args.cache, "w", encoding="utf-8") as fh:
-            json.dump(cache, fh, indent=1, default=dict)
     return 0
+
+
+def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
+    """The plans' mods downloaded once, each plan run in one box."""
+    with open(args.plans, encoding="utf-8") as fh:
+        plans = json.load(fh)
+    wanted = {s["tp2"].replace("\\", "/").split("/")[0].lower() for p in plans for s in p["steps"]}
+    by_mod = {ln["mod"].lower(): ln for ln in lines}
+    mods_root = os.path.join(scratch, "mods")
+    os.makedirs(mods_root)
+    results: list[dict] = []
+    for i, mod in enumerate(sorted(wanted)):
+        line = by_mod.get(mod)
+        if tp2_identity(mod) in LEFT_OUT:
+            results.append({"mod": mod, "status": "not tried", "why": LEFT_OUT[tp2_identity(mod)]})
+            continue
+        if line is None:
+            results.append({"mod": mod, "status": "not tried",
+                            "why": "not in the census, or not to be tried"})
+            continue
+        try:
+            folder, sha, why = download(client, line, os.path.join(scratch, f"dl-{i}"))
+        except Exception as exc:
+            folder, sha, why = None, "", f"our error: {type(exc).__name__}"
+        if folder:
+            # the mod's top folders, side by side, as a game folder holds them
+            for name in os.listdir(folder):
+                shutil.move(os.path.join(folder, name), os.path.join(mods_root, name))
+        shutil.rmtree(os.path.join(scratch, f"dl-{i}"), ignore_errors=True)
+        results.append({"mod": mod, "version": line.get("version", ""), "sha256": sha,
+                        "status": "had" if folder else "not tried", "why": why})
+    for plan in plans:
+        path = os.path.join(scratch, f"plan-{plan['name']}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(plan, fh)
+        name = f"real-mods-plan-{os.getpid()}-{plan['name']}"
+        left = max(60.0, deadline - time.monotonic())
+        answer = run_box(box_command(name, args.weidu, mods_root, plan=path,
+                                     minutes=left / 60), name, left + 120)
+        results.append({"plan": plan["name"], **answer})
+    return results
 
 
 if __name__ == "__main__":
