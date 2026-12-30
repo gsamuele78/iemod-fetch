@@ -773,6 +773,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
                   if records and os.path.isdir(records) else {})
     tp2s = choices.merged(staged, krion_tp2s)
     wanted = (game or "").lower()
+    matched = _eet_matches(listed, mods)
     out = []
     for mod in mods:
         if wanted and mod.games and wanted not in {g.lower() for g in mod.games}:
@@ -790,7 +791,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         if own is not None and (own[0] or own[1]):
             codes, free = own
             entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
-        entry["eet_list"] = _in_eet_list(listed, mod, own_versions.get(
+        entry["eet_list"] = _in_eet_list(listed, matched.get(mod.key), own_versions.get(
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
@@ -818,16 +819,29 @@ def _eet_list(path: str | None) -> eetlist.Listed | None:
         return None
 
 
-def _in_eet_list(listed, mod, version: str | None) -> dict | None:
+def _eet_matches(listed, mods) -> dict:
+    """{mod key: the list's entry}. An entry several mods reach (two of one
+    repository) is said only of those its name agrees with."""
+    if listed is None:
+        return {}
+    reached: dict[int, list[tuple[str, bool, eetlist.Entry]]] = {}
+    for mod in mods:
+        found = listed.match(urls=[*(f"https://github.com/{r}" for r in mod.repos),
+                                   *([mod.page] if mod.page else [])],
+                             names=[mod.name, mod.tp2])
+        if found:
+            reached.setdefault(id(found[0]), []).append((mod.key, found[1], found[0]))
+    return {key: entry for hits in reached.values() for key, named, entry in hits
+            if named or len(hits) == 1}
+
+
+def _in_eet_list(listed, found, version: str | None) -> dict | None:
     """What K4thos's list says of a mod (ADR-0084), None with no list: whether
     it names it, from which version, and of the player's copy "older", "ok",
     "unknown" (the two cannot be ranked) or None (no copy, or no minimum).
     Advice only: nothing is hidden or refused for it."""
     if listed is None:
         return None
-    found = listed.find(urls=[*(f"https://github.com/{r}" for r in mod.repos),
-                              *([mod.page] if mod.page else [])],
-                        names=[mod.name, mod.tp2])
     if found is None:
         return {"listed": False}
     copy = None

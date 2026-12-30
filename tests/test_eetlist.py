@@ -77,3 +77,44 @@ def test_a_name_two_entries_share_matches_neither():
         item(" v1 or above", "Tweaks", "https://a.example/1")
         + item(" v2 or above", "Tweaks", "https://a.example/2"))))
     assert found.find(names=["Tweaks"]) is None
+
+
+# ------------------------------- no claim about the wrong mod (measured on lcc-docs)
+def test_a_link_and_a_name_that_disagree_say_nothing():
+    """lcc-docs' Isra: the link is the BG1 entry's, the name the BG2 one's."""
+    found = eetlist.Listed(eetlist.parse(page(native=
+        item(" v1 or above", "Isra NPC Mod (BG1)", "https://a.example/isra-bg1")
+        + item(" v2 or above", "Isra BG2", "https://a.example/isra-bg2"))))
+    assert found.find(urls=["https://a.example/isra-bg1"], names=["Isra BG2"]) is None
+
+
+def test_short_words_left_over_do_not_make_two_mods_one():
+    """"Mod NPC" is not "NPC_EE"."""
+    found = eetlist.Listed(eetlist.parse(page(native=item("", "NPC_EE"))))
+    assert found.find(names=["Mod NPC"]) is None
+    assert found.find(names=["NPC EE"]) is not None
+
+
+def test_a_match_says_whether_the_name_agreed():
+    found = eetlist.Listed(eetlist.parse(page(native=
+        item(" v1 or above", "Saradas Magic", "https://github.com/g/Saradas_Magic"))))
+    link = ["https://github.com/g/Saradas_Magic"]
+    assert found.match(link, ["Saradas Magic"])[1] is True
+    assert found.match(link, ["Saradas Magic for BG2"])[1] is False
+
+
+def test_krion64s_note_that_eeex_does_not_work_on_2_7_is_put_right(tmp_path):
+    """Written before the patch; EEex's own README: 2.7 since v1.1.0."""
+    import json
+
+    from iemod_fetch.rules import RuleSet
+    (tmp_path / "eeex.json").write_text(json.dumps({"t": "EEex", "co": [], "conflicts": [], "ki": [{
+        "severity": "critical",
+        "description": "EEex uses binary patching. Until EEex is updated, ALL "
+                       "EEex-dependent mods will be non-functional on v2.7",
+        "workaround": "Stay on v2.6.6 until EEex is updated for v2.7."},
+        {"severity": "warning", "description": "Another thing", "workaround": "x"}]}))
+    notes = {n.summary[:13]: n for n in RuleSet.load([str(tmp_path)]).notes}
+    put_right = notes["EEex 1.1.0 or"]
+    assert put_right.severity == "note" and "2.6.6" not in put_right.workaround
+    assert "README" in put_right.summary and notes["Another thing"].severity == "warning"

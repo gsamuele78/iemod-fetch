@@ -392,3 +392,22 @@ def test_without_the_list_or_for_another_game_nothing_is_said(tmp_path):
         mods = api.mod_choices(game, catalogues=[eet_catalogue(tmp_path)], data_dir=data)
         assert all(m["eet_list"] is None for m in mods)
 
+
+
+def test_of_two_mods_one_entry_reaches_only_the_named_one_is_said(tmp_path):
+    """Two mods of one repository: the list's entry is one of them, or unknown."""
+    catalogue = tmp_path / "shared.json"
+    repo = ["https://github.com/g/Magic"]
+    catalogue.write_text(json.dumps({"mods": [
+        {"tp2": tp2, "name": name, "games": ["EET"], "urls": repo}
+        for tp2, name in (("magic", "Sara Magic"), ("magic2", "Sara Magic for BG2"))]}))
+    folder = tmp_path / "data" / "eet-list"
+    folder.mkdir(parents=True)
+    for listed, said in (("Sara Magic", {"magic"}), ("Another name", set())):
+        (folder / "EET-Compatibility-List.html").write_text(
+            '<a id="bgee"></a><ul><li><a href="https://x.example/q">Q</a></li></ul>'
+            f'<a id="native"></a><ul><li><a href="{repo[0]}">{listed}</a> v2 or above'
+            "</li></ul>")
+        mods = api.mod_choices("EET", catalogues=[str(catalogue)],
+                               data_dir=str(tmp_path / "data"))
+        assert {m["key"] for m in mods if m["eet_list"]["listed"]} == said

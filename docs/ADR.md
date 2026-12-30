@@ -6771,8 +6771,8 @@ measured on 2026-12-30 (`656d316`):
 
 - before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
   after it: 378, 290 with a minimum version;
-- 337 of the 378 are found in lcc-docs by link or name, 336 of those marked
-  EET there; lcc-docs marks 1187 records EET, 840 of them not in the list;
+- 338 of the 378 are found in lcc-docs by link or name, 337 of those marked
+  EET there; lcc-docs marks 1187 records EET, 841 of them not in the list;
 - EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
   matched, and the struck ones' mods too.
 
@@ -6786,8 +6786,12 @@ needs a new release is older than EEex's own "2.7 since v1.1.0".
   limits; a page that is not the list leaves the last copy.
 - **A minimum is only what the list says is one** ("or above", "or later",
   "and above", "since"). A bare "v1.07" is the version listed.
-- **Matched by repository or page, else by name**; a name two entries share
-  matches neither.
+- **Matched by repository or page, and by name.** Nothing is said where the two
+  reach different entries (lcc-docs' Isra), where two entries share what was
+  tried, or where several mods reach one entry and a name does not agree (two
+  mods of one repository).
+- **krion64's note that EEex needs a release for 2.7 is put right** where it is
+  read, and only that one: shown as a note saying EEex 1.1.0 or newer works.
 - **Shown, never enforced**, and only for an EET project: the mod's details,
   a warning for an older copy (ADR-0079's comparison; "cannot be compared"
   said), and a filter offered only while the list is there. A struck entry is
@@ -6799,7 +6803,7 @@ mods. A built-in copy - no licence allows it.
 
 ### Consequences
 
-- 41 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- 40 listed mods are not matched to lcc-docs (renamed, split or absent there).
 - The warning is on the mods page; the command line says nothing, as it does
   not know the project's game.
 - A change of the page's layout stops the updates until the parser is changed.

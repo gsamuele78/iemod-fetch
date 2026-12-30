@@ -113,12 +113,16 @@ def _page_of(url: str) -> str:
     return f"{host}{path}?{query}" if host and (path or query) else ""
 
 
+_COMING_AND_GOING = ("the", "mod", "a", "an")
+
+
 def _plain(name: str) -> str:
     """A mod's name without case, punctuation and the words that come and go."""
     bare = re.sub(r"\(.*?\)", " ", name.lower().replace("'", "").replace("’", ""))
     words = re.findall(r"[a-z0-9]+", bare)
-    return "".join(w for w in words if w not in ("the", "mod", "a", "an", "for", "bg2ee",
-                                                 "bgee", "bg2", "ee"))
+    short = "".join(w for w in words if w not in _COMING_AND_GOING)
+    # too little left to tell mods apart ("Mod NPC", "NPC_EE"): every word
+    return short if len(short) >= 6 else "".join(words)
 
 
 class Listed:
@@ -142,11 +146,22 @@ class Listed:
         found += [f"name:{_plain(name)}" for name in names if len(_plain(name)) > 2]
         return [key for key in found if not key.endswith(":")]
 
+    def _one(self, keys: list[str]) -> set[int]:
+        return {next(iter(hits)) for key in keys
+                if len(hits := self._by.get(key, set())) == 1}
+
+    def match(self, urls: Iterable[str] = (),
+              names: Iterable[str] = ()) -> tuple[Entry, bool] | None:
+        """(the one entry a mod's links or names reach, whether a name did).
+        None where none does, or where they reach two: no claim about what
+        may be another mod."""
+        linked = self._one(self._keys(urls, []))
+        named = self._one(self._keys([], names))
+        reached = linked | named
+        if len(reached) != 1:
+            return None
+        return self.entries[next(iter(reached))], bool(named)
+
     def find(self, urls: Iterable[str] = (), names: Iterable[str] = ()) -> Entry | None:
-        """The one entry a link names, else a name does; None where none
-        does, or where what was tried names two."""
-        for key in self._keys(urls, names):
-            hits = self._by.get(key, set())
-            if len(hits) == 1:
-                return self.entries[next(iter(hits))]
-        return None
+        found = self.match(urls, names)
+        return found[0] if found else None

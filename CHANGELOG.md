@@ -17,6 +17,8 @@ Python API, which is internal.
   v15; it is fetched with the other community data, never bundled.
 
 ### Fixed
+- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
+  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
