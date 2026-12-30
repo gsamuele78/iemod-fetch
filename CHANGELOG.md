@@ -35,6 +35,17 @@ EET fixes are measured on EET's own files and on mock installs only. If you try
 it, docs/GUIDA-TEST-REALE.md says what to check and what to send.
 
 ### Added
+## [4.4.0] - 2026-12-30
+
+EET's core installs on Linux again and EET_end is found; a failed install says
+what failed, in your language; the wizard can restore a backup and start over,
+keeps a log of what it did, hides mods in none of your languages, makes the
+install order easier to change, and offers newer releases for mods downloaded
+from GitHub. EET has not been tried on a real game with this release yet: the
+EET fixes are measured on EET's own files and on mock installs only. If you try
+it, docs/GUIDA-TEST-REALE.md says what to check and what to send.
+
+### Added
 - **A copy downloaded from GitHub is offered a newer release too** (ADR-0079).
   Until now only a copy from elsewhere was: EndlessBG1 v1.0 from GitHub, with
   v2.0 out, was said "skipped" and could not be updated. Nothing is replaced
