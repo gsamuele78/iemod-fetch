@@ -144,6 +144,19 @@ class Mods(http.server.BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
+    def do_HEAD(self):  # noqa: N802 - the stdlib's name
+        """What a run asks of a copy already there: whether its file on the
+        site has changed (ADR-0083). Kept apart from the downloads."""
+        name = self.path.lstrip("/")
+        server = self.server
+        with server.lock:
+            server.heads.append(name)
+        body = server.files.get(name)
+        self.send_response(200 if body is not None else 404)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Length", str(len(body or b"")))
+        self.end_headers()
+
     def do_GET(self):  # noqa: N802 - the stdlib's name
         name = self.path.lstrip("/")
         server = self.server
@@ -190,6 +203,7 @@ def server(tmp_path, monkeypatch):
     httpd = LoopbackServer(("127.0.0.1", 0), Mods)
     httpd.daemon_threads = True
     httpd.hits, httpd.lock, httpd.slow = [], threading.Lock(), f"{SLOW}.zip"
+    httpd.heads = []
     httpd.stopping = threading.Event()
     httpd.files = {
         "bg1ub.zip": archive(zips, "bg1ub", UB, 4 * MIB),
