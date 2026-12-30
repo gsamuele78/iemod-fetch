@@ -18,6 +18,7 @@ whole process - and put it back at once: the wizard's own loading (Qt's
 plugins, Python's extension modules) sees it as before.
 """
 import contextlib
+import logging
 import os
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 
 _PATHS = ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
+_LOG = logging.getLogger("iemod_fetch.command")
 
 
 def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str] | None:
@@ -95,6 +97,7 @@ def spawning() -> Iterator[None]:
 
 def popen(args, **kwargs) -> subprocess.Popen:
     """subprocess.Popen, created under `spawning`."""
+    _LOG.info("start %s (in %s)", args, kwargs.get("cwd") or ".")
     with spawning():
         return subprocess.Popen(args, **kwargs)  # noqa: S603 (the caller's program)
 
@@ -104,8 +107,15 @@ def run(args, *, input=None, timeout=None, check=False,  # noqa: A002 (subproces
     """subprocess.run whose child is created under `spawning`; outside a
     Windows bundle it is subprocess.run itself."""
     if _dll_directory_api() is None:
-        return subprocess.run(args, input=input, timeout=timeout, check=check,  # noqa: S603
-                              capture_output=capture_output, **kwargs)
+        _LOG.info("run %s", args)
+        try:
+            done = subprocess.run(args, input=input, timeout=timeout,  # noqa: S603
+                                  check=check, capture_output=capture_output, **kwargs)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _LOG.info("%s: %s", args, exc)
+            raise
+        _LOG.info("exit status %s of %s", done.returncode, args)
+        return done
     # subprocess.run's own refusals, not a silent override (review of #121)
     if capture_output:
         if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
@@ -126,6 +136,7 @@ def run(args, *, input=None, timeout=None, check=False,  # noqa: A002 (subproces
             process.kill()
             raise
         code = process.wait()
+    _LOG.info("exit status %s of %s", code, args)
     if check and code:
         raise subprocess.CalledProcessError(code, process.args, out, err)
     return subprocess.CompletedProcess(process.args, code, out, err)

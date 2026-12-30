@@ -1,4 +1,5 @@
 """Per-mod pipeline and concurrent orchestration."""
+import logging
 import os
 import shutil
 import tempfile
@@ -29,6 +30,8 @@ from .freshness import from_github, release_offer, repo_of
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
 _from_github = from_github
+
+_LOG = logging.getLogger("iemod_fetch.download")
 
 
 # A source that gave no file to look into: the next one is tried. Not here: a
@@ -129,7 +132,7 @@ class Runner:
                  release_cache=None, components_of=None):
         self.client = client
         self.options = options
-        # mod key -> (owner/repo, the latest release krion64's daily scan saw)
+        # mod key -> (owner/repo, the latest release krion64's weekly scan saw)
         self.releases = releases or {}
         # owner/repo (lowercased) -> release: the whole scan, for the
         # repository a copy from GitHub came from (ADR-0079)
@@ -535,7 +538,7 @@ class Runner:
         (the GitHub release to offer instead of the copy `kept` describes - its
         "url", "origin", "version" (the tag it came as) and "mod_version" (its
         tp2's VERSION) - or None, a note when it cannot be told). The latest
-        release of the repository named like the mod, as krion64's daily scan
+        release of the repository named like the mod, as krion64's weekly scan
         saw it: for a copy from GitHub, compared by the tag it came from and
         only from that same repository; never for a source pinned to a file
         (ADR-0079, freshness.release_offer).
@@ -891,6 +894,9 @@ class Runner:
                             f"internal error: {type(exc).__name__}: {exc}",
                             error_code="internal")
         report.records.append(record)
+        _LOG.info("mod %s: %s: %s; %s", record.folder, record.status.value, record.detail,
+                  {k: v for k, v in vars(record).items()
+                   if v and k not in ("folder", "status", "detail")})
         report.warnings.extend(record.warnings)
         self._emit("mod_finished", folder=record.folder, status=record.status.value,
                    detail=record.detail)

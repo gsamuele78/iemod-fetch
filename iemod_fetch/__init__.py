@@ -1,4 +1,5 @@
 """Safe, reproducible asset fetcher for Infinity Engine mods (WeiDU / Project Infinity)."""
+import logging
 import sys
 
 __version__ = "4.3.0"
@@ -14,3 +15,6 @@ if sys.version_info < PYTHON:
         f"{sys.version.split()[0]}. Install it from python.org (or with uv: "
         f"`uv python install 3.14`), or use the wizard's release bundle, which carries "
         f"its own Python.")
+
+# nothing is printed or kept unless applog.start asks (ADR-0080)
+logging.getLogger(__name__).addHandler(logging.NullHandler())

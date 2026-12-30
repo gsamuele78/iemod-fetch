@@ -16,9 +16,44 @@ looks like HTML. Here:
   made.
 """
 import html
+import logging
+import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import (QDialog, QFileDialog, QInputDialog, QLabel, QMessageBox,
+                               QWidget)
+
+from iemod_fetch import api
+
+_LOG = logging.getLogger("iemod_fetch.window")
+
+
+def _chosen(title: str, proposed: str, known: str, answer: str, folder: bool) -> str:
+    """A system's file chooser is no Qt dialog: logged here (ADR-0080)."""
+    for path in (proposed, answer):      # typed in the field, or chosen
+        # Windows calls "/x" relative since 3.13: rooted all the same
+        if os.path.isabs(path) or path.startswith(("/", "\\")):
+            api.note_folders({"FOLDER": path if folder else os.path.dirname(path)})
+    _LOG.info("file chooser %r: proposed %r; known: %s; answered %r", title, proposed,
+              known or "nothing", answer or "cancelled")
+    return answer
+
+
+def choose_folder(parent: QWidget | None, title: str, start: str, known: str = "") -> str:
+    answer = str(QFileDialog.getExistingDirectory(parent, title, start) or "")
+    return _chosen(title, start, known, answer, True)
+
+
+def choose_file(parent: QWidget | None, title: str, start: str = "", filters: str = "",
+                known: str = "") -> str:
+    answer, _kind = QFileDialog.getOpenFileName(parent, title, start, filters)
+    return _chosen(title, start, known, str(answer or ""), False)
+
+
+def choose_save(parent: QWidget | None, title: str, start: str, filters: str,
+                known: str = "") -> str:
+    answer, _kind = QFileDialog.getSaveFileName(parent, title, start, filters)
+    return _chosen(title, start, known, str(answer or ""), False)
 
 
 def plain_tip(text: str) -> str:
@@ -66,3 +101,21 @@ def information(parent: QWidget | None, title: str, text: str) -> QMessageBox.St
 def question(parent: QWidget | None, title: str, text: str) -> QMessageBox.StandardButton:
     return _box(parent, QMessageBox.Icon.Question, title, text,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+
+
+def question_box(parent: QWidget | None, title: str, text: str,
+                 details: str) -> QMessageBox:
+    """A Yes/No question whose long list is its scrolling details, so the box
+    fits the screen (review of #192: 200 mods made it 3192 px high); No is
+    the default."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, str(text),
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setDetailedText(str(details))
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return box
+
+
+def question_with_details(parent: QWidget | None, title: str, text: str,
+                          details: str) -> QMessageBox.StandardButton:
+    return QMessageBox.StandardButton(question_box(parent, title, text, details).exec())

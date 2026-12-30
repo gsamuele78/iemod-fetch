@@ -5,7 +5,8 @@ Three sources say what the latest version of a mod is, and none is right
 alone:
 
 * krion64's `version_cache.json`: each GitHub repository's latest release tag,
-  checked daily. Authoritative for what was released, blind to mods that ship
+  checked about once a week (its git history: a new scan each
+  week, not each day). Authoritative for what was released, blind to mods that ship
   from master without tagging (UB: tag v28, while 29 is out);
 * the BWS-NG mod database: the version its installer downloads;
 * krion64's per-mod records: the version its site lists.

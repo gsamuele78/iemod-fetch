@@ -2190,27 +2190,6 @@ decisions.json holds (ADR-0033).
   those the current, finished check calls stale, and none when no rule was
   checked (with no community data every decision would look stale).
 
-**Amendment (2026-12-30) — a move the rules put back is said.** The review of
-#190 measured it: of 1,854 moves that break a rule, the plan put 1,128 back where the rule wants them, while `install-order.txt`
-kept the player's order and the one-line notice still quoted the move. Two
-ways out: show the saved order, or say that the rule won. The second is taken:
-the order shown is the plan, and the plan is what `--plan-order` and the
-install use from the same file (the Consequences above), so showing the saved
-order instead would show an order nobody installs. After each move the page
-compares the plan that comes back with the order it has just saved, names the
-rules the saved order broke and the plan keeps ("2 rule(s) changed your
-order: mod05 must come after mod02 (and 1 more)" - rules counted, not moves),
-and says that the order shown is the one the install uses and that
-`install-order.txt` keeps the player's until their next move. That next move
-saves the order shown, the plan's, with the move: the file keeps the player's
-order only while nothing else is moved. A plan that differs from the saved
-order with no rule to name (a row placed by its kind, a rule set aside) says
-it did not keep the order, in one generic line, rather than nothing (19 plans
-of 284 in the second review). Nothing is said once the order saved by hand is
-gone or replaced before the plan comes back ("Use the computed order", a fix,
-a new selection). Rows split into parts share a node and are not told apart,
-so for them nothing is said rather than something wrong.
-
 ---
 
 ## ADR-0039 — The wizard downloads through the command line's run, and with no manifest the community catalogue is the source
@@ -2358,7 +2337,7 @@ command line either.
     tp2 check still gates it. When a downloaded archive is not the mod, each
     of the entry's other sources gets its turn (GUI-AUDIT M7 items 54, 58).
     And a copy from anywhere but GitHub is compared with the latest release
-    krion64's daily scan names for the repository called like the mod (a
+    krion64's weekly scan names for the repository called like the mod (a
     repository named otherwise is never offered); when that release is plainly
     newer by `versions.newer_release` - never on versions it cannot rank, a
     release candidate over a release, or a date over a version - the
@@ -4838,7 +4817,7 @@ packed again before and after with this project's own `pack`:
 GUI-AUDIT item 51. krion64's data carries two kinds of text that the
 wizard did not show.
 
-- **Its daily repository scan**, `version_cache.json`, gives every
+- **Its weekly repository scan**, `version_cache.json`, gives every
   repository a few fields. Measured live on 2026-11-01, it covers 690
   repositories:
   - `body`: the release notes, the release author's markdown;
@@ -6479,6 +6458,124 @@ lines, and an open window), `tests/gui/test_install.py`.
 
 ---
 
+## ADR-0078 — The way back, in the wizard: a backup restored, a project started over
+
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
+
+### Context
+
+`backup.py` restores a game folder since ADR-0042 and the command line has
+`--restore-backup`. The wizard only made backups: several of its messages said
+"restore the backup" and none said how. A player who never opens a terminal had a
+way in and no way back. Nor was there one for the project: to install something else
+from the beginning, its files had to be known by name and removed by hand.
+
+### Decision: *Restore a backup...*
+
+- ***Restore a backup...*** is in the window's *Game* menu, on every page, and on the
+  installation page beside the backups. The messages name it.
+- **One window, three steps** (`iemod_fetch_gui/restore.py`): what there is, what it
+  would do, the restore. It is its own window so that it needs no selection, order or
+  download: only the project's game folders.
+- **What is offered**: each game's own backups with date, size, whether it was checked,
+  and how many components the backed-up WeiDU.log had. The newest **before any mod**
+  is chosen already, not the newest: a backup made between two installs has mods in it.
+  The log alone does not say so: a backup that also holds what WeiDU and mods leave (its
+  debug files, `setup-*`, a `.tp2`) is shown NOT CLEAN and not chosen. One with neither,
+  but unlike the oldest such backup, says how many files differ: a store's update or
+  something else, the program cannot tell which.
+- **Both of an EET install's games in one go**, one after the other; one can be left as
+  it is, which the confirmation then says. Each game's outcome is its own: when the second
+  stops, the first is restored and said so, and the second is untouched or half restored.
+- **The plan first, always**: every copy checked against its sha256, how many files come
+  back, how many are moved aside, which cannot come back. Then a confirmation whose
+  default, and Escape, is Cancel.
+- **Refused, and said before anything is written**: a damaged backup; no room (what is
+  put back, and on another drive what is moved aside there, with the margin of a
+  backup); a program running from the game folder or holding its `dialog.tlk`
+  (ADR-0051); a mod_installer or WeiDU at work anywhere, which is also how one left
+  behind by a killed program is seen. What runs is looked at again right before each
+  game's first change: checking a backup takes minutes. In a sandbox the player confirms the game is
+  closed (ADR-0063).
+- **Nothing is deleted**: ADR-0042's rule. Its journal now begins before a copy too.
+- **Cut short** by Cancel, a failure or the program's end, it says the game is half
+  restored. The backup is then marked, offered first, and finishes it; the installation
+  page installs nothing into such a game. A finished restore of another backup ends it
+  too, and removes the mark, from the command line as well.
+- **The mark** is ADR-0042's journal, written before the first change of any kind, so a
+  restore that stopped before it left the game as it was and is not called half done.
+  While it is there `api.start_install` and `api.backup_game` refuse the game, whatever a
+  window shows. It cannot lock the game for good: with every file back already, *Finish*
+  removes it and changes no file, and *Forget the interrupted restore...* removes it on
+  the player's word. When its backup is damaged or unreadable that says to repair the game
+  first. **While its backup is whole, or was not checked, it is allowed too** (decided in
+  the second review of #187), with a stronger question: the game may be incomplete. The
+  mark belongs to the folder's path, so a game deleted and installed again there would
+  otherwise be refused for good. A mark in a backup of another folder - the game and its
+  backups were moved, then restored from the command line - is told as that.
+- A first move that fails has changed nothing, so it leaves no mark.
+- **Closing its window while it writes** asks, *Keep restoring* the default, then stops
+  and waits; a session's end and signals do as for an install (ADR-0074).
+- Afterwards the installation page starts from the beginning, and counts the backup that
+  was restored, though a newer one with mods is there.
+
+### Decision: *Start over...*
+
+- Beside it, in the menu and on the installation page (`iemod_fetch/startover.py`). It
+  touches the project, never a game folder.
+- **Goes**: `selection.json`, `install-order.txt`, `decisions.json`,
+  `install-answers.json` and `install-plan/` - all the wizard writes in a project but
+  its ini. **Moved**, not deleted (ADR-0007), into `before-start-over-<time>/` in the
+  project: moving them back undoes it. The ini's `sorting_order` and `decisions` go when
+  they name one of these files, or the next download would fail on it; they come back
+  when the move fails.
+- **Stays**: the ini, so the game folders, the languages and any other setting; where
+  the programs are; the backups; presets and any file it does not know.
+- **The downloaded mods stay** unless a box, off, is ticked: they are gigabytes to
+  download again. Ticked, their folder is renamed into the same place, or beside itself
+  when it is outside the project - never copied, and never when it holds the project, a
+  game, the home folder, the backups or the programs, is inside a game, or is a link.
+  Outside the project it is also refused when it holds anything that is no mod (a
+  `Downloads` folder); inside, that is only named, since an install's programs may have
+  left it there. The room comes back when the player deletes it.
+- **Refused** too when something that stays (the mods, a game, a backup, a program) is
+  inside `install-plan/`: it would go unasked.
+- **All or nothing**: a move that fails puts back those before it.
+- Its window is the question: it lists by name what stays and what goes, from the project
+  as it is, and Cancel is the default.
+- **A game with mods in it is said**, with how many components, and *Restore a backup...*
+  is in the same window. The two stay separate acts: one is on the project, the other on
+  gigabytes of game.
+- The wizard then makes its pages anew, at the first one, which keeps what was typed on
+  it, saved or not. Looking at a large mods folder can be cancelled; only the move, a
+  few renames, cannot.
+
+**Alternatives**: deleting (what was asked for in words; the way back costs a few
+kilobytes); a new project folder for each installation (it exists already, `--project`,
+and downloads everything again); a sixth page (a restore is not a phase, and could not be reached before
+the others); restoring by itself after a failure (the player may want to resume).
+
+### Consequences
+
+- A file is read twice by the plan and twice by the restore: ADR-0042 checks at the
+  moment it writes. On a large converted `override/` that is minutes, with a bar.
+- `displaced-*` folders grow in the backup folder, and `before-start-over-*` ones in the
+  project: both are the player's to prune.
+- `--restore-backup` on the command line is as it was: one folder at a time, and it does
+  not look at what is running. One cut short from a backup kept elsewhere (`--backup-to`)
+  leaves its mark there, where the wizard does not look.
+- A link of the game (EET's `data/eet`) is listed by a backup, never copied: one that is
+  gone or no longer a link is named among what cannot come back.
+
+### Validation
+
+`tests/test_restoring.py`, `tests/test_startover.py`, `tests/gui/test_restore.py` and
+`tests/gui/test_startover.py`, over the real code on small
+synthetic games. Not tried on a real game, nor by hand on a Windows or macOS desktop.
+
+---
+
 ## ADR-0079 — A newer release offered for a copy from GitHub too
 
 **Status:** accepted
@@ -6584,3 +6681,50 @@ store; a take asks a URL no earlier run asked (the first download asked
   hour) it fits.
 - The wizard's filter reads only copies downloaded into the project: a mod
   not downloaded yet has no version to compare and is not listed.
+
+---
+
+## ADR-0080 — The application's log
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The diagnostic zip (ADR-0073) holds an install's record. Nothing held what the
+program itself did: a wrong download, a window asking for what could have been
+found, an exception. The owner asked for logs that show both.
+
+### Decision
+
+- **`logging`, one file** (`iemod-fetch.log`, 2 MiB, 3 older kept) in the
+  system's place for a program's state. CLI and wizard.
+- **Redacted as written** by `redact.py`, traceback included, so the file can
+  be attached as it is. The zip redacts it again and looks for what is left.
+- **Central hooks, few call sites:** `childenv` (every command and exit),
+  `net` (every attempt and refusal), one Qt event filter (every dialog: title,
+  text, buttons, what was entered), `sys`/`threading` excepthooks, Qt's
+  messages. Plus one line each for a release's files and the chosen one, each
+  mod's outcome, each question of an install with what was already known, and
+  an install's command, folders' case sensitivity and result.
+- **No network**: the log never leaves the computer by itself.
+
+**Alternatives**: a call at each window - the next window forgets it.
+Structured (JSON) records - a player reads the file before attaching it.
+
+### Consequences
+
+- A native file chooser drawn by the system is not a Qt dialog: it is not
+  logged.
+- Without an install plan there is no zip: the log file is attached by hand.
+- Redaction has ADR-0073's limits: a name in a mod's own text may remain.
+- WeiDU's own commands are run by mod_installer: they are in `output.log` and
+  `WSETUP.DEBUG`, not in this log.
+- Two programs running at once write the same file; on Windows its rotation
+  then fails quietly.
+
+### Validation
+
+`tests/test_applog.py`, `tests/gui/test_windowlog.py`,
+`tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
+the command line and `--check` of the wizard run by hand.
