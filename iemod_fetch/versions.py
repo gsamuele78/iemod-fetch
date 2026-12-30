@@ -27,17 +27,35 @@ _TRIM = re.compile(r"^(?:(?:version|ver)(?=[\s._\d-])|[vV])\.?\s*", re.IGNORECAS
 _SPLIT = re.compile(r"[^0-9A-Za-z]+")
 
 
+class Revision(str):
+    """
+    A single letter attached to the end of a number - `1.7a`, `1.4c`: a
+    revision of that release, newer than it. Not the `a`/`b` of `1.0b1`,
+    whose number after it makes it a beta, nor a word on its own (`1.0 b`).
+    Review of #192: `v1.7a` read as an alpha of 1.7 - six real repositories
+    (Artisan's Kitpack, Jimfix among them) were offered v1.7 over v1.7a and
+    not v1.7a over v1.7.
+    """
+
+
 def parse_version(text: str | None) -> tuple | None:
     """Split a version into comparable parts, or None if there is nothing to compare."""
     if not text:
         return None
     cleaned = _TRIM.sub("", str(text).strip())
-    parts = []
+    parts: list = []
     for chunk in _SPLIT.split(cleaned):
         if not chunk:
             continue
-        for piece in re.findall(r"\d+|[A-Za-z]+", chunk):
-            parts.append(int(piece) if piece.isdigit() else piece.lower())
+        pieces = re.findall(r"\d+|[A-Za-z]+", chunk)
+        for n, piece in enumerate(pieces):
+            if piece.isdigit():
+                parts.append(int(piece))
+            elif (len(piece) == 1 and n > 0 and pieces[n - 1].isdigit()
+                  and n == len(pieces) - 1):
+                parts.append(Revision(piece.lower()))
+            else:
+                parts.append(piece.lower())
     return tuple(parts) or None
 
 
@@ -49,8 +67,19 @@ def compare(left: str | None, right: str | None) -> int | None:
     if not a or not b:
         return None
     for x, y in zip(a, b, strict=False):          # the shorter decides
-        if x == y:
+        if x == y and isinstance(x, Revision) == isinstance(y, Revision):
             continue
+        if isinstance(x, Revision) or isinstance(y, Revision):
+            if isinstance(x, Revision) and isinstance(y, Revision):
+                return -1 if x < y else 1
+            # a revision of 1.5 comes before 1.5.1 (second review of #192)
+            if isinstance(y, int):
+                return -1
+            if isinstance(x, int):
+                return 1
+            # a revision against a word or a pre-release marker (`1.7-rc`):
+            # not rankable here
+            return None
         if isinstance(x, int) and isinstance(y, int):
             return -1 if x < y else 1
         # a pre-release marker sorts before the release it qualifies
@@ -78,7 +107,7 @@ def compare(left: str | None, right: str | None) -> int | None:
     if not rest:
         return 0                         # 1.0 is 1: a trailing zero is no release
     tail = rest[0]
-    if isinstance(tail, str) and tail in _PRERELEASE:
+    if isinstance(tail, str) and not isinstance(tail, Revision) and tail in _PRERELEASE:
         return -sign                     # 1.0-alpha is older than 1.0
     return sign
 

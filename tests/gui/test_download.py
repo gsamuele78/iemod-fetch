@@ -75,8 +75,9 @@ class Fake:
                 "exit_code": 0 if all(r["status"] == "ok" for r in records) else 1}
 
 
-def page(qtbot, tmp_path, fake):
-    widget = DownloadPage(str(tmp_path), fake)
+def page(qtbot, tmp_path, fake, confirm=None):
+    widget = DownloadPage(str(tmp_path), fake,
+                          confirm=confirm or (lambda parent, title, text, details: True))
     qtbot.addWidget(widget)
     return widget
 
@@ -426,3 +427,135 @@ def test_only_a_web_page_is_ever_opened(qtbot, tmp_path, url):
     assert not widget.page_button.isEnabled()
     widget.open_page()                                  # even called directly
     assert opened == []
+
+
+
+# ------------------------------- a newer release for a copy from GitHub (ADR-0079)
+GITHUB_OFFER = dict(OFFER, installed="v2.0", installed_from="release")
+
+
+class GitHubOffering(Offering):
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only, take_newer)
+        for rec in result["records"]:
+            if rec["newer"]:
+                rec["newer"] = dict(GITHUB_OFFER)
+        return result
+
+
+def test_a_github_copys_offer_says_which_release_it_is(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, GitHubOffering())
+    run(qtbot, widget)
+    assert "this copy is release v2.0" in widget.rows["ascension"].toolTip(4)
+    assert "came from elsewhere" not in widget.summary.text()
+    assert "GitHub has a newer release" in widget.summary.text()
+
+
+def test_newer_releases_are_installed_only_once_confirmed(qtbot, tmp_path):
+    asked = []
+    answer = [False]
+
+    def confirm(parent, title, text, details):
+        asked.append(text + details)
+        return answer[0]
+    fake = Offering()
+    widget = page(qtbot, tmp_path, fake, confirm=confirm)
+    run(qtbot, widget)
+    widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+    widget.newer_button.click()                       # refused: nothing starts
+    assert fake.taken == [[]] and not widget.running()
+    assert "ascension" in asked[0] and "2.1.0" in asked[0]
+    assert "its folder in the game" in asked[0] and "--overwrite" not in asked[0]
+    assert "60 an hour" in asked[0]                   # 200 mods: 200 requests (ADR-0079)
+    answer[0] = True
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.newer_button.click()
+    assert fake.taken[-1] == ["ascension"]
+
+
+def test_every_newer_release_can_be_ticked_at_once(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Offering())
+    run(qtbot, widget)
+    assert widget.tick_all_button.isEnabled()
+    widget.tick_all_button.click()
+    assert widget.ticked() == ["ascension"]
+    assert widget.rows["ub"].data(4, Qt.ItemDataRole.CheckStateRole) is None
+
+
+class Said(Offering):
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only, take_newer)
+        result["releases"] = {"compared": 1, "offered": 1, "not_compared": 1,
+                              "date": "2026-12-29", "scan": True,
+                              "line": "krion64's scan of 2026-12-29: 1 compared, "
+                                      "1 offered, 1 not compared"}
+        return result
+
+
+def test_the_summary_says_what_was_compared_for_newer_releases(qtbot, tmp_path):
+    """Review of #192: no offer read as "up to date"."""
+    widget = page(qtbot, tmp_path, Said())
+    run(qtbot, widget)
+    assert "krion64's scan of 2026-12-29" in widget.summary.text()
+    assert "1 not compared" in widget.summary.text()
+
+
+
+class Many(Fake):
+    def __init__(self):
+        super().__init__(mods=tuple(f"mod{n:03}" for n in range(200)))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(OFFER) if not take_newer else None
+        return result
+
+
+def test_the_confirmation_of_200_releases_fits_on_the_screen(qtbot, tmp_path):
+    """Review of #192: 200 mods made a 3192 px box, its buttons off the screen."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append((text, details))
+        return False
+    widget = page(qtbot, tmp_path, Many(), confirm=confirm)
+    run(qtbot, widget)
+    widget.tick_all()
+    widget.newer_button.click()
+    text, details = asked[0]
+    assert len(text.splitlines()) <= 20 and "and 190 more" in text
+    assert all(f"mod{n:03}" in details for n in range(200))
+
+
+def test_the_real_confirmation_keeps_the_list_in_its_details(qtbot):
+    from PySide6.QtWidgets import QMessageBox
+    from iemod_fetch_gui.pages.download import confirmation_box
+    box = confirmation_box(None, "Install?", "Replace 200 mods?", "\n".join(
+        f"- mod{n}" for n in range(200)))
+    qtbot.addWidget(box)
+    assert box.detailedText().count("\n") == 199 and "mod199" not in box.text()
+    assert box.standardButtons() & QMessageBox.StandardButton.Yes
+
+
+class Changed(Offering):
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only, take_newer)
+        if take_newer:
+            for rec in result["records"]:
+                if rec["folder"] == "ascension":
+                    rec["components_changed"] = (
+                        'component 0 was "Portraits", is now "Delete all NPCs"')
+        return result
+
+
+def test_components_a_take_changed_are_said_in_the_summary(qtbot, tmp_path):
+    """Second review of #192: said only in a 320 px column, while the summary
+    said "1 done." - it may install the wrong thing."""
+    widget = page(qtbot, tmp_path, Changed())
+    run(qtbot, widget)
+    widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.newer_button.click()
+    said = widget.summary.text()
+    assert "ascension" in said and "Delete all NPCs" in said and "selection" in said

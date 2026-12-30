@@ -17,9 +17,10 @@ DLC archive that DlcMerger must merge before any other mod. DlcMerger looks for
 the user's documents folder, which is not looked at here.
 
 The patch level is read as Infinity Orchestrator's rule reads it: the highest nn
-of the data/PATCHnn.bif chitin.key lists, 26 for 2.6 and 27 for 2.7. Not tried
-yet on real 2.7 games (ROADMAP F7), and it does not tell 2.7.0 from 2.7.3; so
-two games of an EET at different levels are warned of, never refused.
+of the data/PATCHnn.bif chitin.key lists, 26 for 2.6 and 27 for 2.7. Two real
+2.7 games have the files so named; that their chitin.key lists them is not
+confirmed yet (ROADMAP F7). It does not tell 2.7.0 from 2.7.3. So two games of
+an EET at different levels are warned of, never refused.
 
 Not checked, and said so: the patch's last number (EET v15 asks for v2.7.3.0),
 and whether the game data is intact.
@@ -253,8 +254,7 @@ class GameReport:
         self.notes.append(
             f"the patch level ({ASKS})" if not known else
             f"the patch's last number ({' and '.join(known)}, by the highest data/PATCHnn.bif "
-            f"in chitin.key: a rule not tried yet on real 2.7 games, which does not tell "
-            f"2.7.0 from 2.7.3; {ASKS})")
+            f"in chitin.key, which does not tell 2.7.0 from 2.7.3; {ASKS})")
 
     def render(self) -> str:
         def said(which: int) -> str:

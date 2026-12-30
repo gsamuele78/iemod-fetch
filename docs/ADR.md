@@ -1352,9 +1352,11 @@ allowed on the BG:EE side.
 for 2.6 and 27 for 2.7; anything else is unknown, not guessed. The rule is Infinity
 Orchestrator's (the idea; no code of it was taken).
 
-- The two games of an EET at different levels are **warned of, not refused**: the rule
-  was **not tried yet on real 2.7 games**, the owner's included. A wrong refusal would
-  stop a good install.
+- The two games of an EET at different levels are **warned of, not refused**. The rule is
+  **confirmed on the file names** of two real 2.7 games, on Linux: 27 is the highest in
+  both `data` folders, which also hold 20, 25, 26 (BG:EE) and 2, 13, 24, 25, 26 (BG2:EE),
+  in mixed case. **Not confirmed yet: that their `chitin.key` lists them** - the folder was
+  looked at, not the file this reads. A wrong refusal would stop a good install.
 - It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
   and is said with what is known.
 - `check_game_folders` gains `patches` and `warnings`.
@@ -2350,7 +2352,7 @@ command line either.
     tp2 check still gates it. When a downloaded archive is not the mod, each
     of the entry's other sources gets its turn (GUI-AUDIT M7 items 54, 58).
     And a copy from anywhere but GitHub is compared with the latest release
-    krion64's daily scan names for the repository called like the mod (a
+    krion64's weekly scan names for the repository called like the mod (a
     repository named otherwise is never offered); when that release is plainly
     newer by `versions.newer_release` - never on versions it cannot rank, a
     release candidate over a release, or a date over a version - the
@@ -4846,7 +4848,7 @@ packed again before and after with this project's own `pack`:
 GUI-AUDIT item 51. krion64's data carries two kinds of text that the
 wizard did not show.
 
-- **Its daily repository scan**, `version_cache.json`, gives every
+- **Its weekly repository scan**, `version_cache.json`, gives every
   repository a few fields. Measured live on 2026-11-01, it covers 690
   repositories:
   - `body`: the release notes, the release author's markdown;
@@ -6627,6 +6629,140 @@ the others); restoring by itself after a failure (the player may want to resume)
 `tests/test_restoring.py`, `tests/test_startover.py`, `tests/gui/test_restore.py` and
 `tests/gui/test_startover.py`, over the real code on small
 synthetic games. Not tried on a real game, nor by hand on a Windows or macOS desktop.
+
+---
+
+## ADR-0079 — A newer release offered for a copy from GitHub too
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0039's amendment offers a newer GitHub release for a copy that came from
+elsewhere - a forum, an author's site - and never for a copy from GitHub. That
+rule came from a measurement: EET came as GitHub's source snapshot of v14.1,
+whose tp2 still says v14.0, and was offered its own release. It also meant
+that a copy from GitHub was never offered anything. Measured: EndlessBG1 v1.0
+from GitHub, krion64's scan at v2.0 - the next run said "skipped" with
+`newer` empty, and `--take-newer EndlessBG1` could not take it (it takes only
+what was offered). In the wizard, `mod_choices` is given no WeiDU.log, so
+`update_available` was always None and the mods page's *Updates available*
+filter always empty. Where two versions could not be ranked the run said
+nothing at all.
+
+### Decision
+
+- One rule decides an offer, for the run and the wizard alike:
+  `freshness.release_offer`, pure, in the core.
+- A copy from a GitHub release (asset or source snapshot) is compared by the
+  tag it came as, kept in the fetch state - not by its tp2's VERSION, which may
+  lag the tag (the EET case: v14.1 against v14.1, nothing offered). Only with a
+  release of the repository it came from, read from its URL (the API's
+  `/repos/O/R/...` included): a fork's release is not its newer version. A
+  branch's snapshot or head is no release and is compared with none. A
+  catalogue's own link to a release's asset (`github.com/O/R/releases/download/
+  TAG/...`, fetched as "direct") is compared by the tag in its URL.
+- A copy from elsewhere is compared by its tp2's VERSION, as before.
+- A source pinned to a file - `sha256`, `release_tag`, `asset` - is that
+  file: never offered, and `--take-newer` does not take it.
+- Two versions that cannot be ranked are said in one line ("... cannot be
+  compared, so no newer release is offered"), never offered.
+- Nothing is replaced unasked: `--take-newer`, or in the wizard the boxes
+  under *Newer release* (each, or *Tick every newer release*) and a
+  confirmation that lists each mod, old version and new. The offer and the
+  confirmation say that replacing the copy in the mods folder does not change
+  a game that already has the mod's folder: mod_installer copies no mod over
+  its folder in the game (reproduced in the review of #192: v1 in the game,
+  v2 in Mods, v1 ran). To use the new version there: restore the game's clean
+  backup and install again, or uninstall the mod and remove its folder from
+  the game. `--overwrite` is not passed: it deletes WeiDU's backups in that
+  folder too. Before an install, the known issues name each mod the game
+  already has at another VERSION than the mods folder.
+- The wizard judges each copy this tool fetched into the project and that is
+  still there as recorded (ADR-0044's check: a copy unpacked over it by hand
+  is not judged): `newer`, `newer_note`, and `update_available` where no
+  WeiDU.log said it. A copy put there by hand is not judged: nothing says
+  where it came from.
+
+- One lookup for what is offered, `available.release_for`, used by the
+  run, the wizard and `--list-mods`: a repository named exactly like the
+  mod, then one whose name holds it, never one named otherwise, never an
+  archived one. Before it the wizard offered releases the run could not
+  take (it knew 527 mods, the run 348; 17 named different repositories).
+  On the community data measured both offer 348. For a copy from GitHub,
+  the repository it came from is the one compared, when the scan has it.
+- What is shown is wider than what is offered (the second review of #192:
+  the strict lookup alone took the version, the notes and "archived" away
+  from 176 mods whose repositories, 169 of them, do hold the mod's tp2 -
+  bgqe, backbrynnlaw, cdtweaks, ub). A repository named otherwise is shown
+  when every repository the mod links has that one name and no other mod
+  links it: 496 mods show a release, 148 of them shown only; finchnpc,
+  whose repository a fork shares, and impasylum stay out. The release
+  carries `offered`. The mods page says only what is true of one shown
+  only: its tag, and - only when the copy in the project came from
+  elsewhere - that it is offered only for a copy from that repository. A
+  copy from that very repository is compared with it (its own repository
+  first), and a mod not downloaded yet is fetched from it (the third
+  review of #192).
+- The warning that a game already has its own copy of the plan's mods is
+  one per game: five named, the explanation once, every one in the
+  question's details, No the default (10 lines of ~370 characters made a
+  1392 px box, Yes the default); with 1, 10 or 200 mods the whole box stays
+  under 700 px.
+- A copy is judged as it is on disk: a record whose tp2 VERSION the copy no
+  longer declares (a release unpacked over it by hand) is not that copy's,
+  in the run as in the wizard - `--take-newer all` brought v2.0 back over a
+  v3.0 put there by hand.
+- `versions`: a single letter at the end of a number is a revision (`v1.7a`
+  after `v1.7`, as six real repositories spell them); `1.0b1` is still a
+  beta.
+- No offer is not "up to date": the run says krion64's scan and its day,
+  how many copies were compared, offered and not compared - or that there is
+  no scan; the download page says the same.
+- What a take changed is said: a component renamed (0 was "Portraits", is
+  now "Delete all NPCs") or gone, by title - the selection names components
+  by number and would install another thing.
+- A mods folder that holds `chitin.key` is a game's and is refused: a take
+  moves the mod's folder aside, and in a game's that holds WeiDU's backups.
+- The confirmation names 10 mods and keeps the whole list in its scrolling
+  details: 200 made it 3192 px high.
+
+### Measured
+
+GitHub API requests, with the test suite's GitHub stub, for 200 mods fetched
+from GitHub releases at v1.0 and a scan at v2.0, no token:
+
+| run | API requests | offers |
+|---|---|---|
+| first download | 203 | - |
+| the next run (offers) | 3 | 200 |
+| `--take-newer all` | 203 | - |
+
+The 3 are the community data's checks (`commits/HEAD` of lcc-docs, BWS-NG and
+krion64), the same whatever the number of mods. Finding the offers costs no request per mod: the scan is part
+of the community data. Taking one costs one (`/releases/tags/TAG`, asked by
+the tag offered, ADR-0039's review of #52). The stub does not model the ETag
+store; a take asks a URL no earlier run asked (the first download asked
+`/releases/latest`), so the store does not lower it.
+
+### Consequences
+
+- Without a token GitHub allows 60 requests an hour: an "update all" of 200
+  mods cannot be done in one run. A mod GitHub refuses keeps its copy, and
+  the next run can take it; the confirmation says so. With a token (5,000 an
+  hour) it fits.
+- The wizard's filter reads only copies downloaded into the project: a mod
+  not downloaded yet has no version to compare and is not listed.
+- The warning before an install compares VERSIONs: an update that keeps
+  the same VERSION in its tp2 is not seen - 8 of 81 real updates do (the
+  second review of #192). It reads only the plan's mods, for the game the
+  plan puts each in; two spellings of one release (v1.0, 1.0.0) are not
+  told, two that cannot be ranked are. It runs in the window's thread:
+  about 2 s for 200 mods, not yet moved to a worker.
+- What a take changed of the components is compared by title, in English
+  where the mod has it, without a version in the title, accents or case; it
+  is said in the record and in the download page's summary.
 
 ---
 

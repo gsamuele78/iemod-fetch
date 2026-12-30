@@ -33,7 +33,8 @@ from collections.abc import Callable, Mapping, Sequence
 from .atomic import write_text
 from .auth import resolve_credential
 from . import applog, backup
-from .available import AvailableMod, available_mods, mark_fetched, mods_document
+from .available import (AvailableMod, available_mods, mark_fetched, mods_document,
+                        release_for)
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
@@ -44,7 +45,8 @@ from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
-from .freshness import parse_release_cache
+from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
+from .versions import compare_published
 from . import gamedir
 from . import mi_parser
 from .gamedir import verify_eet
@@ -74,7 +76,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
                          resolve_conflicts, resolve_refusals)
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
 from .results import UNPLANNED, known_cause, shown_errors
-from .runner import Options, Runner
+from .runner import Options, Runner, changed_components_of
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
@@ -466,14 +468,12 @@ def list_mods(manifest: str | None = None, catalogues: Sequence[str] = (),
 
 def _github_releases(settings) -> dict:
     """
-    Mod key -> (owner/repo, its latest release) from krion64's daily scan, for
-    the repository named like the mod: what a copy from elsewhere is compared
-    with (ADR-0039 amendment). Only a repository whose name is the mod's, or
-    holds it - one named exactly like it first: "the newest any repository of
-    the mod names" would offer RoxanneSHS/Finch v53 for Pocket Plane's
-    finchnpc, a repository it cannot tell from a fork. The repository is read from the release's own URL, so a renamed
-    one (InfinityMods/Ascension, now Gibberlings3's) is downloaded from where
-    it lives; without one, as a source spells it rather than lowercased.
+    Mod key -> (owner/repo, its latest release) from krion64's weekly scan:
+    what a copy is compared with (ADR-0039 amendment, ADR-0079), by
+    available.release_for - the lookup the wizard and --list-mods use too.
+    The repository is read from the release's own URL, so a renamed one
+    (InfinityMods/Ascension, now Gibberlings3's) is downloaded from where it
+    lives; without one, as a source spells it rather than lowercased.
     """
     if not settings.releases:
         return {}
@@ -481,20 +481,73 @@ def _github_releases(settings) -> dict:
     out = {}
     for mod in list_mods(settings.manifest, settings.catalogue, settings.mod_db,
                          settings.allow_http, settings.releases):
-        if not mod.key:
+        hit = release_for(mod.key, mod.repos, cache) if mod.key else None
+        if not hit:
             continue
-        named = [(normalize_key(repo.split("/", 1)[1]), repo) for repo in mod.repos]
-        ranked = ([r for n, r in named if n == mod.key]
-                  + [r for n, r in named if n != mod.key and mod.key in n])
+        repo, release = hit
         spelled = {s["github"].lower(): s["github"] for s in mod.sources
                    if isinstance(s.get("github"), str)}
-        for repo in ranked:
-            release = cache.get(repo)
-            if release and not release.archived:
-                out[mod.key] = (repo_from_url(release.url or "")
-                                or spelled.get(repo, repo), release)
-                break
+        out[mod.key] = (repo_from_url(release.url or "") or spelled.get(repo, repo), release)
     return out
+
+
+def _refuse_a_game_folder(target: str) -> None:
+    """The mods folder is never a game's own: a take moves a mod's folder
+    aside, and in a game's that holds WeiDU's backups of what it changed
+    (review of #192). A game folder is told by its chitin.key."""
+    try:
+        names = os.listdir(target)
+    except OSError:
+        return
+    if any(name.lower() == "chitin.key" for name in names):
+        raise ConfigError(f"the mods folder {target} is a game folder (it has chitin.key): "
+                          "mods are downloaded into a folder of their own, and installed "
+                          "into the game from there - choose another target (-t)")
+
+
+def _releases_said(settings, stats: dict) -> dict:
+    """What the run compared the copies with, in one line (review of #192: no
+    offer read as "up to date", with no scan or no release to compare)."""
+    out = dict(stats, date=None, scan=bool(settings.releases))
+    if not settings.releases:
+        out["line"] = ("not looked for: no release scan (krion64's data is not here; "
+                       "--update-data fetches it)")
+        return out
+    data_dir = settings.data_dir or datasync.default_data_dir()
+    if settings.releases == datasync.data_paths(data_dir).releases:
+        out["date"] = _source_day(data_dir, "krion64")
+    scan = (f"krion64's scan of {out['date']}" if out["date"]
+            else f"the scan in {settings.releases}")
+    out["line"] = (f"{scan}: {stats['compared']} compared, {stats['offered']} offered, "
+                   f"{stats['not_compared']} not compared (no release of theirs in the "
+                   "scan, or versions that cannot be ranked)")
+    return out
+
+
+def _components_of(target: str, folder: str, tp2_file: str) -> dict:
+    """{component number: name} of the mod `folder`'s tp2 under `target`, as
+    describe_mods reads it - for what a take changed (review of #192)."""
+    for name in (folder, casing.lower(folder)):
+        text = _text_under(target, f"{name}/{tp2_file}")
+        if text is None:
+            text = _text_under(target, tp2_file) if name == folder else None
+        if text is not None:
+            # in one language on both sides: a release that reorders its
+            # LANGUAGEs would otherwise read as every title changed
+            described = tra.describe(text, lambda p: _text_under(target, p),
+                                     ["en_US"], weidu_os=_WEIDU_OS)
+            # the title, with its subgroup: the name WeiDU prints ends in the
+            # version, which every release changes
+            return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
+                                  else c["title"] or c["name"])
+                    for c in described["components"]}
+    return {}
+
+
+def _release_cache(settings) -> dict:
+    """krion64's whole scan, owner/repo (lowercased) -> release: for a copy
+    from GitHub, the repository it came from is the one compared (ADR-0079)."""
+    return _releases(settings.releases)[0] if settings.releases else {}
 
 
 def _releases(path: str | None):
@@ -706,10 +759,13 @@ def mod_choices(game: str | None = None, target: str | None = None,
     # cache's record of what it fetched, when the data is the cache's
     krion_date = (_source_day(data_dir or datasync.default_data_dir(), "krion64")
                   if releases == cached.releases else None)
-    if target and os.path.isdir(target):
+    copies = _fetched_copies(target) if target and os.path.isdir(target) else {}
+    scan = _releases(releases)[0] if copies and releases else {}
+    if copies:
         # the day each copy under `target` was fetched: lcc-docs' newer date
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
-        mark_fetched(mods, _fetch_days(target))
+        mark_fetched(mods, {key: str(entry.get("installed_at") or "")
+                            for key, entry in copies.items()})
     on_disk = (describe_mods(target, preferences)
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
@@ -728,6 +784,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         entry.update(page=mod.page, fetched=mod.fetched, maybe_updated=mod.maybe_updated,
                      release=mod.release, krion_notes=[list(n) for n in mod.notes],
                      krion_date=krion_date)
+        _judge_copy(entry, mod, copies.get(mod.key), scan)
         # a staged mod's own tp2 is exact and wins over the catalogues; one
         # that declares no LANGUAGE has no text to translate
         entry["text_free"] = False
@@ -785,8 +842,55 @@ def _source_day(data_dir: str, name: str) -> str | None:
     return day or None
 
 
-def _fetch_days(target: str) -> dict[str, str]:
-    """{mod key: installed_at} for the copies this tool fetched that are still
+def _judge_copy(entry: dict, mod, kept: dict | None, scan: dict) -> None:
+    """
+    For a copy this tool fetched into the project (`kept`, its record): the
+    GitHub release to offer instead, as a run would offer it
+    (freshness.release_offer, ADR-0079) - "newer", "newer_note", and
+    "update_available" when no WeiDU.log said it (the wizard reads none: the
+    filter "Updates available" stayed empty). A source pinned to a file in
+    the project's manifest is never offered.
+    """
+    entry.setdefault("newer", None)
+    entry.setdefault("newer_note", None)
+    # where the copy in the project came from: its GitHub repository, "" for
+    # anywhere else, None when there is none (the mods page says what an
+    # offer depends on, third review of #192)
+    entry.setdefault("copy_from", None)
+    if not kept:
+        return
+    entry["copy_from"] = (repo_of(kept.get("url")) or ""
+                          if from_github(kept.get("url"), kept.get("origin")) else "")
+    # the run's own lookup (runner._release_of): the repository a copy from
+    # GitHub came from, else available.release_for - never an archived one
+    hit: tuple[str, Release] | None = None
+    if from_github(kept.get("url"), kept.get("origin")):
+        came = repo_of(kept.get("url"))
+        found = scan.get(came) if came else None
+        hit = (came, found) if came and found and not found.archived else None
+    hit = hit or release_for(mod.key, mod.repos, scan)
+    if not hit:
+        return
+    repo, found = hit
+    pinned = ", ".join(f"{name} {source[name]}" for source in mod.sources
+                       if source.get("origin") == "manifest"
+                       for name in ("sha256", "release_tag", "asset") if source.get(name))
+    newer, note = release_offer(repo, found.tag, found.date, None,
+                                copy_url=kept.get("url"), origin=kept.get("origin"),
+                                copy_tag=kept.get("version"), version=kept.get("mod_version"),
+                                pinned=pinned)
+    entry.update(newer=newer, newer_note=note)
+    if entry.get("update_available") is None and not pinned:
+        installed = kept.get("version") if from_github(kept.get("url"), kept.get("origin")) \
+            else kept.get("mod_version")
+        if newer:
+            entry["update_available"] = True
+        elif not note and installed and compare_published(found.tag, installed) in (0, -1):
+            entry["update_available"] = False
+
+
+def _fetched_copies(target: str) -> dict[str, dict]:
+    """{mod key: its record} for the copies this tool fetched that are still
     the ones in `target`: the folder is there and, where the record has the
     tp2's VERSION, the tp2 still says it (review of #122: a release the
     player unpacked by hand over a fetched folder keeps the old record)."""
@@ -807,7 +911,7 @@ def _fetch_days(target: str) -> dict[str, str]:
             info = read_mod_tp2(os.path.join(target, actual), tp2_file)
             if info is None or info.version != recorded:
                 continue
-        days[normalize_key(folder)] = str(entry.get("installed_at") or "")
+        days[normalize_key(folder)] = entry
     return days
 
 
@@ -1578,7 +1682,8 @@ def games_unseen() -> str | None:
     return running.reason if isinstance(running, gamelock.Unverifiable) else None
 
 
-def install_known_issues(games: dict[str, str], mods_dir: str) -> list[str]:
+def install_known_issues(games: dict[str, str], mods_dir: str,
+                         plan_dir: str | None = None) -> list[str]:
     """
     Known upstream faults the install of `games` with the mods in `mods_dir`
     will meet, each in words (GUI-AUDIT M8 item 65): said before installing,
@@ -1586,7 +1691,7 @@ def install_known_issues(games: dict[str, str], mods_dir: str) -> list[str]:
     with a space, on Windows (EET's settings would go to a folder the game
     never reads).
     """
-    return install_run.known_issues(games, mods_dir)
+    return install_run.known_issues(games, mods_dir, plan_dir=plan_dir)
 
 
 def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[dict]:
@@ -2297,7 +2402,10 @@ def download_selection(folder: str, on_event=None, cancel=None,
         raise ConfigError("the download run produced no report")
     records = [{"folder": r.folder, "status": r.status.value, "detail": r.detail,
                 "url": r.url, "version": r.version, "bytes": r.bytes,
-                "error_code": r.error_code, "newer": r.newer} for r in report.records]
+                "error_code": r.error_code, "newer": r.newer,
+                # what a take changed of the components (review of #192)
+                "components_changed": changed_components_of(r.detail) or None}
+               for r in report.records]
     # with no catalogue to fall back on, a mod the manifest lacks is not tried
     records += [{"folder": u["folder"], "status": "manual", "detail": u["detail"],
                  "url": None, "version": None, "bytes": 0, "error_code": "unresolved",
@@ -2306,7 +2414,8 @@ def download_selection(folder: str, on_event=None, cancel=None,
     counts = report.counts()
     counts["manual"] = counts.get("manual", 0) + len(report.unresolved)
     return {"records": records, "cancelled": report.cancelled,
-            "counts": counts, "exit_code": outcome.exit_code}
+            "counts": counts, "exit_code": outcome.exit_code,
+            "releases": report.releases}
 
 
 def supply_download(folder: str, mod_folder: str, path: str, on_event=None) -> dict:
@@ -3460,6 +3569,7 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
     _require_plan(settings, config.values if config is not None else {})
     _emit_selection(settings, stream)
     target = os.path.abspath(settings.target)
+    _refuse_a_game_folder(target)
     if settings.manifest == DEFAULT_MANIFEST and not os.path.exists(DEFAULT_MANIFEST) \
             and settings.catalogue:
         settings.manifest = None        # the default is optional; a named file is not
@@ -3578,8 +3688,11 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
         runner = Runner(client, options, stream=None if settings.quiet else stream,
                         org_index=org_index, catalogue=catalogue or None,
                         on_event=sink, cancel=cancel,
-                        releases=_github_releases(settings))
+                        releases=_github_releases(settings),
+                        release_cache=_release_cache(settings),
+                        components_of=lambda folder, tp2: _components_of(target, folder, tp2))
         report = runner.run(plan)
+    report.releases = _releases_said(settings, runner.release_stats)
     # Checked and planned AFTER the fetch, so the mods' own tp2s are read from
     # what this run just staged: one run takes a selection from nothing to a
     # checked plan.
@@ -3596,6 +3709,7 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
                 print(f"  full report written to {settings.conflict_report}",
                       file=stream)
         _render_updates(settings, stream)
+        print(f"  newer releases: {report.releases['line']}", file=stream)
     if settings.emit_pinned_manifest:
         payload = build_pinned_manifest(manifest, report.records,
                                         state=runner.state.mods)

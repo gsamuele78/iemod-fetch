@@ -35,7 +35,14 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.3.0** - the AppImage, the Windows installer and the
+**Current release: 4.4.0** - EET's core installs on Linux again and EET_end
+is found once EET is downloaded (ADR-0075); a failed install says what failed,
+in any language (ADR-0077); the wizard restores a backup and starts a project
+over (ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of
+the project's languages (ADR-0024), makes the install order easier to change,
+and offers newer releases for mods downloaded from GitHub (ADR-0079). **EET
+has not been tried on a real game with 4.4.0 yet**: what to try, and what to
+send, is in "Trying 4.4.0" below. 4.3.0: the AppImage, the Windows installer and the
 Flatpak are tested by using them, before and after each release, on a mock
 EET install with the real WeiDU (ADR-0066); the Flatpak's app ID is now
 `io.github.gsamuele78.iemod-fetch` (if you installed 4.2.0's, "On Linux, a
@@ -70,6 +77,22 @@ tool does not (M8, which since 2026-10-31 also holds ten ideas read in Chriz
 Easy BG, an MIT installer for one curated EET collection: items 62-71, of which 62 was measured and withdrawn and 63, 65-71 shipped in 4.1.0; 64 is left)
 ([`docs/GUI-AUDIT.md`](docs/GUI-AUDIT.md)). What changed in each
 release is in [`CHANGELOG.md`](CHANGELOG.md).
+
+### Trying 4.4.0
+
+On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
+rather than the originals: EET's core and EET_end are found and installed
+(EET_end offered once EET is downloaded); a failure says which component failed
+and why, in your language; *Restore a backup...* puts the games back as they
+were, and *Start over...* begins again in the same project; *Open the log
+folder* shows the log; the mods page with a language preference hides mods in
+none of your languages; the order page moves rows with *Up*, *Down* and *Move
+to...*; the download page offers a newer release of a mod downloaded from
+GitHub, and asks first. **None of this has been run on a real EET yet**: the EET
+fixes are measured on EET's own files and on mock installs. If something fails,
+send the diagnostic report (*Save diagnostic report...* on the install page, or
+`iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
+attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
@@ -344,7 +367,7 @@ line can carry on where the wizard stops.
 lists a change after the day your copy was fetched, a date and never a
 version, ADR-0044 - and kinds disagree) above a
 mod -> component tree, details on
-the right - with krion64's notes on the mod and, from its daily scan, the
+the right - with krion64's notes on the mod and, from its weekly scan, the
 repository's last push, whether it was archived and the release notes, as
 plain text with the day of krion64's data (ADR-0059). With a language
 preference set on the first page, a mod offering none of its languages is
@@ -994,12 +1017,15 @@ The formats are `schemas/mods-v1.schema.json` and
 `schemas/components-v1.schema.json`; the GUI reads the same through
 `iemod_fetch.api` (`list_mods`, `describe_mods`).
 
-### A copy from elsewhere, a newer release on GitHub
+### A newer release on GitHub
 
-When a mod comes from somewhere other than GitHub - an author's site, a forum
-post - and krion64's release scan names a newer release of the repository
-called like the mod, the run says so beside the mod and in its JSON record
-(`newer`), and takes nothing unasked:
+When krion64's release scan names a newer release of the repository called
+like the mod than the copy in the mods folder, the run says so beside the mod
+and in its JSON record (`newer`), and takes nothing unasked. A copy from
+somewhere other than GitHub - an author's site, a forum post - is compared by
+the VERSION its tp2 declares; a copy from a GitHub release by the tag it came
+as (a tp2 may lag its tag: EET's v14.1 says v14.0), and only with a release of
+the repository it came from (ADR-0079):
 
 ```
 [+] ascension: installed Setup-Ascension.tp2 (4,128,497 bytes, v1.5 BETA)
@@ -1014,12 +1040,31 @@ it is. Only when one is offered: naming a mod whose copy is as new or newer
 does nothing, so `take_newer` can stay in the ini without replacing the mod
 on every run. It passes the
 same tp2 check as any download. No offer is made when the versions cannot be
-ranked, or from a repository named otherwise than the mod - a fork, or a
-maintainer's copy the tool cannot tell from one.
+ranked - that is said in one line - or from a repository named otherwise than
+the mod - a fork, or a maintainer's copy the tool cannot tell from one - nor
+for a branch's snapshot, nor ever for a manifest entry pinned to a file
+(`sha256`, `release_tag`, `asset`). Replacing the copy in the mods folder does
+not change a game that already has the mod's folder: mod_installer does not
+copy a mod over its folder in the game, so the game keeps running its own copy.
+To use the new version there, restore the game's clean backup (*Restore a
+backup...*) and install again, or uninstall the mod with WeiDU and then remove
+its folder from the game. This tool does not pass mod_installer's
+`--overwrite`: it would delete WeiDU's backups in that folder too. Before an
+install the wizard says which mods the game already has at another version
+than the mods folder - the version that would really run.
 
-In the wizard, the download page shows each offer under *Newer release* with
-a box to tick; *Install the ticked newer releases* runs the same take for the
-ticked mods only.
+Finding the offers asks GitHub nothing: the scan is part of the community
+data. Taking one asks GitHub's API once per mod, for the release's tag:
+measured on 200 mods, `--take-newer all` made 203 requests (200 plus the 3
+community-data checks). Without a token GitHub allows 60 an hour; a mod it
+refuses keeps its copy, and the next run can take it.
+
+In the wizard, the mods page marks a copy downloaded into the project that has
+a newer release (`v17 -> v18`), and *Updates available* lists them. The
+download page shows each offer under *Newer release* with a box to tick, or
+*Tick every newer release*; *Install the ticked newer releases* lists them,
+old version and new, and asks before running the same take for those mods
+only.
 
 ## Planning the install order
 

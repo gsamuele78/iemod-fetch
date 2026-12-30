@@ -430,6 +430,10 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 | `the mod now ships as 'X' (your log says 'Y')` | Not an error. The mod renamed its folder; it was installed under the new name because that is what WeiDU needs. |
 | `could not be used; installed from … instead` | A link failed (404, no answer, a page, a broken archive) and the catalogue's next one was used (ADR-0076). Nothing to do; after `; ` is each link's own reason. |
 | `…; tried before it: <url>: <reason>` | Every link of the mod failed. Download it by hand and give it with the wizard's *Choose the saved file...*. |
+| `GitHub has a newer release: … To install it instead: --take-newer X` | Not an error. krion64's scan names a newer release than the copy in the mods folder (ADR-0079). Add `--take-newer X` (or `all`) to install it; the old copy goes to `.backup/`. A game that already has the mod's folder keeps running its own copy (mod_installer does not copy a mod over it): restore the game's clean backup and install again, or uninstall the mod and remove its folder from the game. |
+| `… already has X's folder, at v1; the mods folder has v2 …` | Said before an install. The game's copy is what WeiDU would run. Restore the game's clean backup (*Restore a backup...*) first, or uninstall X with WeiDU and remove its folder from the game. |
+| `… cannot be compared, so no newer release is offered` | The release's tag and the copy's version are spelled so that neither can be ranked (`v1_Beta260923` against `EAOB.9`). Compare them yourself on the mod's page; nothing is replaced. |
+| `--take-newer: … could not be had (…); the copy on disk is kept` | GitHub did not give the release - often its limit of 60 API requests an hour without a token (one per mod taken). Run again later, or give a token. |
 | `did not contain this mod; installed from … instead` | The manifest's download was wrong and the catalogue's URL was used. Promote that URL into your manifest. A `; <url>: <reason>` after it names a source refused for another reason, such as a path escaping the target folder. |
 
 ---
@@ -483,6 +487,17 @@ aside go back to where the window said they were. Delete that folder once you do
 need it.
 
 ---
+
+## Trying 4.4.0 on a real EET
+
+4.4.0's EET fixes are measured on EET's own files and on mock installs only: **it
+has not been run on a real EET yet**. On copies of BG:EE (with SoD) and BG2:EE at
+patch 2.7, worth checking: EET and EET_end are found and installed; a failure
+names the component and WeiDU's reason, in your language; *Restore a backup...*
+and *Start over...*; the log (*Open the log folder*); the mods page's language
+filter; the order page's *Up*, *Down* and *Move to...*; a newer release offered
+for a mod downloaded from GitHub. Whatever fails, send the diagnostic report
+(below). docs/GUIDA-TEST-REALE.md is the step-by-step test.
 
 ## Reporting a problem
 
@@ -897,7 +912,7 @@ EET) - and held to what EET's readme asks for:
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
 Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned of, not
-refused: the rule is not tried yet on real 2.7 games. Not checked, and printed as such:
+refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
 the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
 whether the game data is intact.
 

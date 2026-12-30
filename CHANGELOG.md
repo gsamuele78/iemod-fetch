@@ -8,7 +8,54 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Changed
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is confirmed on
+  real 2.7 games only by their files' names.
+
+### Fixed
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm.
+- **A release's source code is not taken for the mod** (ADR-0076, amendment):
+  `m-source.zip` won over `m.rar` for its format.
+
+## [4.4.0] - 2026-12-30
+
+EET's core installs on Linux again and EET_end is found; a failed install says
+what failed, in your language; the wizard can restore a backup and start over,
+keeps a log of what it did, hides mods in none of your languages, makes the
+install order easier to change, and offers newer releases for mods downloaded
+from GitHub. EET has not been tried on a real game with this release yet: the
+EET fixes are measured on EET's own files and on mock installs only. If you try
+it, docs/GUIDA-TEST-REALE.md says what to check and what to send.
+
 ### Added
+- **A copy downloaded from GitHub is offered a newer release too** (ADR-0079).
+  Until now only a copy from elsewhere was: EndlessBG1 v1.0 from GitHub, with
+  v2.0 out, was said "skipped" and could not be updated. Nothing is replaced
+  unless you ask: `--take-newer`, or on the wizard's download page a box per
+  mod (or *Tick every newer release*) and a confirmation that lists each one,
+  old version and new. The mods page marks a downloaded copy that has a newer
+  release (`v17 -> v18`), and *Updates available* now lists them - it was
+  always empty in the wizard. A copy is compared by the release it came from,
+  only with its own repository, never when its entry is pinned to a file;
+  versions that cannot be compared are said so, and every run says which
+  release scan it compared with and how many mods it could not compare. A
+  single letter after a number is a revision: `v1.7a` is newer than `v1.7`.
+- **Updating the mods folder does not update a game that already has the mod.**
+  mod_installer does not copy a mod over its folder in the game, so the
+  game keeps running its own copy. Before an install the wizard now says,
+  once per game, which mods of the plan the game already has at another
+  version - the version that would really run - and how to get the new one:
+  restore the game's clean backup (*Restore a backup...*), or uninstall the
+  mod and remove its folder from the game. After an update, components a new
+  release renamed or removed are said too: the selection names them by number
+  and could install something else.
+- **A mods folder that is a game's is refused** (it holds `chitin.key`): an
+  update would move WeiDU's backups aside with the mod's folder.
 - **The program keeps a log of what it did** (ADR-0080), for the wizard and the
   command line: every window shown and what was answered, every link tried and
   why it was refused, the files a release offers and the one chosen, every
@@ -47,9 +94,6 @@ Python API, which is internal.
   "not reached" (ADR-0077).
 
 ### Changed
-- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
-  games at different ones are warned of, not refused. The rule is not tried yet on
-  real 2.7 games.
 - **The install-order page is easier to move rows on.** The selected row's
   rules are in a panel that scrolls and folds, at most 160 px high: with
   cdtweaks selected in a real plan of 252 mods its 13 rules took 255 of 800
@@ -67,6 +111,9 @@ Python API, which is internal.
   with cdtweaks selected (9 before this change); the rules panel takes at
   most a fifth of the page. *Move to...* on 850 rows took 0.5 s here; it
   now takes 0.01 s.
+- **CI's actions and runtime libraries**: softprops/action-gh-release
+  3.1.0 → 3.1.1, pinned to its release's commit; publicsuffixlist
+  1.1.2.20261223 → 1.1.2.20261224 (the current Public Suffix List).
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64. The tests'
@@ -78,13 +125,6 @@ Python API, which is internal.
   Intel macOS, and tells the machine's stops and the processor time in each gap.
 
 ### Fixed
-- **An answer kept for a mod's question is not given to another one** (ADR-0049,
-  amendment). It was used again when the project's language or the mod's version
-  changed the question: an Italian `s` was written for an English `[y]es`. The
-  question is asked again, with the old answer shown. Answers kept until now are
-  shown once, to confirm.
-- **A release's source code is not taken for the mod** (ADR-0076, amendment):
-  `m-source.zip` won over `m.rar` for its format.
 - **A failed install says so, in any language** (ADR-0077): the failed component,
   WeiDU's error lines (the shell's too), a known cause and the next step, also
   when the mod translates WeiDU's messages.

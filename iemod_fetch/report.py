@@ -85,6 +85,8 @@ class RunReport:
     suggestions: list[dict] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     cancelled: bool = False       # stopped on request; what finished is kept
+    # what the copies were compared with for a newer release (api._releases_said)
+    releases: dict | None = None
 
     def counts(self) -> dict:
         out = {status.value: 0 for status in Status}

@@ -202,6 +202,10 @@ def patched(root, *bifs):
     (["data/AREA000A.bif", "data/PATCH25.bif", "data/PATCH26.bif"], "2.6"),
     (["data/PATCH27.bif", "data/PATCH26.bif"], "2.7"),              # the highest, in any order
     (["DATA\\patch26.BIF"], "2.6"),
+    # the names in the data folders of two real 2.7 games, BG:EE's and BG2:EE's
+    (["data/PATCH20.BIF", "data/PATCH25.BIF", "data/PATCH26.BIF", "data/PATCH27.bif"], "2.7"),
+    (["data/patch13.bif", "data/Patch24.bif", "data/Patch25.bif", "data/PATCH26.BIF",
+      "data/PATCH27.bif", "data/Patch2.bif"], "2.7"),
     (["data/PATCH28.bif", "data/PATCH27.bif"], None),               # not known yet: not guessed
     (["data/PATCH25.bif"], None),
     (["data/AREA000A.bif"], None),
@@ -239,7 +243,7 @@ def test_the_same_patch_is_no_warning_and_what_is_not_known_is_said(tmp_path):
     report = verify_eet(one, two, plan_mods=set())
     assert report.warnings == []
     note = next(n for n in report.notes if n.startswith("the patch"))
-    assert "2.7.0 from 2.7.3" in note and "v2.7.3.0" in note and "not tried yet" in note
+    assert "2.7.0 from 2.7.3" in note and "v2.7.3.0" in note
     patched(two, "data/AREA000A.bif")                     # one of them not known: no comparison
     assert verify_eet(one, two, plan_mods=set()).warnings == []
 

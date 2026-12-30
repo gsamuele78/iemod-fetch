@@ -1,6 +1,6 @@
 # Guida al test reale (Linux, giochi GOG o Steam)
 
-Questa guida serve a provare iemod-fetch 4.3.0 su una macchina vera, con i
+Questa guida serve a provare iemod-fetch 4.4.0 su una macchina vera, con i
 giochi veri, su **Debian trixie**, **Ubuntu 24.04 LTS e successive**,
 **Bazzite** e **CachyOS**. È scritta per chi ha i giochi da **GOG** o da
 **Steam**. Alla fine dice cosa raccogliere e come spedirlo.
@@ -226,7 +226,7 @@ completezza di `ldd` è la misura di riferimento.
 
 ---
 
-## 5. Scaricare e verificare iemod-fetch 4.3.0
+## 5. Scaricare e verificare iemod-fetch 4.4.0
 
 **Dalla 4.2.0 la via principale su Linux è l'AppImage**
 (ADR-0060): un solo file, niente da estrarre, e le librerie di Qt sono già
@@ -256,14 +256,14 @@ chmod +x iemod-fetch-gui-linux-x86_64.AppImage
   `--appimage-extract-and-run`.
 
 **Con lo zip** (resta disponibile, ed è l'unica via per la 4.1.0): dalla pagina della release
-<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.3.0> scarica
+<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.4.0> scarica
 `iemod-fetch-gui-linux-x86_64.zip` e `SHA256SUMS`.
 
 ```bash
 cd ~/iemod-test
 sha256sum --check --ignore-missing SHA256SUMS      # deve dire OK
 unzip iemod-fetch-gui-linux-x86_64.zip -d gui
-./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.3.0
+./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.4.0
 ./gui/iemod-fetch-gui/iemod-fetch-gui --check      # apre la finestra e la chiude
 ```
 
@@ -326,11 +326,39 @@ passo 3, con o senza `tolower` come ha detto il giro A), poi scegli il nucleo EE
 installazione puoi lasciare la finestra aperta: se una domanda si ferma o il
 watchdog avvisa (`!!` nell'output), annota mod e ora.
 
+### Cosa provare con la 4.4.0
+
+**EET su giochi veri non è ancora stato provato con la 4.4.0**: le correzioni
+per EET sono misurate sui file di EET e su installazioni simulate, non su un
+gioco vero. Nel giro B, su copie di BG:EE (con SoD) e BG2:EE alla patch 2.7,
+controlla e annota in `note.txt`:
+
+- **EET ed EET_end:** il nucleo EET si installa su Linux; EET_end compare tra
+  le mod da scegliere una volta scaricato EET, e si installa alla fine;
+- **errori spiegati:** se un componente fallisce, il riepilogo dice quale e
+  perché, nella tua lingua; un componente saltato da WeiDU è detto saltato;
+- **ripristino:** *Game → Restore a backup...* rimette i giochi com'erano
+  (prima mostra cosa cambia e chiede);
+- **Start over...:** ricomincia nello stesso progetto, sposta le scelte in una
+  cartella datata senza cancellarle;
+- **log:** *Open the log folder* apre `iemod-fetch.log`;
+- **filtro lingua:** con una lingua scelta nella fase 1, la pagina delle mod
+  nasconde quelle in nessuna delle tue lingue e dice quante;
+- **ordine:** nella fase 3 *Up*, *Down* e *Move to...* spostano le righe, e
+  la lista resta dov'era dopo ogni spostamento;
+- **aggiornamenti:** se una mod scaricata da GitHub ha una release più recente,
+  la pagina dei download la offre (casella *Newer release*) e chiede conferma.
+
+Se qualcosa fallisce, il file da mandare è il **rapporto diagnostico**: *Save
+diagnostic report...* nella pagina di installazione (o `iemod-fetch
+--diagnostics report.zip --project ~/iemod-test/project`), insieme a
+`note.txt`. Aprilo e controllalo prima di allegarlo.
+
 ---
 
 ## 7. Cosa raccogliere
 
-**Dalle versioni successive alla 4.3.0:** nella pagina di installazione premi
+**Dalla 4.4.0:** nella pagina di installazione premi
 *Save diagnostic report...* (dopo la fine, un errore o un Cancel), apri lo zip,
 controllalo e allegalo insieme a `note.txt`. Home, nome utente e nome della
 macchina sono sostituiti da segnaposto (ADR-0073); un nome vero scritto altrove
