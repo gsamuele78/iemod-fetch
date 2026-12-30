@@ -91,6 +91,9 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not

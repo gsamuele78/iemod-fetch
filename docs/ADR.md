@@ -7441,3 +7441,21 @@ out, the other two in; and a made-up EET with EET.tp2's check in its shape: stop
 core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
 BG:EE is the one component named, and nothing more is refused. The page itself was run
 once with both programs on a made-up BG:EE. Not tried in an install on a real game.
+
+### Amendment (2026-12-30): the scroll area
+
+The page's scroll area crashed the AppImage in CI on Arch, openSUSE Tumbleweed and Ubuntu
+26.04, with its robot reading the window through AT-SPI. Qt 6.12.1's accessible interface of
+a `QScrollArea` counts the area and each scroll bar in sight, and `child(n)` does not look
+whether there is an nth: one that counted two and asked for the second after the bar was gone
+read past the end. Older systems' memory is mostly zero there, which hid it.
+
+- **`iemod_fetch_gui/scroll.py`'s `SteadyScrollArea` is used in every page**, and a test keeps
+  Qt's own out. Its bars are widgets beside the area; Qt's are never shown, so the area has one
+  child always.
+- **Qt's bars always shown were not enough**: the count falls from 2 to 1 when the area, or
+  its page, is hidden, as at each *Next*. It crashed the same (measured).
+- Lists, tables, trees and text fields were asked for children past their count too, and did
+  not crash.
+- **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
+  `READER`, run with `QScrollArea`, then ends with 0.

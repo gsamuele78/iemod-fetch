@@ -26,10 +26,11 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
-                               QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
+                               QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 ACTIONS = {"deselect": "Deselect", "install": "Choose", "reorder": "Install order:"}
@@ -110,8 +111,7 @@ class ConflictsPanel(QWidget):
         self.body = QWidget()
         self.rows = QVBoxLayout(self.body)
         self.rows.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = SteadyScrollArea()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self.body)
         layout = QVBoxLayout(self)
