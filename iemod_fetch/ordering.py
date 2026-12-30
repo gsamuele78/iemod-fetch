@@ -333,7 +333,8 @@ class OrderPlan:
     moved: list[Move] = field(default_factory=list)        # reordered within a log
     phase_notes: list[Move] = field(default_factory=list)  # wrong log
     cycles: list[list[str]] = field(default_factory=list)
-    unranked: list[str] = field(default_factory=list)
+    unranked: list[str] = field(default_factory=list)    # not in the catalogue
+    stayed: list[str] = field(default_factory=list)      # of those, the unmoved
     # ADR-0041 decision 2: what its kind placed, and why the rest has no place
     by_kind: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
     by_sequence: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
@@ -1118,10 +1119,13 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         placed.update(found)
     plan.constrained = set(placed).union(*placed.values()) if placed else set()
     plan.rule_edges = placed
-    # "left where you put them" is said of what did not move
-    shifted = {u.mod_display for role, units in plan.logs.items() for u in units
-               if any(m.reason == role and m.display == u.display for m in plan.moved)}
-    plan.unranked = [name for name in plan.unranked if name not in shifted]
+    # every one of them is to be verified by hand; "left where you put them" is
+    # said only of what did not move, in the log it is in
+    moves = {(m.reason, m.display) for m in plan.moved}
+    shifted = {(u.source_log, u.mod_display) for role, units in plan.logs.items()
+               for u in units if (role, u.display) in moves}
+    plan.stayed = [name for log, name in unranked
+                   if (log, name) not in unknown and (log, name) not in shifted]
 
     plan.reverify(ruleset, context)
     return plan
@@ -1268,6 +1272,11 @@ def _verify(plan: OrderPlan, ruleset: RuleSet, context) -> list:
             if v.blocking or v.kind == "order"]
 
 
+def _first(names: list[str], most: int = 8) -> str:
+    more = f" (+{len(names) - most} more)" if len(names) > most else ""
+    return ", ".join(names[:most]) + more
+
+
 def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
     """Print what the plan changed, and what it could not."""
     print(file=stream)
@@ -1355,9 +1364,10 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
             print(f"    {name:<32} {category}  ({why})", file=stream)
 
     if plan.unranked:
-        shown = ", ".join(plan.unranked[:8])
-        more = f" (+{len(plan.unranked) - 8} more)" if len(plan.unranked) > 8 else ""
-        print(f"\n  not in the catalogue ({len(plan.unranked)}) — left where you "
-              f"put them: {shown}{more}", file=stream)
+        print(f"\n  not in the catalogue ({len(plan.unranked)}) — verify by hand: "
+              f"{_first(plan.unranked)}", file=stream)
+        if plan.stayed:
+            print(f"    left where you put them ({len(plan.stayed)}): "
+                  f"{_first(plan.stayed)}", file=stream)
         for _log, name, why in plan.no_place:
             print(f"    {name:<32} {why}", file=stream)

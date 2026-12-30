@@ -5,11 +5,19 @@ A player's HPS Portraits Project, whose readme says to install it after
 EET_end, was planned first of all, before the EET core: nothing placed it, so
 it took the place of its line in the selection.
 """
+import io
 import json
 
 import pytest
 
-from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG, OrderIndex, plan_order
+from iemod_fetch.kinds import KindHint
+from iemod_fetch.ordering import (
+    EET_LOG,
+    PRE_EET_LOG,
+    OrderIndex,
+    plan_order,
+    render_plan_summary,
+)
 from iemod_fetch.rules import ORDER, ModSpec, Rule, RuleSet
 
 CATEGORIES = ("PRE EET BGEE MODS", "EET STARTS HERE", "QUEST MODS BG2", "NEW NPC MODS",
@@ -346,7 +354,6 @@ def test_a_part_that_keeps_its_place_keeps_its_row(tmp_path, index):
 
 
 def test_placed_by_kind_and_moved_before_the_core_it_leaves_that_list(tmp_path, index):
-    from iemod_fetch.kinds import KindHint
     log = tmp_path / EET_LOG
     log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in
                            ("mystery", "eet", "eetend")))
@@ -460,7 +467,7 @@ def test_a_mod_a_rule_moved_is_not_said_to_be_left_where_it_was(tmp_path, index)
                           ["mystery", "eet", "quest", "quest2", "npcmod", "cdtweaks",
                            "scs", "eetend"], authored("mystery", after=("scs",)))
     assert order.index("mystery") > order.index("scs")
-    assert plan.unranked == []
+    assert plan.unranked == ["mystery"] and plan.stayed == []
 
 
 def test_a_choice_met_through_a_chain_adds_nothing(tmp_path, index):
@@ -492,3 +499,33 @@ def test_a_row_is_not_marked_for_an_alternative_the_players_order_did_not_use(
     units = plan.logs[EET_LOG]
     before = {u.node: sorted(plan.rule_edges.get(u.node, ())) for u in units}
     assert api.order_breaks([u.node for u in units], before) == set()
+
+
+def test_a_moved_mod_is_still_to_be_verified_and_keeps_its_reason(tmp_path, index):
+    """Dropped from the list once moved, it lost "verify by hand" and why
+    nothing places it (review of the follow-ups of #205)."""
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in
+                           ("eet", "mystery", "quest", "npcmod", "scs", "eetend")))
+    plan = plan_order([(str(log), EET_LOG)], index, authored("mystery", after=("scs",)),
+                      kinds={"mystery": KindHint(("gameplay",), ("EET",), ("lcc-docs",))})
+    order = [u.key for u in plan.logs[EET_LOG]]
+    assert order.index("mystery") > order.index("scs")
+    said = io.StringIO()
+    render_plan_summary(plan, str(tmp_path), said)
+    text = said.getvalue()
+    assert "not in the catalogue (1) — verify by hand: mystery" in text
+    assert "no place: its kind does not decide one (gameplay)" in text
+    assert "left where you put them" not in text
+
+
+def test_a_mod_moved_in_one_log_only_stayed_in_the_other(tmp_path, index):
+    logs = []
+    for role, mods in ((PRE_EET_LOG, ["mystery", "quest"]),
+                       (EET_LOG, ["eet", "mystery", "scs", "eetend"])):
+        log = tmp_path / role
+        log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in mods))
+        logs.append((str(log), role))
+    plan = plan_order(logs, index, authored("mystery", after=("scs",)))
+    assert [m.reason for m in plan.moved if m.display == "mystery"] == [EET_LOG]
+    assert plan.unranked == ["mystery", "mystery"] and plan.stayed == ["mystery"]

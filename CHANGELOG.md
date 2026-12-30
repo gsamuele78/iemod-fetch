@@ -30,6 +30,9 @@ Python API, which is internal.
   a problem is ours, it is corrected and the reporter is told which version has it.
 
 ### Fixed
+- **A mod the catalogue does not know stays in "verify by hand" when the plan
+  moves it**, with the reason it has no place; "left where you put them" names
+  only those that did not move.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a
