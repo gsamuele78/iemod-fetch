@@ -59,14 +59,15 @@ from PySide6.QtCore import (QEvent, QItemSelectionModel, QModelIndex, QObject, Q
                             QTimer, Signal)
 from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog,
-                               QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
+                               QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout,
+                               QSpinBox, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from iemod_fetch import api
 
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
 from .mods import Key, _in_thread, _target, selection_digest
 
@@ -111,10 +112,19 @@ def preview_selection(game: str, chosen: list[Key], labels: dict, project_dir: s
                                      fetch_metadata=True)
 
 
-def _same_component(unit: dict) -> Callable[[Key], bool]:
-    """Whether a chosen (tp2, number) is one of `unit`'s components."""
+def _same_component(unit: dict, copy: bool | None = None) -> Callable[[Key], bool]:
+    """
+    Whether a chosen (tp2, number) is one of `unit`'s components. `copy`: for
+    a mod that goes on both games (ADR-0091), whether the unit is BG2:EE's;
+    None, either.
+    """
     mine = {(path.lower(), number) for path, number, _label in unit["components"]}
-    return lambda key: (key[0].replace("\\", "/").lower(), key[1]) in mine
+
+    def same(key: Key) -> bool:
+        tp2, marked = api.split_bg2ee(key[0])
+        return ((tp2.replace("\\", "/").lower(), key[1]) in mine
+                and (copy is None or marked == copy))
+    return same
 
 
 def _judged(unit: dict, out: dict) -> list[tuple[str, str, bool]]:
@@ -364,9 +374,8 @@ class OrderPage(QWidget):
         # The selected row's rules, in a panel of bounded height that scrolls
         # and folds: a mod with many rules (cdtweaks: 13 in a real plan) took a
         # third of the page from the list, which made moving rows very hard.
-        self.rules_area = QScrollArea()
+        self.rules_area = SteadyScrollArea()
         self.rules_area.setWidget(self.panel)
-        self.rules_area.setWidgetResizable(True)
         self.rules_area.setMaximumHeight(RULES_HEIGHT)
         self.rules_toggle = QToolButton()
         self.rules_toggle.setText("Rules of the selected row")
@@ -375,11 +384,10 @@ class OrderPage(QWidget):
         self.rules_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.rules_toggle.setArrowType(Qt.ArrowType.DownArrow)
         self.rules_toggle.toggled.connect(self._fold_rules)
-        self.problems_area = QScrollArea()
+        self.problems_area = SteadyScrollArea()
         self.problems_area.setWidget(self.problems)
-        self.problems_area.setWidgetResizable(True)
         self.problems_area.setMaximumHeight(PROBLEMS_HEIGHT)
-        self.problems_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.problems_area.setFrameShape(QFrame.Shape.NoFrame)
         self.problems.setWordWrap(True)
         self.problems.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         # neither panel takes more than its text needs, up to its bound: the
@@ -434,6 +442,7 @@ class OrderPage(QWidget):
         self.rules_area.setAccessibleName("Rules of the selected row")
         self.problems_area.setAccessibleName("Rules broken by the order")
         self.problems.setAccessibleName("Rules broken by the order")
+        self._restored = 0      # times the lists were put back as they were
         self._batch = False                    # rows moved as one: saved once
         self._planned = ""                     # the digest the plan shown answers
         self._planning_digest = ""
@@ -615,12 +624,25 @@ class OrderPage(QWidget):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         # a list's first size is its restore's (_restore_view), not a resize
         if (isinstance(watched, QListWidget) and event.type() == QEvent.Type.Resize
-                and isinstance(event, QResizeEvent) and event.oldSize().isValid()):
+                and isinstance(event, QResizeEvent) and event.oldSize().isValid()
+                and self._seen(watched)):
             # Once Qt has laid the list out at its new size, not during the
             # event: scrolled at once, a click that opened the panel selected
             # the row below the one clicked (the second review of #190).
-            QTimer.singleShot(0, watched, lambda: self._into_view(watched))
+            # Only a row in view until now - the viewport has its old size
+            # still: a player who scrolled away is not brought back. Nor by the
+            # resizes of a list being made again, whose place is set after them.
+            made = self._restored
+            QTimer.singleShot(0, watched, lambda: self._into_view(watched)
+                              if made == self._restored else None)
         return bool(super().eventFilter(watched, event))
+
+    @staticmethod
+    def _seen(widget: QListWidget) -> bool:
+        """Whether the current row is in view, if only in part."""
+        current = widget.currentItem()
+        return current is not None and bool(widget.viewport().rect().intersects(
+            widget.visualItemRect(current)))
 
     @staticmethod
     def _into_view(widget: QListWidget) -> None:
@@ -869,6 +891,11 @@ class OrderPage(QWidget):
                    for n, tab in enumerate(phases)]
         mine = _same_component(unit)
         keys = [key for key in chosen if mine(key)]
+        if len(phases) > 1 and any(api.split_bg2ee(tp2)[1] for tp2, _number in keys):
+            # the Fixpack on both games: only the copy of this tab's game, the
+            # EET one being the last (ADR-0091)
+            mine = _same_component(unit, index == len(phases) - 1)
+            keys = [key for key in chosen if mine(key)]
         custom = bool(self.result.get("custom"))
         waiting = "Previewing with the planner..."
         if custom:
@@ -1024,12 +1051,10 @@ class OrderPage(QWidget):
                 continue
             title = self.tabs.tabText(index).rsplit(" (", 1)[0]
             current = widget.currentItem()
-            seen = (current is not None and widget.viewport().rect().intersects(
-                widget.visualItemRect(current)))
             state["tabs"][title] = {
                 "selected": [item.data(NODE) for item in widget.selectedItems()],
                 "current": current.data(NODE) if current is not None else None,
-                "seen": seen,           # in view: kept in view; else the player scrolled away
+                "seen": self._seen(widget),     # in view: kept in view; else the player scrolled away
                 "scroll": widget.verticalScrollBar().value()}
             state["focus"] = state["focus"] or widget.hasFocus()
         return state
@@ -1055,6 +1080,7 @@ class OrderPage(QWidget):
                 widget.scrollToItem(widget.currentItem())   # moved out of view: brought back
             if state["focus"] and widget is self.tabs.currentWidget():
                 widget.setFocus()
+        self._restored += 1
         self._can_split()
 
     def _set_rules(self, text: str) -> None:
@@ -1068,7 +1094,7 @@ class OrderPage(QWidget):
         self._fit(self.problems_area, self.problems, PROBLEMS_HEIGHT)
 
     @staticmethod
-    def _fit(area: QScrollArea, label: QLabel, bound: int) -> None:
+    def _fit(area: SteadyScrollArea, label: QLabel, bound: int) -> None:
         """`area` as high as `label`'s text needs, up to `bound`; hidden when
         there is no text."""
         area.setVisible(bool(label.text()))

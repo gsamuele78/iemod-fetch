@@ -96,3 +96,65 @@ def test_a_preset_of_both_resaved_untouched_keeps_the_bg2ee_copy(tmp_path):
     saved = api.save_selection(str(tmp_path / "p"), "EET",
                                [tuple(pair) for pair in got["chosen"]], order_catalogue=order)
     assert installs(saved) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_a_copy_with_nothing_for_bgee_stays_two_installs(tmp_path):
+    order = data(tmp_path)["order_catalogue"]
+    path = api.save_selection(str(tmp_path), "EET", [(on_bg2ee(FIX), 0), (EET, 0)],
+                              order_catalogue=order)
+    assert installs(path) == {"BGEE": [], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_without_krion64s_data_the_two_copies_are_still_two(tmp_path):
+    path = api.save_selection(str(tmp_path), "EET", MARKED,
+                              data_dir=str(tmp_path / "nothing"))
+    assert installs(path) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_without_krion64s_data_and_without_a_copy_it_is_one_install(tmp_path):
+    path = api.save_selection(str(tmp_path), "EET", [(FIX, 0), (EET, 0)],
+                              data_dir=str(tmp_path / "nothing"))
+    assert installs(path) == {"EET": [(FIX, 0), (EET, 0)]}
+
+
+BOTH = [(FIX, 0), (on_bg2ee(FIX), 0), (FIX, 1), (on_bg2ee(FIX), 1), (EET, 0)]
+
+
+def judged(tmp_path, tp2):
+    order = data(tmp_path)["order_catalogue"]
+    if tp2:
+        (tmp_path / "Mods" / "eefixpack").mkdir(parents=True)
+        (tmp_path / "Mods" / FIX).write_text(tp2)
+    return api.selection_refusals("EET", BOTH, target=str(tmp_path / "Mods"),
+                                  order_catalogue=order, data_dir=str(tmp_path / "x"))
+
+
+def test_what_weidu_leaves_out_is_the_copy_of_the_game_that_refuses_it(tmp_path):
+    """ADR-0092: taking it out must not take the other game's."""
+    found = judged(tmp_path, "BEGIN ~zero~\nREQUIRE_PREDICATE GAME_IS ~bgee~ @1\n"
+                             "BEGIN ~one~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ @1\n")
+    assert sorted((i["where"], i["log"], i["chosen"]) for i in found["refused"]) == [
+        ("BG2:EE", "WeiDU.log", [[on_bg2ee(FIX), 0]]), ("BG:EE", "WeiDU-BGEE.log", [[FIX, 1]])]
+
+
+def test_what_stops_or_is_not_checked_on_both_is_said_for_each(tmp_path):
+    found = judged(tmp_path, "BEGIN ~zero~\n")
+    assert [(i["where"], i["chosen"]) for i in found["stops"]] == [
+        ("BG:EE", [[FIX, 1]]), ("BG2:EE", [[on_bg2ee(FIX), 1]])]
+    (tmp_path / "none").mkdir()
+    assert sorted(p for p in judged(tmp_path / "none", "")["not_checked"] if p[1] == 0) == sorted(
+        [FIX, 0] if key == FIX else [key, 0] for key in (FIX, on_bg2ee(FIX), EET))
+
+
+def test_an_error_on_one_game_does_not_hide_the_refusal_on_the_other(tmp_path):
+    order = data(tmp_path)["order_catalogue"]
+    (tmp_path / "Mods" / "eefixpack").mkdir(parents=True)
+    # the EET log has what it needs; on BG:EE it is missing, which a finding says
+    (tmp_path / "Mods" / FIX).write_text(
+        "BEGIN ~zero~\nREQUIRE_COMPONENT ~setup-eefixpack.tp2~ ~1~ @1\n"
+        "REQUIRE_PREDICATE GAME_IS ~bgee~ @2\nBEGIN ~one~\n")
+    chosen = [(FIX, 0), (on_bg2ee(FIX), 0), (on_bg2ee(FIX), 1), (EET, 0)]
+    result = api.selection_conflicts("EET", chosen, target=str(tmp_path / "Mods"),
+                                     order_catalogue=order, data_dir=str(tmp_path / "x"))
+    assert "depends" in [f["kind"] for f in result["findings"] if f["severity"] == "error"]
+    assert [i["chosen"] for i in result["refusals"]["refused"]] == [[[on_bg2ee(FIX), 0]]]

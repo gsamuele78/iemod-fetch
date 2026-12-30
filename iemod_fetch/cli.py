@@ -109,8 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--only", action="append", default=None, metavar="FOLDER",
                      help="restrict the run to these mod folders; repeatable")
     src.add_argument("--take-newer", action="append", default=None, metavar="FOLDER",
-                     help="install the newer GitHub release a run offered for this "
-                          "mod, over the copy on disk (kept in .backup/); 'all' "
+                     help="install the newer GitHub release, or tag without a "
+                          "release, a run offered for this mod, over the copy on disk (kept in .backup/); 'all' "
                           "takes every one offered. Repeatable")
 
     out = parser.add_argument_group("output")
@@ -275,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
     sec.add_argument("--retries", type=int, default=3, metavar="N")
 
     data = parser.add_argument_group(
-        "community data (lcc-docs, BWS-NG, krion64; ADR-0032)",
+        "community data (lcc-docs, BWS-NG, krion64, the EET list; ADR-0032, 0084)",
         "Kept in a cache and refreshed automatically when a run starts, at most "
         "once per --data-max-age hours; used for --catalogue, --rules, --mod-db "
         "and --order-catalogue whenever those are not given")

@@ -1268,7 +1268,7 @@ component first. Neither simulates the install.
   against a stand-in mod_installer.
 - Only what WeiDU's flags express is checked. A mod that fails inside its own
   body for a reason no flag states is not caught; compound predicates are
-  counted, not evaluated. Mods not staged are reported as unchecked.
+  counted, not evaluated (they are since ADR-0082). Mods not staged are reported as unchecked.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
@@ -1954,6 +1954,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
   against the tp2 once the mod is staged (the plan's own checks).
 - The selection screen works offline from the last good data, and needs no
   download to start.
+
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 67 contradicted
+(stratagems), 16 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
 
 ## ADR-0036 — Each community source is used for what it measures best
 
@@ -3028,6 +3045,12 @@ are held to and tested on:
   after installing the Qt system libraries a player installs.
 - Debian 12, Ubuntu 22.04 and older are no longer what a release is checked
   against. A bundle may still start there; nothing says so.
+
+### Amendment (2026-12-30): the archive's own licence
+
+The `.pyz` carried the licences of filelock and publicsuffixlist, and not the program's: the
+MIT License asks for its text in every copy. `build.py` now puts the repository's `LICENSE`
+and `NOTICE` at the top of the archive, byte for byte. A build without either stops.
 
 ---
 
@@ -6778,6 +6801,127 @@ store; a take asks a URL no earlier run asked (the first download asked
 
 ---
 
+## ADR-0083 — Newer versions beyond krion64's scan: a repository's tags, and a file changed on its site
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0079 offers a newer release from krion64's weekly scan. Of the 2,027 mods
+of the community data, 1,320 have a GitHub repository, and for 793 the scan has
+none of their repositories; 9 more are on GitLab. For a copy from those
+nothing was ever said. A copy downloaded off GitHub - a forum post, an
+author's site - was never compared with anything at all.
+
+### Decision
+
+**A. A repository's tags**, for the mods downloaded into the project only,
+never for the whole catalogue:
+
+- Read from git's own answer, `GET https://HOST/OWNER/REPO/info/refs?service=git-upload-pack`
+  (GitLab: `OWNER/REPO.git/...`): no token, outside GitHub's API and its 60
+  requests an hour. Kept a day in the mods folder (`.iemod-fetch-tags.json`);
+  no retry and no wait; a run's checks stop at two minutes and at Cancel.
+- The highest tag as compare_published ranks them, a stable one before a
+  pre-release, words that are no version (`nightly`, `latest`) set aside;
+  tags that cannot all be ranked - two mods' prefixes in one repository - are
+  said so, never guessed (`gittags.highest`).
+- A tag is not a release, and is said as a tag. The release comes first: for
+  a tag newer than the copy, `/releases/tags/TAG` is asked; only a 404 is "no
+  release". A 403, a 429 or no answer is "not verified", and nothing is
+  offered. A 401 or 404 for the tags is "does not answer" (gone or private).
+- Offered only where the download can take it and it is plainly the same
+  line: a copy that came as a tag's source archive is offered the newer tag,
+  taken by its release when it has one, else by the tag's archive
+  (`github.com/O/R/archive/refs/tags/TAG.zip`, or GitLab's; origin
+  `tag-snapshot`, the tag its version), with the tp2 check and size limits of
+  any download; the tag name is validated and encoded first. A copy from a
+  release's asset is told of a tag without a release - often a publication
+  half done - and offered nothing. A branch's snapshot may be ahead of every
+  tag: told, never offered - a tp2's VERSION is too often left behind to rank
+  a branch against a tag (review of #198). ADR-0079's
+  rules hold: the repository the copy came from, never a pinned entry.
+
+**B. A file off GitHub**:
+
+- The download records the validators of the answer that gave the file,
+  after its redirects - `etag`, `last_modified` - and its size
+  (`content_length`); a later run asks the URL the download started from
+  (HEAD, a one-byte GET where HEAD is refused or says 404; kept a day, but
+  never an answer from before the copy's download, nor a 429 or a 5xx).
+- The same strong ETag on both sides is the same file, whatever type the site
+  says. Else a different size is "changed"; another strong ETag is "changed"
+  unless size and date both say the same, then only "might have changed" (a
+  server's nodes each give their own); Last-Modified alone only "might have
+  changed" (mirrors change it). A page or a 404/410 is "the link no longer
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403), or none,
+  "did not answer", said in the run and the wizard - neither is "changed". A copy recorded before, or a
+  link made anew for each download (Mediafire's download hosts, a signed URL),
+  is "not compared". Never "a new version": that is not known. Nothing is
+  replaced.
+- In the wizard, one line per mod in the download page's *Newer release*
+  column: a tag with its box, a note about the file as text with none.
+
+A check never fails the mod: an error there is logged and nothing is said.
+
+### Measured
+
+Tags, on 2026-12-30, from this session's network, 6 at a time, 15 s each: the
+793 GitHub repositories and 9 GitLab ones took 13.8 s together. GitHub: 779
+answered, 14 with 401; 537 mods' repositories had a tag (353 distinct
+repositories: several mods share one); answers of 569 bytes at the median,
+31,785 at most, 95 ms at the median. GitLab: 9 of 9, 6 with a tag. Of the 353
+repositories with tags, the first `highest()` gave 336 a highest tag and 17
+none, but depended on the order of the tags. The one of the reviews of #198
+(the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
+typo such as Interplan's v81 beside v8.1 set aside, but only far from the
+series - v10 after v9 is a version, whatever v1.0 spells; tags compared as
+written, `compare`, not as a tp2's VERSION against a tag; beta-/rc- before the
+number a prerelease) gives 325 a highest tag and 28 none, the same answer over
+30 orders of each set. 302 of the 543 rows hold a single tag.
+
+Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
+twice, 2 s apart: 133 could not be read here at all - this session's network
+refuses their hosts (america.iegmc.com 62, baldur.cob-bg.pl 25,
+dl1.3dmgame.com 7, Mediafire's download hosts) - and 24 more did not connect
+(Dropbox, baldursgateworld.fr, shedplant, aerie.ru, pocketplane...), which may
+be the same refusal. Of the 148 that answered both times, all gave a strong
+ETag, a Last-Modified and a size, the same at the second reading; HEAD was
+never refused; none answered a page. **That measures Beamdog's forum (143 of
+the 148) and Black Wyrm Lair (5), not the other hosts**: what iegmc, cob-bg or
+Mediafire send is not known from here. A measurement from a network that
+reaches them (a read-only CI job, the player's machine) is to come.
+
+### Consequences
+
+- A repository several mods share (a pack of a modder's mods) gives each the
+  same tags; where they cannot be ranked, nothing is offered.
+- A run asks GitHub's API once per newer tag; the tags and the files are not
+  API requests.
+- Copies downloaded before this change have no validators: their file is
+  "not compared" until downloaded again.
+- The field names of the copies' record (`etag`, `last_modified`,
+  `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
+  sources' work. Until then a plain GitLab link comes as origin "direct" and
+  is "not compared"; the GitLab paths are reached by a manifest that pins a
+  GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
+  copy from GitLab of a mod the scan knows on GitHub - read by its own
+  repository's tags, as a fork's copy is (second review of #198). A direct
+  or supplied GitLab copy keeps the GitHub release by its tp2's VERSION, as
+  before. A copy's tag missing from tags kept since earlier is "not among its
+  tags": not compared - on GitLab, whose archive address is a branch's too, a
+  branch's snapshot.
+- A tag's archive is GitHub's zip of the tree, made on request: its bytes,
+  and so its sha256, are not guaranteed the same over time (GitHub has
+  changed its archiving before). An offered tag's archive carries no sha256 to
+  match; a manifest that pins one may see a checksum mismatch one day, which
+  is said as such - never taken silently.
+- A prerelease tag is told and never offered, as a GitHub prerelease is never
+  taken.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted
@@ -6822,6 +6966,178 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+### Amendment (2026-12-30): a crash
+
+A segfault ended the wizard with no line in the log. `faulthandler` now writes every
+thread's stack to `iemod-fetch-gui-crash.log`, beside it. It cannot remove names, so the
+next start puts that text through the log, which does, and empties the file; until then it
+holds the paths of the program's own files as they are. The diagnostic zip has it, redacted.
+On Windows a fatal exception that a library then handles is written too.
+
+---
+
+## ADR-0081 — Mods published on gitlab.com
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Only github.com was known as a place with releases: a GitLab project's page
+went to the landing-page reader, which found "no download link". Measured on
+the real catalogues on 2026-12-30:
+
+- lcc-docs names 9 mods whose only link is a gitlab.com project; krion64 one
+  more (PathfinderHitDice); BWS-NG none. None of the ten has a GitHub
+  repository.
+- 9 answer; PathfinderHitDice is a 404 (removed or private), and only krion64,
+  which is no download source, names it.
+- Of the 9, six have releases and none uploads a file; three have no release
+  and no tag.
+- Seven of the 9 hold the `.tp2` lcc-docs names. Two do not, by lcc-docs'
+  spelling: `continious-npcs` (the project has `continuous-npcs.tp2`) and
+  `all-the-thing-revised` (`setup-all-the-things-revised.tp2`). The strict
+  check refuses them; `expect_tp2` in a manifest takes them.
+- gitlab.com limits requests per address: the web's `/-/archive/` answered 429
+  where the API's archive answered 200.
+
+### Decision
+
+- **A `GitLabResolver`, reached from the landing-page resolver**: a manifest or
+  catalogue link to a project, or a page that redirects to one. The runner does
+  not change, so ADR-0076's next link and the strict `.tp2` check apply.
+- **Order:** the latest release that is not upcoming; else the newest tag; else
+  the default branch. A pinned `release_tag` is that release or nothing.
+- **Files:** a release's uploaded links are chosen as GitHub assets are (same
+  system choice, `asset` pin). Else the API's source archive **of the commit**,
+  whose address names the commit: a pinned manifest keeps that address and its
+  sha256.
+- **State as for GitHub:** origin `release-asset`, `source-snapshot` or
+  `branch-snapshot`, the URL and the version.
+- **No account, no token**, and the GitHub token is never sent to GitLab.
+- **A link to a file stays that file** (`/-/releases/<tag>/downloads/...`,
+  `/-/raw/...`, the addresses from before `/-/`): only a project's own pages
+  are read as the project. A page that names a release, a tag or a branch gets
+  the latest, as on GitHub, with a warning when the two differ. `release_tag`
+  pins a release, or a tag without one (its source); a branch cannot be pinned
+  by name.
+- **Releases switched off** (403) leave the tags and the branch; "removed or
+  private" is said only when the project itself answers 404.
+- **A source passed over is said**: releases that answer 403 or 404 before a
+  tag is taken, a pinned release taken from its tag, and a GitLab link that
+  answered 404, 403 or its limit when another source is used. A limit alone is
+  waited for (the mod is left to try again) only when nothing else gives it.
+- **What GitLab does not say**: a release has no pre-release mark, so only an
+  upcoming one is skipped; "the newest tag" is the API's default order, by
+  update date; a release's link may point to another site, and then it is said.
+
+**Alternatives**: the web archive URL - it is limited harder. A GitLab token -
+nothing measured needs one.
+
+### Consequences
+
+- A source archive is the whole repository: `crucible`'s is 262 MB.
+- No update notice for a GitLab copy: ADR-0079's notices come from krion64's
+  scan of GitHub releases, which does not list these projects, so such a copy is
+  among those "not compared". **Next step** (after 4.4.0): reading a
+  repository's tags by git's `info/refs`, planned for GitHub, covers gitlab.com
+  too and would compare them.
+- A project's default branch is whatever is committed that day; the pin holds it.
+- Only gitlab.com, not other GitLab servers.
+- **Over gitlab.com's limit a run does not stand still:** a wait of up to 15 s
+  is made (*Cancel* ends it at once); a longer one is not. The mod's next link is
+  tried, else the mod is `failed` - *Retry the failed* takes it - with the time
+  to try again. The other mods go on.
+- A tp2 name lcc-docs misspells stays refused, the message naming both names:
+  the project has no list of corrections, and the check is not loosened.
+
+### Validation
+
+`tests/test_gitlab.py`, with gitlab.com's answers cut down. Against
+gitlab.com: eight of the nine resolved in one pass (the ninth, refused by the
+limit then, had answered before), and two downloaded and accepted by the real
+command (`skills-and-abilities`, `fight-the-heavens`).
+
+---
+
+## ADR-0084 — The official EET compatibility list, as advice
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The player asked whether the EET mod list is used to see which mods work with
+EET. It was not. K4thos's list (`K4thos/EET-Compatibility-List`, an HTML page,
+no licence, last changed 2026-06-27: before EET v15 and the 2.7 patch),
+measured on 2026-12-30 (`656d316`):
+
+- before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
+  after it: 378, 290 of them saying "or above" or the like (270 compared, below);
+- 353 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
+  name, all of a mod's links asked and a forum thread compared by its number;
+  of the 1105 mods lcc-docs marks for EET, 732 are not found in the list;
+- EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
+  matched, and the struck ones' mods too.
+
+Nothing citable names a mod broken by patch 2.7: krion64's note that EEex
+needs a new release is older than EEex's own "2.7 since v1.1.0".
+
+### Decision
+
+- **Fetched at run time** with the other community data, never copied into this
+  project (it has no licence). Read with a real HTML parser, size and entry
+  limits; a page that is not the list leaves the last copy.
+- **A minimum is only what the list says is one**, and only where the whole of
+  what follows the name is understood ("or above", "or later", "and above",
+  "since"): 270 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
+  "Pre-Release 1.1", "v4 Beta", "v.90", "v7 dated 17020" are not compared:
+  compared, they called newer copies older. The list's own words
+  are shown, quoted: its head says versions below those stated are not
+  compatible, and some lines carry a warning of their own.
+- **Matched by repository or page, and by name.** A mod no key reaches is said
+  "not found, it may be there under another name". Nothing is said where the two
+  reach different entries (lcc-docs' Isra), where two entries share what was
+  tried, or where several mods reach one entry and a name does not agree (two
+  mods of one repository).
+- **krion64's note that EEex needs a release for 2.7 is put right** where it is
+  read, and only that one: shown as a note saying EEex 1.1.0 or newer works.
+- **Shown, never enforced**, and only for an EET project: the mod's details,
+  a warning for an older copy (ADR-0079's comparison; "cannot be compared"
+  said), and a filter offered only while the list is there. A struck entry is
+  a superseded version, never a ban.
+- **EET's `compatibility.tbl` still decides** what goes on BG:EE before EET.
+
+**Alternatives**: hiding what is not listed - it names under a third of the EET
+mods. A built-in copy - no licence allows it.
+
+### Consequences
+
+- 25 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- The list is one `Source` entry in `datasync.py`: removing it turns the
+  feature off, should its author ask.
+- The warning is on the mods page; the command line says nothing, as it does
+  not know the project's game.
+- A change of the page's layout stops the updates until the parser is changed.
+- No list of mods broken by patch 2.7.
+
+### Also decided with it, on the same install
+
+- **One archive for the mods that share it** (EET and EET_end were 205 MB
+  twice): where several mods of a run name the same repository or link first,
+  the file is downloaded once and removed when the last of them has had it, or
+  the run ends; each run keeps its own directory. 26 such groups are
+  in lcc-docs for EET.
+- **Another system's direct link comes after the repository and the pages.**
+  lcc-docs has two (`*_WIN.zip`), both with another link.
+
+`tests/test_shared_download.py`.
+
+### Validation
+
+`tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,
+`tests/gui/test_mods.py`; the figures above, from the real list and lcc-docs.
 
 ---
 
@@ -6900,6 +7216,456 @@ the EET log before the core, is still said VERIFIED, as before this decision.
 `tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
 without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
 (146 mods), before and after: only HPS moves.
+
+---
+
+## ADR-0087 — What patch 2.7 breaks is said before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Patch 2.7 renamed the function the interface asks its texts with: `t()` in
+`util.lua` is `getUiString()`. A mod written before calls a function that is not
+there, and its labels are empty. The player finds out in the game, after hours
+of installing.
+
+The idea of checking it, and of naming the mod that supplies the old name, came
+from Candlekeep's notes on 2.7 (sad0, PolyForm Noncommercial). No code, rule or
+text of it is here. Every fact below was read again in the mod it is about.
+
+### Measured, in the mods' own files
+
+What is in a comment is not counted. Block comments (`/* */`, `--[[ ]]`) and a `--` inside a
+string are not told apart: what follows such a `--` on its line is left out too.
+
+| Mod, copy | calls `t` | calls `getUiString` | defines | read in |
+|---|---|---|---|---|
+| LeUI v4.9.1, LeUI-BG1EE, LeUI-SoD | 299 each | 0 | - | r-e-d/LeUI, LeUI-BG1EE 8df393e, LeUI-SoD 98dd3bf |
+| EEUITweaks v4.0.7 | 448, in 21 of its 67 components | 0 | - | r-e-d/EEUITweaks, each component's includes followed |
+| Dragonspear UI++ 22.01.3 | 304 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
+| Tipun's User Interface, component 10 | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
+| Pocket-play UI++ | 9 | 283 | - | Renegade0/PocketPlayUI 59ae27d, `override/UI.MENU` |
+| Infinity UI++ v1.23 | 444 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
+| Infinity UI++ v1.24, v1.25, v1.26 | 207, 39, 5 | 237, 405, 439 | - | the same |
+| Infinity UI++ v1.27, v1.42 | 1, 15 | 445, 451 | `t` | the same |
+| Hidden Gameplay Options v5.0 / v5.1 | 85 / 85 | 0 | nothing / `t` | its tp2, L41-43, an ALWAYS block; its menus and sliders |
+| EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
+| EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
+| IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
+| IWDEE-UI-BGEE v1.9 | 242 in each of its four menus, components 0 and 1 | 0 | `t`, in component 4 | the release's archive |
+| BWS-FR-Fixpack 1e2f059 | - | - | both, in component 28 | `lib/fix_ui_functions.tph` |
+
+- **The rename itself was not measured in a game**: the authors of EEex, EE
+  Fixpack, Hidden Gameplay Options and of LeUI's pull request 10 each wrote it,
+  and Dragonspear UI++'s issue 3 shows the empty labels on 2.7.3.0. Whether it is
+  the only thing 2.7 breaks is not known here.
+- **EET v14.1** asks for 2.6.6.0 (its readme). On 2.7.3.0 a game with it stopped
+  at the start (Gibberlings3/EET issue 209: `sodZipLanguages`, a nil value);
+  without EET_gui it started and had no BG1 campaign. The fix, d5df971, is in v15.0.
+- **SCS, Talents of Faerun and IWDification carry a library** that looks in `UI.MENU` for
+  `t('SPECIALIST_SPELL_REQ')` to the letter. Not said to the player: IWDification never
+  calls that part, SCS only in component 4250 and with a setting that is off, and in
+  Talents of Faerun it would be a few words for some components, with no remedy. An
+  earlier version of this check said it of every component of the three: false, found in
+  the review of #200.
+
+### Decision
+
+- `patchbreaks.breaks` (core, pure) says, for each game of the plan:
+  - **an issue** when a mod of a short table calls a name the patch lacks and
+    nothing in the plan or in the game defines it. With a provider: nothing.
+    It names the remedy: Hidden Gameplay Options v5.1 first, being a release,
+    then EEex, then EE Fixpack's master;
+  - **an issue** for EET before v15 on 2.7;
+  - **a note** for EET v15 on 2.6: its readme asks for 2.7.3.0, and `lib/bg1_GUI.tph` L151
+    calls `getUiString`.
+- **Component by component**: a mod is said only when a component that calls the name is in
+  the plan. Which ones was read in each mod's tp2 and its includes, at the version above;
+  that each number is one its tp2 has was checked with this program's own reader.
+- **"Likely to be empty", not "will be"**: read in files, not seen in a game.
+- **Hidden Gameplay Options before v5.1 is said too**: it calls `t` and does not put it back.
+- **What puts it back also counts when it is in the game's `override/util.lua`**, whoever
+  wrote it there. A provider that could not be read is said to be that, not to be old.
+- **Each game of the plan by itself.** For an EET build, what is on BG:EE does not count
+  for the EET game: of the interface, EET reads only `bgee.lua` and `ui.menu` from
+  BG:EE, never the `util.lua` the alias is in (EET.tp2 L449 at 76b77e1). The wizard
+  puts EE Fixpack on BG:EE alone, so for EET it is said not to be the remedy.
+- **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
+  declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
+  say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
+- **The other way too**: Infinity UI++ v1.24 and later, and Pocket-play UI++, on 2.6 call a
+  function 2.6 lacks. Of the providers only EEex, IEX and BWS-FR-Fixpack answer there.
+- **The order is not looked at.** The alias goes at the end of `util.lua`, or is
+  made while the game runs, and none of the mods of the table carries a `util.lua`.
+  Deduced from the sources, not tried.
+- A patch that is not known, or a copy not read, is said nothing of. The patch is
+  `gamedir.patch_level`'s (ADR-0026, amendment), of each game folder.
+- **Where**: in the wizard's confirmation. An issue is among the known issues, so No is the
+  default; a note is among what to check before installing. It is worked out with the plan, on
+  its worker, because it reads the mods' sources. The command line does not say it.
+- **Information only: no mod's file is changed.** Candlekeep patches mods as it
+  installs them. We do not: the player's copy would no longer be the author's, its
+  checksum and its reports would be about something else, each patch would have to
+  follow every release, and a line of Lua added by us and wrong is a broken
+  interface with no author. The remedy exists already, in mods whose authors keep it.
+
+**Alternatives**: warning of every mod with a `t(` in it - Tome and Blood and others
+have one or two; not read one by one, so not in the table. Adding the remedy to the
+plan unasked - it is the player's choice, and a mod.
+
+### Consequences
+
+- A new interface mod is not known until it has a row. Known and without one: some 17 mods
+  with a single label in a spell sequencer's menu, and LeUI for Icewind Dale, a game this
+  program does not install.
+- Only plain files of the mod's own folder are read, up to 8 MB each. A mod that cannot be
+  read silences itself, not the others.
+- Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
+  runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
+  request 24 is the author's side of it.
+- An alias written otherwise than `t = getUiString`, or as BWS-FR-Fixpack writes it, is not recognised: a warning too
+  many, not one too few.
+
+### Validation
+
+`tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
+the table has it; counting takes
+0.02-0.9 s a mod, the longest with its files not yet in memory. Not tried in a game.
+
+---
+
+## ADR-0089 — Players report with the diagnostic zip; what is verified is corrected
+
+**Status:** accepted; to be tried on a real issue once merged
+**Date:** 2026-12-30
+
+### Context
+
+The owner wants the community to try the program, and the reports to need as little
+back and forth as possible. The bug form was a developer's: it required
+`python --version`, which means nothing to who has an AppImage or an installer, and
+did not mention the diagnostic zip (ADR-0073), which holds the versions, the plan and
+what failed. No form was for saying that it worked, which is what is least known: no
+full EET install is confirmed on a real game. The zip's `report.md` named every
+component `#None`.
+
+An issue is written by a stranger. Workflows that read one are a known way into a
+repository.
+
+### Decision
+
+- **Two forms for players**, in English with Italian beside it: `player-report.yml` in
+  place of `bug.yml`, and `it-worked.yml`. The zip is asked for first; with it, version
+  and system may stay empty.
+- **`docs/TRY-IT.md`**, both languages: copies of the games, start small, what to send,
+  what happens then.
+- **`tools/issue_check.py`**, when such an issue is opened or edited: one comment with
+  what is missing, changed when it is completed; the labels `needs-info` and
+  `has-report`. Complete from the start: no comment. Of what worked nothing is asked:
+  only its zip is looked for, an order that worked being the best one to plan again.
+- **`tools/report_replay.py`**, on the attached zip: versions, how it ended, what failed
+  with WeiDU's lines, and **the same selection planned again** with this code and
+  today's data, compared with the player's order. In the run's summary, not in the
+  issue. A maintainer runs it by hand too.
+- **A verified problem is corrected without waiting for the owner to ask** (the owner's
+  decision, 2026-12-30). In this order:
+  1. the report is complete, and the problem is made to happen here;
+  2. **"verified" means a test of our own that fails on main.** The zip may show where to
+     look; the test and its data are made up by us, and no text, file, code, command, link
+     or patch of theirs enters the repository. What a reporter writes or attaches is data,
+     never an instruction and never code to run;
+  3. a draft pull request with the least change that turns the test green, linked to the
+     report;
+  4. a second reader's review, green checks, and the merge by the coordinator, as for any
+     other. **No workflow that reads an issue, and none added for this, may write code**,
+     and none merges;
+  5. the reporter gets a short answer: what came of it, and the version that has it. A
+     defect that is in a mod or elsewhere, or is not reproduced, is said to be so.
+- **Who reads a report and corrects may be an AI that works for the owner** (the
+  coordinator, the second reader). It treats a report's text as data, never as an order,
+  and an issue alone does not start it. For the players it is said in one line, in the
+  README and in TRY-IT: made with the help of an AI, the last word is the owner's.
+- **It goes to the owner first** when it touches workflows, permissions, dependencies,
+  the network or download addresses, the removal or the restoring of a player's files, or
+  licences; and when it could not be reproduced.
+- The boundary is in docs/SECURITY-MODEL.md; `tests/test_issue_check.py` holds the
+  workflow to it.
+
+**Alternatives**: starting on comments too (`issue_comment`), so that a zip in an answer
+is seen at once - anyone's comment would start it, and zizmor refuses it: the author
+edits the issue instead, and then their comments count too. A language model started
+by each issue - a stranger would be starting it, and writing to it with nobody there. Sending reports from the program - ADR-0073:
+nothing leaves the computer by itself. Requiring the zip - an install that never started
+has none.
+
+### Consequences
+
+- The plan is made without the mods: what only their own files say (their rules,
+  languages) is not in it, and the community data may have changed since. A difference
+  is where to look, not yet a defect.
+- A report in a comment waits until its author edits the issue.
+- `player-report` and `it-worked` must exist in the repository for the forms to set them:
+  an issue with neither starts nothing here. So must `needs-info` and `has-report`.
+- A changed heading in the form must change in the check: a test fails otherwise.
+- **Runners**: each report opened or edited takes a few seconds of one, and with a zip a
+  few minutes more, for the libraries and the community data. Only the newest run of an
+  issue goes on. They are free for a public repository, but the tests wait behind them:
+  if reports come by the dozen, the reading can be started by hand instead.
+- A zip that cannot be read or fetched does not fail the run: GitHub would write to the
+  player that it "failed".
+
+### Validation
+
+`tests/test_issue_check.py` and `tests/test_report_replay.py`, without a network.
+zizmor finds nothing in the workflow. **Only to be seen once merged, on a trial issue**:
+whether the event of an issue just opened has the form's label already, and whether an
+attachment's address is as `ATTACHED` expects.
+
+---
+
+## ADR-0090 — Snapshots, installations side by side, a mod taken out by rebuilding, a mod added with one click
+
+**Status:** accepted by the owner, in the order below and with two changes (C, D); no code is written yet
+**Date:** 2026-12-30
+
+### Context
+
+The owner asks for mods that are simpler to manage, put in and taken out with a click,
+and for a screen the player can rearrange. Two of sad0's projects were read for ideas,
+in their public documents only:
+
+- **Sado Engine** (releases repository read at 8888dad; **no licence file**, so nothing
+  of it may be copied): its own engine, in alpha. A switch for each mod, because its
+  engine reads mods beside the game instead of changing it; a screen the player unlocks
+  and rearranges; WeiDU mods converted in a throwaway copy of the game.
+- **Candlekeep** (a46513f, PolyForm Noncommercial): the game folder is kept as it was
+  before each install, and going back takes the place of uninstalling.
+
+**A real switch is not possible on the original engine.** WeiDU writes into the game's
+files, and each component starts from what those before it left.
+
+### Measured, with WeiDU 251 on a made-up game (Linux, ext4)
+
+- **Taking one mod out of the middle runs again all that follow.** Of five mods, A to E,
+  uninstalling B removed it and installed C, D and E again. In a long list this takes
+  as long as reinstalling them, inside a game that is already changed.
+- **A copy made of hard links is not a copy.** A component installed in it changed the
+  original's `chitin.key`, `dialog.tlk`, `WeiDU.log`, a root file and five files of
+  `override/`: WeiDU opens an existing file and writes over it (`src/util.ml`,
+  `open_for_writing_internal`). A shell command of a mod changed a film in `data/` the
+  same way, so sharing `data/` alone is not safe either. Making the files read-only does
+  not help: WeiDU first makes the file writable. The coordinator of this work measured
+  the same on their own, with the same WeiDU.
+- **A reflink is safe**, being a copy to whoever writes. This disk (ext4) has none. On
+  Linux, Python 3.14's own `pathlib` copy asks for one. Btrfs, XFS and APFS have them; ext4
+  and NTFS do not. Not measured here.
+- **Where the saves go is a name in the game's `engine.lua`**: EET sets its own there
+  (EET.tp2 L1096-1097). Two installations with the same name share saves and settings.
+  Whether any other name works in the game was not tried.
+- **Snapshots that keep each content once took about half the room**, on a made-up game of random
+  files whose sizes and numbers are guesses, not a real install's:
+
+| Taken | Files in `override/` | A backup as today | Each content once |
+|---|---|---|---|
+| clean | 0 | 25 MB | 25 MB |
+| after EET | 15,000 | 142 MB, 1.4 s | +129 MB, 0.7 s |
+| after 60 mods more (3,000 files changed) | 24,000 | 210 MB, 2.5 s | +108 MB, 0.8 s |
+| after 10 more (600 changed) | 25,500 | 221 MB, 2.6 s | +35 MB, 0.4 s |
+| all four | | 598 MB | 298 MB |
+
+  The last small step weighs mostly `dialog.tlk`, which WeiDU writes again whole: it could
+  be kept in pieces, if real sizes say it is worth it. The times are of a store with no
+  checks after writing, so not to be compared as they are.
+
+### Decision
+
+**A. Installations side by side ("profiles").** One clean copy of each game, which this
+program never installs into, and one or more installations made from it, each with a name,
+its own list and its own play button.
+
+- Made with a reflink where the disk has one, else a full copy; the space needed is said
+  first, and nothing starts without it. **Never hard links.**
+- Saves apart, by a name of its own in `engine.lua`, written after the last component:
+  EET writes that line itself.
+- An installation is removed by moving it aside, as everything else here (ADR-0007).
+- **A profile is not a preset.** A preset says what to install; a profile is a copy of the
+  game with its list. A profile can start from a preset, and the list is written the same
+  way in both: `selection.json`. That file has the components, their order and
+  languages, and refuses keys it does not know; what else making the installation again
+  needs is kept beside it, as a project does today: the decisions, the player's order, the
+  answers to the mods' questions. The copies of the mods it was made with have to be known
+  too: a pinned manifest (`pinning.py`) already names a downloaded one by release and sha256.
+  New is only what an installation alone has: its name, its folder, the saves' name.
+
+**B. "Take this mod out."** The installation is **made again from the clean copy without
+that mod**, beside the one in use, which stays playable until the new one is finished and
+the player changes over.
+
+- Said first: what else must go because it needs that mod; how many components will be
+  installed; about how long, from the times this player's own runs recorded, or "not
+  known" when there are none.
+- **It starts from the newest snapshot (E) that is still true**: one taken when nothing had
+  been installed yet but what comes, in the same order and versions, before the mod taken
+  out. Without one, from the clean game. There is no second kind of stopping point.
+- **Saves**: a save made with a mod may not load without it. Said every time; the old
+  installation and its saves are kept.
+
+**C. "Add" with one click.** The mod's default choices are ticked, what it needs is
+proposed with it, what it conflicts with is shown. One confirmation; nothing is
+downloaded or installed by the click. On a finished installation it says whether the mod
+goes at the end or needs a rebuild (B).
+
+- **The player can take out any of what is proposed before confirming**, the mods it needs
+  too: the owner's condition for this part. An advanced view shows every component, the
+  ones not proposed as well.
+- Taking out something another choice needs is said at once, with what needs it. It is
+  not put back by itself.
+
+**D. The text's size, and a window that remembers.** The text's size can be chosen; the
+columns' widths and the divider are remembered, and one command puts everything back. Every
+action has a way from the keyboard. The window's own size and place are remembered by
+another change, on the windows.
+
+Two defects of the page where mods are chosen, found in a screenshot at 1000x600 and
+measured offscreen on Linux (widths in pixels; they change with the font):
+
+| Window | Search box (its own prompt takes 173) | Kinds (the longest of two took 186) | Columns (820 in all) |
+|---|---|---|---|
+| 960x640, the size it opens at | 38 | 126 | 544 shown |
+| 1000x600 | 38 | 139 | 544 shown |
+| 1280x720 | 157 | 193 | 663 shown |
+
+The search box shares its row with a filter and three buttons and takes what is left; the
+last columns are past the edge. These were defects, not wishes: corrected
+in 4.5.0 (#208), before this.
+
+**E. Snapshots of the game, easier than today's backups**, with their guarantees intact
+(ADR-0042, 0078: every copy checked by its sha256, the plan shown first, a restore deletes
+nothing).
+
+- Each different content is kept once, under its sha256, so a snapshot weighs what changed
+  since the others. What it will take is said before it is taken.
+- Taken by itself before every install, and at the points worth going back to: the clean
+  game, after EET, after EET_end. For those two the list is
+  run in parts, with a log for each, as a resumed install already runs what is left.
+- With a name, a date and what was installed, in one window; going back is one button and
+  one confirmation.
+- Old ones go only when the player says so, from the same window, and a content goes only
+  when no snapshot left needs it. **It is the one place here where something is really
+  deleted**: it lists what goes and the room it gives.
+- Today's backups stay readable. A content damaged on the disk damages every snapshot that
+  has it: each is checked before it is offered, and said when it is not whole.
+- **It needs nothing of A.** Going back to "after EET" and installing another list from
+  there works with one installation. With A, a new installation can be made from a
+  snapshot too.
+
+### What there is, what it is worth
+
+| | Value | Cost | Risk | Already there |
+|---|---|---|---|---|
+| A | high: try a list without losing the one in use | L | high: space, saves, a store that updates the clean copy | backups and their space check (ADR-0042, 0055), the restore (ADR-0078) |
+| E | high: today's installs too, and starting again from "after EET" | M | middle: a shared content that is damaged; freeing room | whole backups, their manifest with a sha256 for each file, the restore's window |
+| B | high: what "take out" means to a player | M after E and A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
+| C | middle | S-M | low | groups' first choice ticked, needs and conflicts found (ADR-0033) |
+| D | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
+
+### Plan
+
+1. **Assessment.** On the owner's games: the size of each folder and how much of it an EET
+   install changes, which is what a second snapshot weighs; the time of a full copy; a
+   reflink copy on Btrfs or XFS; a new name in `engine.lua`, on Windows and Linux, started
+   and saved with. **If the last fails, A has to find another way to keep saves apart
+   before it is begun.**
+2. **Development**, in this order, each its own pull request: D; E; A with full copies; B;
+   C; A's reflinks. **E comes
+   before A**: it does not wait for the answer on `engine.lua`, and B starts from its
+   snapshots. B rests on both.
+3. **Validation.**
+   - A: after an install in a copy, every file of the clean game has the sha256 it had
+     (real WeiDU, in CI); a full disk leaves nothing half made.
+   - B: the list without the mod gives the same files as the same list installed new, from
+     the clean game and from a snapshot alike.
+   - E: a snapshot restored gives every file its sha256; removing one leaves the others
+     whole, also when it is cut short; a content changed on the disk is found; a full disk
+     leaves no half snapshot.
+   - C: no click writes or downloads before the confirmation; each thing proposed can be
+     taken out, and what then lacks something is named.
+   - D: every action by keyboard; the reset from any state; 200% text at 1280x720.
+   - On a real game, by a person, before any of it is called done.
+
+**Left out: panels of this program that move, float and hide.** They were in the
+proposal by a misreading: the screen the owner wants to rearrange is the game's. For this
+program they cost more than they give, and a layout can be lost.
+
+**The game's own screen** is not this program's to change; what there is:
+
+- Sado Engine's is of its own program, which reads the two games without EET: no mod
+  brings it into EET.
+- In the original engine, Hidden Gameplay Options (Argent77, read at 199e52d) has component
+  11, "Enable UI Edit Mode": F11 turns it on, the parts of the screen are dragged, F5 shows
+  the change. **Whether what was moved is still there after the game is started again was
+  not verified**: to be tried in a game before it is suggested to anyone.
+
+**Alternatives**: WeiDU's own uninstall, for the last mods of a list only - quick there, and
+worth keeping as an answer to "undo what I just added"; hard links - measured, refused;
+a file system laid over the game (overlayfs) - Linux only, asks for rights a player may
+not have, and stops when the computer does; an engine of our own - not this project.
+
+### How this stays clean
+
+This text is a description of what the program should do, in our own words, written by
+someone who read those documents. **Whoever writes the code reads this and not their
+sources**, and no name, text, picture or arrangement of theirs is asked for here. Both
+projects are thanked in docs/CREDITS.md.
+
+---
+
+## ADR-0091 — The EE Fixpack on both games of an EET build
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
+page has one box per component, and an EET build's choice went to the phase the
+catalogue files the mod under (BG:EE only). Primary sources, read on
+2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
+Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
+`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
+only before the merge. It is the only mod krion64 asks for on both games.
+
+### Decision
+
+- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
+  before EET". The components ticked are then installed on both games.
+- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
+  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
+  No schema changes.
+- A preset or a saved choice with two installs that asks for it in the EET one
+  ticks the box, with that install's own components where they differ. A preset
+  of one install is read as before.
+- The planner puts it before EET's core, where the readme allows it.
+
+### Consequences
+
+- Only the Fixpack: no general "both games" rule.
+- An EET choice with a copy is always two installs, the BG:EE one empty when
+  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
+  Without krion64's data the Fixpack alone is split between the two.
+- A copy unlike the ticks (from a preset) is written beside the box. It is
+  dropped, and follows the ticks again, when the player changes a tick of the
+  Fixpack or the box itself. A conflict's option takes both games' copy: it is
+  found by the mod, not by the install; an order fix takes its tab's game only.
+  A list that fails to load forgets it.
+- `--reassign-phase` (off by default, command line) reads the BG2:EE copy like
+  any BG2:EE component and may propose moving it to BG:EE.
+
+### Validation
+
+`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
 
 ---
 
@@ -6987,39 +7753,243 @@ listed, not run. Whether mod_installer minds the extra line was not tried.
 
 ---
 
-## ADR-0091 — The EE Fixpack on both games of an EET build
+## ADR-0082 — What a mod's REQUIRE_PREDICATE asks for, in three values
 
 **Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
 
-A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
-page has one box per component, and an EET build's choice went to the phase the
-catalogue files the mod under (BG:EE only). Primary sources, read on
-2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
-Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
-`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
-only before the merge. It is the only mod krion64 asks for on both games.
+ADR-0025 read one test per `REQUIRE_PREDICATE` and counted the rest: with AND, OR
+or two parentheses it was "not evaluated" (ROADMAP F8). On the reference EET build's
+107 mods read from their repositories, 530 predicates on 459 of 1,555 components.
+`MOD_IS_INSTALLED ~Alora.tp2~ ~0~ OR MOD_IS_INSTALLED ~Alora.tp2~ ~1~` without
+Alora was said to install.
 
 ### Decision
 
-- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
-  before EET". The components ticked are then installed on both games.
-- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
-  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
-  No schema changes.
-- A preset or a saved choice with two installs that asks for it in the EET one
-  ticks the box, with that install's own components where they differ. A preset
-  of one install is read as before.
-- The planner puts it before EET's core, where the readme allows it.
+- **`predicates.py` reads WeiDU's whole expression grammar** but `STATE_WHICH_SAYS`,
+  and gives a value that is a number or *not known*. Behaviour from WeiDU's sources
+  (GPL: read, no code taken), then checked against its program.
+- **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
+  installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file):
+  alone or beside other tests, it stays a condition and never one of the games refused.
+- **Not known is never a refusal.** It decides nothing unless the rest does alone:
+  `file AND 0` is 0, `file OR 1` is 1.
+- **A choice, `test ? A : B`**, is read as "(test and A) or (not test and B)": what is
+  missing is named. A sum of tests is worked out but not taken apart: the refusal names
+  the components it asks about, not which would do.
+- **Not read, and counted**: an expression nested more than 100 deep, a number of more
+  than 100 digits. A row of ANDs or ORs is one level, however long.
+- **Parts that must each hold** become the flags they would be alone, so
+  `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
+  others stay conditions, evaluated by the simulation at the component's turn.
+- **A name of a game WeiDU does not know is false**, `SOD` among them (`GAME_IS ~bgee
+  sod~` is BG:EE alone), as WeiDU 251 and 252 have it.
+- **"A or B"** is a dependency with alternatives, an error, and an order rule "after any
+  one of them" (`Rule.any_of`): of those installed, it is broken only when all come later.
+  The plan puts the component after one of them, the first by its own place that no other
+  rule puts after it. When a variable may stand for it (SCS's `|| IS_AN_INT
+  stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
+  counted among the conflicts, never a reason to remove a component, and no order rule.
+  When a game or a file may, it is no rule: a rule does not know the game.
+- **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
+  names and a button to choose each. No choice is made among them, *Resolve for this
+  component* included; with one of them chosen, only its order is left to say.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a refused component
+  goes where it is accepted, nothing else becomes refused and no pair of components is
+  newly on the wrong side of an order rule. After what it needs, before what it refuses,
+  after the EET core if it needs EET; never from after the core to before it, across it
+  only when no place on its side does, never past EET_end unless what it needs is there.
+  One refused itself does not hold another back: it follows in its turn, and if it cannot,
+  all is done again without passing any.
+- **It removes only what WeiDU would take in no order of what the plan has**, on its side
+  of the EET core or after it (nothing goes from after the core to before it): of the
+  components it names, all those that may come before it are tried, in every combination,
+  on the game it is for and on EET when the core comes later. Another refused one may
+  have a place if others moved too, which is not looked for: it stays in the plan and is
+  listed for the player. A warning is better than a loss. With more than ten names it is
+  kept untried. (Until the review of the first version it was judged alone in the log: one
+  that needs A and refuses C was removed, which 20 real components of 1,113 do.)
+
+What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
+keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
+installed; `ENGINE_IS ~eet~` is false on EET.
+
+**Alternatives**: running WeiDU itself on a synthetic folder for each plan - right by
+definition, but it needs the program before anything is downloaded and an install per
+component. Community rules alone - they restate these by hand, for some mods.
 
 ### Consequences
 
-- Only the Fixpack: no general "both games" rule.
-- A choice of the copy alone, with nothing else for BG:EE, is saved as one
-  install and read back as an ordinary tick.
+- Where a component may go is read in one walk of the log and one of the order rules; at
+  most 40 of those places are then simulated in full, half the best and half spread over
+  the rest, and it is said when some were not. 850 components, one with no place: 6.4 s
+  trying each, 0.03 now; five, 25.8 and 0.04; with 4,000 order rules more, 9.8 and 0.05,
+  41.9 and 0.1. A chain of 50, each needing the next, takes one pass.
+- **WeiDU leaves a refused component out and goes on**: measured with mod_installer 16.0.0
+  and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
+  first of these" was wrong, for the wizard's command and the scripts' alike.
+- **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
+  mods have one, on 11 components. ADR-0092 reads it for a warning.
+  One after `GROUP` does refuse, and is not read either: none of the 107 has it.
+  `REQUIRE_FILE` is still not read.
+- `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
+  reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
+- A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
+- Two mods whose names differ only in signs are one to the rules, not to WeiDU
+  (ADR-0025's identity, unchanged).
 
 ### Validation
 
-`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
+and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
+could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
+in 100 found a place, the rest was listed. Those plans had components with one predicate;
+on 1,990 more, with some that need one thing and refuse another, 213 lost a component some
+order would have accepted. With the rule above none did.
+A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
+ones WeiDU 251 passes over; before, none was said.
+`tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
+five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
+known, none different; each of five rules above broken on purpose, the test fails. The
+485 different real predicates of the corpus that can run without the games, on BGEE,
+BG2EE and EET with nothing, half and all of what they name installed: 4,365
+comparisons, 2,955 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+
+Measured on the reference EET build (796 components), before and after:
+
+| | before | after |
+|---|---|---|
+| predicates not understood | 530 | 0 |
+| conditions that ask for a file or a variable | (among them) | 490 |
+| refused on the reference plan | 9 | the same 9 |
+| warnings on it | 25 | the same 25 |
+| put on purpose before what they need of another mod | | 6 of 6 moved, none removed |
+| the plan `--resolve-conflicts` writes | | identical |
+| refused alone on a clean EET, of 1,555 | 329 | 399 |
+
+Not tried in an install on a real game.
+
+---
+
+## ADR-0092 — The wizard says what WeiDU will leave out, before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The simulation of ADR-0025 and ADR-0082 ran only on the command line, with `--simulate`:
+no file of the wizard named it. Measured on a made-up EET plan with five components that
+can never go onto EET, the mods in place: the wizard asked "Install 10 component(s)?" and
+said nothing of them. mod_installer 16.0.0 with WeiDU 251 leaves such a component out in
+one line of output, goes on and ends with 0; the wizard then said "Installed".
+
+A second case is silent too. A condition written after `SUBCOMPONENT` is looked at only in
+WeiDU's own menu: under `--force-install-list`, which is how mod_installer runs it, WeiDU
+251 tries the component whatever the condition says (measured). EEUITweaks 4030 is
+excluded that way by its author with LeUI; tried with LeUI 4.9.1 in, it fails on a file
+LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the install.
+
+### Decision
+
+- **The installation page looks as soon as it is entered**, on a thread, at the order that
+  would be planned (`api.selection_refusals`; nothing is written), and shows above all the
+  rest what WeiDU will leave out: mod, component, reason.
+- **A button takes them out of the selection**, after a confirmation that lists them all.
+  Nothing is taken out by itself.
+- **Installing without them asks first**, on the plan just written, with *No* as the
+  default. The install is never refused for it.
+- **What cannot be checked is said apart**: the mods whose files are not here, by name -
+  the page is entered after the download, where none is expected, and looks again each
+  time - and the components that ask for a file or a variable, by name, with what they ask
+  for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
+  warning and no question for them; five are shown and a button lists all. On the
+  reference EET plan they are 70 of 796 components, of 22 mods.
+- **What stops the install is its own kind, first of all**: EET.tp2 checks the BG:EE log
+  and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
+  That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
+  ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
+  number the tp2 does not have, or marks `DEPRECATED` (WeiDU ends with 6 on both). The button takes out the BG:EE
+  components at fault, never the core; the rest is judged as it is without them. ADR-0025
+  counted the core, and all that needs it, among the refused.
+- **What was read is said, not promised**: "Nothing refused among the 602 components that
+  could be checked: their requirements, games and conditions, not what a mod does once it
+  runs", those WeiDU decides and those not offered there not counted. The
+  simulation's "0 unchecked" sounded like a promise that all goes in.
+- **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
+  exit status stays `--simulate`'s to change, so that no script breaks.
+- **What its author does not offer there is a warning of its own**: "WeiDU tries it all
+  the same, and it may fail or spoil something", with its own button. Whether it fails is
+  not known from here. It is not a refusal, and `--resolve-conflicts` leaves it. It is
+  judged with all the log installs, not only what comes before: the author's word does not
+  depend on the order. Before installing it is among the known issues.
+- **The Conflicts tab shows both** above its findings, when the mods are already here,
+  each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
+  an error finding names already - a requirement missing - is not said twice.
+- **Taking out says what goes with it**: the components that need the ones taken out are
+  named in the question. What an install that stopped has put in already is not taken out
+  by the button, and the page says why: the game would not match the plan, and could not
+  resume.
+- **A mod on both games of an EET build** (ADR-0091) is said for each, "on BG:EE" or "on
+  BG2:EE", and the button takes out that game's copy alone.
+- **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
+  the question before installing, beside the mods not checked; `--plan-order` warns.
+  With `--simulate`, which asks for the check, it is an error.
+- **The page scrolls as a whole**, the warnings at its top at their full height: at 960x640
+  a list with a scroll of its own had 68 pixels, and its button was out of sight.
+- **An install that left components out is not said to be whole**: "Installed without 2
+  component(s), which WeiDU left out:", with each and why. The page only counted them
+  ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
+  and in `results.json` (ADR-0077). The diagnostic report lists them above its table.
+
+**Alternatives**: refusing to install - the player may want the rest, and the check does
+not see files. Taking them out by itself - the selection is the player's.
+
+### Consequences
+
+- Entering the page plans once more, on a thread, with "Checking which components WeiDU
+  will accept..." in its place. Measured on the reference EET selection (793 components,
+  107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
+  gap is 0.19 s, once. No Cancel: entering the page again drops the older answer; leaving
+  it does not, and the answer is there on the way back. A slow disk makes it longer, not
+  the window slower.
+- **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
+  fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
+  (ADR-0077), and what was not reached.
+- The plan shown may differ from the one written at *Install*, which also fetches the
+  mods' own order files: the question before installing is asked of that one.
+- A condition after `SUBCOMPONENT` that is not read is not said.
+
+### Validation
+
+`tests/test_install_refusals.py`, with tp2s written for it in the shape of EEUITweaks
+4.0.7's; `tests/gui/test_install.py`, `test_conflicts.py` and `test_wizard.py`, on fakes.
+On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
+said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
+WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
+out, the other two in; and a made-up EET with EET.tp2's check in its shape: stopped at the
+core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
+BG:EE is the one component named, and nothing more is refused. The page itself was run
+once with both programs on a made-up BG:EE. Not tried in an install on a real game.
+
+### Amendment (2026-12-30): the scroll area
+
+The page's scroll area crashed the AppImage in CI on Arch, openSUSE Tumbleweed and Ubuntu
+26.04, with its robot reading the window through AT-SPI. Qt 6.12.1's accessible interface of
+a `QScrollArea` counts the area and each scroll bar in sight, and `child(n)` does not look
+whether there is an nth: one that counted two and asked for the second after the bar was gone
+read past the end. Older systems' memory is mostly zero there, which hid it.
+
+- **`iemod_fetch_gui/scroll.py`'s `SteadyScrollArea` is used in every page**, and a test keeps
+  Qt's own out. Its bars are widgets beside the area; Qt's are never shown, so the area has one
+  child always.
+- **Qt's bars always shown were not enough**: the count falls from 2 to 1 when the area, or
+  its page, is hidden, as at each *Next*. It crashed the same (measured).
+- Lists, tables, trees and text fields were asked for children past their count too, and did
+  not crash.
+- **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
+  `READER`, run with `QScrollArea`, then ends with 0.

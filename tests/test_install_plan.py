@@ -68,11 +68,14 @@ def test_what_the_order_breaks_comes_with_the_plan(tmp_path):
 
 
 def test_a_new_plan_replaces_the_last_ones_logs(tmp_path):
+    """Nothing for BG:EE: its log holds the header alone. mod_installer is
+    handed both, and without the file nothing was installed."""
     write(tmp_path)
-    bg2_only = chosen_of(os.path.join(MOCK, "WeiDU.log"))
-    result = write(tmp_path, bg2_only)
-    assert [os.path.basename(p) for p in result["logs"]] == ["WeiDU.log"]
-    assert not (tmp_path / api.INSTALL_PLAN_DIR / "WeiDU-BGEE.log").exists()
+    result = write(tmp_path, chosen_of(os.path.join(MOCK, "WeiDU.log")))
+    assert [os.path.basename(p) for p in result["logs"]] == ["WeiDU-BGEE.log", "WeiDU.log"]
+    bgee = tmp_path / api.INSTALL_PLAN_DIR / "WeiDU-BGEE.log"
+    assert components(bgee) == []
+    assert bgee.read_text().startswith("// Log of Currently Installed WeiDU Mods")
 
 
 def test_nothing_planned_is_said(tmp_path):
@@ -88,6 +91,19 @@ def test_nothing_planned_is_said(tmp_path):
 def test_the_projects_games_as_the_install_takes_them(tmp_path, game, expected):
     api.save_project(str(tmp_path), game, "/g/bgee", "/g/bg2ee")
     assert api.install_games(str(tmp_path)) == expected
+
+
+@pytest.mark.parametrize("game", ["BGEE", "BG2EE", "IWDEE"])
+def test_one_game_alone_runs_the_log_its_plan_wrote(tmp_path, game):
+    """BG2:EE alone: the plan was WeiDU-BGEE.log, the command opened WeiDU.log,
+    and mod_installer stopped at once: "No such file or directory"."""
+    from iemod_fetch import install_run
+    planned = write(tmp_path, [("ub/setup-ub.tp2", 0)], game)
+    games = {game: str(tmp_path / "game")}
+    argv = install_run.command(planned["plan_dir"], games, "mods", "mi", "weidu")
+    assert argv[argv.index("--log-file") + 1] in planned["logs"]
+    assert [log for log, _folder in install_run.phases(planned["plan_dir"], games)] == planned["logs"]
+    assert api.install_progress(planned["plan_dir"], games)["total"] == 1
 
 
 def test_what_would_install_before_the_core_comes_with_the_written_plan(tmp_path):

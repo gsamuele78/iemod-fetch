@@ -3,13 +3,13 @@
 #
 # The shape is functional core / imperative shell (ADR-0019):
 #
-#   core     naming, errors, versions, weidu, weidu_lex, tp2, modmeta, manifest,
+#   core     naming, errors, versions, weidu, weidu_lex, predicates, tp2, modmeta, manifest,
 #            catalogues, moddb, rules, ordering, conflicts, resolution,
-#            installer, languages, langcodes, plan, report,
+#            installer, languages, langcodes, plan, report, gittags,
 #            config, pinning, selection, available, contract, tra, freshness, kinds,
-#            decisions, bio, pi, limits, choices, prompts, resume, results, launch, readln
+#            decisions, bio, pi, limits, choices, prompts, resume, results, launch, patchbreaks, readln
 #            -> pure. Parse, compare, decide. No sockets, no subprocesses.
-#   shell    net, etagcache, childenv, auth, archives, install, orgindex, resolvers, datasync, runner,
+#   shell    net, etagcache, childenv, auth, archives, install, orgindex, resolvers, tagscan, datasync, runner,
 #            install_run, gamelock, casing, toolchain, restoring, startover, api, cli
 #            -> everything that touches the network, the filesystem or a
 #               subprocess.
@@ -37,6 +37,7 @@ source_modules =
     iemod_fetch.versions
     iemod_fetch.weidu
     iemod_fetch.weidu_lex
+    iemod_fetch.predicates
     iemod_fetch.tp2
     iemod_fetch.modmeta
     iemod_fetch.manifest
@@ -63,6 +64,7 @@ source_modules =
     iemod_fetch.tra
     iemod_fetch.readln
     iemod_fetch.freshness
+    iemod_fetch.gittags
     iemod_fetch.kinds
     iemod_fetch.decisions
     iemod_fetch.bio
@@ -76,6 +78,8 @@ source_modules =
     iemod_fetch.resume
     iemod_fetch.results
     iemod_fetch.launch
+    iemod_fetch.eetlist
+    iemod_fetch.patchbreaks
     iemod_fetch.redact
 forbidden_modules =
     iemod_fetch.net
@@ -86,6 +90,7 @@ forbidden_modules =
     iemod_fetch.install
     iemod_fetch.orgindex
     iemod_fetch.resolvers
+    iemod_fetch.tagscan
     iemod_fetch.runner
     iemod_fetch.install_run
     iemod_fetch.gamelock
@@ -129,6 +134,7 @@ source_modules =
     iemod_fetch.install
     iemod_fetch.orgindex
     iemod_fetch.resolvers
+    iemod_fetch.tagscan
     iemod_fetch.runner
     iemod_fetch.api
     iemod_fetch.datasync
@@ -167,7 +173,7 @@ layers =
     iemod_fetch.runner
     iemod_fetch.applog
     iemod_fetch.readiness | iemod_fetch.diagnostics | iemod_fetch.restoring | iemod_fetch.startover
-    iemod_fetch.resolvers | iemod_fetch.install | iemod_fetch.orgindex | iemod_fetch.datasync | iemod_fetch.install_run | iemod_fetch.toolchain
+    iemod_fetch.resolvers | iemod_fetch.tagscan | iemod_fetch.install | iemod_fetch.orgindex | iemod_fetch.datasync | iemod_fetch.install_run | iemod_fetch.toolchain
     iemod_fetch.net
     iemod_fetch.archives | iemod_fetch.auth | iemod_fetch.etagcache
     iemod_fetch.childenv | iemod_fetch.gamelock
@@ -179,10 +185,11 @@ layers =
     iemod_fetch.limits
     iemod_fetch.ordering
     iemod_fetch.rules
-    iemod_fetch.resume | iemod_fetch.results | iemod_fetch.launch
+    iemod_fetch.resume | iemod_fetch.results | iemod_fetch.launch | iemod_fetch.eetlist | iemod_fetch.patchbreaks
     iemod_fetch.available | iemod_fetch.bio | iemod_fetch.pi | iemod_fetch.choices | iemod_fetch.premeta | iemod_fetch.prompts
-    iemod_fetch.manifest | iemod_fetch.catalogues | iemod_fetch.moddb | iemod_fetch.selection | iemod_fetch.freshness | iemod_fetch.kinds | iemod_fetch.decisions
+    iemod_fetch.manifest | iemod_fetch.catalogues | iemod_fetch.moddb | iemod_fetch.selection | iemod_fetch.freshness | iemod_fetch.gittags | iemod_fetch.kinds | iemod_fetch.decisions
     iemod_fetch.weidu | iemod_fetch.tp2 | iemod_fetch.modmeta | iemod_fetch.versions
+    iemod_fetch.predicates
     iemod_fetch.urls
     iemod_fetch.langcodes
     iemod_fetch.naming | iemod_fetch.contract | iemod_fetch.redact
@@ -223,6 +230,8 @@ forbidden_modules =
     iemod_fetch.redact
     iemod_fetch.errors
     iemod_fetch.freshness
+    iemod_fetch.gittags
+    iemod_fetch.tagscan
     iemod_fetch.gamedir
     iemod_fetch.backup
     iemod_fetch.install
@@ -255,6 +264,8 @@ forbidden_modules =
     iemod_fetch.resume
     iemod_fetch.results
     iemod_fetch.launch
+    iemod_fetch.eetlist
+    iemod_fetch.patchbreaks
     iemod_fetch.report
     iemod_fetch.resolution
     iemod_fetch.resolvers
@@ -269,5 +280,6 @@ forbidden_modules =
     iemod_fetch.versions
     iemod_fetch.weidu
     iemod_fetch.weidu_lex
+    iemod_fetch.predicates
 # The api itself imports the rest: only the GUI's own imports are judged.
 allow_indirect_imports = True
