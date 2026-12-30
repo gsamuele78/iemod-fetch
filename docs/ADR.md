@@ -7290,8 +7290,8 @@ measured offscreen on Linux (widths in pixels; they change with the font):
 | 1280x720 | 157 | 193 | 663 shown |
 
 The search box shares its row with a filter and three buttons and takes what is left; the
-last columns are past the edge. These are defects, not wishes: they are corrected in a pull
-request of their own, without waiting for this.
+last columns are past the edge. These were defects, not wishes: corrected
+in 4.5.0 (#208), before this.
 
 **E. Snapshots of the game, easier than today's backups**, with their guarantees intact
 (ADR-0042, 0078: every copy checked by its sha256, the plan shown first, a restore deletes
