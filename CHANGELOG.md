@@ -94,6 +94,11 @@ Python API, which is internal.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
 - When an install starts, the page scrolls all the way to mod_installer's output.
+- **A loaded preset ticks its own components and no other, before the download too**
+  (ADR-0095). What the program does not know yet was dropped: with one preset of 78
+  components, 7. It is kept now, shown as "known once downloaded" and saved, and once
+  the mod is here its own files decide. EET_end is not added to a preset without it:
+  the installation page says it is missing.
 
 ## [4.5.0] - 2026-12-30
 

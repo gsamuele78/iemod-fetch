@@ -9,7 +9,15 @@ import os
 import pytest
 
 from iemod_fetch import api
-from iemod_fetch.choices import KRION, TP2, folder_key, from_described, from_krion, merged
+from iemod_fetch.choices import (
+    AWAITED,
+    KRION,
+    TP2,
+    folder_key,
+    from_described,
+    from_krion,
+    merged,
+)
 from iemod_fetch.errors import ConfigError
 
 HERE = os.path.dirname(__file__)
@@ -478,3 +486,42 @@ def test_every_link_is_asked_of_the_list_and_unsure_says_nothing(tmp_path):
     by = {m["key"]: m["eet_list"] for m in mods}
     assert by["second"]["listed"] and by["second"]["said"] == 'v1 or above "both games"'
     assert by["unsure"] is None
+
+
+def _listed(origin, *numbers):
+    return {"key": "bg1ub", "tp2": "bg1ub/setup-bg1ub.tp2", "tp2s": [
+        {"tp2": "bg1ub/setup-bg1ub.tp2", "origin": origin, "key": "bg1ub", "refused": None,
+         "components": [{"number": n, "name": "x"} for n in numbers]}]}
+
+
+def test_what_a_record_does_not_have_yet_is_kept_with_the_lists_name():
+    mods = [_listed(KRION, 0)]
+    new = ("BG1UB/setup-bg1ub.tp2", 40)
+    found = api.keep_awaited(mods, [("bg1ub/setup-bg1ub.tp2", 0), new, new], {new: "New one"})
+    assert found == {"kept": [("bg1ub/setup-bg1ub.tp2", 40)], "gone": [], "unlisted": []}
+    known, awaited = mods[0]["tp2s"][0]["components"]
+    assert known == {"number": 0, "name": "x"}                    # as it was
+    assert awaited["awaited"] and awaited["label"] == "New one" and AWAITED in awaited["name"]
+    assert api.keep_awaited(mods, [new], {}) == {"kept": [], "gone": [], "unlisted": []}
+
+
+def test_a_mod_without_a_record_is_kept_and_one_in_no_source_is_not():
+    mods = [{"key": "hps", "tp2": "hps/hps.tp2", "tp2s": []}]
+    found = api.keep_awaited(mods, [("HPS/HPS.tp2", 0), ("HPS/HPS.tp2", 9), ("ghost/ghost.tp2", 1)])
+    assert found["kept"] == [("HPS/HPS.tp2", 0), ("HPS/HPS.tp2", 9)]
+    assert found["unlisted"] == [("ghost/ghost.tp2", 1)]
+    (entry,) = mods[0]["tp2s"]
+    assert [c["name"] for c in entry["components"]] == [AWAITED, AWAITED]
+
+
+def test_the_files_of_a_mod_that_is_here_are_not_added_to():
+    mods = [_listed(TP2, 0)]
+    found = api.keep_awaited(mods, [("bg1ub/setup-bg1ub.tp2", 40)])
+    assert found["gone"] == [("bg1ub/setup-bg1ub.tp2", 40)] and not found["kept"]
+    assert len(mods[0]["tp2s"][0]["components"]) == 1
+
+
+def test_the_fixpacks_copy_on_bg2ee_is_the_same_mod():
+    copy = api.on_bg2ee("bg1ub/setup-bg1ub.tp2")
+    found = api.keep_awaited([_listed(KRION, 0)], [(copy, 0), (copy, 40)])
+    assert found == {"kept": [("bg1ub/setup-bg1ub.tp2", 40)], "gone": [], "unlisted": []}

@@ -53,6 +53,9 @@ def test_a_weidu_log_is_matched_to_the_list_ignoring_case_and_spelling(tmp_path)
     assert got["chosen"] == [["DlcMerger/DlcMerger.tp2", 1],
                              ["eefixpack/setup-eefixpack.tp2", 0]]
     assert got["unmatched"] == ["ghost/setup-ghost.tp2 #3"]
+    assert got["unknown"] == [["ghost/setup-ghost.tp2", 3]]        # kept by the wizard
+    assert got["labels"]["DlcMerger/DlcMerger.tp2", 1] == "Merge SoD"
+    assert got["labels"]["ghost/setup-ghost.tp2", 3] == "not in the list"
 
 
 def test_a_bio_share_code_is_read_from_its_file():

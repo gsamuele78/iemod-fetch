@@ -367,8 +367,11 @@ avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
    di installare. Altrimenti SCS modifica l'interfaccia, e con Infinity UI++ è
    segnalato un errore Lua all'avvio (`M_DW_OOD.lua`). Che il valore 1 basti è letto
    nel codice di SCS e suggerito da krion64, non provato.
-2. Il preset va caricato dopo il download dei mod. Prima, la pagina dei mod aggiunge
-   da sola il componente 4217 di SCS e lascia fuori HPS, che non è nei cataloghi.
+2. Con la versione 4.5.0 il preset va caricato dopo il download dei mod: prima, la
+   pagina dei mod lascia fuori i componenti che non conosce ancora, HPS compreso. HPS
+   è nei cataloghi lcc-docs e BWS-NG, che non ne elencano però i componenti; che il
+   programma lo scarichi (RAR, 772 MB) non è provato. Dalla versione successiva quei
+   componenti restano scelti, segnati «known once downloaded» (ADR-0095).
 3. La pagina dei mod mette EE Fixpack solo su BG:EE, se non si spunta «EE Fixpack
    on BG2:EE too, before EET» (ADR-0091). Un preset che lo chiede su entrambi i
    giochi la spunta da solo.

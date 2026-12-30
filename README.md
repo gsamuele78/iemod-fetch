@@ -406,7 +406,10 @@ with `--selection`.
 same file the project keeps (`--selection` reads it); *Load preset...*
 chooses what a selection.json, a WeiDU.log, a BIO share code or a Project
 Infinity list chooses, matched to the list whatever its case or `setup-`
-spelling. Components the list does not have are named, not guessed.
+spelling. It ticks those and no other: what they need besides is said in the
+Conflicts tab and before installing. A component not known before its mod is
+downloaded is kept, as "known once downloaded", and the mod's own files decide
+then. Components of a mod the list does not have are named, not guessed.
 
 Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
 other mod, to finish the merge. It can be unticked (to add mods later); the
