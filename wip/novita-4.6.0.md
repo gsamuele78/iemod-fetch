@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a c786051. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a cc52133. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219 e #220 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222 e #223 cambiano il programma; #221 è solo dei test; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -20,7 +20,8 @@ lista di K4thos e da quale versione; se la tua copia è più vecchia, te lo dice
 consiglio: una mod che non c'è non è per forza incompatibile, e la lista è più vecchia di EET v15.
 
 **Mod mai viste, al posto giusto.** In un progetto EET, una mod che nessuna lista sa dove mettere non
-finisce più prima del cuore di EET.
+finisce più prima del cuore di EET. E se il piano la sposta, resta segnata come da controllare a
+mano, con il motivo.
 
 **La pagina dell'ordine resta dove sei.** Spostando una mod dopo aver fatto scorrere la lista, non
 torni più ogni volta alla riga scelta.
@@ -35,7 +36,8 @@ più fuori dalla vista, e c'è *Deselect all*. E mentre la lista dei mod si cari
 schermo. La rotella del mouse non cambia più una scelta per sbaglio.
 
 **Si capisce che cosa ha fatto l'installazione.** Un file dice quando è partito e finito ogni
-componente e, se si ferma, dove e perché, quando si sa. Un altro spiega perché le mod sono in
+componente e, se si ferma, dove e perché, quando si sa: il motivo non si perde più per colpa della
+traduzione di un'altra mod. Un altro spiega perché le mod sono in
 quell'ordine. Tutti e due sono nel rapporto diagnostico.
 
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
@@ -65,7 +67,7 @@ K4thos's list and from which version; if your copy is older, it tells you. It is
 that is not there is not always incompatible, and the list is older than EET v15.
 
 **Mods nobody knows, in the right place.** In an EET project, a mod that no list places no longer lands
-before EET's core.
+before EET's core. And if the plan moves it, it is still marked to be checked by hand, with the reason.
 
 **The order page stays where you are.** When you move a mod after scrolling the list, you are no
 longer taken back to the selected row each time.
@@ -80,7 +82,7 @@ while the mod list loads, a bar moves.
 wheel no longer changes a choice by mistake.
 
 **You can see what the install did.** A file says when each component began and ended and, if it stops,
-where, and why when that is known. Another explains why the mods are in that order. Both are in the
+where, and why when that is known: the reason is no longer lost to another mod's translation. Another explains why the mods are in that order. Both are in the
 diagnostic report.
 
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
