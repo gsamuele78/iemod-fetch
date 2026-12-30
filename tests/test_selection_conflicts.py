@@ -264,5 +264,7 @@ def test_a_downloaded_mods_own_a_or_b_reaches_the_panel_until_one_is_chosen(tmp_
     assert [(a["key"], a["components"]) for a in finding["alternatives"]] == [
         ("alpha", [0]), ("beta", [3])]
     assert [o["action"] for o in finding["options"]] == ["install", "install", "deselect"]
-    assert found(("beta/setup-beta.tp2", 3)) == [] and found(("alpha/alpha.tp2", 0)) == []
+    # with one chosen only its place is left to say; no order is planned here
+    for one in (("beta/setup-beta.tp2", 3), ("alpha/alpha.tp2", 0)):
+        assert [f["kind"] for f in found(one)] == ["order"]
     assert len(found(("beta/setup-beta.tp2", 4))) == 1

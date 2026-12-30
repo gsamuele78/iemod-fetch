@@ -12,6 +12,7 @@ The load-bearing claims:
 * nothing is removed that the rule did not name, and the plan is re-checked
   after the removal rather than trusted.
 """
+import itertools
 import json
 import os
 import pathlib
@@ -395,16 +396,17 @@ def test_the_first_place_that_breaks_a_rule_is_passed_over(tmp_path, index):
     assert order_of(plan) == ["beta", "mid", "alpha", "needy"] and result.removed == []
 
 
-def test_with_no_place_it_is_removed_and_told_why(tmp_path, index):
+def test_with_no_place_it_is_left_and_told_why(tmp_path, index):
     plan, constraints = in_order(tmp_path, index, ["needy", "user", "beta", "alpha"],
                                  needy=EITHER)
     rules = order_rules(tmp_path, ("needy", "user"))
     plan.reverify(rules)
     result = resolve_refusals(plan, constraints, ruleset=rules)
-    assert order_of(plan) == ["user", "beta", "alpha"] and result.moved == []
-    because = result.removed[0].because
-    assert "needs alpha #0 or beta #0" in because
-    assert "planned after it" in because and "no place" in because
+    assert order_of(plan) == ["needy", "user", "beta", "alpha"]
+    assert result.moved == [] and result.removed == []
+    left, = result.left_for_operator
+    assert left.finding == "needy #0" and "needs alpha #0 or beta #0" in left.why
+    assert "would not be refused after beta #0, but there" in left.why
 
 
 def test_what_needs_the_one_moved_is_not_lost_for_it(tmp_path, index):
@@ -516,14 +518,15 @@ def test_a_rule_broken_behind_one_that_reads_the_same_is_seen(tmp_path, index):
                             direction="before", severity="error") for n in (0, 1))
     constraints = ModConstraints(by_mod={"needy": {0: parse_components(EITHER)[0]}})
     result = resolve_refusals(plan, constraints, ruleset=rules)
-    assert result.moved == [] and [r.mod for r in result.removed] == ["needy"]
+    assert result.moved == [] and [r.finding for r in result.left_for_operator] == ["needy #0"]
 
 
 def test_a_move_stops_before_eet_end(tmp_path, index):
     plan, constraints = in_order(tmp_path, index, ["needy", "beta", "eetend", "one"],
                                  needy=EITHER, one=FORBIDS_NEEDY)
     result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
-    assert result.moved == [] and order_of(plan) == ["beta", "eetend", "one"]
+    assert result.moved == [] and order_of(plan) == ["needy", "beta", "eetend", "one"]
+    assert [r.finding for r in result.left_for_operator] == ["needy #0"]
 
 
 def test_a_move_goes_past_eet_end_for_what_is_there_already(tmp_path, index):
@@ -541,13 +544,12 @@ def test_a_component_with_no_place_does_not_cost_a_simulation_for_each(
                         lambda *a, **k: calls.append(1) or real(*a, **k))
     others = [f"m{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(200)]
     rules = order_rules(tmp_path, ("needy", "user"))
-    for tp2s in ({}, {"user": "BEGIN ~x~\nREQUIRE_COMPONENT ~needy.tp2~ 0 @1\n"},
-                 {others[-1]: FORBIDS_NEEDY}):
+    for tp2s in ({}, {others[-1]: FORBIDS_NEEDY}):
         calls.clear()
         plan, constraints = in_order(tmp_path, index, ["needy", "user", "beta", *others],
                                      needy=EITHER, **tp2s)
-        resolve_refusals(plan, constraints, ruleset=rules)
-        assert "needy" not in order_of(plan)
+        result = resolve_refusals(plan, constraints, ruleset=rules)
+        assert order_of(plan)[0] == "needy" and len(result.left_for_operator) == 1
         assert len(calls) < 40, len(calls)
 
 
@@ -585,16 +587,170 @@ def test_a_place_is_found_whenever_there_is_one(tmp_path, index):
         if refused != {"needy"}:
             continue
         start, possible = plan.logs, False
-        for i in range(order.index("needy") + 1, len(order)):
+        for i in range(-1, len(order)):
             plan.logs = {EET_LOG: [replace(u, lines=list(u.lines)) for u in start[EET_LOG]]}
-            _move_after(plan, EET_LOG, ("needy", 0), plan.logs[EET_LOG][i])
+            _move_after(plan, EET_LOG, ("needy", 0), plan.logs[EET_LOG][i] if i >= 0 else None)
             now, wrong = judged(plan.logs)
             possible |= not now and wrong <= broken
         plan.logs = start
         result = resolve_refusals(plan, constraints, ruleset=rules)
-        assert bool(result.moved) == possible == (not result.removed), (order, tp2s, rules.rules)
+        assert bool(result.moved) == possible, (order, tp2s, rules.rules)
+        assert (not result.moved) == bool(result.removed or result.left_for_operator)
         if possible:
             now, wrong = judged(plan.logs)
             assert not now and wrong <= broken
         met, without = met + possible, without + (not possible)
-    assert met > 15 and without > 15, (met, without)
+    assert met > 15 and without > 10, (met, without)
+
+
+# --------------------------------------------- the second review of #195
+CORE = "BEGIN ~x~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ @1\n"
+
+
+@pytest.mark.parametrize("asked", [
+    "GAME_IS ~eet~ OR MOD_IS_INSTALLED ~bmod.tp2~ 0",
+    "(GAME_IS ~eet~ ? 1 : MOD_IS_INSTALLED ~bmod.tp2~ 0)",
+    "NOT GAME_IS ~bg2ee~ OR MOD_IS_INSTALLED ~bmod.tp2~ 0"])
+def test_one_met_by_the_game_itself_goes_after_the_core(tmp_path, index, asked):
+    for names, pairs in ((["xmod", "eet", "eetend", "bmod"], ()),
+                         (["xmod", "eet", "bmod"], (("xmod", "bmod"),))):
+        plan, constraints = in_order(tmp_path, index, names, eet=CORE,
+                                     xmod=f"BEGIN ~x~\nREQUIRE_PREDICATE {asked} @1\n")
+        result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path, *pairs))
+        assert result.removed == [] and order_of(plan) == ["eet", "xmod", *names[2:]]
+        assert result.moved[0].because == "it needs the game to be EET"
+
+
+def test_the_one_alternative_chosen_is_planned_first(tmp_path, index):
+    asked = " OR ".join(f"MOD_IS_INSTALLED ~cdtweaks.tp2~ {n}" for n in range(3350, 3359))
+    parsed = parse_components(f"BEGIN ~x~ DESIGNATED 38\nREQUIRE_PREDICATE {asked} @1\n")
+    constraints = ModConstraints(by_mod={"hgo": {38: parsed[0]}})
+    rules = RuleSet()
+    rules.rules.extend(tp2_rules(constraints))
+
+    def planned_with(*lines):
+        return plan_order([(write_log(tmp_path, "WeiDU.log", lines), EET_LOG)], index, rules)
+    hgo = r"~hgo\hgo.tp2~ #0 #38 // x"
+    plan = planned_with(hgo, r"~cdtweaks\setup-cdtweaks.tp2~ #0 #3353 // y")
+    assert order_of(plan) == ["cdtweaks", "hgo"] and plan.residual == []
+    # several: one of them, and the others where they were
+    plan = planned_with(r"~cdtweaks\setup-cdtweaks.tp2~ #0 #3353 // y", hgo,
+                        r"~cdtweaks\setup-cdtweaks.tp2~ #0 #3354 // z")
+    assert plan.residual == []
+
+
+def test_what_needs_it_goes_after_it_and_neither_is_lost(tmp_path, index):
+    plan, constraints = in_order(
+        tmp_path, index, ["needy", "user", "beta"], needy=needing("beta OR qmod"),
+        user="BEGIN ~x~\nREQUIRE_COMPONENT ~needy.tp2~ 0 @1\n")
+    rules = RuleSet()
+    rules.rules.extend(tp2_rules(constraints))
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert result.removed == [] and order_of(plan) == ["beta", "needy", "user"]
+
+
+def test_a_place_before_the_core_comes_before_one_after_it(tmp_path, index):
+    rules = order_rules(tmp_path, ("mid", "needy"))
+    plan, constraints = in_order(tmp_path, index, ["needy", "beta", "eet", "mid", "alpha"],
+                                 needy=EITHER, eet=CORE)
+    resolve_refusals(plan, constraints, ruleset=rules)
+    assert order_of(plan) == ["beta", "needy", "eet", "mid", "alpha"]
+
+
+def test_a_long_chain_is_not_slow(tmp_path, index, monkeypatch):
+    from iemod_fetch import resolution
+    calls, real = [], resolution.simulate_install
+    monkeypatch.setattr(resolution, "simulate_install",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    names = [f"m{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(50)]
+    plan, constraints = in_order(tmp_path, index, names, **{
+        a: needing(f"{b} OR qmod") for a, b in itertools.pairwise(names)})
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert result.removed == [] and order_of(plan) == names[::-1] and len(calls) < 160
+
+
+def test_a_place_behind_many_that_do_not_do_is_found(tmp_path, index):
+    """Each filler is harmed only by what the move changes farther on."""
+    names = [f"f{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(70)]
+    order = ["needy", "beta", *names, "last"]
+    plan, constraints = in_order(
+        tmp_path, index, order, needy=EITHER,
+        **dict.fromkeys(names, FORBIDS_NEEDY))
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert result.removed == [] and order_of(plan)[-2:] == ["needy", "last"]
+
+
+def test_one_that_refuses_what_is_before_it_goes_before_that(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["other", "beta", "mid", "needy", "last"],
+                                 needy="BEGIN ~x~\nFORBID_COMPONENT ~beta.tp2~ 0 @1\n")
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["other", "needy", "beta", "mid", "last"] and result.removed == []
+    assert "beta #0 is installed" in result.moved[0].because
+
+
+def test_nothing_goes_from_after_the_core_to_before_it(tmp_path, index):
+    """EET wants a clean BG2:EE."""
+    plan, constraints = in_order(tmp_path, index, ["beta", "eet", "needy"], eet=CORE,
+                                 needy="BEGIN ~x~\nFORBID_COMPONENT ~beta.tp2~ 0 @1\n")
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["beta", "eet", "needy"] and result.moved == []
+    left, = result.left_for_operator
+    assert "would not be refused with what it refuses after it" in left.why
+
+
+def test_one_that_needs_eet_goes_after_the_core(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "eet", "last"], eet=CORE,
+                                 needy="BEGIN ~x~\nREQUIRE_PREDICATE GAME_IS ~eet~ @1\n")
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["eet", "needy", "last"] and result.removed == []
+
+
+def test_no_random_eet_plan_loses_what_may_have_a_place(tmp_path, index):
+    """With the EET core and EET_end: nothing stops the program, no pair is
+    newly on the wrong side of a rule, nothing that something in the plan
+    could meet is removed, and what stays refused is said."""
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    from iemod_fetch.simulate import simulate_install
+    pick = random.Random("ADR-0082 EET")
+    names = ["aa", "bb", "cc", "dd", "ee"]
+    judged = placed = said = 0
+    for _ in range(400):
+        order = [*names, "eet"]
+        pick.shuffle(order)
+        order.insert(pick.choice([len(order), len(order), pick.randrange(len(order))]), "eetend")
+        tp2s = {"eet": CORE, "eetend": "BEGIN ~x~\nREQUIRE_PREDICATE GAME_IS ~eet~ @1\n"}
+        for name in pick.sample(names, pick.choice([1, 2, 3])):
+            a, b, c = pick.sample([n for n in names if n != name], 3)
+            game = pick.choice(["GAME_IS ~eet~", "NOT GAME_IS ~bg2ee~"])
+            tp2s[name] = re.sub(r"\b([a-e]{2})\b(?!~)", r"MOD_IS_INSTALLED ~\1.tp2~ 0", pick.choice([
+                f"{a}", f"{a} OR {b}", f"({a} AND {b}) OR {c}", f"{game} OR {a}",
+                f"({game} ? {a} : {b})", f"NOT {a} OR {b}", f"NOT {a}", game, f"({a} + {b}) = 1"]))
+            tp2s[name] = f"BEGIN ~x~\nREQUIRE_PREDICATE {tp2s[name]} @1\n"
+        plan, constraints = in_order(tmp_path, index, order, **tp2s)
+        rules = RuleSet()
+        rules.rules.extend(tp2_rules(constraints))
+        rules.rules.extend(Rule(ORDER, ModSpec(a, a), (ModSpec(b, b),), severity="error",
+                                direction="before")
+                           for a, b in (pick.sample(names, 2) for _ in range(pick.randrange(3))))
+
+        def judge(rules=rules, constraints=constraints, plan=plan):
+            at = {mod: i for i, mod in enumerate(order_of(plan))}
+            wrong = set()
+            for i, rule in enumerate(r for r in rules.rules if r.kind == ORDER and r.left.mod in at):
+                rights = [s.mod for s in rule.right if s.mod in at]
+                later = {m for m in rights if (at[rule.left.mod] < at[m]) != (rule.direction == "before")}
+                if later and (not rule.any_of or len(later) == len(rights)):
+                    wrong |= {(i, m) for m in ({"any"} if rule.any_of else later)}
+            refused = simulate_install({EET_LOG: [(m, 0) for m in order_of(plan)]},
+                                       constraints.by_mod).refused
+            return {r.mod for r in refused}, wrong
+        refused, wrong = judge()
+        if not refused or refused & {"eet", "eetend"}:
+            continue
+        judged += 1
+        result = resolve_refusals(plan, constraints, ruleset=rules)
+        now, newly = judge()
+        told = {item.finding.split(" #")[0] for item in result.left_for_operator}
+        assert result.removed == [] and newly <= wrong and now <= told, (order, tp2s)
+        placed, said = placed + (not now), said + bool(now)
+    assert judged > 150 and placed > said > 10, (judged, placed, said)

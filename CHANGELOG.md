@@ -15,9 +15,18 @@ Python API, which is internal.
   or B", and the mods page names the components and lets you choose one. What depends
   on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
   ~sod~` too, which was taken for a refusal on BG:EE.
-- **`--resolve-conflicts` moves a component after what it needs**, when that is planned
-  later, instead of removing it, never past EET_end unless that is there; it is
-  removed only when no place fits.
+  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
+  said, where 4.4.0 said none.
+- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
+  it needs, before what it refuses, after the EET core - instead of removing it. It is
+  removed only when no place would do; when others would have to move too, it stays in
+  the plan and is listed for you.
+- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
+
+### Fixed
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 
 ## [4.4.0] - 2026-12-30
 

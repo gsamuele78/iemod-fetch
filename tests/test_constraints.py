@@ -181,9 +181,9 @@ def rules_of(tmp_path, predicate):
 
 def test_one_of_several_is_a_dependency_with_alternatives(tmp_path):
     _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~a.tp2~ 1")
-    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"])]
+    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"]), (ORDER, "error", ["a(0,1)"])]
     _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~b.tp2~ 1")
-    assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"])]      # which goes first is not said
+    assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"]), (ORDER, "error", ["a(0)", "b(1)"])]
 
 
 def test_a_variable_that_may_stand_for_it_makes_it_a_note(tmp_path):
@@ -199,12 +199,27 @@ def test_what_a_game_or_a_file_may_excuse_is_no_rule(tmp_path):
         assert rules_of(tmp_path, asked)[1] == []
 
 
-def test_either_component_of_one_mod_may_come_after(tmp_path):
-    """Any of them is enough: an order rule would ask for all of them first."""
-    for other in ("a", "b"):
-        _found, rules = rules_of(tmp_path, f"MOD_IS_INSTALLED ~a.tp2~ 0 OR "
-                                           f"MOD_IS_INSTALLED ~{other}.tp2~ 1")
-        assert [kind for kind, *_ in rules] == [DEPENDS]
+def checked(tmp_path, predicate, log):
+    """The order violations of `log`, [(mod, number)], with x #0 asking `predicate`."""
+    from iemod_fetch.rules import Install, RuleSet, check
+    _found, _rules = rules_of(tmp_path, predicate)
+    install = Install()
+    for line, (mod, number) in enumerate(log):
+        install.components.setdefault(mod, set()).add(number)
+        install.positions.setdefault(mod, {})[number] = line
+    return [v.summary for v in check(install, RuleSet(rules=tp2_rules(_found))) if v.kind == ORDER]
+
+
+def test_one_of_several_must_come_first_and_only_one(tmp_path):
+    """The case: Hidden Gameplay Options #38 asks for one of cdtweaks
+    3350-3358; with 3353 alone chosen, that one goes first."""
+    asked = " OR ".join(f"MOD_IS_INSTALLED ~{m}.tp2~ {n}" for m, n in (("a", 0), ("a", 1), ("b", 2)))
+    x = ("x", 0)
+    assert checked(tmp_path, asked, [x, ("a", 1)]) == ["a should be installed before x"]
+    assert checked(tmp_path, asked, [("a", 1), x]) == []
+    assert checked(tmp_path, asked, [("a", 1), x, ("a", 0), ("b", 2)]) == []
+    assert checked(tmp_path, asked, [x, ("b", 2), ("a", 0)]) == ["b should be installed before x"]
+    assert checked(tmp_path, asked, [x]) == []                  # missing: a dependency's to say
 
 
 def test_a_game_test_that_depends_on_a_file_is_counted_as_such(tmp_path):

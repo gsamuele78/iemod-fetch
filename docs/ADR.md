@@ -6789,21 +6789,28 @@ Alora was said to install.
 - **Parts that must each hold** become the flags they would be alone, so
   `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
   others stay conditions, evaluated by the simulation at the component's turn.
-- **"A or B"** is a dependency with alternatives, an error, and no order rule, even when
-  both are of one mod: one is enough, and a rule would ask for both first. When a variable may stand for it (SCS's `|| IS_AN_INT
+- **A name of a game WeiDU does not know is false**, `SOD` among them (`GAME_IS ~bgee
+  sod~` is BG:EE alone), as WeiDU 251 and 252 have it.
+- **"A or B"** is a dependency with alternatives, an error, and an order rule "after any
+  one of them" (`Rule.any_of`): of those installed, it is broken only when all come later.
+  The plan puts the component after one of them, the first by its own place that no other
+  rule puts after it. When a variable may stand for it (SCS's `|| IS_AN_INT
   stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
-  counted among the conflicts, never a reason to remove a component. When a game or a
-  file may, it is no rule: a rule does not know the game.
+  counted among the conflicts, never a reason to remove a component, and no order rule.
+  When a game or a file may, it is no rule: a rule does not know the game.
 - **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
   names and a button to choose each. No choice is made among them, *Resolve for this
-  component* included; with one of them chosen, nothing is said.
-- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a component
-  refused for want of others planned after it goes after the first of those, or the first
-  place farther on, where it is met, nothing else becomes refused and no pair of
-  components is newly on the wrong side of an order rule. Never past EET_end, unless what
-  it needs is after it already. Every refused one is tried, and only a round in which
-  none could be moved removes: a chain (`x` needs `y`, `y` needs `z`) is kept whole. With
-  no such place it is removed, and told so.
+  component* included; with one of them chosen, only its order is left to say.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a refused component
+  goes where it is accepted, nothing else becomes refused and no pair of components is
+  newly on the wrong side of an order rule. After what it needs, before what it refuses,
+  after the EET core if it needs EET; never from after the core to before it, across it
+  only when no place on its side does, never past EET_end unless what it needs is there.
+  One refused itself does not hold another back: it follows in its turn, and if it cannot,
+  all is done again without passing any.
+- **It removes only what no place would accept and nothing in the plan could meet.**
+  Another refused one may have a place if others moved too, which is not looked for: it
+  stays in the plan and is listed for the player. A warning is better than a loss.
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -6816,18 +6823,31 @@ component. Community rules alone - they restate these by hand, for some mods.
 ### Consequences
 
 - Where a component may go is read in one walk of the log and one of the order rules; at
-  most 20 of those places are then simulated in full. The limit could miss a place that
-  exists: none was missed in 9,000 random plans of 7 mods compared with trying them all.
-  850 components, one with no place: 6.4 s before, 0.01 now; five, 25.8 and 0.03; with
-  4,000 order rules more, 9.8 and 0.01, 41.9 and 0.04.
-- `SUBCOMPONENT` and `GROUP` conditions, and `REQUIRE_FILE`, are still not read.
+  most 40 of those places are then simulated in full, half the best and half spread over
+  the rest, and it is said when some were not. 850 components, one with no place: 6.4 s
+  trying each, 0.03 now; five, 25.8 and 0.04; with 4,000 order rules more, 9.8 and 0.05,
+  41.9 and 0.1. A chain of 50, each needing the next, takes one pass.
+- **WeiDU leaves a refused component out and goes on**: measured with mod_installer 16.0.0
+  and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
+  first of these" was wrong, for the wizard's command and the scripts' alike.
+- **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107 mods have one, on 11 components.
+  One after `GROUP` does refuse, and is not read either: none of the 107 has it.
+  `REQUIRE_FILE` is still not read.
+- `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
+  reads it: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
   (ADR-0025's identity, unchanged).
 
 ### Validation
 
-`tests/test_resolution.py` compares the moves on 250 random plans with trying every place.
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
+and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
+could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
+in 100 found a place, the rest was listed.
+A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
+ones WeiDU 251 passes over; before, none was said.
 `tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
 five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
 known, none different; each of five rules above broken on purpose, the test fails. The

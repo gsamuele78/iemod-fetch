@@ -16,8 +16,9 @@ by then, on the game the component lands on:
   not known, and not a refusal;
 * a refused component is not installed, so whatever requires it is refused too.
 
-A refusal is what makes mod_installer stop partway through a long install. The
-point is to find it before the first file is copied.
+WeiDU leaves a refused component out and says it in one line; mod_installer
+16.0.0, as this program starts it, goes on and ends with 0 (measured). The
+point is to say it before the first file is copied.
 """
 from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
@@ -49,6 +50,9 @@ class SimulationResult:
     installed: dict[str, list[Step]] = field(default_factory=dict)
     refused: list[Refusal] = field(default_factory=list)
     unchecked: list[tuple[str, str, int]] = field(default_factory=list)
+    # (log, mod, component, what it asks) that a plan cannot tell: a file, a
+    # variable. Not refused
+    not_known: list[tuple[str, str, int, str]] = field(default_factory=list)
 
     def render(self) -> str:
         total = sum(len(v) for v in self.installed.values())
@@ -57,10 +61,15 @@ class SimulationResult:
                  (f"  {total} component(s) would install, {len(self.refused)} "
                   f"would be refused, {len(self.unchecked)} unchecked (no tp2 read)")]
         if self.refused:
-            lines.append("  WOULD REFUSE - mod_installer stops at the first of these:")
+            lines.append("  WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:")
             for item in self.refused:
                 lines.append(f"    [{item.log}] {item.mod} #{item.component}: "
                              f"{item.reason}")
+        if self.not_known:
+            lines.append(f"  {len(self.not_known)} component(s) ask for what a plan does not "
+                         f"know (a file, a variable): not counted as refused")
+            lines += [f"    [{log}] {mod} #{number}: {asked} (WeiDU reads it in campaign.2da)"
+                      for log, mod, number, asked in self.not_known if "GAME_INCLUDES" in asked]
         return "\n".join(lines)
 
 
@@ -187,6 +196,11 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                     and eet_rules is not None):
                 reason = _merge_refusal(eet_rules,
                                         result.installed.get(PRE_EET_LOG, []))
+            if component is not None and not reason:
+                state = State(game, installed, labels, tp2_identity)
+                result.not_known += [(role, mod, number, asks(reduce(asked, state)))
+                                     for asked in component.conditions
+                                     if evaluate(asked, state) is None][:1]
             if reason:
                 result.refused.append(Refusal(role, mod, number, reason, wanted))
                 continue
@@ -199,27 +213,28 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
     return result
 
 
-def places_after(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
-                 game: str, refused: set[tuple[str, str, int]]) -> tuple[list[int], int]:
+def places_for(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
+               game: str, refused: set[tuple[str, str, int]]) -> tuple[list[int], int]:
     """
-    Where a component refused in `order` would not be, farther on: (the
-    positions it could follow without being refused, the first of them where
-    no other component is refused for coming after it). One walk of the log
-    without the component, as far as the first that is refused for want of it.
-    What the move changes farther on is simulate_install's to say.
+    Where a component refused in `order` would not be: (the positions it could
+    follow, -1 for the beginning, the first of them where no other component
+    is refused for coming after it). One walk of the log without the
+    component, as far as the first that is refused for want of it. What the
+    move changes farther on is simulate_install's to say.
     """
     labels = {(mod, component.label.lower()): number for mod, components in constraints.items()
               for number, component in components.items() if component.label}
     mine = constraints[step[0]][step[1]]
     installed: set[Step] = set()
-    places, first, at = [], 0, order.index(step)
+    first, at = -1, order.index(step)
+    places = [-1] if _check(mine, game, installed, labels) is None else []
     for i, one in enumerate(order):
         if i == at:
             continue
         component = constraints.get(one[0], {}).get(one[1])
         if (role, *one) not in refused:
-            if component is not None and i > at:
-                if _check(component, game, installed, labels):
+            if component is not None:
+                if i > at and _check(component, game, installed, labels):
                     break
                 installed.add(step)
                 if _check(component, game, installed, labels):
@@ -228,7 +243,7 @@ def places_after(step: Step, role: str, order: Sequence[Step], constraints: Cons
             installed.add(one)
             if one == EET_CORE and role == EET_LOG:
                 game = "EET"
-        if i > at and _check(mine, game, installed, labels) is None:
+        if _check(mine, game, installed, labels) is None:
             places.append(i)
     return places, first
 

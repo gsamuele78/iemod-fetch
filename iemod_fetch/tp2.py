@@ -259,6 +259,14 @@ def _require_games(component: Tp2Component, games: list[str]) -> None:
     component.game_rules += 1
 
 
+def _holds_on(test: Node) -> list[str]:
+    """The games a game's test is true on: by its value on those this tool
+    plans for, by name for the others (the classic ones)."""
+    return [game for game in PLANNED if evaluate(test, State(game))] + [
+        game for game in _games(test.args[1], test.args[0])
+        if game not in PLANNED and game != "SoD"]
+
+
 def _add_condition(component: Tp2Component, condition: Node) -> None:
     """What REQUIRE_PREDICATE asks for: each part that must hold by itself -
     a game, a component installed or not - goes with the flags of its kind;
@@ -269,9 +277,9 @@ def _add_condition(component: Tp2Component, condition: Node) -> None:
                 evaluate(part, State(game)) is None for game in PLANNED):
             component.conditions.append(part)     # what a file says (GAME_INCLUDES ~sod~)
         elif part.op == "game":
-            _require_games(component, _games(part.args[1], part.args[0]))
+            _require_games(component, _holds_on(part) or ["(none)"])
         elif part.op == "not game":
-            component.not_games.extend(g for g in _games(part.args[1], part.args[0])
+            component.not_games.extend(g for g in _holds_on(Node("game", part.args))
                                        if g not in component.not_games)
         elif part.op == "has":
             component.requires.append(part.args)

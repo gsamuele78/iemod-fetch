@@ -13,8 +13,8 @@ enforces it. Read here:
 * `FORBID_COMPONENT` / `NOT MOD_IS_INSTALLED`: the declaring component first,
   since WeiDU checks a FORBID only backwards, plus a warning that coexistence
   is not stated; a MUTUAL FORBID is an incompatibility;
-* `REQUIRE_PREDICATE a OR b` (ADR-0082): a dependency on any of them. No order
-  rule: one is enough, and a rule would ask for all of them first;
+* `REQUIRE_PREDICATE a OR b` (ADR-0082): a dependency on any of them, and an
+  order rule after any one of those installed, not after each;
 * EET's merge check, from the staged EET mod: the BG:EE mods it can import
   (`tbl/compatibility.tbl`) and the wrong options it fails on. A BG:EE mod not
   on that list makes the EET core refuse the merge - and with it every mod
@@ -189,13 +189,15 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
                     message=(note := f"{mod} #{number}'s own tp2 requires {said} to be "
                              f"installed first" + (f", unless {unless} (not verifiable from here)"
                                                    if unless else ""))))
-                # of several, even of one mod, no rule can say which goes first
-                if len(either) == 1 and either[0][0] != mod and not unless:
-                    other, wanted = either[0]
+                if not unless:
+                    # after any one of them; a mod's together, or a rule for each
+                    # would cut the mod into as many parts
+                    mods = dict.fromkeys(other for other, _wanted in either)
                     rules.append(Rule(
-                        ORDER, ModSpec(other, other, frozenset({wanted})), (me,),
-                        severity="error", direction="before", message=note, origin=ORIGIN,
-                        evidence="mechanism-verified"))
+                        ORDER, me, tuple(ModSpec(m, m, frozenset(n for o, n in either if o == m))
+                                         for m in mods),
+                        severity="error", direction="after", message=note, origin=ORIGIN,
+                        evidence="mechanism-verified", any_of=True))
             for other, refused in component.forbids:
                 them = ModSpec(other, other, frozenset({refused}))
                 if (other, refused, mod, number) in forbidding:

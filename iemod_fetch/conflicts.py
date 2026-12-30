@@ -276,7 +276,8 @@ def _block_keep_both(findings: list[Finding], ruleset: RuleSet) -> None:
     errors = [f for f in findings if f.kind == INCOMPATIBLE and f.severity == "error"
               and f.right is not None]
     orders = [r for r in ruleset.rules if r.kind == ORDER and r.severity == "error"
-              and r.direction in ("before", "after")]
+              and r.direction in ("before", "after")
+              and not (r.any_of and len(r.right) > 1)]
     for finding in findings:
         left, right = finding.left, finding.right
         if finding.kind != INCOMPATIBLE or finding.severity == "error" or right is None:

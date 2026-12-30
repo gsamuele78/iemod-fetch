@@ -71,9 +71,6 @@ _RESERVED = (set(_BINDS) | set(_PREFIX) | _COMPARE_STRINGS | set(_FILES) | set(_
 # The games a plan is made for, and what each says it is. GAME_IS knows one
 # name for each; ENGINE_IS does not know EET, which it takes for BG2:EE.
 PLANNED = ("BGEE", "BG2EE", "EET", "IWDEE", "PSTEE")
-_GAME_NAMES = {"BG2", "SOA", "TOB", "IWD2", "PST", "BG1", "TOTSC", "IWD", "IWD1", "HOW", "TOTLM",
-               "TUTU", "TUTU_TOTSC", "TUTU+TOTSC", "BGT", "CA", "IWD-IN-BG2", "IWD_IN_BG2",
-               "IWDINBG2", *PLANNED}
 _INCLUDES = {"BG1": {"BGEE", "EET"}, "TOTSC": {"BGEE", "EET"}, "BG2": {"BG2EE", "EET"},
              "SOA": {"BG2EE", "EET"}, "TOB": {"BG2EE", "EET"}, "PST": {"PSTEE"},
              "IWD": {"IWDEE"}, "IWD1": {"IWDEE"}, "HOW": {"IWDEE"}, "TOTLM": {"IWDEE"},
@@ -360,7 +357,7 @@ def _game(keyword: str, text: str, game: str) -> int | None:
     here = "BG2EE" if keyword == "ENGINE_IS" and game == "EET" else game
     if here in names:
         return 1
-    return 0 if names <= _GAME_NAMES else None      # a name of a WeiDU to come
+    return 0                        # a name WeiDU does not know too, SOD among them
 
 
 def _installed(tp2: str, number: int | None, state: State) -> int | None:
