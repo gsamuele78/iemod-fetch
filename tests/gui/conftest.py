@@ -2,8 +2,15 @@
 They are skipped where the GUI extra is not installed - except in CI's GUI job,
 which sets IEMOD_REQUIRE_GUI so a missing Qt fails instead of skipping."""
 import os
+import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    # Offscreen, Qt finds no font on Windows (0 families, measured) and draws
+    # every letter as a 12-pixel square: the wizard was 1490 wide in a test,
+    # and is 960 on the desktop. These are the fonts the desktop has.
+    os.environ.setdefault("QT_QPA_FONTDIR",
+                          os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 if os.environ.get("IEMOD_REQUIRE_GUI"):
     import PySide6  # noqa: F401
     import pytestqt  # noqa: F401

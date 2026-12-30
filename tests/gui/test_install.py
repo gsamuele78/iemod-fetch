@@ -1545,3 +1545,9 @@ def test_nothing_is_taken_out_while_the_page_works(qtbot, world):
         with qtbot.waitSignal(page.finished, timeout=5000):
             release.set()
     assert page.remove_refused.isEnabled()
+
+
+def test_a_mod_on_both_games_is_named_without_the_mark(qtbot, world):
+    page = page_of(qtbot, world)
+    page._show_refusals(refusals(not_checked=[("bg2ee:fix/fix.tp2", 0), ("fix/fix.tp2", 0)]))
+    assert "the files of fix are not" in page.refused_note.text()

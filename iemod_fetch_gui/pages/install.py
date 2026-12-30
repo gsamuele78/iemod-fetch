@@ -1511,7 +1511,7 @@ def _not_checked_text(found: dict) -> str:
     missing = found.get("not_checked") or []
     if not missing:
         return ""
-    mods = list(dict.fromkeys(tp2.split("/")[0] for tp2, _n in missing))
+    mods = list(dict.fromkeys(api.split_bg2ee(tp2)[0].split("/")[0] for tp2, _n in missing))
     named = ", ".join(mods[:MAX_SHOWN]) + (f" and {len(mods) - MAX_SHOWN} more"
                                            if len(mods) > MAX_SHOWN else "")
     return (f"{len(missing)} component(s) not checked, so WeiDU may leave them out: the files of "

@@ -20,6 +20,9 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The EE Fixpack on BG2:EE as well** (ADR-0091): an EET project's mods page
+  has a box for it, off by default. Before, a preset asking for it on both
+  games lost one.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
@@ -97,10 +100,18 @@ Python API, which is internal.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.
@@ -110,6 +121,14 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **The mods page can be read at the size the wizard opens at.** At 960x640 the
+  search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
+  the page forced the window wider than it asked for. The preset buttons and
+  *Resolve for this component* have a row of their own, the kinds and the columns
+  take the width of what they show. When there is not room for all, the details
+  shrink to a least width, then the columns after the version go out of view. A
+  width you drag is kept while the wizard is open. The list is about two rows
+  shorter.
 - **A check of a mod's tags or site never fails the mod**: an error there is
   logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**

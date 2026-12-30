@@ -1955,6 +1955,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
 - The selection screen works offline from the last good data, and needs no
   download to start.
 
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 67 contradicted
+(stratagems), 16 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
+
 ## ADR-0036 — Each community source is used for what it measures best
 
 **Status**: accepted
@@ -7063,6 +7080,53 @@ the table has it; counting takes
 
 ---
 
+## ADR-0091 — The EE Fixpack on both games of an EET build
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
+page has one box per component, and an EET build's choice went to the phase the
+catalogue files the mod under (BG:EE only). Primary sources, read on
+2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
+Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
+`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
+only before the merge. It is the only mod krion64 asks for on both games.
+
+### Decision
+
+- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
+  before EET". The components ticked are then installed on both games.
+- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
+  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
+  No schema changes.
+- A preset or a saved choice with two installs that asks for it in the EET one
+  ticks the box, with that install's own components where they differ. A preset
+  of one install is read as before.
+- The planner puts it before EET's core, where the readme allows it.
+
+### Consequences
+
+- Only the Fixpack: no general "both games" rule.
+- An EET choice with a copy is always two installs, the BG:EE one empty when
+  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
+  Without krion64's data the Fixpack alone is split between the two.
+- A copy unlike the ticks (from a preset) is written beside the box. It is
+  dropped, and follows the ticks again, when the player changes a tick of the
+  Fixpack or the box itself. A conflict's option takes both games' copy: it is
+  found by the mod, not by the install; an order fix takes its tab's game only.
+  A list that fails to load forgets it.
+- `--reassign-phase` (off by default, command line) reads the BG2:EE copy like
+  any BG2:EE component and may propose moving it to BG:EE.
+
+### Validation
+
+`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
+
+---
+
 ## ADR-0088 — IEX is recognised, and never proposed
 
 **Status:** accepted
@@ -7328,6 +7392,8 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   named in the question. What an install that stopped has put in already is not taken out
   by the button, and the page says why: the game would not match the plan, and could not
   resume.
+- **A mod on both games of an EET build** (ADR-0091) is said for each, "on BG:EE" or "on
+  BG2:EE", and the button takes out that game's copy alone.
 - **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
   the question before installing, beside the mods not checked; `--plan-order` warns.
   With `--simulate`, which asks for the check, it is an error.

@@ -75,7 +75,8 @@ def refused_text(item: dict) -> str:
     without the tp2's own word for it."""
     why = re.sub(r" \((?:REQUIRE|FORBID|SUBCOMPONENT)[^()]*\)$", "", item["reason"])
     name = f"{item['name']} (#{item['component']})" if item.get("name") else f"#{item['component']}"
-    return f"{item['mod']}: {name} - {why}"
+    where = f" on {item['where']}" if item.get("where") else ""
+    return f"{item['mod']}: {name}{where} - {why}"
 
 
 def only_said(finding: dict) -> bool:
@@ -204,10 +205,13 @@ class ConflictsPanel(QWidget):
             row = QHBoxLayout()
             row.addWidget(plain(refused_text(item)), 1)
             button = QPushButton("Deselect")
-            button.setAccessibleName(f"Deselect {item['mod']} #{item['component']}")
+            where = item.get("where") or ""        # a mod on both games is two rows
+            button.setAccessibleName(f"Deselect {item['mod']} #{item['component']}"
+                                     + (f" on {where}" if where else ""))
             button.setEnabled(bool(item["chosen"]))
             button.clicked.connect(lambda _c=False, p=item["chosen"]: self.deselect.emit(p))
-            self.buttons[f"refused:{item['key']}#{item['component']}"] = button
+            self.buttons[f"refused:{item['key']}#{item['component']}"
+                         + (f"@{where}" if where else "")] = button
             row.addWidget(button)
             layout.addLayout(row)
         return box
