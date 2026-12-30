@@ -7,6 +7,7 @@ and, failing that, installed the first hit of a GitHub code search - a name
 anyone can register. Both are removed. An unresolvable entry is reported for a
 human to decide, which is slower and correct.
 """
+import logging
 import fnmatch
 import posixpath
 import re
@@ -31,6 +32,8 @@ _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz
 _PLATFORM_WORDS = {"win": {"win", "win32", "win64", "windows", "wzp"},
                    "lin": {"lin", "linux", "linux32", "linux64"},
                    "mac": {"osx", "mac", "macos", "darwin"}}
+
+_LOG = logging.getLogger("iemod_fetch.resolve")
 
 
 def _platform_family(platform: str) -> str:
@@ -203,6 +206,11 @@ class GitHubResolver:
         version = data.get("tag_name")
         assets = [a for a in data.get("assets", []) if a.get("browser_download_url")]
         res = self._pick_asset(source, assets, version)
+        _LOG.info("%s: %s release %s offers %s (this system: %s); chosen %s%s", source.key,
+                  repo, version, _asset_platforms([str(a.get("name")) for a in assets]),
+                  self.platform,
+                  res.candidate.filename if res.candidate else None,
+                  "" if res.ok else f" ({res.reason})")
         if res.ok:
             return res
 
@@ -404,6 +412,7 @@ class LandingPageResolver:
             with self.client.open(url) as resp:
                 content_type = (resp.headers.get("Content-Type") or "").lower()
                 final_url = resp.geturl()
+                _LOG.info("%s: page %s -> %s (%s)", source.key, url, final_url, content_type)
                 if any(ct in content_type for ct in _ARCHIVE_CT):
                     name = self._filename(resp, final_url, source)
                     return Resolution(candidate=Candidate(final_url, name, "direct",
@@ -422,7 +431,10 @@ class LandingPageResolver:
         except OSError as exc:
             return Resolution(reason=f"cannot fetch landing page: {exc}")
 
-        return self._from_html(source, final_url, body)
+        found = self._from_html(source, final_url, body)
+        _LOG.info("%s: from %s chosen %s", source.key, final_url,
+                  found.candidate.url if found.candidate else f"nothing ({found.reason})")
+        return found
 
     @staticmethod
     def _filename(resp, url, source) -> str:

@@ -22,6 +22,7 @@ what was installed: resuming from it is item 23.
 """
 import contextlib
 import json
+import logging
 import os
 import queue
 import re
@@ -42,6 +43,8 @@ from .childenv import child_env
 from .errors import ConfigError
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
+
+_LOG = logging.getLogger("iemod_fetch.install")
 
 # What the planned logs are called (ordering.PRE_EET_LOG, EET_LOG)
 PRE_EET_LOG, EET_LOG = "WeiDU-BGEE.log", "WeiDU.log"
@@ -278,6 +281,14 @@ def _translations(plan_log: str, folders: Sequence[str]) -> list[str]:
                     except UnicodeDecodeError:
                         texts.append(data.decode("cp1252", errors="replace"))
     return texts
+
+
+def _case(folder: str) -> str:
+    """Whether the folder tells capitals apart, by the game's own key file."""
+    if not os.path.isfile(os.path.join(folder, "chitin.key")):
+        return "case: unknown"
+    insensitive = os.path.isfile(os.path.join(folder, "CHITIN.KEY"))
+    return "case-insensitive" if insensitive else "case-sensitive"
 
 
 class _Phase:
@@ -578,6 +589,22 @@ class InstallRun:
             return False
         return not self.answers.waiting() and not self._recognised(text, batch)
 
+    def _knew(self, text: str, batch: tuple) -> str:
+        """What was known about a question, and so why it was or was not
+        answered without the player (for the log, ADR-0080)."""
+        expected = [(component, key, question) for component in batch
+                    for key, question in self.expected.get(component, ())]
+        found = match_question(text, expected) if expected else None
+        if found is None:
+            scan = (f"not one of the {len(expected)} question(s) the scan of the mods found"
+                    if expected else "the scan of the mods found no question for it")
+        else:
+            stored = found[1] in self.by_key.get(found[0], {})
+            scan = (f"recognised as {found[1]!r} of {found[0]}, "
+                    f"{'with' if stored else 'without'} a stored answer")
+        return (f"{scan}; {'a' if self.answers.waiting() else 'no'} recorded answer left; "
+                f"BG:EE folder {'known' if self.bgee_dir else 'not set'}")
+
     def _send(self, process: subprocess.Popen, answer: str) -> bool:
         try:
             if process.stdin is None:
@@ -640,6 +667,8 @@ class InstallRun:
             raise
         self.journal.start()              # it is running: the output rotates
         state = "interrupted"
+        _LOG.info("install: %s; game folders %s", self.argv,
+                  {name: f"{folder} ({_case(folder)})" for name, folder in self.games.items()})
         try:
             self._pump(process, outcome)
             state = "cancelled" if outcome.cancelled else "ended"
@@ -661,6 +690,9 @@ class InstallRun:
                 state = f"cancelled {self._why}"
                 self.journal.line(f"-- the install was {state}")
             self.journal.end(state, returncode=outcome.returncode)
+            _LOG.info("install %s, exit status %s; %s", state, outcome.returncode,
+                      "; ".join(f"{r.key[0]} #{r.key[1]} {r.status} {r.errors}"
+                                for r in outcome.results if r.status != verdicts.OK))
         return outcome
 
     def _pump(self, process: subprocess.Popen, outcome: Outcome) -> None:
@@ -840,12 +872,18 @@ class InstallRun:
                     self._release(process, question.batch)
                     return True
                 if given is None:
+                    _LOG.info("question while installing %s cancelled; %s; asked:\n%s",
+                              [f"{tp2} #{number}" for tp2, number in question.batch],
+                              self._knew(text, question.batch), text)
                     return False
                 answer, source = given, "player"
         if not self._send(process, answer):
             return True
         context = tuple(line.strip() for line in text.splitlines() if line.strip())[-4:]
         outcome.answered.append(Answered(text, answer, source, context))
+        _LOG.info("question while installing %s, answered %r from %s; %s; asked:\n%s",
+                  [f"{tp2} #{number}" for tp2, number in question.batch], answer, source,
+                  self._knew(text, question.batch), text)
         self.journal.line(f"-> {answer}  ({source})")
         self.on_event(Event("answer", f"{answer}  ({source})", question.batch))
         return True

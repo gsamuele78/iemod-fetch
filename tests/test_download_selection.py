@@ -253,3 +253,14 @@ def test_a_folder_name_given_alone_is_refused(project, name):
     folder, _ = project
     with pytest.raises(ConfigError, match="list of mod folders"):
         api.download_selection(str(folder), **{name: "Ascension"})
+
+
+def test_a_download_after_an_order_by_hand_and_a_start_over(project, monkeypatch):
+    """The ini named install-order.txt, moved away: every download failed
+    (review of #189)."""
+    folder, _stub = project
+    monkeypatch.setattr(api.gamelock, "running_executables", list)
+    api.save_install_order(str(folder), [])
+    api.start_over(str(folder))
+    api.save_selection(str(folder), "BGEE", [(DLC, 0)], data_dir=str(folder / "no-cache"))
+    assert statuses(api.download_selection(str(folder))) == {"DlcMerger": "ok"}

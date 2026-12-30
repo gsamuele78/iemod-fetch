@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from . import __version__, gamelock, install_run, redact
@@ -255,7 +255,8 @@ def identity(folders: dict[str, str] | None = None) -> redact.Identity:
         names=tuple(n for n in (_full_name(),) if n and n != "root"))
 
 
-def _sources(project: str, plan: str, games: dict[str, str], run: dict) -> list[Source]:
+def _sources(project: str, plan: str, games: dict[str, str], run: dict,
+             logs: Sequence[str] = ()) -> list[Source]:
     sources = [Source(name, os.path.join(project, name), project) for name in PROJECT_FILES]
     sources += [Source(f"plan/{name}", os.path.join(plan, *name.split("/")), plan)
                 for name in PLAN_FILES]
@@ -272,6 +273,8 @@ def _sources(project: str, plan: str, games: dict[str, str], run: dict) -> list[
             Source(f"games/{name}/{install_run.DEBUG_FILE}",
                    os.path.join(folder, install_run.DEBUG_FILE), folder, start=start,
                    head=HEAD, tail=TAIL)]
+    sources += [Source(f"app/{os.path.basename(path)}", path, os.path.dirname(path), tail=TAIL)
+                for path in logs]
     return sources
 
 
@@ -332,7 +335,7 @@ def _for_versions(who: redact.Identity) -> redact.Identity:
 def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None = None,
           tools: dict[str, str | None] | None = None, error: str | None = None,
           who: redact.Identity | None = None,
-          clock: Callable[[], float] = time.time) -> dict:
+          clock: Callable[[], float] = time.time, logs: Sequence[str] = ()) -> dict:
     """
     The diagnostic zip at `dest`: {"path", "bytes", "files": [(name, size)],
     "redactions", "excluded": [(name, why)], "note"}. ConfigError when there
@@ -357,7 +360,7 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     excluded: list[tuple[str, str]] = []
     cut: list[tuple[str, int]] = []
     total = 0
-    for source in _sources(project, plan, games, run):
+    for source in _sources(project, plan, games, run, logs):
         if not os.path.lexists(source.path):
             continue
         clean = redactor.text

@@ -79,7 +79,8 @@ def move(source: str, target: str) -> None:
         shutil.move(source, target)
 
 
-def write_text(path: str, text: str, *, durable: bool = False) -> None:
+def write_text(path: str, text: str, *, durable: bool = False,
+               newline: str | None = None) -> None:
     """
     Replace `path` with `text` (UTF-8) in one rename: a reader sees the old
     file or the new one, never half of it.
@@ -90,6 +91,7 @@ def write_text(path: str, text: str, *, durable: bool = False) -> None:
 
     durable: flush to disk before the rename, and the folder after it on
         POSIX, for state that must survive a power cut (what was installed).
+    newline: open()'s; "" keeps the line ends `text` has.
     """
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
@@ -101,7 +103,7 @@ def write_text(path: str, text: str, *, durable: bool = False) -> None:
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
                  0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as fh:
             fh.write(text)
             if durable:
                 fh.flush()

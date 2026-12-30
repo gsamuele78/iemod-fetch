@@ -10,11 +10,12 @@ iemod-fetch.ini, which the command line reads too.
 import html
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QRadioButton, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import text as qtext
 
 GAMES = {
     "EET": "Enhanced Edition Trilogy: BG:EE with Siege of Dragonspear, merged into BG2:EE",
@@ -41,7 +42,8 @@ class FolderRow(QWidget):
         layout.addWidget(browse)
 
     def _browse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, self.title, self.edit.text())
+        folder = qtext.choose_folder(self, self.title, self.edit.text(),
+                                     known=f"the field holds {self.edit.text()!r}")
         if folder:
             self.edit.setText(folder)
 
@@ -138,6 +140,15 @@ class GamePage(QWidget):
         self._select(self.preferred, wanted[0])
         self._select(self.fallback, wanted[1] if len(wanted) > 1 else
                      ("en_US" if wanted[0] != "en_US" else None))
+        self.check()
+
+    def take(self, other: GamePage) -> None:
+        """What is on another page of the same project, saved or not."""
+        self.radios[other.game() or "EET"].setChecked(True)
+        for mine, theirs in ((self.bgee, other.bgee), (self.bg2ee, other.bg2ee)):
+            mine.edit.setText(theirs.edit.text())
+        for combo, their in ((self.preferred, other.preferred), (self.fallback, other.fallback)):
+            combo.setCurrentIndex(their.currentIndex())
         self.check()
 
     @staticmethod

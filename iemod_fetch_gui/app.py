@@ -59,8 +59,12 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from .window import MainWindow
+    from .windowlog import keep
+    api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv,
+                  {"PROJECT": args.project})
     # instance() is typed as the core application, which has no session signals
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
+    keep(app)
     window = MainWindow(os.path.abspath(args.project))
     ended = [True]
     app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))
@@ -88,6 +92,8 @@ def _end(window) -> bool:
     until = time.monotonic() + STOP_LIMIT_S     # one limit, for all of it
     window.download.stop()                  # cancelled first: the wait is short
     installed = window.install.shutdown(STOP_LIMIT_S)
+    if window.restoring is not None:        # nothing is lost: it can be finished later
+        installed = window.restoring.shutdown(max(0.0, until - time.monotonic())) and installed
     return wait_for_loaders(int(max(0.0, until - time.monotonic()) * 1000)) and installed
 
 
@@ -106,15 +112,16 @@ def _end_session(window, manager) -> None:
     logout another program then calls off. Asked when the session lets us;
     "Keep installing" calls it off. Nothing is marked as quitting: it may not."""
     from .window import STOP_LIMIT_S
-    if not window.install.installing():
+    if not window.writing():
         return
+    restoring = window.restoring if not window.install.installing() else None
     if manager.allowsInteraction():
-        keep = not window.confirm_close()
+        keep = not (restoring or window).confirm_close()
         manager.release()
         if keep:
             manager.cancel()
             return
-    window.install.shutdown(STOP_LIMIT_S)
+    (restoring or window.install).shutdown(STOP_LIMIT_S)
 
 
 @contextlib.contextmanager

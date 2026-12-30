@@ -9,6 +9,22 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The program keeps a log of what it did** (ADR-0080), for the wizard and the
+  command line: every window shown and what was answered, every link tried and
+  why it was refused, the files a release offers and the one chosen, every
+  command and its exit status, errors with their traceback. Local, rotating,
+  your names removed as it is written; nothing is sent. *Open the log folder*
+  opens it, failures say where it is, and the diagnostic zip holds it.
+- **Restore a backup... in the wizard** (ADR-0078), in the *Game* menu on every page
+  and on the installation page: the game folders go back to how they were, both of
+  EET's in one go. It shows what changes first, asks, and deletes nothing. Until now
+  the wizard told you to restore the backup, and only the command line could. A game a
+  restore stopped half-way in is neither installed into nor backed up until it is
+  finished, from the command line too.
+- **Start over... in the wizard** (ADR-0078): a new installation in the same project. The
+  game folders, languages, programs, backups, presets and downloaded mods stay; what was
+  chosen, ordered, decided, answered and planned is moved into a dated folder, not
+  deleted. A box moves the downloaded mods aside too.
 - **The mods page offers the project's languages** (ADR-0024, amendment): with
   a language preference set on the first page, a mod offering none of its
   languages is hidden; the page says which preference it applies and how many
