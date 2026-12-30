@@ -1,6 +1,6 @@
 # ADR-0093, bozza dello schema del file accanto alla selezione
 
-Bozza per accordarsi, non codice e non ancora decisa. Entrerà nell'ADR-0093.
+Bozza concordata fra i thread degli ADR 0093 e 0095, non codice; la decide il coordinatore. Entrerà nell'ADR-0093.
 
 `selection-notes.json`, nella stessa cartella di `selection.json`:
 
@@ -43,13 +43,36 @@ Bozza per accordarsi, non codice e non ancora decisa. Entrerà nell'ADR-0093.
 
 ## `preset` (ADR-0095, lo definisce quel documento)
 
-Campi proposti dal thread grafica, tutti facoltativi: `name`, `for`, `game`, `patch`, `systems`;
-`mods`: `tp2`, `version` o `commit`, `source`, `download_bytes`; `by_hand`: `tp2`, `file`,
-`line`; `tried`: `kind` (`simulated`, `weidu`, `played`), `date`, `system`, `versions`.
+Concordata con il thread grafica. Campi, tutti facoltativi:
 
-- Il livello di prova non è scritto: lo calcola il programma.
-- Una prova vale per l'elenco con cui è stata fatta: serve un modo per accorgersi che
-  `selection.json` è cambiato dopo, anche quando è il programma ad aver tolto un componente.
-  Per esempio un sha256 dei soli gioco, tp2, componenti e lingua, nell'ordine. Non
-  `api.selection_digest`: conta date e dimensioni dei file di quel computer.
-- `by_hand` si mostra soltanto: nessun file del gioco si cambia perché lo dice questo file.
+- `id`, `revision`: da quale preset viene il progetto, e se nel pacchetto ce n'è uno più nuovo;
+- `name`, `for`, `game`, `patch`, `systems`;
+- `mods`: `tp2`, `version` o `commit`, `source`, `download_bytes`;
+- `by_hand`: `tp2`, `file`, `line`. Si mostra soltanto: nessun file del gioco si cambia perché
+  lo dice questo file;
+- `tried`, una voce per prova: `kind` (`simulated`, `weidu`, `played`), `date`, `system`,
+  `languages`, `list`, `order`, e `versions`: `tp2`, `version`, `sha256` dell'archivio se noto,
+  perché lo stesso numero può coprire due file.
+
+### A che cosa vale una prova
+
+Il livello non è scritto: lo calcola il programma.
+
+- `list`: sha256 dell'insieme, ordinato e senza doppioni, di (gioco, `tp2_key`, numero). Non
+  nell'ordine: la pagina dei mod salva in quello del catalogo. Diverso da quello della
+  selezione: "personalizzato", nessun livello. Tolto un componente dal programma, il livello
+  cade; rimesso, torna.
+- `order`: sha256 della sequenza provata, facoltativo, da confrontare con il piano e non con
+  `selection.json`. Diverso: "provato in un altro ordine", e il livello scende alla
+  simulazione, che si rifà sul posto.
+- La lingua è fuori dai due: la decide la preferenza del progetto. Se è un'altra, si dice.
+- Versioni diverse da quelle provate, o non note: si dice quali, e il livello non si mostra come
+  se fosse di queste copie.
+- **Una prova scritta in un file è una dichiarazione, non un fatto.** Il livello si mostra solo
+  se `id`, `revision` e `list` sono quelli di un preset del nostro pacchetto, e si legge da
+  quello, non dal file del progetto. Altrimenti: "chi ha scritto il file dichiara: ...".
+- La forma esatta di ciò che entra negli sha256 (separatori, maiuscole, codifica) va fissata
+  nell'ADR-0095, con un esempio e il suo valore come test.
+
+Un preset distribuito è un file separato con lo stesso formato e la sola parte `preset`:
+`<nome>.json` e `<nome>.notes.json`. Il progetto ne copia la parte `preset` nel suo.
