@@ -8,6 +8,13 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  a problem is ours, it is corrected and the reporter is told which version has it.
+
 ## [4.5.0] - 2026-12-30
 
 A single game other than BG:EE installs from the wizard again (4.4.0 stopped at

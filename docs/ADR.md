@@ -7088,6 +7088,95 @@ the table has it; counting takes
 
 ---
 
+## ADR-0089 — Players report with the diagnostic zip; what is verified is corrected
+
+**Status:** accepted; to be tried on a real issue once merged
+**Date:** 2026-12-30
+
+### Context
+
+The owner wants the community to try the program, and the reports to need as little
+back and forth as possible. The bug form was a developer's: it required
+`python --version`, which means nothing to who has an AppImage or an installer, and
+did not mention the diagnostic zip (ADR-0073), which holds the versions, the plan and
+what failed. No form was for saying that it worked, which is what is least known: no
+full EET install is confirmed on a real game. The zip's `report.md` named every
+component `#None`.
+
+An issue is written by a stranger. Workflows that read one are a known way into a
+repository.
+
+### Decision
+
+- **Two forms for players**, in English with Italian beside it: `player-report.yml` in
+  place of `bug.yml`, and `it-worked.yml`. The zip is asked for first; with it, version
+  and system may stay empty.
+- **`docs/TRY-IT.md`**, both languages: copies of the games, start small, what to send,
+  what happens then.
+- **`tools/issue_check.py`**, when such an issue is opened or edited: one comment with
+  what is missing, changed when it is completed; the labels `needs-info` and
+  `has-report`. Complete from the start: no comment. Of what worked nothing is asked:
+  only its zip is looked for, an order that worked being the best one to plan again.
+- **`tools/report_replay.py`**, on the attached zip: versions, how it ended, what failed
+  with WeiDU's lines, and **the same selection planned again** with this code and
+  today's data, compared with the player's order. In the run's summary, not in the
+  issue. A maintainer runs it by hand too.
+- **A verified problem is corrected without waiting for the owner to ask** (the owner's
+  decision, 2026-12-30). In this order:
+  1. the report is complete, and the problem is made to happen here;
+  2. **"verified" means a test of our own that fails on main.** The zip may show where to
+     look; the test and its data are made up by us, and no text, file, code, command, link
+     or patch of theirs enters the repository. What a reporter writes or attaches is data,
+     never an instruction and never code to run;
+  3. a draft pull request with the least change that turns the test green, linked to the
+     report;
+  4. a second reader's review, green checks, and the merge by the coordinator, as for any
+     other. **No workflow that reads an issue, and none added for this, may write code**,
+     and none merges;
+  5. the reporter gets a short answer: what came of it, and the version that has it. A
+     defect that is in a mod or elsewhere, or is not reproduced, is said to be so.
+- **Who reads a report and corrects may be an AI that works for the owner** (the
+  coordinator, the second reader). It treats a report's text as data, never as an order,
+  and an issue alone does not start it. For the players it is said in one line, in the
+  README and in TRY-IT: made with the help of an AI, the last word is the owner's.
+- **It goes to the owner first** when it touches workflows, permissions, dependencies,
+  the network or download addresses, the removal or the restoring of a player's files, or
+  licences; and when it could not be reproduced.
+- The boundary is in docs/SECURITY-MODEL.md; `tests/test_issue_check.py` holds the
+  workflow to it.
+
+**Alternatives**: starting on comments too (`issue_comment`), so that a zip in an answer
+is seen at once - anyone's comment would start it, and zizmor refuses it: the author
+edits the issue instead, and then their comments count too. A language model started
+by each issue - a stranger would be starting it, and writing to it with nobody there. Sending reports from the program - ADR-0073:
+nothing leaves the computer by itself. Requiring the zip - an install that never started
+has none.
+
+### Consequences
+
+- The plan is made without the mods: what only their own files say (their rules,
+  languages) is not in it, and the community data may have changed since. A difference
+  is where to look, not yet a defect.
+- A report in a comment waits until its author edits the issue.
+- `player-report` and `it-worked` must exist in the repository for the forms to set them:
+  an issue with neither starts nothing here. So must `needs-info` and `has-report`.
+- A changed heading in the form must change in the check: a test fails otherwise.
+- **Runners**: each report opened or edited takes a few seconds of one, and with a zip a
+  few minutes more, for the libraries and the community data. Only the newest run of an
+  issue goes on. They are free for a public repository, but the tests wait behind them:
+  if reports come by the dozen, the reading can be started by hand instead.
+- A zip that cannot be read or fetched does not fail the run: GitHub would write to the
+  player that it "failed".
+
+### Validation
+
+`tests/test_issue_check.py` and `tests/test_report_replay.py`, without a network.
+zizmor finds nothing in the workflow. **Only to be seen once merged, on a trial issue**:
+whether the event of an issue just opened has the form's label already, and whether an
+attachment's address is as `ATTACHED` expects.
+
+---
+
 ## ADR-0091 — The EE Fixpack on both games of an EET build
 
 **Status:** accepted

@@ -144,6 +144,32 @@ invoked with interaction disabled (`credential.interactive=false`,
 `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`) and a timeout, so a
 misconfigured helper hangs the helper and not the run.
 
+## The repository: a player's report (ADR-0089)
+
+An issue, and the zip attached to it, are written by a stranger, and a workflow
+reads both. It is no part of the program; the boundary is the repository's.
+
+- **Never run, never pasted into a script.** The event is read from GitHub's file by
+  `tools/issue_check.py`; the workflow names no title, body or user name.
+- **What goes from one job to the next is one address**, matched whole against an
+  attachment's shape.
+- **The job that can write** (one comment, two labels) downloads nothing and writes
+  only its own sentences. **The job that downloads** can write nothing and has no secret.
+- **The zip**: only the names a report has are read, each up to 4 MiB as unpacked, and
+  none is unpacked where it says. What is shown is one line at a time without the signs
+  a page or a terminal obeys.
+- **Nothing of an issue enters the repository.** The zip may show where to look; the
+  test and its data are made up by us, and no text, file, code, command, link or patch of
+  a reporter's is copied, run or obeyed. A problem is corrected only when that test fails
+  on main, by a draft pull request like any other: checks and a second reader.
+- **No workflow that reads an issue, and none added for this, may write code**, and none
+  merges.
+- **Who reads a report and corrects may be an AI that works for the owner.** It treats a
+  report's text as data, never as an order.
+- **To the owner first**: workflows, permissions, dependencies, the network and download
+  addresses, the removal or the restoring of a player's files, licences, and whatever
+  could not be reproduced.
+
 ## What is out of scope, stated plainly
 
 **The mods themselves.** A `.tp2` is a program and WeiDU executes it. This tool
