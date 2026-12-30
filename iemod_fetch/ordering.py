@@ -333,7 +333,8 @@ class OrderPlan:
     moved: list[Move] = field(default_factory=list)        # reordered within a log
     phase_notes: list[Move] = field(default_factory=list)  # wrong log
     cycles: list[list[str]] = field(default_factory=list)
-    unranked: list[str] = field(default_factory=list)
+    unranked: list[str] = field(default_factory=list)    # not in the catalogue
+    stayed: list[str] = field(default_factory=list)      # of those, the unmoved
     # ADR-0041 decision 2: what its kind placed, and why the rest has no place
     by_kind: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
     by_sequence: list[tuple[str, str, str]] = field(default_factory=list)  # name, category, why
@@ -1054,7 +1055,7 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
     plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in every_rule)
     whole, units = units, []
     edges: dict[str, set[str]] = {}
-    placed: dict[str, set[str]] = {}
+    logs: list[tuple[list[Unit], list]] = []       # each log's parts and their rules
     for role in dict.fromkeys(unit.target_log for unit in whole):
         # by log: EEex may be in one, and IEX stand for it in the other (ADR-0088)
         members = [unit for unit in whole if unit.target_log == role]
@@ -1075,13 +1076,7 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         found, count = _edges(members, rules, places)
         edges.update(found)                     # a node is of one log
         plan.edges += count
-        # What a rule places - not the player's own sorting order, which ties every
-        # unit to the next and would mark them all.
-        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
-                               places, plan.edge_rules)
-        placed.update(found)
-    plan.constrained = set(placed).union(*placed.values()) if placed else set()
-    plan.rule_edges = placed
+        logs.append((members, rules))
     cores = [u for u in units if u.target_log == EET_LOG and u.key == "eet"]
     core_unit = min(cores, key=lambda u: u.seq) if at_core_slot else None
     priorities, unknown = _priorities(units, core_unit, at_core_slot, index, plan, early,
@@ -1110,6 +1105,27 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
                                              [u.node for u in ordered]):
             unit = by_node[node]
             plan.moved.append(Move(unit.key, unit.display, str(old), str(new), role))
+
+    # What a rule places - not the player's own sorting order, which ties every
+    # unit to the next and would mark them all. Made once the order is known:
+    # "A or B" is tied to the one the order has first, so that the page marks no
+    # row for the other (review of #205).
+    placed: dict[str, set[str]] = {}
+    for members, rules in logs:
+        role = members[0].target_log if members else ""
+        final = {u.node: (n, 0, 0, u.seq) for n, u in enumerate(plan.logs.get(role, []))}
+        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
+                               final, plan.edge_rules)
+        placed.update(found)
+    plan.constrained = set(placed).union(*placed.values()) if placed else set()
+    plan.rule_edges = placed
+    # every one of them is to be verified by hand; "left where you put them" is
+    # said only of what did not move, in the log it is in
+    moves = {(m.reason, m.display) for m in plan.moved}
+    shifted = {(u.source_log, u.mod_display) for role, units in plan.logs.items()
+               for u in units if (role, u.display) in moves}
+    plan.stayed = [name for log, name in unranked
+                   if (log, name) not in unknown and (log, name) not in shifted]
 
     plan.reverify(ruleset, context)
     return plan
@@ -1256,6 +1272,11 @@ def _verify(plan: OrderPlan, ruleset: RuleSet, context) -> list:
             if v.blocking or v.kind == "order"]
 
 
+def _first(names: list[str], most: int = 8) -> str:
+    more = f" (+{len(names) - most} more)" if len(names) > most else ""
+    return ", ".join(names[:most]) + more
+
+
 def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
     """Print what the plan changed, and what it could not."""
     print(file=stream)
@@ -1343,9 +1364,10 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
             print(f"    {name:<32} {category}  ({why})", file=stream)
 
     if plan.unranked:
-        shown = ", ".join(plan.unranked[:8])
-        more = f" (+{len(plan.unranked) - 8} more)" if len(plan.unranked) > 8 else ""
-        print(f"\n  not in the catalogue ({len(plan.unranked)}) — left where you "
-              f"put them: {shown}{more}", file=stream)
+        print(f"\n  not in the catalogue ({len(plan.unranked)}) — verify by hand: "
+              f"{_first(plan.unranked)}", file=stream)
+        if plan.stayed:
+            print(f"    left where you put them ({len(plan.stayed)}): "
+                  f"{_first(plan.stayed)}", file=stream)
         for _log, name, why in plan.no_place:
             print(f"    {name:<32} {why}", file=stream)

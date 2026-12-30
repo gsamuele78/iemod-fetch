@@ -168,11 +168,12 @@ def install(game, log_file, questions, transcript, fail, slow):
                     log("INFO", "parser", text)
                 failed = True
                 continue
-            if key == fail:
+            if key == fail:                      # as the real one ends, word for word
                 if words:
                     log("INFO", "parser", "ERROR: error loading [fail/missing.file]")
                     log("INFO", "parser", f"{words['errors']} {tp2} component {number}")
-                log("ERROR", "main", "Weidu command failed with exit status: 2")
+                print("[2026-10-24T00:00:00Z ERROR mod_installer] Weidu command failed with exit "
+                      "status: exit status: 2", flush=True)
                 return 1
             with open(os.path.join(game, "WeiDU.log"), "a", encoding="utf-8") as fh:
                 fh.write(line.split(" // @wlb-inputs:")[0] + "\n")

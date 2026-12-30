@@ -665,8 +665,9 @@ def test_an_install_that_ends_well_without_a_component_says_so(tmp_path, listed)
     one.says("ERROR: parsing [a/a.tp2]: Parsing.Parse_error", "FATAL ERROR: Parsing.Parse_error")
     one.line.batch((B,))
     lines = ended(one, (A, NOT), (B, OK_), (C, results.SKIPPED), returncode=0)[1]
-    assert lines[-1] == ("The install ran to its end, but 2 planned component(s) are not in: first "
-                         "a.tp2 #0, ERROR: parsing [a/a.tp2]: Parsing.Parse_error")
+    assert lines[-1] == ("The install ran to its end, but 1 planned component(s) are not in: first "
+                         "a.tp2 #0, ERROR: parsing [a/a.tp2]: Parsing.Parse_error; "
+                         "WeiDU skipped 1 more")
 
 
 @pytest.mark.parametrize("line", [
@@ -724,3 +725,62 @@ def test_eets_two_games_are_one_story(world, monkeypatch):
                                     "one.tp2 #0 (One), 3 of 3"]
     assert len(told(lines, "done")) == 2 and "one.tp2 #0" in told(lines, "FAILED")[0]
     assert "It stopped at one.tp2 #0 (One)" in lines[-1]
+
+
+# ------------------------------------------- the follow-ups of the third review
+def test_a_word_of_a_language_nobody_plays_in_does_not_hide_the_cause(tmp_path):
+    """Every .tra of every mod is read: Item Randomizer's Hindi has `["` for
+    WeiDU's "ERROR Installing [", a Chinese one the word for "Installing"."""
+    one = Alone(tmp_path, A)
+    one.line.words = results.Words().with_tra([
+        '@-1017= "["', "@-1016 = ~\u5b89\u88c5~\n@-1017 = ~\u5b89\u88c5 [~"])
+    assert "[" not in one.line.words.failing
+    one.line.batch((A,))
+    one.says("[weidu] WeiDU version 25100", "\u5b89\u88c5 [first] [1]", "ERROR: caught by the mod",
+             "ERROR: No space left on device", "ERROR Installing [first], rolling back",
+             "ERROR: End_of_file")
+    assert ended(one, (A, NOT))[0]["why"].endswith("/ ERROR: No space left on device")
+
+
+def test_the_same_words_do_not_hide_it_in_the_outcomes_either():
+    words = results.Words().with_tra(['@-1017= "["', "@-1016 = ~\u5b89\u88c5~\n@-1017 = ~\u5b89\u88c5 [~"])
+    debug = ("WeiDU v 25100 Log\n\n weidu a.tp2 --force-install-list 0 --x\n"
+             "\u5b89\u88c5 [first] [1]\n[a.itm] loaded, 1 bytes\nERROR: No space left on device\n"
+             "Stopping installation because of error.\nERROR Installing [first], rolling back\n"
+             "ERROR: End_of_file\n")
+    found, = results.results([A], "", "", debug, words)
+    assert found.status == ERR and found.errors == ["ERROR: No space left on device"]
+    line = "[2026-12-30T22:19:40Z INFO  mod_installer::parser] "
+    assert words.goes_on(f"{line}\u5b89\u88c5 [second] [1]") and words.goes_on(f"{line}[a.itm] loaded")
+
+
+@pytest.mark.parametrize("last, said", [
+    (NOT, "but 1 planned component(s) are not in: first c.tp2 #2; WeiDU skipped 2 more"),
+    (OK_, "but WeiDU skipped 2 planned component(s): first a.tp2 #0, not for this game")])
+def test_one_weidu_passed_over_is_not_named_before_one_that_failed(tmp_path, last, said):
+    from iemod_fetch.results import Result
+    one = Alone(tmp_path, A, B, C)
+    skipped = results.SKIPPED
+    one.line.end({"state": "ended", "returncode": 0}, [
+        Result(A, "", skipped, "not for this game"), Result(B, "", skipped), Result(C, "", last)])
+    assert one.path.read_text(encoding="utf-8").splitlines()[-1] == f"The install ran to its end, {said}"
+
+
+def test_one_passed_over_is_not_given_another_ones_error(tmp_path):
+    """mod_installer looks for the next mod before anything of it begins."""
+    one = Alone(tmp_path, A, B)
+    one.line.batch((A,))
+    one.says("SKIPPING: [first]")
+    one.line.line("[2026-12-30T22:19:41Z ERROR mod_installer] Failed to find mod")
+    stopped, lines = ended(one, (A, results.SKIPPED), (B, NOT))
+    assert told(lines, "skipped") == ["a.tp2 #0: skipped, after 0 s"]
+    assert stopped == {"component": "b.tp2 #1", "why": "Failed to find mod"}
+
+
+def test_one_nobody_planned_does_not_move_where_it_stopped(tmp_path):
+    from iemod_fetch.results import Result
+    one = Alone(tmp_path, A, B)
+    one.line.batch((A,))
+    found = [Result(A, "", OK_), Result(B, "", NOT), Result(C, "", OK_, results.UNPLANNED)]
+    end = one.line.end({"state": "ended", "returncode": 1}, found)
+    assert end["stopped_at"]["component"] == "b.tp2 #1"
