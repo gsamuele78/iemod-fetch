@@ -1070,7 +1070,7 @@ only.
 
 krion64's weekly scan covers the repositories it knows; 793 of the mods with a
 GitHub repository have none of theirs in it (ADR-0083). For a copy downloaded
-into the mods folder from one of those - or from GitLab - a run reads the
+into the mods folder from one of those a run reads the
 repository's tags from git's own answer (`.../info/refs?service=git-upload-pack`:
 no token, outside GitHub's 60 requests an hour; kept a day in
 `.iemod-fetch-tags.json`). A tag is not a release, and is said as one: "has a
@@ -1078,7 +1078,10 @@ newer tag: v2.0, with no release". It is offered only to a copy that came as a
 tag's source archive - by its release when it has one, else by the tag's own
 archive, checked as any download; a copy from a release is told of a tag
 without one and offered nothing; a branch's snapshot, which may be ahead of
-every tag, is told and never offered.
+every tag, is told and never offered; a prerelease tag (`-rc1`, `-beta`) is
+told and never offered. A copy from GitLab is read the same way only once it
+is recorded as a tag's archive; a GitLab link the resolvers give today is a
+plain download ("direct") and is "not compared".
 GitHub not answering is "not verified", a repository gone "does not answer";
 neither is "up to date".
 

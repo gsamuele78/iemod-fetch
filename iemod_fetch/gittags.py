@@ -133,6 +133,16 @@ _ARCHIVES = frozenset({"source-snapshot", "tag-snapshot"})
 _BRANCHES = frozenset({"branch-snapshot", "branch-head"})
 
 
+def rankable(origin: str | None, copy_tag: str | None) -> bool:
+    """Whether a copy can be told anything by its repository's tags: one
+    from a branch (told), or one that came as a known tag or release
+    (compared). Any other - a "direct" link, GitLab's as resolvers give it
+    today, a copy whose tag is unknown - is not compared, and nothing is
+    asked for it (review of #198)."""
+    return origin in _BRANCHES or (
+        (origin in _ARCHIVES or origin == "release-asset") and bool(copy_tag))
+
+
 def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: str | None,
                 release: str) -> dict | None:
     """
@@ -159,6 +169,10 @@ def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: st
     if ranked is None:
         return {"offer": None,
                 "note": f"{repo}'s tag {best} and this copy's {installed} cannot be compared"}
+    if ranked == 1 and _is_prerelease(best):    # as a GitHub prerelease: never taken
+        return {"offer": None,                  # (review of #198)
+                "note": f"{repo} has tag {best}, a prerelease, newer than this copy's "
+                        f"{installed}: not offered"}
     if not newer_release(best, installed):
         return None
     if release == "unverified":         # "pending": asking would tell (TagScan.release)

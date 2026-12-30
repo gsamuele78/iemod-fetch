@@ -7,21 +7,33 @@ import io
 import threading
 import urllib.error
 
+import pytest
+
 from test_gittags import ANSWER
 
 from iemod_fetch.tagscan import TagScan
 
 
+class Resp(io.BytesIO):
+    def __init__(self, body=b"", status=200, headers=None):
+        super().__init__(body)
+        self.status, self.headers = status, headers or {}
+
+
 class Client:
     def __init__(self, answers):
-        self.answers, self.asked = answers, []
+        self.answers, self.asked, self.how = answers, [], []
 
-    def open(self, url, method="GET", extra_headers=None):
+    def open(self, url, method="GET", extra_headers=None, *, credentials=True, timeout=None):
         self.asked.append(url)
+        self.how.append({"method": method, "headers": extra_headers,
+                         "credentials": credentials, "timeout": timeout})
         got = self.answers.get(url, 404)
+        if isinstance(got, BaseException):
+            raise got
         if isinstance(got, int):
             raise urllib.error.HTTPError(url, got, "no", {}, io.BytesIO(b""))
-        return io.BytesIO(got)
+        return got if isinstance(got, Resp) else Resp(got)
 
 
 REFS = "https://github.com/someone/questpack/info/refs?service=git-upload-pack"
@@ -57,10 +69,92 @@ def test_cancel_and_the_time_limit_ask_nothing(tmp_path):
     client = Client({REFS: ANSWER})
     assert TagScan(client, str(tmp_path), cancel=cancel).tags(
         "github.com", "someone/questpack") == (None, "unverified")
-    clock = iter([0, 1000])                           # started, then past the limit
-    assert TagScan(client, str(tmp_path / "t"), deadline=60, now=lambda: next(clock)).tags(
-        "github.com", "someone/questpack") == (None, "unverified")
     assert client.asked == []
+
+
+def test_the_time_limit_counts_only_the_checks_own_time(tmp_path):
+    """The review of #198 (M3): a run's downloads before the checks do not
+    spend their limit - only the time the checks themselves take, by a
+    monotonic clock."""
+    clock = [0.0]
+    client = Client({REFS: ANSWER})
+    scan = TagScan(client, str(tmp_path), deadline=60, clock=lambda: clock[0])
+    clock[0] = 1000.0                                  # an hour of downloads first
+    assert scan.tags("github.com", "someone/questpack")[1] == "ok"
+
+    class Slow(Client):
+        def open(self, url, *args, **kwargs):
+            clock[0] += 100                            # one check past the limit
+            return super().open(url, *args, **kwargs)
+    slow = Slow({REFS: ANSWER, RELEASE: b"{}"})
+    scan = TagScan(slow, str(tmp_path / "s"), deadline=60, clock=lambda: clock[0])
+    assert scan.tags("github.com", "someone/questpack")[1] == "ok"
+    assert scan.release("github.com", "someone/questpack", "v2.0") == "unverified"
+    assert len(slow.asked) == 1
+
+
+def test_tags_are_asked_without_a_token_and_with_a_short_timeout(tmp_path):
+    """The review of #198 (M1, M4): git's answer is public - the docs say "no
+    token", so none is sent - and a check never waits a download's timeout."""
+    client = Client({REFS: ANSWER, RELEASE: b"{}"})
+    scan = TagScan(client, str(tmp_path))
+    scan.tags("github.com", "someone/questpack")
+    scan.release("github.com", "someone/questpack", "v2.0")
+    assert client.how[0]["credentials"] is False
+    assert all(h["timeout"] and h["timeout"] <= 15 for h in client.how)
+
+
+def test_cancel_during_a_long_answer_stops_reading_it(tmp_path):
+    """M4: the answer is read in pieces, Cancel looked at between them."""
+    cancel = threading.Event()
+
+    class Long(Resp):
+        def read(self, n=-1):
+            cancel.set()
+            return b"0" * min(n, 65536)
+    scan = TagScan(Client({REFS: Long()}), str(tmp_path), cancel=cancel)
+    assert scan.tags("github.com", "someone/questpack") == (None, "unverified")
+
+
+def test_an_answer_cut_short_is_not_taken_as_whole(tmp_path):
+    """L1: git's answer ends with a flush-pkt; one cut at the cap, or by the
+    connection, is "unverified", never a shorter list of tags - nor kept."""
+    cut = ANSWER[:-4]                                  # the closing flush-pkt lost
+    client = Client({REFS: cut})
+    scan = TagScan(client, str(tmp_path))
+    assert scan.tags("github.com", "someone/questpack") == (None, "unverified")
+    big = Client({REFS: b"0" * 2_000_000})
+    assert TagScan(big, str(tmp_path / "b")).tags(
+        "github.com", "someone/questpack") == (None, "unverified")
+    client.answers[REFS] = ANSWER                      # not kept: asked again
+    assert scan.tags("github.com", "someone/questpack")[1] == "ok"
+
+
+def test_a_broken_answer_of_http_itself_is_not_verified(tmp_path):
+    """L4: http.client's own errors are not OSError."""
+    import http.client
+    client = Client({REFS: http.client.IncompleteRead(b"x"),
+                     RELEASE: http.client.BadStatusLine("x")})
+    scan = TagScan(client, str(tmp_path))
+    assert scan.tags("github.com", "someone/questpack") == (None, "unverified")
+    assert scan.release("github.com", "someone/questpack", "v2.0") == "unverified"
+
+
+@pytest.mark.parametrize("kept", [
+    "[" * 100_000,                                                      # RecursionError
+    '{"tags github.com/someone/questpack": {"tags": "v9.0", "status": "ok", "at": 0}}',
+    '{"tags github.com/someone/questpack": {"tags": ["v9.0"], "status": "ok", "at": 1e12}}',
+    '{"tags github.com/someone/questpack": {"tags": ["v9.0"], "status": "ok", "at": "x"}}',
+    '{"tags github.com/someone/questpack": {"tags": [1, 2], "status": "ok", "at": 0}}',
+    '{"tags github.com/someone/questpack": {"tags": null, "status": "fine", "at": 0}}',
+])
+def test_a_malformed_cache_is_asked_again(tmp_path, kept):
+    """L5: a cache file is the user's disk - anything in it is read as no
+    cache: nested past recursion, tags as a string, a time in the future."""
+    (tmp_path / ".iemod-fetch-tags.json").write_text(kept)
+    client = Client({REFS: ANSWER})
+    got = TagScan(client, str(tmp_path), now=lambda: 10).tags("github.com", "someone/questpack")
+    assert got[1] == "ok" and "v9.0" not in got[0] and client.asked == [REFS]
 
 
 def test_a_release_is_asked_by_its_tag_and_a_404_alone_is_none(tmp_path):
@@ -94,7 +188,85 @@ def test_an_error_of_the_tools_own_is_not_verified_not_a_crash(tmp_path):
     from iemod_fetch.errors import InsecureURL
 
     class Refusing(Client):
-        def open(self, url, method="GET", extra_headers=None):
+        def open(self, url, *args, **kwargs):
             raise InsecureURL(url)
     assert TagScan(Refusing({}), str(tmp_path)).tags(
         "github.com", "someone/questpack") == (None, "unverified")
+
+
+FILE = "https://forums.beamdog.com/uploads/FileUpload/2c/93c3.zip"
+
+
+def test_a_site_that_ignores_the_range_keeps_its_length(tmp_path):
+    """L3: HEAD refused, the one-byte GET answered 200 with the whole file:
+    its Content-Length is the file's."""
+    whole = Resp(b"", 200, {"Content-Length": "1000", "ETag": '"abc"'})
+
+    class HeadRefused(Client):
+        def open(self, url, method="GET", *args, **kwargs):
+            if method == "HEAD":
+                self.asked.append(url)
+                raise urllib.error.HTTPError(url, 405, "no", {}, io.BytesIO(b""))
+            return super().open(url, method, *args, **kwargs)
+    client = HeadRefused({FILE: whole})
+    seen = TagScan(client, str(tmp_path)).file(FILE)
+    assert seen["content_length"] == 1000 and seen["etag"] == '"abc"'
+    assert client.how[-1]["headers"] == {"Range": "bytes=0-0"}
+
+
+def test_a_ranged_answer_reads_the_whole_length(tmp_path):
+    part = Resp(b"x", 206, {"Content-Range": "bytes 0-0/1000", "Content-Length": "1"})
+
+    class HeadRefused(Client):
+        def open(self, url, method="GET", *args, **kwargs):
+            if method == "HEAD":
+                raise urllib.error.HTTPError(url, 403, "no", {}, io.BytesIO(b""))
+            return super().open(url, method, *args, **kwargs)
+    seen = TagScan(HeadRefused({FILE: part}), str(tmp_path)).file(FILE)
+    assert seen["status"] == 200 and seen["content_length"] == 1000
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+def test_a_site_busy_or_failing_is_not_kept(tmp_path, status):
+    """L2: a 429 or a 5xx is the site's moment, not the file's answer: not
+    kept a day, asked again; a 404 is kept."""
+    client = Client({FILE: status})
+    scan = TagScan(client, str(tmp_path))
+    assert scan.file(FILE) == {"status": status}
+    client.answers[FILE] = Resp(b"", 200, {"ETag": '"abc"'})
+    assert scan.file(FILE)["status"] == 200
+    gone = Client({})
+    scan = TagScan(gone, str(tmp_path / "g"))
+    scan.file(FILE)
+    scan.file(FILE)
+    assert len(gone.asked) == 1
+
+
+def test_what_the_site_said_before_the_copy_was_downloaded_is_not_used(tmp_path):
+    """M2: an answer kept from before the copy was downloaded (an earlier
+    copy, the same day) says nothing of this one: asked again."""
+    client = Client({FILE: Resp(b"", 200, {"ETag": '"old"'})})
+    scan = TagScan(client, str(tmp_path), now=lambda: 100)
+    assert scan.file(FILE, since=50)["etag"] == '"old"'
+    client.answers[FILE] = Resp(b"", 200, {"ETag": '"new"'})
+    assert scan.file(FILE, since=50)["etag"] == '"old"'           # kept after it
+    assert scan.file(FILE, since=150)["etag"] == '"new"'          # kept before it
+
+
+def test_the_client_sends_no_token_where_told_and_waits_less():
+    """M1/M4 at the transport: credentials=False drops the token GitHub's
+    hosts would get; timeout replaces a download's."""
+    from iemod_fetch.net import HttpClient
+    sent = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            sent.append((dict(req.header_items()), timeout))
+            return Resp(b"0000")
+    client = HttpClient(retries=1, token="ghp_secret")
+    client._opener = Opener()
+    client.open(REFS, credentials=False, timeout=10)
+    client.open(RELEASE)
+    anonymous, api = sent
+    assert "Authorization" not in anonymous[0] and anonymous[1] == 10
+    assert api[0]["Authorization"] == "Bearer ghp_secret" and api[1] == client.timeout

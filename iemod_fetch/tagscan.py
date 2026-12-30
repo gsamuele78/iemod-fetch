@@ -11,13 +11,16 @@ for a tag newer than the copy. Each answer is kept a day in the mods folder
 Cancel.
 """
 import contextlib
+import http.client
 import json
+import math
 import os
 import threading
 import time
 import urllib.error
 import urllib.parse
 from collections.abc import Callable
+from typing import TypeVar
 
 from .atomic import write_text
 from .errors import ModFetchError
@@ -26,46 +29,91 @@ from .gittags import parse_refs, valid_tag
 CACHE = ".iemod-fetch-tags.json"
 DAY = 24 * 3600
 _CAP = 1_000_000                       # 31,785 bytes was the largest answer measured
+_TIMEOUT = 10                          # a check never waits a download's timeout
+_PIECE = 64 * 1024
+# what a site says for a moment, not of the file: never kept a day
+_PASSING = frozenset({408, 425, 429})
+# no answer, a URL this client refuses, http.client's own (not OSError)
+_NO_ANSWER = (OSError, ValueError, ModFetchError, http.client.HTTPException)
+_T = TypeVar("_T")
 
 
 class TagScan:
     def __init__(self, client, target_dir: str, *, ttl: float = DAY, deadline: float = 120,
                  cancel: threading.Event | None = None,
-                 now: Callable[[], float] = time.time) -> None:
+                 now: Callable[[], float] = time.time,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.client, self.ttl, self.deadline = client, ttl, deadline
-        self.cancel, self.now = cancel, now
+        self.cancel, self.now, self.clock = cancel, now, clock
         self.path = os.path.join(target_dir, CACHE)
         self._lock = threading.Lock()
-        self._started = now()
+        # the time the checks themselves took: a run's downloads before them
+        # spend none of it (review of #198)
+        self._spent = 0.0
         try:
             with open(self.path, encoding="utf-8") as fh:
                 kept = json.load(fh)
             self._kept: dict = kept if isinstance(kept, dict) else {}
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             self._kept = {}
 
     # ------------------------------------------------------------ asking
     def _stopped(self) -> bool:
-        return (bool(self.cancel and self.cancel.is_set())
-                or self.now() - self._started > self.deadline)
+        return bool(self.cancel and self.cancel.is_set()) or self._spent > self.deadline
 
-    def _ask(self, url: str, cap: int) -> tuple[bytes | None, int | None]:
-        """(body, None), or (None, HTTP status or 0 for no answer)."""
+    def _read(self, resp, cap: int) -> bytes | None:
+        """The whole body in pieces, Cancel looked at between them; None when
+        cancelled or past `cap` - a part is never taken as the whole."""
+        pieces: list[bytes] = []
+        size = 0
+        while True:
+            if self.cancel and self.cancel.is_set():
+                return None
+            piece = resp.read(min(_PIECE, cap + 1 - size))
+            if not piece:
+                return b"".join(pieces)
+            pieces.append(piece)
+            size += len(piece)
+            if size > cap:
+                return None
+
+    def _timed(self, action: Callable[[], _T]) -> _T:
+        started = self.clock()
         try:
-            with self.client.open(url) as resp:
-                return resp.read(cap), None
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            return None, exc.code
-        except (OSError, ValueError, ModFetchError):
-            return None, 0                 # no answer, or a URL this client refuses
+            return action()
+        finally:
+            with self._lock:
+                self._spent += max(0.0, self.clock() - started)
 
-    def _cached(self, key: str) -> dict | None:
+    def _ask(self, url: str, cap: int, *, credentials: bool = True) -> tuple[bytes | None, int | None]:
+        """(body, None), or (None, HTTP status or 0 for no answer, or a body
+        cut short)."""
+        def asked() -> tuple[bytes | None, int | None]:
+            try:
+                with self.client.open(url, credentials=credentials, timeout=_TIMEOUT) as resp:
+                    body = self._read(resp, cap)
+                    return (body, None) if body is not None else (None, 0)
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                return None, exc.code
+            except _NO_ANSWER:
+                return None, 0
+        return self._timed(asked)
+
+    def _cached(self, key: str, since: float | None = None) -> dict | None:
+        """A kept answer still good: younger than a day, not from the future,
+        not from before `since` - anything malformed is no answer."""
         with self._lock:
             entry = self._kept.get(key)
-        if isinstance(entry, dict) and self.now() - float(entry.get("at") or 0) < self.ttl:
-            return entry
-        return None
+        if not isinstance(entry, dict):
+            return None
+        at = entry.get("at")
+        if not isinstance(at, (int, float)) or isinstance(at, bool) or not math.isfinite(at):
+            return None
+        age = self.now() - at
+        if not 0 <= age < self.ttl or (since is not None and at < since):
+            return None
+        return entry
 
     def _keep(self, key: str, entry: dict) -> None:
         with self._lock:
@@ -79,15 +127,18 @@ class TagScan:
         """(tags, "ok"), or (None, "unreachable" / "unverified")."""
         key = f"tags {host}/{repo.lower()}"
         kept = self._cached(key)
-        if kept is not None:
-            return kept.get("tags"), kept.get("status", "ok")
+        if kept is not None and _good_tags(kept):
+            return kept["tags"], kept["status"]
         if self._stopped():
             return None, "unverified"
         path = urllib.parse.quote(repo, safe="/")
         url = (f"https://gitlab.com/{path}.git/info/refs?service=git-upload-pack"
                if host == "gitlab.com" else
                f"https://github.com/{path}/info/refs?service=git-upload-pack")
-        body, status = self._ask(url, _CAP)
+        # git's answer is public: no token sent (the docs say so)
+        body, status = self._ask(url, _CAP, credentials=False)
+        if body is not None and not body.endswith(b"0000"):
+            body, status = None, 0         # cut short, or not git's answer: no flush-pkt
         if body is None:
             verdict = "unreachable" if status in (401, 404) else "unverified"
             if verdict == "unreachable":
@@ -97,42 +148,47 @@ class TagScan:
         self._keep(key, {"tags": tags, "status": "ok"})
         return tags, "ok"
 
-    def file(self, url: str) -> dict | None:
+    def file(self, url: str, since: float | None = None) -> dict | None:
         """What the site answers now for a file a copy came from: "status",
         "etag", "last_modified", "content_length", "content_type" - by HEAD,
         or a one-byte GET where HEAD is refused; None for no answer. Asked of
-        the URL the download started from (ADR-0083)."""
+        the URL the download started from (ADR-0083). An answer kept from
+        before `since` (the copy's download) says nothing of this copy."""
         key = f"file {url}"
-        kept = self._cached(key)
-        if kept is not None:
+        kept = self._cached(key, since)
+        if kept is not None and (kept.get("seen") is None or isinstance(kept.get("seen"), dict)):
             return kept.get("seen")
         if self._stopped():
             return None
-        seen = None
+        seen = self._timed(lambda: self._seen(url))
+        if seen is None:
+            return None
+        if not (seen["status"] in _PASSING or seen["status"] >= 500):
+            self._keep(key, {"seen": seen})
+        return seen
+
+    def _seen(self, url: str) -> dict | None:
         for method, extra in (("HEAD", None), ("GET", {"Range": "bytes=0-0"})):
             try:
-                with self.client.open(url, method=method, extra_headers=extra) as resp:
-                    headers = resp.headers
+                with self.client.open(url, method=method, extra_headers=extra,
+                                      timeout=_TIMEOUT) as resp:
+                    headers, status = resp.headers, getattr(resp, "status", 200)
                     length = headers.get("Content-Length")
-                    if method == "GET":
+                    if status == 206:      # the whole file's length is after the slash
                         length = (headers.get("Content-Range") or "").rpartition("/")[2] or None
-                    seen = {"status": 200 if getattr(resp, "status", 200) == 206 else
-                            getattr(resp, "status", 200),
+                    return {"status": 200 if status == 206 else status,
                             "etag": headers.get("ETag"),
                             "last_modified": headers.get("Last-Modified"),
                             "content_length": int(length) if length and length.isdigit() else None,
                             "content_type": headers.get("Content-Type")}
-                break
             except urllib.error.HTTPError as exc:
                 exc.close()
                 if method == "HEAD" and exc.code in (400, 403, 405, 501):
                     continue               # HEAD refused: a one-byte GET
-                seen = {"status": exc.code}
-                break
-            except (OSError, ValueError, ModFetchError):
+                return {"status": exc.code}
+            except _NO_ANSWER:
                 return None
-        self._keep(key, {"seen": seen})
-        return seen
+        return None
 
     def release(self, host: str, repo: str, tag: str) -> str:
         """Whether `tag` has a release: "release", "none" (a 404 alone) or
@@ -142,8 +198,8 @@ class TagScan:
             return "unverified"
         key = f"release {host}/{repo.lower()}@{tag}"
         kept = self._cached(key)
-        if kept is not None:
-            return str(kept.get("status"))
+        if kept is not None and kept.get("status") in ("release", "none"):
+            return str(kept["status"])
         if self._stopped():
             return "unverified"
         quoted = urllib.parse.quote(tag, safe="")
@@ -156,3 +212,12 @@ class TagScan:
         if verdict != "unverified":
             self._keep(key, {"status": verdict})
         return verdict
+
+
+def _good_tags(entry: dict) -> bool:
+    """A kept answer for tags as this module writes it - else asked again."""
+    tags, status = entry.get("tags"), entry.get("status")
+    if status == "unreachable":
+        return tags is None
+    return (status == "ok" and isinstance(tags, list)
+            and all(isinstance(t, str) for t in tags))

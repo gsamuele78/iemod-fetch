@@ -175,7 +175,7 @@ class DownloadPage(QWidget):
         self.table.setAccessibleName("Mods of the selection")
         self.newer_button.setAccessibleName("Install the ticked newer releases")
         self.newer_button.setToolTip(
-            "Replace each ticked mod with its newer GitHub release; the copy there "
+            "Replace each ticked mod with its newer GitHub release or tag; the copy there "
             "is kept aside. Space ticks the selected row's offer.")
         self._taking: dict[str, tuple] = {}
 
@@ -299,12 +299,17 @@ class DownloadPage(QWidget):
         lines = []
         for folder in ticked:
             newer = self.rows[folder].data(NEWER, Qt.ItemDataRole.UserRole) or {}
+            kind = "tag, " if newer.get("kind") == "tag" else ""
             lines.append(f"- {folder}: {newer.get('installed') or '?'} -> "
-                         f"{newer.get('version') or '?'} ({newer.get('repo') or 'GitHub'})")
+                         f"{newer.get('version') or '?'} ({kind}{newer.get('repo') or 'GitHub'})")
         more = (f"\n... and {len(lines) - SHOWN} more (Show Details...)"
                 if len(lines) > SHOWN else "")
+        what = ("newer GitHub release or tag (a tag without a release: its source "
+                "archive)" if any((self.rows[f].data(NEWER, Qt.ItemDataRole.UserRole) or {})
+                                  .get("kind") == "tag" for f in ticked)
+                else "newer GitHub release")
         text = (f"Replace {len(ticked)} mod(s) in the project's mod folder with their "
-                "newer GitHub release?\n\n" + "\n".join(lines[:SHOWN]) + more
+                f"{what}?\n\n" + "\n".join(lines[:SHOWN]) + more
                 + "\n\nEach copy there "
                 "is kept aside. A game that already has a mod's folder keeps running its "
                 "own copy: mod_installer does not copy a mod over its folder in the game. "
@@ -469,10 +474,14 @@ class DownloadPage(QWidget):
         text = ", ".join(parts) if parts else "nothing to download"
         if result.get("cancelled"):
             text = "Cancelled: " + text
-        offers = sum(1 for record in result["records"] if record.get("newer"))
-        if offers:
-            text += (f". GitHub has a newer release of {offers} mod(s): tick it under "
-                     f"\"Newer release\" to install it")
+        offers = [record["newer"] for record in result["records"] if record.get("newer")]
+        tags = sum(1 for newer in offers if newer.get("kind") == "tag")
+        if len(offers) > tags:
+            text += (f". GitHub has a newer release of {len(offers) - tags} mod(s): tick it "
+                     f"under \"Newer release\" to install it")
+        if tags:
+            text += (f". A newer tag, without a release, of {tags} mod(s): tick it under "
+                     f"\"Newer release\" to install its source archive")
         changed = [(record["folder"], record["components_changed"])
                    for record in result["records"] if record.get("components_changed")]
         if changed:                 # it may install another thing (review of #192)

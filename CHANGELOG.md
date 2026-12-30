@@ -11,11 +11,14 @@ Python API, which is internal.
 ### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
-  of those, or from GitLab, a run reads the repository's tags from git itself
+  of those, a run reads the repository's tags from git itself
   (no token, outside GitHub's limit of 60 requests an hour, kept a day) and
   says a newer one as a tag, not a release. It is offered only to a copy that
   came as a tag's archive - taken by its release when there is one, else by
-  the tag's archive; a copy from a release, or from a branch, is told of it.
+  the tag's archive; a copy from a release, or from a branch, is told of it,
+  and a prerelease tag is only told. A GitLab copy is read the same way once
+  it is recorded as a tag's archive; the plain GitLab links of today are "not
+  compared".
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",

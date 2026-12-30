@@ -165,3 +165,14 @@ def test_the_highest_does_not_depend_on_the_order_the_tags_come_in(tags):
     orders = (itertools.permutations(tags) if len(tags) <= 6
               else (random.Random(n).sample(tags, len(tags)) for n in range(200)))
     assert all(highest(list(order)) == first for order in orders)
+
+
+def test_a_prerelease_tag_is_told_never_offered():
+    """The review of #198 (M5): when a repository's highest tag is a
+    prerelease (v2.0-rc1, v2.0-beta), it is said, never offered - as a GitHub
+    prerelease is never taken. A bare letter is a revision (v2.0b), not one."""
+    assert verdict("tag-snapshot", "release", best="v2.0b")["offer"]
+    for best in ("v2.0-rc1", "v2.0-alpha2", "v2.0-beta"):
+        for origin in ("source-snapshot", "tag-snapshot", "release-asset"):
+            got = verdict(origin, "release", best=best)
+            assert got["offer"] is None and best in got["note"] and "prerelease" in got["note"]

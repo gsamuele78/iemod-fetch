@@ -6848,4 +6848,13 @@ reaches them (a read-only CI job, the player's machine) is to come.
   "not compared" until downloaded again.
 - The field names of the copies' record (`etag`, `last_modified`,
   `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
-  sources' work.
+  sources' work. Until then a GitLab copy comes as origin "direct" and is
+  "not compared": the GitLab paths are in place, not yet reached (review of
+  #198).
+- A tag's archive is GitHub's zip of the tree, made on request: its bytes,
+  and so its sha256, are not guaranteed the same over time (GitHub has
+  changed its archiving before). An offered tag's archive carries no sha256 to
+  match; a manifest that pins one may see a checksum mismatch one day, which
+  is said as such - never taken silently.
+- A prerelease tag is told and never offered, as a GitHub prerelease is never
+  taken.

@@ -1,10 +1,12 @@
 """Per-mod pipeline and concurrent orchestration."""
+import calendar
 import logging
 import os
 import re
 import shutil
 import tempfile
 import threading
+import time
 import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -30,7 +32,7 @@ from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resoluti
                         unpinnable_branch)
 from .urls import is_forum_post
 from .freshness import file_verdict, from_github, release_offer, repo_of
-from .gittags import highest, tag_verdict, valid_tag
+from .gittags import highest, rankable, tag_verdict, valid_tag
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
 _from_github = from_github
@@ -90,6 +92,15 @@ def _gitlab_repo(url: str | None) -> str | None:
         return urllib.parse.unquote(path[3]) or None
     names = path[:path.index("-")] if "-" in path else path[:2]
     return "/".join(names).removesuffix(".git") if len(names) >= 2 else None
+
+
+def _epoch(stamp) -> float | None:
+    """installed_at ("2026-12-01T10:00:00Z") as seconds; None when absent or
+    malformed - then any answer of the day is used."""
+    try:
+        return float(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))
+    except (TypeError, ValueError):
+        return None
 
 
 def _tag_archive(host: str | None, repo: str, tag: str) -> Candidate | None:
@@ -346,7 +357,8 @@ class Runner:
                               tp2_file=existing,
                               advisories=advisories + self._offer(folder, newer, note)
                               + ([site] if site else []),
-                              newer=newer, update_note=site)
+                              # the wizard's column: the site's word, else the tags'
+                              newer=newer, update_note=site or (note if not newer else None))
 
         if source is None:
             if not self.has_fallbacks:
@@ -516,7 +528,8 @@ class Runner:
                       tp2_file=outcome.tp2_file,
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
-                      warnings=list(resolution.warnings), newer=newer)
+                      warnings=list(resolution.warnings), newer=newer,
+                      update_note=note if not newer else None)
 
     def _github_behind(self, source, folder, exc, skip, resolution):
         """
@@ -640,7 +653,7 @@ class Runner:
         if not (kept.get("etag") or kept.get("last_modified") or kept.get("content_length")):
             return None                    # recorded before: said nothing, asked nothing
         try:
-            seen = self.tagscan.file(url)
+            seen = self.tagscan.file(url, since=_epoch(kept.get("installed_at")))
         except Exception:                  # a check never fails the mod: logged
             _LOG.exception("the site check of %s failed", url)
             return None
@@ -660,7 +673,7 @@ class Runner:
         host = "gitlab.com" if host_of(url or "") == "gitlab.com" else "github.com"
         repo = _spelled(url) if host == "github.com" and from_github(url, origin) else (
             _gitlab_repo(url) if host == "gitlab.com" else None)
-        if self.tagscan is None or not repo:
+        if self.tagscan is None or not repo or not rankable(origin, kept.get("version")):
             return None, None, False
         tags, status = self.tagscan.tags(host, repo)
         if status == "unreachable":

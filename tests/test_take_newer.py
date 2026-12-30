@@ -545,7 +545,7 @@ class TagStub(DiscoveryStub):
         super().__init__(owners={}, releases=releases, blobs=blobs)
         self.pages, self.opened = pages, []
 
-    def open(self, url, method="GET", extra_headers=None):
+    def open(self, url, method="GET", extra_headers=None, **kw):
         self.opened.append(url)
         got = self.pages.get(url, 404)
         if isinstance(got, int):
@@ -609,6 +609,10 @@ def test_a_copy_from_a_release_is_told_of_a_tag_without_one(tmp_path, monkeypatc
     assert code == 0, out
     assert not record(tmp_path)["newer"]
     assert "tag v2.0, without a release" in out
+    # the wizard's column reads it from the record (review of #198, M7)
+    assert "tag v2.0, without a release" in record(tmp_path)["update_note"]
+    assert run(ARGS)[0] == 0                                # skipped, said again
+    assert "tag v2.0, without a release" in record(tmp_path)["update_note"]
 
 
 def test_github_not_answering_for_the_release_is_not_verified(tmp_path, monkeypatch):
@@ -644,7 +648,7 @@ class SiteStub(DiscoveryStub):
         got = super().download(url, dest_path, **kw)
         return DownloadResult(got.path, got.sha256, got.size, Kind.ZIP, url, **self.at_download)
 
-    def open(self, url, method="GET", extra_headers=None):
+    def open(self, url, method="GET", extra_headers=None, **kw):
         self.heads.append((method, url))
         if url != FORUM:
             raise urllib.error.HTTPError(url, 404, "no", {}, io.BytesIO(b""))
@@ -673,6 +677,23 @@ def test_a_file_changed_on_its_site_is_said_never_as_a_new_version(tmp_path, mon
     assert rec["status"] == "skipped" and not rec["newer"]
     assert "has changed since your download" in out and "new version" not in out
     assert "has changed since your download" in rec["update_note"]
+
+
+def test_what_the_site_said_before_this_download_is_not_used(tmp_path, monkeypatch):
+    """The review of #198 (M2): an answer kept the same day for an earlier
+    copy said "changed" of the copy downloaded since."""
+    import time
+    mods = tmp_path / "Mods"
+    mods.mkdir(parents=True, exist_ok=True)
+    (mods / ".iemod-fetch-tags.json").write_text(json.dumps({f"file {FORUM}": {
+        "seen": {"status": 200, "etag": '"older"'}, "at": time.time() - 3600}}))
+    stub = forum_copy(tmp_path, monkeypatch, {"ETag": '"abc"', "Content-Type": "application/zip"})
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert ("HEAD", FORUM) in stub.heads
+    assert not record(tmp_path).get("update_note") and "has changed" not in out
 
 
 def test_the_same_file_on_its_site_says_nothing_new(tmp_path, monkeypatch):
@@ -742,3 +763,47 @@ def test_a_gitlab_tag_is_never_asked_of_github(tmp_path):
                                        "path": "release", "host": "gitlab.com"}, None, [])
     assert stub.calls == []                                # GitHub's API never asked
     assert stub.downloaded == [archive] and record.status.value == "ok", record.detail
+
+
+class FakeTags:
+    """TagScan's answers, counted."""
+
+    def __init__(self, tags):
+        self.tags_of, self.asked = tags, []
+
+    def tags(self, host, repo):
+        self.asked.append((host, repo))
+        return self.tags_of, "ok"
+
+    def release(self, host, repo, tag):
+        return "none"
+
+
+@pytest.mark.parametrize("kept", [
+    # a GitLab link as resolvers give it today: "direct" (the review of #198, M6)
+    {"url": "https://gitlab.com/morpheus562/crucible/-/archive/v2.0/crucible-v2.0.zip",
+     "origin": "direct", "version": None},
+    # a copy whose tag is unknown cannot be ranked against one (L7)
+    {"url": "https://github.com/someone/questpack/archive/refs/tags/v1.0.zip",
+     "origin": "tag-snapshot", "version": None},
+])
+def test_a_copy_the_tags_cannot_rank_is_not_compared(tmp_path, kept):
+    """The review of #198 (M6, L7): read and said nothing, it was counted
+    "1 compared" - it is "not compared", and nothing is asked for it."""
+    from iemod_fetch.runner import Options, Runner
+    tags = FakeTags(["v1.0", "v2.0"])
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=tags)
+    assert runner._compared("crucible", kept, None) == (None, None)
+    assert runner.release_stats["compared"] == 0 and runner.release_stats["by_tags"] == 0
+    assert runner.release_stats["not_compared"] == 1 and tags.asked == []
+
+
+def test_a_copy_up_to_date_by_its_tags_is_compared(tmp_path):
+    from iemod_fetch.runner import Options, Runner
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=FakeTags(["v1.0", "v2.0"]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v2.0.zip",
+            "origin": "tag-snapshot", "version": "v2.0"}
+    assert runner._compared("questpack", kept, None) == (None, None)
+    assert runner.release_stats["compared"] == 1 and runner.release_stats["by_tags"] == 1

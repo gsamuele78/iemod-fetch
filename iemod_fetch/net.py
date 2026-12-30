@@ -328,13 +328,20 @@ class HttpClient:
         return headers
 
     # -- transport ---------------------------------------------------------
-    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None):
+    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None, *,
+             credentials: bool = True, timeout: float | None = None):
+        """One request, no retry. `credentials=False` sends no token, for an
+        answer that is public (git's own, ADR-0083); `timeout` a shorter
+        wait than a download's."""
         self.check_url(url)
         url = ascii_url(url)
         headers = self.headers_for(url)
+        if not credentials:
+            for name in ("Authorization", "X-GitHub-Api-Version", "Accept"):
+                headers.pop(name, None)
         headers.update(extra_headers or {})
         req = urllib.request.Request(url, headers=headers, method=method)
-        return self._opener.open(req, timeout=self.timeout)
+        return self._opener.open(req, timeout=timeout if timeout is not None else self.timeout)
 
     def _with_retries(self, url: str, action: Callable[[], _T], cancel=None) -> _T:
         stop = cancel if cancel is not None else self.cancel

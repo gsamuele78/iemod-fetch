@@ -590,3 +590,27 @@ def test_a_newer_tag_says_tag_and_a_changed_file_has_no_box(qtbot, tmp_path):
     assert "changed since your download" in ub.text(4)
     assert ub.data(4, Qt.ItemDataRole.CheckStateRole) is None        # nothing to tick
     assert "changed since your download" in ub.toolTip(4)
+
+
+def test_a_newer_tag_is_said_as_a_tag_in_the_summary_and_the_confirmation(qtbot, tmp_path):
+    """The review of #198 (M7): "GitHub has a newer release" and "their newer
+    GitHub release?" of a tag with no release."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append(title + text + details)
+        return False
+    widget = page(qtbot, tmp_path, Beyond(), confirm=confirm)
+    run(qtbot, widget)
+    said = widget.summary.text()
+    assert "newer tag" in said and "GitHub has a newer release" not in said
+    widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+    widget.newer_button.click()
+    assert "(tag, Gibberlings3/Ascension)" in asked[0]
+    assert "newer GitHub release?" not in asked[0]
+
+
+def test_take_newers_help_says_a_tag_too():
+    from iemod_fetch.cli import build_parser
+    helps = {a.dest: a.help for a in build_parser()._actions}
+    assert "tag" in helps["take_newer"]
