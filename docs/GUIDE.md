@@ -432,9 +432,26 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
 stops mod_installer and WeiDU at once: the component being installed may be left
-half done. Restore the backup to get the game back as it was, or use *Resume*
+half done. *Restore a backup...* gets the game back as it was, or use *Resume*
 when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
+
+## Going back to the game without mods, in the wizard
+
+1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on
+   the installation page too). The game folders are the project's: if the window says
+   it names none, set them on the first page and press *Next* once.
+2. Each game has its list of backups. The one from before any mod is chosen already;
+   for EET leave both games chosen.
+3. *Check and show what changes* reads every copy - minutes, on a large game - and
+   says how many files come back and how many are moved aside. A file the backup only
+   lists, not copies, and that a mod changed is named: your store's launcher repairs it.
+4. *Restore...*, then *Restore* in the question. Nothing is deleted: the mods' files go
+   into `<game>-iemod-backups/<backup>/displaced-<time>/`, which you may delete once
+   you are sure.
+
+If it is stopped half-way, do not play or install: open it again, and the same backup,
+marked, finishes it (ADR-0078).
 
 ---
 

@@ -71,16 +71,19 @@ def plan_games(games: dict[str, str], picks: dict[str, str], on_event: Progress 
                cancel: threading.Event | None = None) -> dict:
     """What restoring `picks` would do, each backup checked against its
     sha256s first: {"games": {name: plan_restore's}, "problems": what stops
-    it, in words, "steps": how many files it moves and copies}. Where the
+    it, in words, "damaged": the backups that are, "steps": how many files it
+    moves and copies}. Where the
     running programs cannot be seen, that is not a problem here: the restore
     asks for the player's word."""
     told = _counting(picks, on_event, checks=2)
     plans: dict[str, dict] = {}
     problems: list[str] = []
+    damaged: list[str] = []
     for name, path in picks.items():
         try:
             check = backup.verify(path, told, cancel)
             if not check["ok"]:
+                damaged.append(path)
                 problems.append(f"{name}: the backup {path} is damaged, it cannot be restored "
                                 f"({'; '.join(check['problems'][:3])})")
                 continue
@@ -95,7 +98,7 @@ def plan_games(games: dict[str, str], picks: dict[str, str], on_event: Progress 
                      f"remove it first" for rel in plan["blocked"][:5]]
     problems += _room(plans)
     problems += in_use({name: games[name] for name in picks}, confirmed_closed=True)
-    return {"games": plans, "problems": problems,
+    return {"games": plans, "problems": problems, "damaged": damaged,
             "steps": sum(len(p["put_back"]) + p["aside"] for p in plans.values())}
 
 

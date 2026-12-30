@@ -6234,3 +6234,64 @@ takes no such request; only its process can be stopped.
 `tests/gui/test_close.py`: the question, both answers, a question of WeiDU's
 waiting at the end, and on Linux the whole program closed and signalled, with a
 stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
+
+---
+
+## ADR-0078 — A backup is restored from the wizard, by a button named where it is needed
+
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
+
+### Context
+
+`backup.py` restores a game folder since ADR-0042 and the command line has
+`--restore-backup`. The wizard only made backups: several of its messages said
+"restore the backup" and none said how. A player who never opens a terminal had a
+way in and no way back.
+
+### Decision
+
+- ***Restore a backup...*** is in the window's *Game* menu, on every page, and on the
+  installation page beside the backups. The messages name it.
+- **One window, three steps** (`iemod_fetch_gui/restore.py`): what there is, what it
+  would do, the restore. It is its own window so that it needs no selection, order or
+  download: only the project's game folders.
+- **What is offered**: each game's own backups with date, size, whether it was checked,
+  and how many components the backed-up WeiDU.log had. The newest **before any mod**
+  is chosen already, not the newest: a backup made between two installs has mods in it.
+- **Both of an EET install's games in one go**, one after the other; one can be left as
+  it is, which the confirmation then says.
+- **The plan first, always**: every copy checked against its sha256, how many files come
+  back, how many are moved aside, which cannot come back. Then a confirmation whose
+  default, and Escape, is Cancel.
+- **Refused, and said before anything is written**: a damaged backup; no room (what is
+  put back, and on another drive what is moved aside there, with the margin of a
+  backup); a program running from the game folder or holding its `dialog.tlk`
+  (ADR-0051); a mod_installer or WeiDU at work anywhere, which is also how one left
+  behind by a killed program is seen. In a sandbox the player confirms the game is
+  closed (ADR-0063).
+- **Nothing is deleted**: ADR-0042's rule and its code, unchanged.
+- **Cut short** by Cancel, a failure or the program's end, it says the game is half
+  restored. The backup is then marked, offered first, and finishes it; the installation
+  page installs nothing into such a game. A finished restore of another backup ends it
+  too, and removes the mark.
+- **Closing its window while it writes** asks, *Keep restoring* the default, then stops
+  and waits; a session's end and signals do as for an install (ADR-0074).
+- Afterwards the installation page starts from the beginning, and counts the backup that
+  was restored, though a newer one with mods is there.
+
+**Alternatives**: a sixth page (a restore is not a phase, and could not be reached before
+the others); restoring by itself after a failure (the player may want to resume).
+
+### Consequences
+
+- A file is read twice by the plan and twice by the restore: ADR-0042 checks at the
+  moment it writes. On a large converted `override/` that is minutes, with a bar.
+- `displaced-*` folders grow in the backup folder and are the player's to prune.
+- `--restore-backup` on the command line is as it was: one folder at a time, and it does
+  not look at what is running.
+
+### Validation
+
+`tests/test_restoring.py` and `tests/gui/test_restore.py`, over the real code on small
+synthetic games. Not tried on a real game, nor by hand on a Windows or macOS desktop.

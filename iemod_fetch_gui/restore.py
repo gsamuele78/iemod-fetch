@@ -50,12 +50,13 @@ class RestoreServices:
     unseen: Callable[[], str | None] = api.games_unseen
 
 
-def describe(backup: dict) -> str:
+def describe(backup: dict, checked: str = "not checked yet") -> str:
     """One backup, in the list."""
     count = backup.get("components", 0)
     when = str(backup["created"])[:16].replace("T", " ")
     text = (f"{when}, {_size(int(backup['bytes']))} - "
-            + (f"with {count} component(s) installed" if count else "before any mod"))
+            + (f"with {count} component(s) installed" if count else "before any mod")
+            + f" - {checked}")
     return text + (" - A RESTORE OF IT WAS INTERRUPTED: choose it to finish"
                    if backup.get("interrupted") else "")
 
@@ -175,7 +176,17 @@ class RestoreDialog(QDialog):
         self._run("Checking the backups and the games...",
                   lambda: plan(games, picks, on_event=self._told, cancel=cancel), self._show)
 
+    def _mark(self, path: str, checked: str) -> None:
+        for name, box in self.pick.items():
+            for index, backup in enumerate(self.offered[name]["backups"]):
+                if backup["path"] == path:
+                    box.setItemText(index, describe(backup, checked))
+
     def _show(self, plan: dict) -> None:
+        for game in plan["games"].values():
+            self._mark(game["backup"], "checked, whole")
+        for path in plan["damaged"]:
+            self._mark(path, "DAMAGED")
         lines = []
         for name, game in plan["games"].items():
             lines += [f"{name}: {game['game_dir']}",
@@ -229,11 +240,15 @@ class RestoreDialog(QDialog):
             f"Make sure the game is closed: {unseen}. Going on confirms it is.\n\n")
         back = sum(len(game["put_back"]) for game in plan["games"].values())
         aside = sum(game["aside"] for game in plan["games"].values())
+        lost = sum(len(game["cannot_restore"]) for game in plan["games"].values())
+        missing = "" if not lost else (
+            f"{lost} file(s) cannot come back: the backup only lists them. They are named in "
+            f"the window; your store's launcher can repair them.\n\n")
         if not self.confirm(
                 f"Bring back to the backup:\n{folders}\n\n{back} file(s) come back and {aside} "
                 f"are moved into the backup's folder: every mod installed since is gone from "
                 f"the game. Saved games are not in the game folder and are not touched.\n\n"
-                f"{both}{closed}Go on?"):
+                f"{missing}{both}{closed}Go on?"):
             self._say("Not restored: nothing was changed.")
             return
         do, games, self._cancel = self.services.restore, dict(self.games), threading.Event()

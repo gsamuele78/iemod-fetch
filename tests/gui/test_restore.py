@@ -64,11 +64,12 @@ def modded(folder):
 def test_both_games_are_shown_what_changes_then_restored_after_a_yes(qtbot, eet):
     dialog = open_on(qtbot, eet)
     assert set(dialog.pick) == {"BGEE", "EET"}
-    assert "before any mod" in dialog.pick["EET"].currentText()
+    assert "before any mod - not checked yet" in dialog.pick["EET"].currentText()
     assert not dialog.restore_button.isEnabled()                # not before it is shown
     click(qtbot, dialog.plan_button)
     idle(qtbot, dialog)
     shown = dialog.details.toPlainText()
+    assert "checked, whole" in dialog.pick["EET"].currentText()
     assert "file(s) come back" in shown and "moved aside, none deleted" in shown
     assert "CANNOT come back" in shown and "data/AREA000A.bif" in shown
     assert all(modded(folder) for folder in eet.values())       # nothing done yet
@@ -76,6 +77,7 @@ def test_both_games_are_shown_what_changes_then_restored_after_a_yes(qtbot, eet)
     dialog.restored.connect(got.append)
     click(qtbot, dialog.restore_button)
     idle(qtbot, dialog)
+    assert "4 file(s) cannot come back" in dialog.asked[0]
     assert eet["BGEE"] in dialog.asked[0] and eet["EET"] in dialog.asked[0]
     assert not any(modded(folder) for folder in eet.values())
     assert dialog.status.text().startswith("Restored. 4 file(s) could not come back")
@@ -154,6 +156,16 @@ def test_in_a_sandbox_the_confirmation_asks_that_the_game_is_closed(qtbot, eet, 
     idle(qtbot, dialog)
     assert "a Flatpak hides them. Going on confirms it is" in dialog.asked[0]
     assert not modded(eet["EET"])
+
+
+def test_a_damaged_backup_is_marked_and_cannot_be_restored(qtbot, eet):
+    dialog = open_on(qtbot, eet)
+    write(Path(dialog.picks()["EET"]) / "files" / "chitin.key", b"broken")
+    click(qtbot, dialog.plan_button)
+    idle(qtbot, dialog)
+    assert "DAMAGED" in dialog.pick["EET"].currentText()
+    assert "checked, whole" in dialog.pick["BGEE"].currentText()
+    assert not dialog.restore_button.isEnabled()
 
 
 def test_no_backup_and_no_game_are_said(qtbot, tmp_path):

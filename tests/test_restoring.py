@@ -154,7 +154,7 @@ def test_a_damaged_backup_is_said_by_the_plan_and_the_other_game_too(eet):
     picks = picks_of(eet)
     write(Path(picks["EET"]) / "files" / "chitin.key", b"broken")
     plan = api.plan_restores(eet, picks)
-    assert set(plan["games"]) == {"BGEE"}
+    assert set(plan["games"]) == {"BGEE"} and plan["damaged"] == [picks["EET"]]
     assert plan["problems"][0].startswith("EET: the backup") and "damaged" in plan["problems"][0]
 
 
