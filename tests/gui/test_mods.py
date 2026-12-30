@@ -806,3 +806,60 @@ def test_a_list_that_fails_to_load_says_nothing_of_languages(qtbot, tmp_path):
     widget = page(qtbot, tmp_path, LANG_MODS)
     widget._failed("no network")
     assert widget.languages_note.text() == ""
+
+
+def test_ticks_not_saved_yet_survive_a_change_of_language(qtbot, tmp_path):
+    """Second review of #183 (high): a mod ticked, Back, another language,
+    Next - the ticks went, read again from selection.json."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("english/english.tp2", 0))
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [("english/english.tp2", 0)]
+
+
+def test_unticking_under_chosen_only_never_hides_the_row_by_itself(qtbot, tmp_path):
+    """Second review of #183: the 50 ms refresh hid the row, and no other
+    component of it could be chosen."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("english/english.tp2", 0))
+    widget.filter.setCurrentText("Chosen only")
+    assert shown(widget) == ["english"]
+    check(widget, ("english/english.tp2", 0), on=False)
+    qtbot.wait(150)
+    assert shown(widget) == ["english"]
+
+
+def test_a_language_changed_while_the_list_loads_is_applied(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    loads = []
+
+    def load(game, project):
+        if not loads:
+            api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+        loads.append(project.get("language_preference"))
+        return json.loads(json.dumps(LANG_MODS))
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    widget.start("EET")
+    qtbot.waitUntil(lambda: len(loads) == 2 and widget._thread is None, timeout=5000)
+    assert widget.preference == ["en_US"] and "english" in shown(widget)
+
+
+def test_after_a_failed_load_the_note_stays_empty(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("italiano/italiano.tp2", 0))       # starts the 50 ms refresh
+    widget._failed("no network")
+    qtbot.wait(150)
+    assert widget.languages_note.text() == ""
+
+
+def test_a_mod_in_every_language_says_so(qtbot, tmp_path):
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    every = dict(lang_mod("anymod", []), any_language=True)
+    widget = page(qtbot, tmp_path, [every])
+    assert widget.tree.topLevelItem(0).text(widget.LANGUAGES_COLUMN) == "every language"

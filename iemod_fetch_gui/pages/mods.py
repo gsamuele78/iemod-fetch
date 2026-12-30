@@ -128,6 +128,8 @@ def _language_name(code: str) -> str:
 def _languages_text(mod: dict) -> str:
     """The row's Languages column: the names, or why there are none."""
     codes = mod.get("languages") or []
+    if mod.get("any_language"):
+        return "every language"
     if codes:
         return ", ".join(_language_name(code) for code in codes)
     return _NO_TEXT if mod.get("text_free") else _UNKNOWN_LANGUAGES
@@ -334,6 +336,9 @@ class ModsPage(QWidget):
         # of are hidden unless chosen (the player's request, ADR-0024 amendment)
         self.preference: list[str] = []
         self._kept_once: set[str] = set()   # chosen once in this list: never hidden
+        # the ticks of the list being replaced, for the same game (None: read
+        # selection.json)
+        self._carry: set[Key] | None = None
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self._thread: QThread | None = None
@@ -387,7 +392,7 @@ class ModsPage(QWidget):
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(50)
-        self._filter_timer.timeout.connect(self.apply_filter)
+        self._filter_timer.timeout.connect(lambda: self.apply_filter(hide=False))
 
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
@@ -447,8 +452,16 @@ class ModsPage(QWidget):
         # #183): they decide what is hidden, and the components' names
         if game == self.game and self.mods and preference == self.preference:
             return
+        # The same game's list again, for other languages: what is ticked now,
+        # saved or not, is what the new list ticks (second review of #183);
+        # it is kept if this load fails, for the next.
+        if game == self.game and self.mods:
+            self._carry = set(self.chosen())
+        elif game != self.game:
+            self._carry = None
         # What was checked was the old list: no result for it may land on the new one.
         self.timer.stop()
+        self._filter_timer.stop()
         self._generation += 1
         self._loading = True
         self._presets(False)            # the tree shown is not the new game's yet
@@ -465,10 +478,16 @@ class ModsPage(QWidget):
         if self.wanted and self.wanted != self.game:
             self.start(self.wanted)     # the game changed while this list loaded
             return
+        if self.mods and self.wanted and list(
+                api.load_project(self.project_dir).get("language_preference") or []) \
+                != self.preference:
+            self.start(self.wanted)     # the languages changed while it loaded
+            return
         self.loaded.emit()              # the thread has ended: safe to close the page
 
     def _failed(self, message: str) -> None:
         self._loading = False
+        self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
         self.mods = []
@@ -488,7 +507,10 @@ class ModsPage(QWidget):
         self.tree.clear()
         self.items.clear()
         self.exclusive.clear()
-        saved = self._saved_selection()
+        chosen = self._carry if self._carry is not None else self._saved_selection()
+        self._carry = None
+        # compared case-insensitively: a saved key may be lower-cased
+        saved = {(tp2.lower(), number) for tp2, number in chosen}
         counts: dict[str, int] = {}
         for mod in mods:
             for kind in kinds_of(mod):
@@ -551,7 +573,8 @@ class ModsPage(QWidget):
                     child.setToolTip(0, qtext.plain_tip(tp2["refused"]))
                     parent.addChild(child)
                     continue
-                child.setCheckState(0, Qt.CheckState.Checked if key in saved
+                child.setCheckState(0, Qt.CheckState.Checked
+                                    if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
                 self.items[key] = child
@@ -1113,7 +1136,10 @@ class ModsPage(QWidget):
                 if any(t["tp2"] in tp2s for t in mod.get("tp2s") or [])}
 
     # ---------------------------------------------------------- filtering
-    def apply_filter(self) -> None:
+    def apply_filter(self, hide: bool = True) -> None:
+        """Show the rows the filters keep and hide the others; with `hide`
+        False only show (the refresh after a choice made by code: it never
+        hides a row under the player, second review of #183)."""
         current = self.categories.currentItem()
         category = current.data(ROLE) if current is not None else None
         words = self.search.text().strip().lower().split()
@@ -1144,7 +1170,8 @@ class ModsPage(QWidget):
                     and not self.show_all_languages.isChecked()):
                 found_hidden += visible and bool(words)
                 visible = False
-            item.setHidden(not visible)
+            if hide or visible:
+                item.setHidden(not visible)
         self._say_languages(verdicts, found_hidden)
 
     def _language_verdicts(self) -> dict[str, str]:
@@ -1174,6 +1201,11 @@ class ModsPage(QWidget):
         """Which preference is applied, how many mods it hides, and the chosen
         ones shown although they offer none of it - five named, the rest
         counted and in the tooltip (review of #183)."""
+        if not self.mods:                   # nothing loaded: nothing to say
+            self.languages_note.setText("")
+            self.languages_note.setToolTip("")
+            self.show_all_languages.setEnabled(False)
+            return
         if not self.preference:
             self.languages_note.setText(
                 "No language preference: every mod is shown (the first page sets one).")
