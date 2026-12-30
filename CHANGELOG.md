@@ -92,6 +92,10 @@ Python API, which is internal.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
+  given both games' logs and BG:EE's was not written, so it ended with
+  "FileNotFoundError" and nothing was installed. It is now written with its header
+  alone (tried with mod_installer 16.0.0 and WeiDU).
 - **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
   (ADR-0035, amendment). krion64 names a needed component by its position in a
   list that had grown. What krion64 says is now shown as "may need" and not
@@ -100,10 +104,6 @@ Python API, which is internal.
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
-- **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
-  given both games' logs and BG:EE's was not written, so it ended with
-  "FileNotFoundError" and nothing was installed. It is now written with its header
-  alone (tried with mod_installer 16.0.0 and WeiDU).
 - **What happens to a refused component is said as it is**: WeiDU leaves it out and the
   install goes on, ending without an error (measured with mod_installer 16.0.0). The
   simulation said mod_installer stops there.
