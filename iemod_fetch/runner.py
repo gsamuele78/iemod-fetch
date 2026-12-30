@@ -3,7 +3,6 @@ import os
 import shutil
 import tempfile
 import threading
-import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -25,27 +24,10 @@ from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resoluti
                         repo_from_url,
                         unpinnable_branch)
 from .urls import is_forum_post
-from .versions import newer_release
+from .freshness import from_github, release_offer
 
-
-
-
-# A copy from GitHub, whatever the URL it came by: a release asset, or the
-# source snapshot GitHub's API serves (api.github.com/repos/O/R/zipball/...,
-# codeload.github.com). Measured on 2026-10-23: EET's snapshot was offered its
-# own release (v14.1, whose tp2 still says v14.0) because the API's URL did
-# not read as GitHub.
-_GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot", "branch-snapshot",
-                             "branch-head"})
-_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
-                           "codeload.github.com", "objects.githubusercontent.com",
-                           "release-assets.githubusercontent.com"})
-
-
-def _from_github(url, origin) -> bool:
-    if origin in _GITHUB_ORIGINS:
-        return True
-    return (urllib.parse.urlsplit(url or "").hostname or "").lower() in _GITHUB_HOSTS
+# where a copy came from: freshness decides it, for the run and the wizard alike
+_from_github = from_github
 
 
 # A source that gave no file to look into: the next one is tried. Not here: a
@@ -237,7 +219,7 @@ class Runner:
         expect_tp2 = ((source.expect_tp2 if source else None)
                       or (entry.expected_tp2 if entry else None))
 
-        taking = self._taking_newer(folder, expect_tp2)
+        taking = self._taking_newer(folder, expect_tp2, source)
         if taking:
             return self._take_newer(item, taking, expect_tp2, advisories)
         supplied = self.options.supplied.get(folder.lower())
@@ -259,13 +241,12 @@ class Runner:
                     dest = here
             if existing:
                 kept = self.state.get(os.path.basename(dest)) or {}
-                newer = self._newer(folder, kept.get("url"), kept.get("mod_version"),
-                                    kept.get("origin"))
+                newer, note = self._compared(folder, kept, source)
                 return Record(folder, Status.SKIPPED,
                               f"already installed and verified ({existing})",
                               source_key=source.key if source else None,
                               tp2_file=existing,
-                              advisories=advisories + self._offer(folder, newer),
+                              advisories=advisories + self._offer(folder, newer, note),
                               newer=newer)
 
         if source is None:
@@ -403,8 +384,10 @@ class Runner:
             advisories.append(
                 f"installed from a forum post ({candidate.url}), which may be older "
                 f"than the author's release: the mod declares {declared}")
-        newer = self._newer(folder, candidate.url, outcome.version, candidate.origin)
-        advisories += self._offer(folder, newer)   # the name --take-newer reads
+        newer, note = self._compared(folder, {
+            "url": candidate.url, "origin": candidate.origin, "version": candidate.version,
+            "mod_version": outcome.version}, source)
+        advisories += self._offer(folder, newer, note)   # the name --take-newer reads
 
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
@@ -512,34 +495,39 @@ class Runner:
                       advisories=advisories)
 
     # ------------------------------------------------- a newer GitHub release
-    def _newer(self, folder, url, version, origin=None):
+    def _compared(self, folder, kept, source):
         """
-        The GitHub release to offer instead of a copy that came from elsewhere:
-        the latest release of the repository named like the mod, as krion64's
-        daily scan saw it, when it is newer than the VERSION the copy's tp2
-        declares. None when it cannot be told - no such repository or release,
-        a copy from GitHub already, versions that cannot be ranked. Offered,
-        never taken unasked (ADR-0005, ADR-0039 amendment).
+        (the GitHub release to offer instead of the copy `kept` describes - its
+        "url", "origin", "version" (the tag it came as) and "mod_version" (its
+        tp2's VERSION) - or None, a note when it cannot be told). The latest
+        release of the repository named like the mod, as krion64's daily scan
+        saw it: for a copy from GitHub, compared by the tag it came from and
+        only from that same repository; never for a source pinned to a file
+        (ADR-0079, freshness.release_offer).
         """
         known = self.releases.get(normalize_key(folder))
-        if not known or not version or _from_github(url, origin):
-            return None
+        if not known:
+            return None, None
         repo, release = known
-        if not newer_release(release.tag, version):
-            return None
-        return {"version": release.tag, "installed": version, "repo": repo,
-                "date": release.date, "url": release.url}
+        return release_offer(repo, release.tag, release.date, release.url,
+                             copy_url=kept.get("url"), origin=kept.get("origin"),
+                             copy_tag=kept.get("version"),
+                             version=kept.get("mod_version"),
+                             pinned=_pinned(source) if source else "")
 
     @staticmethod
-    def _offer(folder, newer):
+    def _offer(folder, newer, note=None):
         if not newer:
-            return []
+            return [note] if note else []
         when = f", {newer['date']}" if newer.get("date") else ""
+        copy = ("is release" if newer.get("installed_from") == "release"
+                else "declares")
         return [(f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when}); "
-                 f"this copy declares {newer['installed']}. To install it instead: "
-                 f"--take-newer {folder}")]
+                 f"this copy {copy} {newer['installed']}. To install it instead: "
+                 f"--take-newer {folder}. A game that has it installed (its WeiDU.log "
+                 "lists it) keeps the old version until the mod is installed there again")]
 
-    def _taking_newer(self, folder, expect_tp2):
+    def _taking_newer(self, folder, expect_tp2, source=None):
         """
         The (repo, release) to install for `folder` under --take-newer: only
         one offered for the copy on disk, named or by `all`. Asking by name
@@ -550,8 +538,7 @@ class Runner:
         if not wanted or not (folder.lower() in wanted or "all" in wanted):
             return None
         kept = self.state.get(folder) or (self.state.get(expect_tp2) if expect_tp2 else None) or {}
-        if not self._newer(folder, kept.get("url"), kept.get("mod_version"),
-                           kept.get("origin")):
+        if not self._compared(folder, kept, source)[0]:
             return None
         return self.releases.get(normalize_key(folder))
 

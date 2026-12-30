@@ -20,11 +20,12 @@ Where two versions cannot be ranked (`EAOB.9` against `v1_Beta260923`) the
 answer is "unknown", never a guess: `update_available` is then None.
 """
 import re
+import urllib.parse
 from dataclasses import dataclass
 from collections.abc import Iterable
 
 from .naming import plain_text
-from .versions import compare_published
+from .versions import compare_published, newer_release
 
 _GITHUB = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", re.IGNORECASE)
 
@@ -112,3 +113,77 @@ def update_available(installed: str | None, newest: Candidate | None) -> bool | 
         return None
     result = compare_published(newest.version, installed)
     return None if result is None else result > 0
+
+
+# ------------------------------------------- a newer release, offered (ADR-0079)
+# Where a copy fetched from GitHub came from: a release's asset or source
+# snapshot; a branch's snapshot or head is no release, compared with none.
+_RELEASE_ORIGINS = frozenset({"release-asset", "source-snapshot"})
+_GITHUB_ORIGINS = _RELEASE_ORIGINS | {"branch-snapshot", "branch-head"}
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
+                           "codeload.github.com", "objects.githubusercontent.com",
+                           "release-assets.githubusercontent.com"})
+
+
+def from_github(url: str | None, origin: str | None) -> bool:
+    """Whether a copy came from GitHub, by how it was fetched or its host. The
+    API's zipball URL is GitHub too (EET came as the snapshot of v14.1, whose
+    tp2 still says v14.0, and was offered v14.1)."""
+    if origin in _GITHUB_ORIGINS:
+        return True
+    return (urllib.parse.urlsplit(url or "").hostname or "").lower() in _GITHUB_HOSTS
+
+
+def repo_of(url: str | None) -> str | None:
+    """`owner/repo`, lowercased, of a GitHub download URL - the API's
+    /repos/owner/repo/... included; None where the URL does not say
+    (a release asset's storage host)."""
+    parts = urllib.parse.urlsplit(url or "")
+    path = [p for p in parts.path.split("/") if p]
+    if (parts.hostname or "").lower() == "api.github.com":
+        return (f"{path[1]}/{path[2]}".lower()
+                if len(path) >= 3 and path[0] == "repos" else None)
+    return github_repo(url)
+
+
+def release_offer(repo: str, tag: str, date: str | None, url: str | None, *,
+                  copy_url: str | None = None, origin: str | None = None,
+                  copy_tag: str | None = None, version: str | None = None,
+                  pinned: str = "") -> tuple[dict | None, str | None]:
+    """
+    The GitHub release `repo` `tag` to offer instead of a copy, and what is
+    said when it cannot be told: (offer or None, a note or None). Offered,
+    never taken unasked (ADR-0005, ADR-0039 amendment, ADR-0079).
+
+    * A copy pinned to a file (a sha256, a tag, an asset) is that file: no
+      offer, nothing said.
+    * A copy fetched from a GitHub release is compared by the tag it came from,
+      not by its tp2's VERSION, which may lag it (EET v14.1 says v14.0); only
+      with a release of the repository it came from - a fork's is not its
+      newer version - and never for a branch's snapshot, which is no release.
+    * Any other copy is compared by its tp2's VERSION.
+    * Where the two cannot be ranked, that is said and nothing is offered.
+    """
+    if pinned or not tag:
+        return None, None
+    if from_github(copy_url, origin):
+        came = repo_of(copy_url)
+        if origin not in _RELEASE_ORIGINS and origin is not None:
+            return None, None                     # a branch: no release to compare
+        if not copy_tag or not came or came != repo.lower():
+            return None, None
+        installed, kind = copy_tag, "release"
+    else:
+        if not version:
+            return None, None
+        installed, kind = version, "tp2"
+    if tag.strip().lower() == installed.strip().lower():
+        return None, None
+    if compare_published(tag, installed) is None:
+        return None, (f"GitHub's latest release of {repo} is {tag}; this copy "
+                      f"{'is release' if kind == 'release' else 'declares'} {installed}: "
+                      "they cannot be compared, so no newer release is offered")
+    if not newer_release(tag, installed):
+        return None, None
+    return {"version": tag, "installed": installed, "repo": repo, "date": date,
+            "url": url, "installed_from": kind}, None

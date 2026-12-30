@@ -137,6 +137,7 @@ def test_no_offer_when_the_versions_cannot_be_ranked(tmp_path, monkeypatch):
     assert code == 0, out
     assert not record(tmp_path)["newer"]
     assert "--take-newer" not in out
+    assert "cannot be compared" in out          # said, not silently dropped (ADR-0079)
 
 
 def test_no_offer_from_a_repository_named_otherwise(tmp_path, monkeypatch):
@@ -155,19 +156,83 @@ def test_no_offer_from_a_repository_named_otherwise(tmp_path, monkeypatch):
     assert not record(tmp_path)["newer"]
 
 
-def test_a_copy_from_github_is_not_offered_its_own_release(tmp_path, monkeypatch):
+OLD = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v1.0/m.zip"
+
+
+def github_copy(tmp_path, monkeypatch, tag="v1.0"):
     stub = DiscoveryStub(
         owners={},
-        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [
-            {"name": "m.zip", "browser_download_url": ASSET}]}},
-        blobs={ASSET: mod_zip("v1.0")})
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": tag, "assets": [
+            {"name": "m.zip", "browser_download_url": OLD}]}},
+        blobs={OLD: mod_zip(tag)})
     setup(tmp_path, monkeypatch, stub)
+    return stub
+
+
+def test_a_copy_from_github_is_offered_a_newer_release_of_its_repository(
+        tmp_path, monkeypatch):
+    """ADR-0079, measured before it: EndlessBG1 v1.0 from GitHub, the scan at
+    v2.0 - "skipped" on the next run, never offered, and --take-newer could
+    not take it either."""
+    stub = github_copy(tmp_path, monkeypatch)
 
     code, out = run(ARGS)
 
     assert code == 0, out
-    assert stub.downloaded == [ASSET]
+    assert stub.downloaded == [OLD]                    # nothing taken unasked
+    newer = record(tmp_path)["newer"]
+    assert newer["version"] == "v2.0" and newer["installed"] == "v1.0"
+    assert newer["installed_from"] == "release"
+    assert "this copy is release v1.0" in out and "--take-newer EndlessBG1" in out
+    assert "WeiDU.log" in out                        # the game is not updated by this
+    assert record(tmp_path)["newer"] == newer
+    code, out = run(ARGS)                            # skipped, and still offered
+    assert record(tmp_path)["status"] == "skipped" and record(tmp_path)["newer"]
+
+
+def test_take_newer_replaces_a_github_copy_with_the_release_offered(tmp_path, monkeypatch):
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_zip("v2.0")
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+    assert stub.downloaded == [OLD, ASSET]
     assert not record(tmp_path)["newer"]
+
+
+def test_a_copy_of_the_latest_release_is_not_offered_it_again(tmp_path, monkeypatch):
+    github_copy(tmp_path, monkeypatch, tag="v2.0")
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"] and "--take-newer" not in out
+
+
+def test_a_pinned_github_copy_is_never_offered(tmp_path, monkeypatch):
+    """A manifest entry pinned to a tag is that file: no newer one is offered."""
+    stub = DiscoveryStub(
+        owners={},
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [
+            {"name": "m.zip", "browser_download_url": OLD}]}},
+        blobs={OLD: mod_zip("v1.0")})
+    make(tmp_path, monkeypatch, stub, WEIDU, {"mods": [
+        {"name": "Endless BG1", "tp2": "EndlessBG1", "github": "Gibberlings3/EndlessBG1",
+         "release_tag": "v1.0"}]})
+    (tmp_path / "vc.json").write_text(json.dumps(RELEASE))
+    args = [a for a in ARGS if a not in ("-c", "lcc.json")]
+
+    code, out = run(args)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"] and "--take-newer" not in out
+    assert run([*args, "--take-newer", "EndlessBG1"])[0] == 0
+    assert stub.downloaded == [OLD]
 
 
 def test_asking_by_name_never_takes_an_older_release(tmp_path, monkeypatch):
