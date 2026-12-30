@@ -490,8 +490,15 @@ class ModsPage(QWidget):
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
+        if self._carry is not None and self.mods:
+            self._carry = set(self.chosen())    # the ticks as they are now, for the next load
         self.mods = []
         self.tree.clear()
+        # its items went with the tree: nothing is chosen, Next waits (third
+        # review of #183: Back raised "already deleted", Next stayed on)
+        self.items.clear()
+        self.exclusive.clear()
+        self.completeChanged.emit(False)
         self.languages_note.setText("")
         self.languages_note.setToolTip("")
         self.show_all_languages.setEnabled(False)
@@ -502,6 +509,11 @@ class ModsPage(QWidget):
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
         self._updating = True
+        # The old tree stayed clickable while this list loaded: its ticks now,
+        # not when the load started, are what the new list ticks (third review
+        # of #183).
+        if self._carry is not None and self.mods:
+            self._carry = set(self.chosen())
         self.mods = mods
         self._kept_once = set()
         self.tree.clear()

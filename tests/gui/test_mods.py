@@ -863,3 +863,42 @@ def test_a_mod_in_every_language_says_so(qtbot, tmp_path):
     every = dict(lang_mod("anymod", []), any_language=True)
     widget = page(qtbot, tmp_path, [every])
     assert widget.tree.topLevelItem(0).text(widget.LANGUAGES_COLUMN) == "every language"
+
+
+def test_a_tick_on_the_old_list_while_the_new_one_loads_is_kept(qtbot, tmp_path):
+    """Third review of #183: the ticks were taken when the reload started,
+    while the old tree stayed clickable - a tick put there was lost and one
+    taken off came back, so selection.json could differ from chosen()."""
+    import threading
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT", "en_US"])
+    gate, loads = threading.Event(), []
+
+    def load(game, project):
+        if loads:
+            gate.wait(5)
+        loads.append(1)
+        return json.loads(json.dumps(LANG_MODS))
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    check(widget, ("italiano/italiano.tp2", 0))
+    api.save_project(str(tmp_path), "EET", language_preference=["en_US"])
+    widget.start("EET")                                 # held: the old tree is still there
+    check(widget, ("english/english.tp2", 0))
+    check(widget, ("italiano/italiano.tp2", 0), on=False)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        gate.set()
+    assert widget.chosen() == [("english/english.tp2", 0)]
+
+
+def test_a_failed_load_leaves_nothing_chosen_and_next_off(qtbot, tmp_path):
+    """Third review of #183: the tree was emptied but not the items, so Back
+    raised "QTreeWidgetItem already deleted" and Next stayed on."""
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    widget = page(qtbot, tmp_path, LANG_MODS)
+    check(widget, ("italiano/italiano.tp2", 0))
+    with qtbot.waitSignal(widget.completeChanged, timeout=1000,
+                          check_params_cb=lambda complete: complete is False):
+        widget._failed("no network")
+    assert widget.chosen() == [] and widget.labels() == {} and not widget.is_complete()
