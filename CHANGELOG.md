@@ -32,6 +32,8 @@ Python API, which is internal.
   native Linux was found; what to try first, and how. Nothing was tried in a game.
   Which interface goes with which mods, measured with the real WeiDU on a mock
   game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
+  A selection for EET 2.7 with Infinity UI++, three quest mods and SCS's AI, simulated
+  only. Of Baldur's Gate Graphical Overhaul a PC needs component 0 alone.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
@@ -55,8 +57,8 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no order would do; when others would have to move too, it stays in
-  the plan and is listed for you.
+  removed only when no order on its side of the EET core would do; when others would
+  have to move too, it stays in the plan and is listed for you.
 - **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
   installation page and the *Conflicts* tab name each component and the reason, with a
   button to take them out; installing without them asks first, *No* being the default.
@@ -69,9 +71,9 @@ Python API, which is internal.
   `--simulate` lists them too.
 - **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
   does not import - its core ends with an error there, and nothing after it is installed -
-  and a component number the mod's files do not have. The simulation called the first a
-  refusal of the EET core and of all that needs it. Taking components out also names what
-  needs them.
+  and a component number the mod's files do not have, or offer no more. The simulation
+  called the first a refusal of the EET core and of all that needs it. Taking components
+  out also names what needs them.
 - **An install that left components out says so** at the end, by name, with each and why.
 - **What an install did and when, in a file of its own** (ADR-0086):
   `install-plan/timeline.log` has each component's start, end, duration and outcome, the

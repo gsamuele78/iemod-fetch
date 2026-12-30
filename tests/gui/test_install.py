@@ -1448,6 +1448,19 @@ def test_what_a_stopped_install_put_in_is_not_taken_out(qtbot, world):
     assert not page.remove_advised.isVisibleTo(page) and "2 of these are" in page.advised_text.text()
     page._remove("advised")
     assert len(asked) == 1
+    # an install that ended, or a game that is not the plan's, has them as well
+    for other in ("finished", "mismatch"):
+        state["state"] = other
+        page.refresh()
+        assert not page.remove_advised.isVisibleTo(page), other
+    # brought back: they can be taken out again, and nothing says otherwise
+    state.update(state="fresh", phases=[])
+    page.after_restore({str(world["game"]): "b"})
+    assert page.remove_advised.isVisibleTo(page) and "already" not in page.advised_text.text()
+    # and an install that stops with the page open
+    state.update(state="partial", phases=[{"log": "WeiDU.log", "in": [["eeuitweaks", 1]]}])
+    page._refresh_progress()
+    assert page.remove_advised.text() == "Remove this component..."
 
 
 def test_the_end_does_not_say_that_all_is_in_when_some_was_left_out(qtbot, world):
@@ -1495,23 +1508,23 @@ def test_what_was_left_out_is_named_after_a_stop_too(qtbot, world):
 
 
 def test_an_answer_about_an_older_choice_is_dropped(qtbot, world):
-    first, second = threading.Event(), threading.Event()
-    waits = [(first, refusals(1)), (second, refusals(2))]
+    older, newer = [("a/a.tp2", 1)], [("a/a.tp2", 2)]
+    release = {1: threading.Event(), 2: threading.Event()}
 
-    def answer(*_args):
-        wait, found = waits.pop(0)
-        wait.wait(20)
-        return found
+    def answer(_game, chosen, *_args):         # by what is asked: the threads race
+        release[chosen[0][1]].wait(20)
+        return refusals(chosen[0][1])
     world["services"].refusals = answer
     page = page_of(qtbot, world)
-    older = page._judging
-    page.prepare("BG2EE", CHOSEN, {})
+    page.prepare("BG2EE", older, {})
+    first = page._judging
+    page.prepare("BG2EE", newer, {})
     settled(qtbot, page)
-    second.set()
-    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    release[2].set()
+    qtbot.waitUntil(lambda: page._judging is None, timeout=10000)
     assert "Tweak 2 " in page.refused_text.text()
-    first.set()
-    qtbot.waitUntil(older.isFinished, timeout=5000)
+    release[1].set()
+    qtbot.waitUntil(first.isFinished, timeout=10000)
     qtbot.wait(100)
     assert "Tweak 2 " in page.refused_text.text()
 

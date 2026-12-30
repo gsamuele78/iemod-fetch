@@ -910,3 +910,11 @@ def test_a_rule_on_eeex_holds_for_iex_when_a_component_is_moved(tmp_path, index)
     rules = order_rules(tmp_path, ("needy", "eeex"))
     result = resolve_refusals(plan, constraints, ruleset=rules)
     assert result.moved == [] and order_of(plan) == ["needy", "iex", "beta"]
+
+
+def test_what_iex_stands_for_counts_when_it_is_said_that_no_order_would_do(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["cmod", "iex", "needy"], needy=(
+        "BEGIN ~x~\nREQUIRE_COMPONENT ~EEex.tp2~ 0 @1\nFORBID_COMPONENT ~cmod.tp2~ 0 @1\n"))
+    rules = order_rules(tmp_path, ("cmod", "iex"))
+    removed, said = left_out(resolve_refusals(plan, constraints, ruleset=rules))
+    assert removed == [] and "needy" in said
