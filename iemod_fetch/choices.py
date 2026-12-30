@@ -36,12 +36,16 @@ class Component:
     exclusive: str = ""           # components sharing a non-empty key exclude each other
     groups: list[str] = field(default_factory=list)
     requires: list[int] = field(default_factory=list)   # same-mod components it needs
+    # krion64's word for it, from its list's positions, which go stale: said,
+    # never ticked (the tp2 decides once the mod is staged)
+    may_need: list[int] = field(default_factory=list)
     forced: bool = False          # FORCED_SUBCOMPONENT: one of the group must be chosen
 
     def as_dict(self) -> dict:
         return {"number": self.number, "name": self.name, "subgroup": self.subgroup,
                 "exclusive": self.exclusive, "groups": list(self.groups),
-                "requires": list(self.requires), "forced": self.forced}
+                "requires": list(self.requires), "may_need": list(self.may_need),
+                "forced": self.forced}
 
 
 @dataclass
@@ -109,7 +113,8 @@ def from_described(described: Iterable[dict]) -> dict[str, list[ModTp2]]:
             components.append(Component(
                 int(raw["number"]), raw.get("title") or raw.get("name") or "",
                 subgroup=subgroup, exclusive=f"sub:{subgroup}" if subgroup else "",
-                groups=list(raw.get("groups") or []), forced=bool(raw.get("forced"))))
+                groups=list(raw.get("groups") or []), forced=bool(raw.get("forced")),
+                requires=[n for n in raw.get("requires") or [] if isinstance(n, int)]))
         out.setdefault(folder_key(mod["tp2"]), []).append(
             ModTp2(mod["tp2"].replace("\\", "/"), TP2, components))
     return out
@@ -140,7 +145,9 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
             path = shipped.replace("\\", "/")
             group = raw.get("g")
             subgroup = _text(raw.get("scn"))
-            requires = [numbers[i] for i in _indexes(raw.get("rd")) if i in numbers]
+            # `rd` is a position in co[]: in stratagems.json 67 of them had moved
+            # eight along, from the AI's initialisation to "Ammo Removal"
+            may_need = [numbers[i] for i in _indexes(raw.get("rd")) if i in numbers]
             name = _text(raw.get("n")) or f"#{numbers[index]}"
             tp2 = out.setdefault(folder_key(path), {}).setdefault(
                 path.lower(), ModTp2(path, KRION))
@@ -150,7 +157,7 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
                 numbers[index], name, subgroup=subgroup,
                 exclusive=f"g:{group}" if group not in (None, "") else "",
                 groups=[raw["grn"]] if isinstance(raw.get("grn"), str) else [],
-                requires=requires))
+                may_need=may_need))
     return {key: list(tp2s.values()) for key, tp2s in out.items()}
 
 
