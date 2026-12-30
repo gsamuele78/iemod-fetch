@@ -491,7 +491,7 @@ class Refusing(Checker):
         result["refusals"] = {"refused": [
             {"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": f"cdtweaks {n}",
              "log": "WeiDU.log", "chosen": [[TW, n]], "reason": "needs game BGEE"}
-            for tp2_, n in chosen if tp2_ == TW], "not_checked": [], "not_known": 0, "checked": 2}
+            for tp2_, n in chosen if tp2_ == TW], "not_checked": [], "not_known": [], "checked": 2}
         return result
 
 

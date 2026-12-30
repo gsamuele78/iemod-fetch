@@ -40,7 +40,9 @@ def test_the_plan_says_which_components_weidu_will_leave_out(tmp_path):
             ("eeuitweaks", n) for n in IMPOSSIBLE}
         gui = next(r for r in found["refused"] if r["component"] == 1060)
         assert gui["chosen"] == [[UI, 1060]] and "needs eetgui #0" in gui["reason"]
-        assert found["not_checked"] == [["absent/absent.tp2", 0]] and found["not_known"] == 1
+        assert found["not_checked"] == [["absent/absent.tp2", 0]] and [
+            (i["component"], i["reason"]) for i in found["not_known"]] == [
+                (3000, "it asks for no game's file y.menu")]
         assert found["checked"] == 9
 
 

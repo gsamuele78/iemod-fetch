@@ -20,6 +20,7 @@ WeiDU leaves a refused component out and says it in one line; mod_installer
 16.0.0, as this program starts it, goes on and ends with 0 (measured). The
 point is to say it before the first file is copied.
 """
+import re
 from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -30,6 +31,7 @@ from .tp2 import Tp2Component, tp2_identity
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
 PRE_EET_LOG = "WeiDU-BGEE.log"
 EET_CORE = ("eet", 0)
+SHOWN = 40                       # of a list that may be long
 
 Constraints = dict[str, dict[int, Tp2Component]]
 Step = tuple[str, int]
@@ -62,7 +64,10 @@ class SimulationResult:
         lines = [("INSTALL SIMULATION (each component's own tp2 constraints, "
                  "in plan order)"),
                  (f"  {total} component(s) would install, {len(self.refused)} "
-                  f"would be refused, {len(self.unchecked)} unchecked (no tp2 read)")]
+                  f"would be refused"),
+                 (f"  read: the requirements, games and conditions in the tp2s of "
+                  f"{total + len(self.refused) - len(self.unchecked)} of them - not what a mod "
+                  f"does once it runs")]
         if self.unchecked:
             missing = sorted({mod for _log, mod, _number in self.unchecked})
             shown = ", ".join(missing[:20]) + (f" and {len(missing) - 20} more"
@@ -78,10 +83,12 @@ class SimulationResult:
             lines += [f"    [{item.log}] {item.mod} #{item.component}: {item.reason}"
                       for item in self.advised]
         if self.not_known:
-            lines.append(f"  {len(self.not_known)} component(s) ask for what a plan does not "
-                         f"know (a file, a variable): not counted as refused")
-            lines += [f"    [{log}] {mod} #{number}: {asked} (WeiDU reads it in campaign.2da)"
-                      for log, mod, number, asked in self.not_known if "GAME_INCLUDES" in asked]
+            lines.append(f"  WEIDU DECIDES WHEN IT GETS THERE - {len(self.not_known)} of those that "
+                         f"would install ask for what is not known from here:")
+            lines += [f"    [{log}] {mod} #{number}: it asks for {asked}"
+                      for log, mod, number, asked in self.not_known[:SHOWN]]
+            if len(self.not_known) > SHOWN:
+                lines.append(f"    ... and {len(self.not_known) - SHOWN} more")
         return "\n".join(lines)
 
 
@@ -105,6 +112,33 @@ def asks(node: Node) -> str:
     if op in ("game", "not game"):
         return f"{'not ' if op == 'not game' else ''}{args[0]} {args[1]}"
     return str(args[1]) if op == "unknown" and args[1] else "what this program cannot read"
+
+
+_IN_WORDS = (("FILE_EXISTS_IN_GAME", "the game's file"), ("FILE_EXISTS", "the file"),
+             ("DIRECTORY_EXISTS", "the folder"))
+
+
+def in_words(node: Node) -> str:
+    """A reduced condition for a person: `the folder BGGO-Android`."""
+    if node.op in ("all", "any"):
+        parts = list(dict.fromkeys(f"({in_words(part)})" if part.op in ("all", "any")
+                                   else in_words(part) for part in node.args))
+        return (" and " if node.op == "all" else " or ").join(parts)
+    if node.op in ("game", "not game") and node.args[1].upper() == "SOD":
+        return ("no " if node.op == "not game" else "") + "Siege of Dragonspear in campaign.2da"
+    said = asks(node)
+    if node.op != "unknown":
+        return said
+    kind, text = node.args
+    if kind == "computed" or not text:
+        return "what this program cannot work out"
+    no, text = ("no ", text[4:]) if text.startswith("NOT ") else ("", text)
+    for word, name in _IN_WORDS:
+        match = re.fullmatch(rf"{word}\s+(?:~([^~]*)~|\"([^\"]*)\"|(\S+))", text)
+        if match:
+            what = next(group for group in match.groups() if group is not None)
+            return f"{no}{name.removeprefix('the ') if no else name} {what}"
+    return f"{'not ' if no else ''}`{text}`"
 
 
 def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
@@ -211,7 +245,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                                         result.installed.get(PRE_EET_LOG, []))
             if component is not None and not reason:
                 state = State(game, installed, labels, tp2_identity)
-                result.not_known += [(role, mod, number, asks(reduce(asked, state)))
+                result.not_known += [(role, mod, number, in_words(reduce(asked, state)))
                                      for asked in component.conditions
                                      if evaluate(asked, state) is None][:1]
             if reason:

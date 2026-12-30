@@ -82,7 +82,7 @@ from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
                         selection_from_logs, selection_to_json)
-from .simulate import simulate_install, steps_of
+from .simulate import Refusal, simulate_install, steps_of
 from .tp2 import read_mod_tp2
 from .weidu_lex import legacy_charset
 from .etagcache import ETagCache
@@ -2075,9 +2075,9 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
     the mods already here, in the order it would be planned; nothing is
     written (ADR-0092). {"refused": [{"log", "mod", "component", "name",
     "reason", "chosen": [[tp2, number]]}], "advised": the same, of those it
-    installs though their author does not offer them there, "not_checked": [[tp2, number]] whose
-    mod is not here, "not_known": how many ask for what only the game can tell,
-    "checked": how many were}. All empty with no order data to plan by.
+    tries though their author does not offer them there, "not_known": the same,
+    of those WeiDU decides when it gets there (a file, a variable), "not_checked":
+    [[tp2, number]] whose mod is not here, "checked": how many were}. All empty with no order data to plan by.
     """
     order_file = os.path.join(folder, INSTALL_ORDER_FILE) if folder else None
     with _selection_analysis(game, chosen, labels, target or (
@@ -2090,7 +2090,7 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
 
 def _refusals(plan, analysis, settings, chosen) -> dict:
     """selection_refusals' answer, for a plan and what its analysis read."""
-    out: dict = {"refused": [], "advised": [], "not_checked": [], "not_known": 0, "checked": 0}
+    out: dict = {"refused": [], "advised": [], "not_checked": [], "not_known": [], "checked": 0}
     if plan is None:
         return out
     constraints = analysis.constraints or ModConstraints()
@@ -2101,7 +2101,9 @@ def _refusals(plan, analysis, settings, chosen) -> dict:
             for role, units in plan.logs.items() for unit in units
             for _path, _lang, number, comment in unit.lines}
     for name, item in [*(("refused", r) for r in result.refused),
-                       *(("advised", r) for r in result.advised)]:
+                       *(("advised", r) for r in result.advised),
+                       *(("not_known", Refusal(log, mod, number, f"it asks for {asked}"))
+                         for log, mod, number, asked in result.not_known)]:
         mod, comment = said[item.log, item.mod, item.component]
         out[name].append({
             "log": item.log, "mod": mod, "key": item.mod, "component": item.component,
@@ -2109,7 +2111,6 @@ def _refusals(plan, analysis, settings, chosen) -> dict:
             "chosen": _covered(item.mod, [item.component], False, chosen)})
     out["not_checked"] = [pair for _role, mod, number in result.unchecked
                           for pair in _covered(mod, [number], False, chosen)]
-    out["not_known"] = len(result.not_known)
     out["checked"] = len(said) - len(result.unchecked)
     return out
 

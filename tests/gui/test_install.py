@@ -1148,11 +1148,17 @@ def test_an_outdated_answer_that_cannot_be_offered_is_not_used_and_not_lost(
 UI = "eeuitweaks/eeuitweaks.tp2"
 
 
-def refusals(*numbers, not_checked=(), not_known=0):
+def unknown(count):
+    return [{"mod": "BGGO", "component": n, "name": "", "chosen": [["bggo/bggo.tp2", n]],
+             "log": "WeiDU.log", "reason": "it asks for the folder BGGO-Android"}
+            for n in range(1, count + 1)]
+
+
+def refusals(*numbers, not_checked=(), not_known=()):
     return {"refused": [{"mod": "EEUITweaks", "component": n, "name": f"Tweak {n}",
                          "chosen": [[UI, n]], "log": "WeiDU.log",
                          "reason": "needs game BGEE, but the game is EET"} for n in numbers],
-            "not_checked": [list(p) for p in not_checked], "not_known": not_known,
+            "not_checked": [list(p) for p in not_checked], "not_known": list(not_known),
             "checked": len(numbers) + 3}
 
 
@@ -1170,14 +1176,17 @@ def shown(page):
 
 
 def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
-    refusing(world, refusals(1060, 2080, not_checked=[("absent/absent.tp2", 0)], not_known=2))
+    refusing(world, refusals(1060, 2080, not_checked=[("absent/absent.tp2", 0)], not_known=unknown(2)))
     page = page_of(qtbot, world)
     qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
     text = shown(page)[1]
     assert "WeiDU will leave out 2 of the components you chose" in text
     assert "EEUITweaks: Tweak 2080 (#2080) - needs game BGEE, but the game is EET" in text
     assert "1 component(s) not checked" in text and "the files of absent are not in" in text
-    assert "2 ask for something only the game can tell" in text
+    assert page.unknown_box.isVisibleTo(page) and not page.list_unknown.isVisibleTo(page)
+    said = page.unknown_text.text()
+    assert "2 of the others ask for something" in said
+    assert "BGGO: #1 - it asks for the folder BGGO-Android" in said
     assert page.remove_refused.text() == "Remove these 2 components..."
     assert page.layout().indexOf(page.warned) == 1                 # under the title
     many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
@@ -1190,8 +1199,8 @@ def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
 def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
     refusing(world, refusals())
     page = page_of(qtbot, world)
-    qtbot.waitUntil(lambda: "WeiDU accepts" in page.refused_note.text(), timeout=5000)
-    assert page.refused_note.text() == "WeiDU accepts all 3 components checked."
+    qtbot.waitUntil(lambda: "None of the 3" in page.refused_note.text(), timeout=5000)
+    assert not page.warned.isVisibleTo(page)
     assert not page.refused_box.isVisibleTo(page)
 
 
@@ -1240,7 +1249,7 @@ def test_what_its_author_does_not_offer_is_a_warning_of_its_own(qtbot, world):
     backed_up(world)
     page = page_of(qtbot, world, answers=(True, False))
     qtbot.waitUntil(lambda: page.advised_box.isVisibleTo(page), timeout=5000)
-    assert not page.refused_box.isVisibleTo(page) and "accepts all 3" in page.refused_note.text()
+    assert not page.refused_box.isVisibleTo(page) and "None of the 3" in page.refused_note.text()
     assert page.advised_text.text().splitlines()[-1].strip(" -") == \
         "EEUITweaks: Spellbooks (#4030) - its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something"
     asked = []
@@ -1271,3 +1280,20 @@ def test_the_page_looks_again_each_time_it_is_entered(qtbot, world):
     page.prepare("BG2EE", CHOSEN, {})
     qtbot.waitUntil(lambda: page.refused_box.isVisibleTo(page), timeout=5000)
     assert not page.refused_note.isVisibleTo(page)
+
+
+def test_what_weidu_decides_later_asks_nothing_and_can_be_listed(qtbot, world, monkeypatch):
+    """No fault of the choice: said, not red, no question before installing."""
+    refusing(world, refusals(not_known=unknown(70)))
+    backed_up(world)
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.unknown_box.isVisibleTo(page), timeout=5000)
+    assert "and 65 more" in page.unknown_text.text()
+    listed = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information_with_details",
+                        lambda _parent, _title, _text, details: listed.append(details))
+    assert page.list_unknown.text() == "List all 70..."
+    page.list_unknown.click()
+    assert len(listed[0].splitlines()) == 70
+    run_to_end(qtbot, page)
+    assert [title for title, _text in page.confirmed] == ["Install"]

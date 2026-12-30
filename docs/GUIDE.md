@@ -766,7 +766,8 @@ every component WeiDU would refuse and the flag that refuses it:
 
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
-  14 component(s) would install, 1 would be refused, 0 unchecked (no tp2 read)
+  14 component(s) would install, 1 would be refused
+  read: the requirements, games and conditions in the tp2s of 15 of them - not what a mod does once it runs
   WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
     [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
 ```
@@ -780,7 +781,8 @@ A mod that asks for one of several says so: `needs alora #0 or alora #1, none of
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
 accepted, when nothing else breaks there; removes it when no place would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known
-here, and is never counted as a refusal: those are counted apart.
+here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
+there*, each with what it asks for.
 
 (The block above is the test suite's mock EET install, `tests/data/eetmock`, as handed
 over. While the EET core is refused the game stays BG2EE in the simulation, so

@@ -180,6 +180,8 @@ class InstallPage(QWidget):
             "WeiDU will leave these out", "refused")
         self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
             "Not meant for this install", "advised")
+        self.unknown_box, self.unknown_text, self.list_unknown = self._warning_box(
+            "WeiDU decides when it gets there", "not_known")
 
         # 1. the programs
         self.tool_state: dict[str, QLabel] = {}
@@ -269,6 +271,7 @@ class InstallPage(QWidget):
         inside.setContentsMargins(0, 0, 0, 0)
         inside.addWidget(self.refused_box)
         inside.addWidget(self.advised_box)
+        inside.addWidget(self.unknown_box)
         self.warned = QScrollArea()
         self.warned.setWidget(warned)
         self.warned.setWidgetResizable(True)
@@ -291,10 +294,11 @@ class InstallPage(QWidget):
         """A box of components with the reason of each and a button to take
         them out of the selection; hidden until there are any."""
         text, button = _plain(""), QPushButton("")
-        head = _plain(f"Warning: {title}")
-        head.setStyleSheet(f"color: {RED.name()}; font-weight: bold")
+        warns = which != "not_known"             # those are no fault, only not known yet
+        head = _plain(f"Warning: {title}" if warns else title)
+        head.setStyleSheet((f"color: {RED.name()}; " if warns else "") + "font-weight: bold")
         text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        button.clicked.connect(lambda: self._remove(which))
+        button.clicked.connect(lambda: self._remove(which) if warns else self._list(which))
         box = QGroupBox()
         box.setAccessibleName(title)
         inside = QVBoxLayout(box)
@@ -326,6 +330,7 @@ class InstallPage(QWidget):
         self.warned.hide()
         self.refused_box.hide()
         self.advised_box.hide()
+        self.unknown_box.hide()
         self.refused_note.show()
         self.refused_note.setText("Checking which components WeiDU will accept...")
 
@@ -345,6 +350,7 @@ class InstallPage(QWidget):
     def _show_refusals(self, found: dict) -> None:
         self.refusals = found
         refused, advised = found.get("refused") or [], found.get("advised") or []
+        unknown = found.get("not_known") or []
         rest = []
         if found.get("not_checked"):
             mods = list(dict.fromkeys(tp2.split("/")[0] for tp2, _n in found["not_checked"]))
@@ -353,28 +359,38 @@ class InstallPage(QWidget):
             rest.append(f"{len(found['not_checked'])} component(s) not checked, so WeiDU may "
                         f"leave them out: the files of {named} are not in the mods folder "
                         f"(download them, then come back here).")
-        if found.get("not_known"):
-            rest.append(f"{found['not_known']} ask for something only the game can tell "
-                        "(a file, a variable): WeiDU may still leave them out.")
         for items, box, text, button, what, more in (
                 (refused, self.refused_box, self.refused_text, self.remove_refused,
                  (f"WeiDU will leave out {len(refused)} of the components you chose. The install "
                  "goes on without them, and does not stop for it:"), rest),
                 (advised, self.advised_box, self.advised_text, self.remove_advised,
                  ("The mod's author does not offer these with what you chose. WeiDU tries them "
-                 "all the same: they may fail, and stop the install, or spoil something:"), [])):
+                 "all the same: they may fail, and stop the install, or spoil something:"), []),
+                (unknown, self.unknown_box, self.unknown_text, self.list_unknown,
+                 (f"{len(unknown)} of the others ask for something this program cannot see from "
+                 "here. If it is not there, WeiDU leaves them out:"), [])):
             lines = [f"  - {refused_text(item)}" for item in items[:LEFT_OUT_SHOWN]]
             if len(items) > LEFT_OUT_SHOWN:
-                lines.append(f"  ... and {len(items) - LEFT_OUT_SHOWN} more (the button lists all)")
+                lines.append(f"  ... and {len(items) - LEFT_OUT_SHOWN} more (the button lists them)")
             text.setText("\n".join([what, *lines, *more]))
             button.setText(f"Remove these {len(items)} components..." if len(items) != 1
                            else "Remove this component...")
             box.setVisible(bool(items))
-        self.warned.setVisible(bool(refused or advised))
+        self.list_unknown.setText(f"List all {len(unknown)}...")
+        self.list_unknown.setVisible(len(unknown) > LEFT_OUT_SHOWN)
+        self.warned.setVisible(bool(refused or advised or unknown))
         self.refused_note.setVisible(not refused)
         self.refused_note.setText(" ".join(filter(None, [
-            f"WeiDU accepts all {found['checked']} components checked."
+            f"None of the {found['checked']} components read here is refused: their "
+            "requirements, games and conditions, not what a mod does once it runs."
             if found.get("checked") else "", *rest])))
+
+    def _list(self, which: str) -> None:
+        items = self.refusals.get(which) or []
+        qtext.information_with_details(
+            self, "WeiDU decides when it gets there",
+            f"{len(items)} component(s) ask for a file or a variable that this program cannot "
+            "see from here. Show Details... lists each.", "\n".join(map(refused_text, items)))
 
     def _remove(self, which: str) -> None:
         items = self.refusals.get(which) or []

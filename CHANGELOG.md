@@ -28,7 +28,8 @@ Python API, which is internal.
   installation page and the *Conflicts* tab name each component and the reason, with a
   button to take them out; installing without them asks first, *No* being the default.
   Until now it said nothing: WeiDU leaves them out and the install ends as if all
-  were well. What could not be checked is counted apart.
+  were well. Mods whose files are not here are named, and so is what each component asks
+  for that only the game can tell, a file or a variable (BGGO 1).
 - **A component its author does not offer with what you chose is warned of**: WeiDU does
   not look at that condition when mod_installer runs it, and tries it all the same - it
   may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.

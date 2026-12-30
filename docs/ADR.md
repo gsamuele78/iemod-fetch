@@ -6968,7 +6968,13 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   default. The install is never refused for it.
 - **What cannot be checked is said apart**: the mods whose files are not here, by name -
   the page is entered after the download, where none is expected, and looks again each
-  time - and how many components ask for what only the game can tell.
+  time - and the components that ask for a file or a variable, by name, with what they ask
+  for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
+  warning and no question for them; five are shown and a button lists all. On the
+  reference EET plan they are 70 of 796 components, of 22 mods.
+- **What was read is said, not promised**: "None of the 669 components read here is refused:
+  their requirements, games and conditions, not what a mod does once it runs". The
+  simulation's "0 unchecked" sounded like a promise that all goes in.
 - **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
   exit status stays `--simulate`'s to change, so that no script breaks.
 - **What its author does not offer there is a warning of its own**: "WeiDU tries it all
