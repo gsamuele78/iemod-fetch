@@ -35,6 +35,7 @@ import stat
 from dataclasses import dataclass, field
 
 from . import __version__
+from .choices import unfinished
 from .ordering import EET_LOG, HEADER, PRE_EET_LOG
 
 EET_CORE_COMMENT = "eet core (resource importation)"
@@ -67,7 +68,7 @@ def _component_name(comment: str) -> str:
     return comment.rsplit(" : ", 1)[0].strip().lower()
 
 
-def _check_eet(plan, problems: list[str]) -> bool:
+def _check_eet(plan, problems: list[str], warnings: list[str]) -> bool:
     """True when the EET log installs the EET core; records what is wrong."""
     units = plan.logs.get(EET_LOG, [])
     core = next((u for u in units if u.key == "eet"), None)
@@ -79,6 +80,9 @@ def _check_eet(plan, problems: list[str]) -> bool:
             "the EET core line (~EET/EET.TP2~ #0 #0) must keep its comment "
             "'// EET core (resource importation)': mod_installer finds the core "
             "by it, and only then gives EET the BGEE path")
+    missing = unfinished((u.key, line[2]) for u in units for line in u.lines)
+    if missing:
+        warnings.append(missing)
     end = [i for i, u in enumerate(units) if u.key == "eetend"]
     if end and end[-1] != len(units) - 1:
         problems.append("EET_end is not the last mod in the EET log; it must be")
@@ -111,7 +115,8 @@ def build_installer(plan, mods_relpath: str, mods_dir: str | None = None,
     the plan installs.
     """
     problems: list[str] = []
-    is_eet = _check_eet(plan, problems)
+    warnings: list[str] = []
+    is_eet = _check_eet(plan, problems, warnings)
     roles = [role for role in (PRE_EET_LOG, EET_LOG) if plan.logs.get(role)]
 
     if is_eet:
@@ -126,6 +131,7 @@ def build_installer(plan, mods_relpath: str, mods_dir: str | None = None,
     else:
         installer = Installer(mode="normal", problems=problems)
 
+    installer.warnings += warnings
     if mods_dir:
         missing = _missing_mods(plan, mods_dir)
         if missing:
@@ -251,6 +257,24 @@ def _sh_eet(mods_relpath: str, language: str, unresolved: bool) -> str:
 game_dir BG2EE_DIR "${BG2EE_DIR:-}"
 BGEE_DIR=$(CDPATH= cd -- "$BGEE_DIR" && pwd)
 BG2EE_DIR=$(CDPATH= cd -- "$BG2EE_DIR" && pwd)
+
+# EET v15 copies WeiDU into weidu_external/data/EET and starts it from .../eet:
+# where the two are different names, the core fails. One is made a link.
+data="$BG2EE_DIR/weidu_external/data"
+if [ "${DRY_RUN:-0}" != 1 ]; then
+    # two folders, one made by hand: an empty one gives way
+    [ -L "$data/EET" ] || [ -L "$data/eet" ] ||
+        rmdir "$data/eet" "$data/EET" 2>/dev/null || :
+    [ -d "$data/EET" ] || [ -d "$data/eet" ] || mkdir -p "$data/EET"
+    [ -d "$data/eet" ] || ln -s EET "$data/eet"
+    [ -d "$data/EET" ] || ln -s eet "$data/EET"
+    [ "$data/EET" -ef "$data/eet" ] || {
+        echo "error: $data has both EET and eet, each with its own files: keep one" >&2
+        exit 1
+    }
+    # where EET v15 looks before it asks for the BG:EE folder
+    printf %s "$BGEE_DIR" > "$data/EET/bgee_dir.txt"
+fi
 
 set -- eet --bg1-game-directory "$BGEE_DIR" --bg1-log-file "$HERE/WeiDU-BGEE.log" \\
     --bg2-game-directory "$BG2EE_DIR" --bg2-log-file "$HERE/WeiDU.log" \\

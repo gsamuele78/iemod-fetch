@@ -341,6 +341,8 @@ class ModsPage(QWidget):
         self._carry: set[Key] | None = None
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
+        self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
+        self.brought: tuple[Key, Key] | None = None     # EET's core, and the end it chose
         self._thread: QThread | None = None
         self._updating = False
 
@@ -564,6 +566,7 @@ class ModsPage(QWidget):
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable
                       | Qt.ItemFlag.ItemIsAutoTristate)
         for tp2 in tp2s:
+            self.tp2_keys[tp2["tp2"]] = tp2.get("key") or ""
             parent = item
             if len(tp2s) > 1:                       # EET: EET.tp2 and EET_end.tp2
                 parent = QTreeWidgetItem([tp2["tp2"].rsplit("/", 1)[-1], "", tp2["origin"]])
@@ -608,7 +611,7 @@ class ModsPage(QWidget):
         saved = {install.game.upper() for install in selection.installs}
         games = ({"EET", "BGEE"} if self.game.upper() == "EET" and "EET" in saved
                  else {self.game.upper()})
-        return {(c.tp2, c.component) for install in selection.installs
+        return {(c.tp2.lower(), c.component) for install in selection.installs
                 if install.game.upper() in games for c in install.components}
 
     # ---------------------------------------------------------- choosing
@@ -658,6 +661,19 @@ class ModsPage(QWidget):
             needed_item = self.items.get((tp2, needed))
             if needed_item is not None and not needed_item.isDisabled():
                 self._choose(needed_item, seen)
+        self._choose_end((tp2, number), component.get("finished_by"), seen)
+
+    def _choose_end(self, core: Key, key: str | None, seen: set[Key]) -> None:
+        """EET's core chosen: EET_end's first component with it, unless one of
+        EET_end's is chosen already (ADR-0075). It can be unticked again."""
+        if not key:
+            return
+        ends = sorted(k for k in self.items if self.tp2_keys.get(k[0]) == key)
+        if not ends or any(self.items[k].checkState(0) == Qt.CheckState.Checked
+                           for k in ends):
+            return
+        self._choose(self.items[ends[0]], seen)
+        self.brought = (core, ends[0])
 
     def _settle(self, row: QTreeWidgetItem, before: set[Key]) -> None:
         """
@@ -976,7 +992,10 @@ class ModsPage(QWidget):
         chosen = self.chosen()
         mods = {tp2.split("/")[0].lower() for tp2, _number in chosen}
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
-                            f"of {len(self.mods)} mods for {self.game}.")
+                            f"of {len(self.mods)} mods for {self.game}."
+                            + ("" if self.brought is None or not set(self.brought) <= set(chosen)
+                               else f" {self._name(self.brought[1])} is among them: EET needs it, "
+                               "after every other mod, to finish the merge."))
         self.completeChanged.emit(self.is_complete())
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
