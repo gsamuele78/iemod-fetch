@@ -104,7 +104,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
-           "start_log", "catch_crashes", "note_folders", "log_folder",
+           "start_log", "catch_crashes", "note_folders", "log_folder", "write_beside_log",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
@@ -1729,6 +1729,13 @@ def note_folders(folders: Mapping[str, str | None]) -> None:
 def log_folder() -> str:
     """Where the application's log is."""
     return applog.folder()
+
+
+def write_beside_log(name: str, text: str) -> None:
+    """`name` in the log's folder, replaced whole or not at all (OSError)."""
+    folder = applog.folder()
+    os.makedirs(folder, exist_ok=True)
+    write_text(os.path.join(folder, name), text)
 
 
 def has_diagnostics(project: str) -> bool:

@@ -11,7 +11,6 @@ looks like HTML. Here:
   that holds no markup but line breaks;
 - `critical`, `question` and `information` are QMessageBox's static
   functions with the same arguments, the text shown as plain text;
-- `get_text` is QInputDialog.getText with its prompt as plain text;
 - a QLabel showing such text is set to Qt.TextFormat.PlainText where it is
   made.
 """
@@ -20,10 +19,12 @@ import logging
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QFileDialog, QInputDialog, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QFileDialog, QMessageBox,
                                QWidget)
 
 from iemod_fetch import api
+
+from iemod_fetch_gui import room
 
 _LOG = logging.getLogger("iemod_fetch.window")
 
@@ -64,28 +65,11 @@ def plain_tip(text: str) -> str:
             + "</qt>")
 
 
-def get_text(parent: QWidget | None, title: str, label: str) -> tuple[str, bool]:
-    """QInputDialog.getText with its prompt shown as plain text: a mod's
-    question ("Enter the kit for <name>:") keeps its words (review of #124)."""
-    dialog = QInputDialog(parent)
-    dialog.setWindowTitle(title)
-    dialog.setLabelText(str(label))
-    for child in dialog.findChildren(QLabel):
-        child.setTextFormat(Qt.TextFormat.PlainText)
-    try:
-        ok = dialog.exec() == QDialog.DialogCode.Accepted
-        return dialog.textValue(), ok
-    finally:
-        # a parented dialog lives as long as its parent: one per question
-        # would pile up for the whole install (review of #124)
-        dialog.deleteLater()
-
-
 def _box(parent: QWidget | None, icon: QMessageBox.Icon, title: str, text: str,
          buttons: QMessageBox.StandardButton) -> QMessageBox.StandardButton:
     box = QMessageBox(icon, title, str(text), buttons, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
-    return QMessageBox.StandardButton(box.exec())
+    return QMessageBox.StandardButton(room.hold(box).exec())
 
 
 def critical(parent: QWidget | None, title: str, text: str) -> QMessageBox.StandardButton:
@@ -103,26 +87,27 @@ def question(parent: QWidget | None, title: str, text: str) -> QMessageBox.Stand
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
 
 
-def question_box(parent: QWidget | None, title: str, text: str,
-                 details: str) -> QMessageBox:
+def question_box(parent: QWidget | None, title: str, text: str, details: str,
+                 icon: QMessageBox.Icon = QMessageBox.Icon.Question,
+                 buttons: QMessageBox.StandardButton = (QMessageBox.StandardButton.Yes
+                                                        | QMessageBox.StandardButton.No)
+                 ) -> QMessageBox:
     """A Yes/No question whose long list is its scrolling details, so the box
     fits the screen (review of #192: 200 mods made it 3192 px high); No is
     the default."""
-    box = QMessageBox(QMessageBox.Icon.Question, title, str(text),
-                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box = QMessageBox(icon, title, str(text), buttons, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setDetailedText(str(details))
-    box.setDefaultButton(QMessageBox.StandardButton.No)
-    return box
+    if buttons & QMessageBox.StandardButton.No:
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+    return room.hold(box)
 
 
 def information_with_details(parent: QWidget | None, title: str, text: str,
                              details: str) -> None:
     """A long list to read, scrolling in the box's details."""
-    box = question_box(parent, title, text, details)
-    box.setIcon(QMessageBox.Icon.Information)
-    box.setStandardButtons(QMessageBox.StandardButton.Ok)
-    box.exec()
+    question_box(parent, title, text, details, QMessageBox.Icon.Information,
+                 QMessageBox.StandardButton.Ok).exec()
 
 
 def question_with_details(parent: QWidget | None, title: str, text: str,
