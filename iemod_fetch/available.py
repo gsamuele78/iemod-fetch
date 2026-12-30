@@ -27,7 +27,7 @@ what was given.
 import json
 import re
 from dataclasses import dataclass, field
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from .catalogues import CatalogueSet
 from .freshness import RELEASE, Candidate, Release, github_repo, latest, update_available
@@ -186,7 +186,8 @@ def available_mods(manifest: Manifest | None = None,
         mod.in_manifest = True
         mod.sources.append({k: v for k, v in (
             ("origin", "manifest"), ("url", source.url), ("github", source.github),
-            ("sha256", source.sha256), ("release_tag", source.release_tag)) if v})
+            ("sha256", source.sha256), ("release_tag", source.release_tag),
+            ("asset", source.asset)) if v})
         mod._repo(source.github and f"https://github.com/{source.github}")
         mod._repo(source.url)
 
@@ -235,17 +236,16 @@ def available_mods(manifest: Manifest | None = None,
                 _record_kinds(found[record.key], record, extra.origin)
 
     for mod in found.values():
-        for repo in _by_likeness(mod.repos, mod.key):
-            release = (releases or {}).get(repo)
-            if release:
-                mod.candidates.insert(0, Candidate(release.tag, RELEASE, release.date,
-                                                   release.url))
-                mod.release = {k: v for k, v in (
-                    ("repo", repo), ("tag", release.tag), ("name", release.name),
-                    ("date", release.date), ("notes", release.notes),
-                    ("pushed", release.pushed), ("archived", release.archived),
-                    ("checked", (release.checked or "")[:10])) if v}
-                break
+        hit = release_for(mod.key, mod.repos, releases or {}, archived=True)
+        if hit:
+            repo, release = hit
+            mod.candidates.insert(0, Candidate(release.tag, RELEASE, release.date,
+                                               release.url))
+            mod.release = {k: v for k, v in (
+                ("repo", repo), ("tag", release.tag), ("name", release.name),
+                ("date", release.date), ("notes", release.notes),
+                ("pushed", release.pushed), ("archived", release.archived),
+                ("checked", (release.checked or "")[:10])) if v}
         mod.latest = latest(mod.candidates)
         mod.installed = (installed or {}).get(mod.key)
         mod.update_available = update_available(mod.installed, mod.latest)
@@ -253,13 +253,31 @@ def available_mods(manifest: Manifest | None = None,
     return sorted(found.values(), key=lambda m: (m.name.lower(), m.key))
 
 
-def _by_likeness(repos: list[str], key: str) -> list[str]:
-    """The repository named like the mod first: CTB's sub-mods link both
-    their own repository and Check the Bodies'."""
-    def rank(repo: str) -> int:
-        name = normalize_key(repo.split("/", 1)[1])
-        return 0 if name == key else 1 if key and key in name else 2
-    return sorted(repos, key=rank)
+def ranked_repos(key: str, repos: Iterable[str]) -> list[str]:
+    """The repositories that may stand for the mod `key`: one named exactly
+    like it first, then one whose name holds it. Not one named otherwise: a
+    fork, or Check the Bodies' for each of its sub-mods - "the newest any
+    repository of the mod names" offered RoxanneSHS/Finch v53 for Pocket
+    Plane's finchnpc (ADR-0039 amendment)."""
+    named = [(normalize_key(repo.split("/", 1)[-1]), repo) for repo in repos]
+    return ([r for n, r in named if n == key]
+            + [r for n, r in named if key and n != key and key in n])
+
+
+def release_for(key: str, repos: Iterable[str], cache: Mapping[str, Release], *,
+                archived: bool = False) -> tuple[str, Release] | None:
+    """
+    (repo, release) of the mod `key` in krion64's release scan `cache`: the
+    first of `ranked_repos` with a release, an archived one only when
+    `archived` (shown, never offered). The one lookup the run, the wizard and
+    --list-mods share (review of #192: the wizard knew a release for 527
+    mods, the run for 348; for 17 they named different repositories).
+    """
+    for repo in ranked_repos(key, repos):
+        release = cache.get(repo.lower())
+        if release and (archived or not release.archived):
+            return repo, release
+    return None
 
 
 def _record_versions(mod: AvailableMod, record, origin: str) -> None:

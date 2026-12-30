@@ -168,3 +168,28 @@ def test_bws_ngs_all_means_every_language():
     (mod,) = available_mods(database=bws)
     assert mod.any_language and mod.languages == ()
     assert mod.as_dict()["any_language"] is True
+
+
+def test_a_repository_named_otherwise_gives_no_release_as_in_the_run():
+    """Review of #192: the wizard knew a version for 527 mods, the run for 348 -
+    179 from a repository not named like the mod (a fork, CTB's for its
+    sub-mods). One lookup for both (ADR-0079)."""
+    from iemod_fetch.available import available_mods, release_for
+    from iemod_fetch.freshness import Release
+    db = ModDatabase(records={"bgqe": ModRecord(
+        key="bgqe", name="BGQE", homepage="https://github.com/someone/QuestPack")},
+        origin="krion64")
+    releases = {"someone/questpack": Release("v2.0", "2025-01-01", None)}
+    (mod,) = available_mods(None, None, db, releases=releases)
+    assert mod.release is None and mod.latest is None
+    assert release_for("bgqe", ["someone/questpack"], releases) is None
+
+
+def test_the_lookup_takes_the_exact_name_then_one_holding_it_and_skips_archived():
+    from iemod_fetch.available import release_for
+    from iemod_fetch.freshness import Release
+    cache = {"a/ub": Release("v1", None, None, archived=True),
+             "b/ub-tweaks": Release("v9", None, None),
+             "c/other": Release("v99", None, None)}
+    assert release_for("ub", ["c/other", "b/ub-tweaks", "a/ub"], cache)[0] == "b/ub-tweaks"
+    assert release_for("ub", ["a/ub"], cache, archived=True)[0] == "a/ub"

@@ -77,7 +77,7 @@ class Fake:
 
 def page(qtbot, tmp_path, fake, confirm=None):
     widget = DownloadPage(str(tmp_path), fake,
-                          confirm=confirm or (lambda parent, title, text: True))
+                          confirm=confirm or (lambda parent, title, text, details: True))
     qtbot.addWidget(widget)
     return widget
 
@@ -455,8 +455,8 @@ def test_newer_releases_are_installed_only_once_confirmed(qtbot, tmp_path):
     asked = []
     answer = [False]
 
-    def confirm(parent, title, text):
-        asked.append(text)
+    def confirm(parent, title, text, details):
+        asked.append(text + details)
         return answer[0]
     fake = Offering()
     widget = page(qtbot, tmp_path, fake, confirm=confirm)
@@ -479,3 +479,59 @@ def test_every_newer_release_can_be_ticked_at_once(qtbot, tmp_path):
     widget.tick_all_button.click()
     assert widget.ticked() == ["ascension"]
     assert widget.rows["ub"].data(4, Qt.ItemDataRole.CheckStateRole) is None
+
+
+class Said(Offering):
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only, take_newer)
+        result["releases"] = {"compared": 1, "offered": 1, "not_compared": 1,
+                              "date": "2026-12-29", "scan": True,
+                              "line": "krion64's scan of 2026-12-29: 1 compared, "
+                                      "1 offered, 1 not compared"}
+        return result
+
+
+def test_the_summary_says_what_was_compared_for_newer_releases(qtbot, tmp_path):
+    """Review of #192: no offer read as "up to date"."""
+    widget = page(qtbot, tmp_path, Said())
+    run(qtbot, widget)
+    assert "krion64's scan of 2026-12-29" in widget.summary.text()
+    assert "1 not compared" in widget.summary.text()
+
+
+
+class Many(Fake):
+    def __init__(self):
+        super().__init__(mods=tuple(f"mod{n:03}" for n in range(200)))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(OFFER) if not take_newer else None
+        return result
+
+
+def test_the_confirmation_of_200_releases_fits_on_the_screen(qtbot, tmp_path):
+    """Review of #192: 200 mods made a 3192 px box, its buttons off the screen."""
+    asked = []
+
+    def confirm(parent, title, text, details):
+        asked.append((text, details))
+        return False
+    widget = page(qtbot, tmp_path, Many(), confirm=confirm)
+    run(qtbot, widget)
+    widget.tick_all()
+    widget.newer_button.click()
+    text, details = asked[0]
+    assert len(text.splitlines()) <= 20 and "and 190 more" in text
+    assert all(f"mod{n:03}" in details for n in range(200))
+
+
+def test_the_real_confirmation_keeps_the_list_in_its_details(qtbot):
+    from PySide6.QtWidgets import QMessageBox
+    from iemod_fetch_gui.pages.download import confirmation_box
+    box = confirmation_box(None, "Install?", "Replace 200 mods?", "\n".join(
+        f"- mod{n}" for n in range(200)))
+    qtbot.addWidget(box)
+    assert box.detailedText().count("\n") == 199 and "mod199" not in box.text()
+    assert box.standardButtons() & QMessageBox.StandardButton.Yes

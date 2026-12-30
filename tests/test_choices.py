@@ -222,7 +222,7 @@ def test_krion64s_day_comes_from_the_cache_record(tmp_path):
 UB_ASSET = "https://github.com/Pocket-Plane-Group/bg1ub/releases/download/v17/bg1ub.zip"
 
 
-def _with_release(tmp_path, mods_dir, tag="v18", **fields):
+def _with_release(tmp_path, mods_dir, tag="v18", archived=False, **fields):
     record = {"url": UB_ASSET, "origin": "release-asset", "version": "v17",
               "mod_version": "v17", "tp2_file": "setup-bg1ub.tp2"} | fields
     (mods_dir / "bg1ub").mkdir(parents=True, exist_ok=True)
@@ -231,7 +231,7 @@ def _with_release(tmp_path, mods_dir, tag="v18", **fields):
     _fetched_state(mods_dir, **record)
     releases = tmp_path / "vc.json"
     releases.write_text(json.dumps({"Pocket-Plane-Group/bg1ub": {
-        "tag": tag, "release_date": "2026-11-02"}}))
+        "tag": tag, "release_date": "2026-11-02", "archived": archived}}))
     mods = api.mod_choices("BGEE", target=str(mods_dir), catalogues=[LCC],
                            krion=krion_dir(tmp_path, BG1UB), releases=str(releases),
                            data_dir=str(tmp_path / "x"))
@@ -308,3 +308,31 @@ def test_an_empty_tp2_is_not_a_mod_without_text(tmp_path):
     (mod,) = [m for m in api.mod_choices("BGEE", target=str(root), catalogues=[str(lcc)],
                                          data_dir=str(tmp_path / "x")) if m["key"] == "empty"]
     assert not mod["text_free"]
+
+
+def test_an_archived_repository_is_not_offered_in_the_wizard_as_in_the_run(tmp_path):
+    """Review of #192: one lookup for both - the run never offers an archived one."""
+    bg1ub = _with_release(tmp_path, tmp_path / "Mods", archived=True)
+    assert not bg1ub["newer"] and bg1ub["update_available"] is not True
+
+
+def test_a_manifest_entry_pinned_to_an_asset_is_never_offered(tmp_path):
+    """Review of #192: available.py passed sha256 and release_tag, not asset."""
+    mods_dir = tmp_path / "Mods"
+    manifest = tmp_path / "mod_downloads.json"
+    manifest.write_text(json.dumps({"mods": [{
+        "name": "BG1UB", "tp2": "bg1ub", "github": "Pocket-Plane-Group/bg1ub",
+        "asset": "bg1ub.zip"}]}))
+    (mods_dir / "bg1ub").mkdir(parents=True)
+    (mods_dir / "bg1ub" / "setup-bg1ub.tp2").write_text("VERSION ~v17~\nBEGIN ~One~\n")
+    _fetched_state(mods_dir, url=UB_ASSET, origin="release-asset", version="v17",
+                   mod_version="v17", tp2_file="setup-bg1ub.tp2")
+    releases = tmp_path / "vc.json"
+    releases.write_text(json.dumps({"Pocket-Plane-Group/bg1ub": {"tag": "v18"}}))
+    mods = api.mod_choices("BGEE", manifest=str(manifest), target=str(mods_dir),
+                           catalogues=[LCC], krion=krion_dir(tmp_path, BG1UB),
+                           releases=str(releases), data_dir=str(tmp_path / "x"))
+    bg1ub = next(m for m in mods if m["key"] == "bg1ub")
+    assert not bg1ub["newer"] and bg1ub["update_available"] is not True
+    assert {"origin": "manifest", "github": "Pocket-Plane-Group/bg1ub",
+            "asset": "bg1ub.zip"} in bg1ub["sources"]

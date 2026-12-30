@@ -182,11 +182,12 @@ def release_offer(repo: str, tag: str, date: str | None, url: str | None, *,
         came = repo_of(copy_url)
         if origin in _GITHUB_ORIGINS - _RELEASE_ORIGINS:
             return None, None                     # a branch: no release to compare
-        if origin not in _RELEASE_ORIGINS:
+        if origin not in _RELEASE_ORIGINS and origin is not None:
             # a link of the catalogue's own, to a release's asset: the tag is
             # in the URL; to anything else on GitHub (a branch's archive), none
-            copy_tag = _asset_tag(copy_url) if origin is not None else (
-                copy_tag or _asset_tag(copy_url))
+            copy_tag = _asset_tag(copy_url)
+        else:                                     # a record without its tag
+            copy_tag = copy_tag or _asset_tag(copy_url)
         if not copy_tag or not came or came != repo.lower():
             return None, None
         installed, kind = copy_tag, "release"

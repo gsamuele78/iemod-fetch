@@ -15,6 +15,7 @@ from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
                      TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
 from .install import State, install_from_archive, verify_mod_dir
+from .tp2 import read_mod_tp2
 from .manifest import ModSource
 from .naming import archive_filename, normalize_key
 from .net import DownloadResult, sha256_file
@@ -24,7 +25,7 @@ from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resoluti
                         repo_from_url,
                         unpinnable_branch)
 from .urls import is_forum_post
-from .freshness import from_github, release_offer
+from .freshness import from_github, release_offer, repo_of
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
 _from_github = from_github
@@ -100,11 +101,18 @@ class Runner:
     """
 
     def __init__(self, client, options: Options, stream=None, org_index=None,
-                 catalogue=None, on_event=None, cancel=None, releases=None):
+                 catalogue=None, on_event=None, cancel=None, releases=None,
+                 release_cache=None):
         self.client = client
         self.options = options
         # mod key -> (owner/repo, the latest release krion64's daily scan saw)
         self.releases = releases or {}
+        # owner/repo (lowercased) -> release: the whole scan, for the
+        # repository a copy from GitHub came from (ADR-0079)
+        self.release_cache = release_cache or {}
+        # what the copies were compared with, so that no offer is not read as
+        # "up to date" (review of #192): compared, offered, not compared
+        self.release_stats = {"compared": 0, "offered": 0, "not_compared": 0}
         self.org_index = org_index
         self.catalogue = catalogue
         self.github = GitHubResolver(client, allow_exe=options.allow_exe)
@@ -240,7 +248,7 @@ class Runner:
                 if existing:
                     dest = here
             if existing:
-                kept = self.state.get(os.path.basename(dest)) or {}
+                kept = self._as_on_disk(dest, self.state.get(os.path.basename(dest)) or {})
                 newer, note = self._compared(folder, kept, source)
                 return Record(folder, Status.SKIPPED,
                               f"already installed and verified ({existing})",
@@ -495,7 +503,7 @@ class Runner:
                       advisories=advisories)
 
     # ------------------------------------------------- a newer GitHub release
-    def _compared(self, folder, kept, source):
+    def _compared(self, folder, kept, source, count=True):
         """
         (the GitHub release to offer instead of the copy `kept` describes - its
         "url", "origin", "version" (the tag it came as) and "mod_version" (its
@@ -505,15 +513,61 @@ class Runner:
         only from that same repository; never for a source pinned to a file
         (ADR-0079, freshness.release_offer).
         """
-        known = self.releases.get(normalize_key(folder))
+        pinned = _pinned(source) if source else ""
+        known = self._release_of(folder, kept)
         if not known:
+            if count and not pinned:
+                self._count("not_compared")
             return None, None
         repo, release = known
-        return release_offer(repo, release.tag, release.date, release.url,
-                             copy_url=kept.get("url"), origin=kept.get("origin"),
-                             copy_tag=kept.get("version"),
-                             version=kept.get("mod_version"),
-                             pinned=_pinned(source) if source else "")
+        newer, note = release_offer(repo, release.tag, release.date, release.url,
+                                    copy_url=kept.get("url"), origin=kept.get("origin"),
+                                    copy_tag=kept.get("version"),
+                                    version=kept.get("mod_version"), pinned=pinned)
+        if count and not pinned:
+            self._count("offered" if newer else "not_compared" if note else "compared")
+        return newer, note
+
+    def _count(self, what):
+        with self._lock:
+            self.release_stats[what] += 1
+            if what == "offered":
+                self.release_stats["compared"] += 1
+
+
+    @staticmethod
+    def _as_on_disk(dest, kept):
+        """
+        The record of the copy at `dest`, if it still is that copy: where the
+        record has the tp2's VERSION and the tp2 says another, the player
+        unpacked a release over it by hand - judged by what is on disk, as a
+        copy from nowhere known (review of #192: v3.0 by hand, recorded v1.0,
+        --take-newer all brought back v2.0; the wizard's _fetched_copies
+        checks the same).
+        """
+        recorded, tp2_file = kept.get("mod_version"), kept.get("tp2_file")
+        if not recorded or not tp2_file:
+            return kept
+        info = read_mod_tp2(dest, tp2_file)
+        if info is None:
+            return {}
+        if info.version != recorded:
+            return {"mod_version": info.version}
+        return kept
+
+    def _release_of(self, folder, kept):
+        """(repo, release) a copy is compared with: for one from GitHub, the
+        repository it came from when the scan has it; else the mod's."""
+        if from_github(kept.get("url"), kept.get("origin")):
+            came = repo_of(kept.get("url"))
+            release = self.release_cache.get(came) if came else None
+            if release and not release.archived:
+                mine = self.releases.get(normalize_key(folder))
+                # as a source spells it where one does; GitHub's API reads
+                # names in any case (the scan's keys are lowercased)
+                spelled = mine[0] if mine and mine[0].lower() == came else came
+                return spelled, release
+        return self.releases.get(normalize_key(folder))
 
     @staticmethod
     def _offer(folder, newer, note=None):
@@ -537,10 +591,16 @@ class Runner:
         wanted = self.options.take_newer
         if not wanted or not (folder.lower() in wanted or "all" in wanted):
             return None
-        kept = self.state.get(folder) or (self.state.get(expect_tp2) if expect_tp2 else None) or {}
-        if not self._compared(folder, kept, source)[0]:
+        name = folder if self.state.get(folder) else expect_tp2
+        kept = (self.state.get(folder) or (self.state.get(expect_tp2) if expect_tp2 else None)
+                or {})
+        here = os.path.join(self.options.target_dir, name or folder)
+        if not os.path.isdir(here):
+            here = os.path.join(self.options.target_dir, casing.lower(name or folder))
+        kept = self._as_on_disk(here, kept)
+        if not self._compared(folder, kept, source, count=False)[0]:
             return None
-        return self.releases.get(normalize_key(folder))
+        return self._release_of(folder, kept)
 
     def _take_newer(self, item, known, expect_tp2, advisories) -> Record:
         """

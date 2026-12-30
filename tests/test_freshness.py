@@ -228,7 +228,8 @@ def test_a_github_copy_is_compared_by_the_tag_it_came_from_not_its_tp2():
 
 
 def test_a_github_copy_without_a_tag_or_from_a_branch_is_not_offered():
-    assert offer(copy_tag=None) == (None, None)
+    no_tag = "https://api.github.com/repos/Gibberlings3/EndlessBG1/zipball"
+    assert offer(copy_url=no_tag, origin="source-snapshot", copy_tag=None) == (None, None)
     assert offer(origin="branch-snapshot", copy_tag="master") == (None, None)
 
 
@@ -281,3 +282,8 @@ def test_a_direct_link_to_a_release_asset_is_compared_by_the_tag_in_its_url():
     assert newer["installed"] == "v1.0" and newer["installed_from"] == "release"
     archive = "https://github.com/Gibberlings3/EndlessBG1/archive/refs/heads/master.zip"
     assert offer(copy_url=archive, origin="direct", copy_tag=None) == (None, None)
+
+
+def test_a_release_asset_recorded_without_its_tag_reads_it_from_its_url():
+    newer, _ = offer(copy_tag=None)              # origin release-asset, the tag in the URL
+    assert newer and newer["installed"] == "v1.0"

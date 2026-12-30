@@ -74,8 +74,24 @@ def _open_url(url: str) -> bool:
         return bool(QDesktopServices.openUrl(QUrl(url)))
 
 
-def _confirm(parent: QWidget, title: str, text: str) -> bool:
-    return bool(qtext.question(parent, title, text) == QMessageBox.StandardButton.Yes)
+SHOWN = 10          # mods named in the question itself; all of them in its details
+
+
+def confirmation_box(parent: QWidget | None, title: str, text: str,
+                     details: str) -> QMessageBox:
+    """A Yes/No question whose long list is its scrolling details, so the box
+    fits the screen (review of #192: 200 mods made it 3192 px high)."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, text,
+                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setDetailedText(details)
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return box
+
+
+def _confirm(parent: QWidget, title: str, text: str, details: str) -> bool:
+    box = confirmation_box(parent, title, text, details)
+    return bool(box.exec() == QMessageBox.StandardButton.Yes)
 
 
 def _size(count: int) -> str:
@@ -99,7 +115,7 @@ class DownloadPage(QWidget):
     def __init__(self, project_dir: str, download: Downloader = download_project,
                  choose_file: Callable[[QWidget, str], str] = _choose_file,
                  open_url: Callable[[str], bool] = _open_url,
-                 confirm: Callable[[QWidget, str, str], bool] = _confirm) -> None:
+                 confirm: Callable[[QWidget, str, str, str], bool] = _confirm) -> None:
         super().__init__()
         self.project_dir = project_dir
         self.download = download
@@ -290,13 +306,16 @@ class DownloadPage(QWidget):
             newer = self.rows[folder].data(NEWER, Qt.ItemDataRole.UserRole) or {}
             lines.append(f"- {folder}: {newer.get('installed') or '?'} -> "
                          f"{newer.get('version') or '?'} ({newer.get('repo') or 'GitHub'})")
+        more = (f"\n... and {len(lines) - SHOWN} more (Show Details...)"
+                if len(lines) > SHOWN else "")
         text = (f"Replace {len(ticked)} mod(s) in the project's mod folder with their "
-                "newer GitHub release?\n\n" + "\n".join(lines) + "\n\nEach copy there "
+                "newer GitHub release?\n\n" + "\n".join(lines[:SHOWN]) + more
+                + "\n\nEach copy there "
                 "is kept aside. A game that has a mod installed (its WeiDU.log lists it) "
                 "keeps the old version until the mod is installed there again. Each needs "
                 "one request to GitHub's API: without a token GitHub allows 60 an hour, "
                 "and a mod it refuses keeps its copy.")
-        if self.confirm(self, "Install the newer releases?", text):
+        if self.confirm(self, "Install the newer releases?", text, "\n".join(lines)):
             self.start(ticked, take_newer=ticked)
 
     def _selected(self) -> str | None:
@@ -444,6 +463,9 @@ class DownloadPage(QWidget):
         if offers:
             text += (f". GitHub has a newer release of {offers} mod(s): tick it under "
                      f"\"Newer release\" to install it")
+        said = (result.get("releases") or {}).get("line")
+        if said:                    # no offer is not "up to date" (review of #192)
+            text += f". Newer releases: {said}"
         if any(record["status"] in ("manual", "failed") for record in result["records"]):
             text += (". A mod this tool cannot download can be supplied by hand: select "
                      "it, open its page, save the file there and choose it")

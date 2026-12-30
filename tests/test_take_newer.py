@@ -405,3 +405,73 @@ def test_take_newer_replaces_a_lower_cased_copy(tmp_path, monkeypatch):
     assert [p.name for p in mods.iterdir() if not p.name.startswith(".")] == ["endlessbg1"]
     assert "VERSION ~v2.0~" in (mods / "endlessbg1" / "endlessbg1.tp2").read_text()
     assert "previous copy kept" in record(tmp_path)["detail"]
+
+
+def test_a_github_copy_is_compared_with_its_own_repository(tmp_path, monkeypatch):
+    """Review of #192: for a copy from GitHub the repository it came from is
+    the one compared - here another repository of the same name comes first
+    in the catalogue, while the copy came from Gibberlings3/EndlessBG1."""
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0                         # fetched from Gibberlings3/EndlessBG1
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1",
+         "urls": ["https://github.com/someone/EndlessBG1",
+                  "https://github.com/Gibberlings3/EndlessBG1"]}]}))
+    (tmp_path / "vc.json").write_text(json.dumps({
+        "someone/EndlessBG1": {"tag": "v9.0"}, **RELEASE}))
+
+    code, out = run(ARGS)
+    assert code == 0, out
+
+    newer = record(tmp_path)["newer"]
+    assert stub.downloaded == [OLD]
+    assert newer["repo"].lower() == "gibberlings3/endlessbg1" and newer["version"] == "v2.0"
+
+
+def test_a_copy_updated_by_hand_is_judged_by_what_is_on_disk(tmp_path, monkeypatch):
+    """Review of #192: the record says v1.0, the player unpacked v3.0 over it -
+    --take-newer all brought it back to v2.0. As in the wizard (ADR-0044's
+    check), a record the tp2 no longer matches is not this copy's."""
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+    (tmp_path / "Mods" / "EndlessBG1" / "EndlessBG1.tp2").write_text(
+        "BACKUP ~x~\nVERSION ~v3.0~\n")
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_zip("v2.0")
+
+    code, out = run([*ARGS, "--take-newer", "all"])
+
+    assert code == 0, out
+    assert "VERSION ~v3.0~" in installed_version(tmp_path)
+    assert stub.downloaded == [OLD] and not record(tmp_path)["newer"]
+
+
+def test_the_run_says_what_it_compared_so_silence_is_not_up_to_date(tmp_path, monkeypatch):
+    """Review of #192: no offer read as "up to date", even for a mod the scan
+    has no release of, or with no scan at all."""
+    github_copy(tmp_path, monkeypatch, tag="v2.0")
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert "newer releases" in out and "1 compared" in out and "0 offered" in out
+    (tmp_path / "vc.json").write_text("{}")
+    code, out = run(ARGS)
+    assert "1 not compared" in out
+    code, out = run([a for a in ARGS if a not in ("--releases", "vc.json")])
+    assert "no release scan" in out
+
+
+@pytest.mark.parametrize("name", ["chitin.key", "CHITIN.KEY"])
+def test_a_game_folder_is_refused_as_the_mods_folder(tmp_path, monkeypatch, capsys, name):
+    """Review of #192: -t set to the game folder - a take moves the mod's
+    folder aside, WeiDU's backups in it included."""
+    github_copy(tmp_path, monkeypatch)
+    (tmp_path / "Mods").mkdir()
+    (tmp_path / "Mods" / name).write_bytes(b"KEY V1  ")
+
+    code, out = run(ARGS)
+    out += capsys.readouterr().err
+
+    assert code != 0
+    assert "chitin.key" in out.lower() and "game folder" in out.lower()
+    assert not (tmp_path / "Mods" / "EndlessBG1").exists()
