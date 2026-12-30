@@ -48,7 +48,7 @@ dice se il mod richiede DLL o EEex, non che qualcuno l'abbia provato.
 | Druid Grove Makeover 1.2 | una zona di BG2 | sì (catalogo) | n.d. | n.d. | 23 MB | nessun testo | conflitto con BG2EE Denoised; una nota di krion64 lo dice incompatibile anche con BGGO |
 | HPS Portraits Project 1.3.2 | ritratti per tutti i PNG, generati con AI | sì, **dopo EET_end** (fonte) | "2.6.6 come minimo" (fonte) | n.d. | 772 MB, RAR | inglese | l'autore indica solo PC Steam/GOG |
 | Remastered Spell Icons 1.2 | icone degli incantesimi, ridisegnate a mano (fonte) | sì (catalogo) | n.d. | nessuna DLL nota | 6 MB | inglese | dopo il mod di interfaccia |
-| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce; sostituisce `UI.MENU` (misurato), quindi va prima di chi lo modifica; con EEUITweaks 4.0.7 nessuno degli 11 componenti provati si installa (misurato, vedi B3) |
+| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce; sostituisce `UI.MENU` (misurato), quindi va prima di chi lo modifica; con EEUITweaks 4.0.7 non si installa nessuno degli 11 componenti provati, dei 20 del piano (misurato, vedi B3) |
 | LeUI 4.9.1 | interfaccia | sì (catalogo) | dichiara solo 2.6 (estratto) | vedi sotto | 22 MB | inglese | prima di EEUITweaks |
 | LightingPack 3.2 | luce e colori con shader | sì (catalogo) | n.d. | **rischio**: vedi sotto | 2 MB | en, de, pl | |
 | Sharpening filter (drunkshaders) 0.3.5 | nitidezza con shader | sì (catalogo) | n.d. | pacchetto Linux; stesso tipo di rischio (ipotesi) | 2,7 MB | n.d. | incompatibile con LightingPack |
@@ -199,7 +199,7 @@ solo nel ramo `master` (luglio 2026), non nella Beta_2 del 03/05/2026. Quindi:
 | | Interfaccia 1 | Interfaccia 2 |
 |---|---|---|
 | Base | LeUI 4.9.1 | Infinity UI++ 1.42, componente 0 |
-| EEUITweaks 4.0.7 | sì: gli 11 componenti provati si installano (coordinatore) | **no** |
+| EEUITweaks 4.0.7 | in parte: 11 componenti dei 20 del piano si installano, più il 5020 (misurato) | **no** |
 | Hidden Gameplay Options 5.3 | sì, dopo LeUI | sì, dopo Infinity UI++: 12 voci su 15 provate si installano (coordinatore) |
 | Punto forte | convive con il piano dell'utente | dichiara la 2.7, è tradotta in italiano |
 | Punto debole | dichiara solo la 2.6 | si perdono i componenti di EEUITweaks |
@@ -219,6 +219,20 @@ Scrivendo quelle tre righe come `string.char(239,188,154)`, i primi 5 si
 installano e gli altri 6 no (misurato). È una prova di diagnosi, non una modifica
 consigliata: come si presentano in gioco non è noto. Una segnalazione a monte è
 già aperta (`Renegade0/InfinityUI` #80, letta dal coordinatore), senza la causa.
+
+**Gli altri 9 componenti di EEUITweaks nel piano**, provati su LeUI 4.9.1; i motivi
+sono letti nel tp2:
+
+| Componente | Esito | Motivo |
+|---|---|---|
+| 2090, 2100 | saltati, sempre su EET | solo per PST:EE |
+| 2080, 2140 | saltati, sempre su EET | solo per BG:EE |
+| 1060 | saltato | su EET richiede l'interfaccia EET_gui, quindi non va con LeUI né con Infinity UI++ |
+| 4030 | non riesce | il tp2 lo esclude se c'è LeUI |
+| 5020 | si installa aggiungendo `BITS.IDS` | nel gioco finto mancava quel file |
+| 3000, 3010 | non provabili qui | manca `XPLEVEL.2DA`; il 3010 richiede il 3000 |
+
+I primi sei si possono togliere dal piano per EET con LeUI: non si installerebbero.
 
 **Hidden Gameplay Options con Infinity UI++** (coordinatore, non ripetuto qui):
 
