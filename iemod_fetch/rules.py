@@ -91,6 +91,9 @@ class Rule:
     # ORDER, direction "after": after any one of `right` that is installed,
     # not after each (a tp2's "A or B", ADR-0082)
     any_of: bool = False
+    # which data set states it, for a person: "krion64", "BWS-NG", "a rule file".
+    # Not part of what the rule is (ADR-0086)
+    dataset: str = field(default="", compare=False)
 
 
 @dataclass
@@ -252,15 +255,21 @@ class RuleSet:
 
         origin = os.path.basename(path)
         if _bws_sections(payload) is not None:
-            return _bws_record_rules(payload, origin)
+            return _bws_record_rules(payload, origin)._said_by("BWS-NG")
         forge = mod_forge_record(payload) if origin.lower() == "mod-forge.json" else None
         if forge is not None:
             rules, skipped, notes = _krion_rules(forge, f"{forge['t']}/mod-forge.json")
-            return cls(rules=rules, notes=notes, undirected=skipped)
+            return cls(rules=rules, notes=notes, undirected=skipped)._said_by(
+                "Infinity Mod Forge")
         if looks_like_krion(payload):
             rules, skipped, notes = _krion_rules(payload, origin)
-            return cls(rules=rules, notes=notes, undirected=skipped)
-        return cls.from_mapping(payload, kind or _kind_from_filename(path), origin)
+            return cls(rules=rules, notes=notes, undirected=skipped)._said_by("krion64")
+        return cls.from_mapping(payload, kind or _kind_from_filename(path), origin)._said_by(
+            "a rule file")
+
+    def _said_by(self, dataset: str) -> RuleSet:
+        self.rules = [replace(rule, dataset=dataset) for rule in self.rules]
+        return self
 
     @classmethod
     def load(cls, paths: Sequence[str]) -> RuleSet:
@@ -302,6 +311,8 @@ class RuleSet:
                 if combined._newest is None or stamp > combined._newest:
                     combined._newest = stamp
             if records:
+                combined.rules[start:] = [replace(rule, dataset="BWS-NG")
+                                          for rule in combined.rules[start:]]
                 # BWS-NG's own set only: another source's two statements of a
                 # pair each carry their own severity and reason.
                 combined.rules[start:] = _drop_repeated(combined.rules[start:],

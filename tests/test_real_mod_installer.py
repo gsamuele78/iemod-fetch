@@ -760,6 +760,15 @@ def installed_eet(tmp_path, bgee, eet, core):
     return outcome, [(r.key[0], r.key[1], r.status) for r in outcome.results]
 
 
+def timeline_of(tmp_path):
+    """timeline.log's starts, ends and last sentence (ADR-0086)."""
+    lines = (tmp_path / "plan" / "timeline.log").read_text(encoding="utf-8").splitlines()
+    facts = [line[27:].split(None, 1) for line in lines if line[:2] == "20"]
+    return ([text for kind, text in facts if kind == "start"],
+            [(kind, text.split(" (")[0]) for kind, text in facts if kind in ("done", "FAILED", "end")],
+            lines[-1])
+
+
 # EET.tp2's own check of the BG:EE log, in its shape: PATCH_FAIL, not a requirement
 MERGE_CHECK = """BEGIN ~core~
 COPY + ~{bgee}/WeiDU.log~ ~%TEMP_FOLDER%~
@@ -777,9 +786,16 @@ def test_what_eet_does_not_import_stops_the_install_at_its_core(tmp_path):
     assert not outcome.ok and outcome.returncode == 1
     assert came_to == [("drizztsaga.tp2", 1, "installed"), ("eet.tp2", 0, "not installed (errors)"),
                        ("after.tp2", 0, "not reached")]
+    started, ended, last = timeline_of(tmp_path)
+    assert started == ["drizztsaga.tp2 #1 (x), 1 of 3", "eet.tp2 #0 (x), 2 of 3"]
+    assert ended == [("done", "drizztsaga.tp2 #1"), ("FAILED", "eet.tp2 #0")]
+    assert last.startswith("It stopped at eet.tp2 #0") and "wrong Drizzt Saga component" in last
     (tmp_path / "ok").mkdir()
     assert installed_eet(tmp_path / "ok", [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
                          MERGE_CHECK)[0].ok
+    started, ended, last = timeline_of(tmp_path / "ok")
+    assert len(started) == 3 and last == "The install ran to its end."
+    assert ended == [("done", "drizztsaga.tp2 #0"), ("done", "eet.tp2 #0"), ("done", "after.tp2 #0")]
 
 
 @pytest.mark.parametrize("number", [77, 1])
@@ -788,3 +804,4 @@ def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, num
                                      [("eet", 0), ("after", number), ("after", 0)], MERGE_CHECK)
     assert not outcome.ok and outcome.returncode == 1
     assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]
+    assert f"It stopped at after.tp2 #{number} (x)" in timeline_of(tmp_path)[2]
