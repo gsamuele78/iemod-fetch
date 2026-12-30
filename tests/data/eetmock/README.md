@@ -4,8 +4,11 @@ A realistic two-phase EET setup for `tests/test_eet_mock.py`, built from the
 mods' **real** install-time constraints.
 
 `stratagems`, `cdtweaks`, `eefixpack`, `bg1ub` and `ub` were written for these tests:
-those mods may not be redistributed without their authors' consent. They ask for the same
-things, in other words, and hold no line of the mods.
+those mods may not be redistributed without their authors' consent. They hold no line of the mods, and ask
+for less: what the tests use, in other words. Left out are, for example, SCS's
+"or BG2 Fixpack" beside its games, its condition on a variable, Tweaks' and EE Fixpack's
+on files and on the language. In their place `stratagems` #4100 and `cdtweaks` #2370 have
+one compound condition of ours, which this program does not evaluate and counts as such.
 
 `Mods/` holds excerpts of the others: for each component used, only its `BEGIN` line and the
 flag lines WeiDU enforces (`DESIGNATED`, `REQUIRE_*`, `FORBID_COMPONENT`, a body

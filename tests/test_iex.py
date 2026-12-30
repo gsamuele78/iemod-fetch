@@ -10,7 +10,7 @@ import pytest
 from iemod_fetch import api, bio, casing, install_run, launch, resume, results
 from iemod_fetch.limits import engine_limits
 from iemod_fetch.constraints import ModConstraints, tp2_rules
-from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order, tp2_key
+from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG, OrderIndex, plan_order, tp2_key
 from iemod_fetch.rules import DEPENDS, ORDER, Install, RuleSet, check
 from iemod_fetch.simulate import simulate_install, steps_of
 from iemod_fetch.tp2 import Tp2Component
@@ -80,11 +80,26 @@ def test_the_command_line_says_it_too(tmp_path):
                             target=str(tmp_path / "Mods"))
     api.run(settings, stream=out)
     assert "not EEex" in out.getvalue()
+    settings.quiet, quiet = True, io.StringIO()
+    api.run(settings, stream=quiet)
+    assert "not EEex" not in quiet.getvalue()
     code = tmp_path / "code.txt"
     code.write_text(bio.encode_share_code(bio.BioModlist({
         "format_version": 1, "game_install": "BG2EE",
         "weidu_logs": {"bg2ee": HEADER + IEX + STAND_IN}})), encoding="utf-8")
     assert any("not EEex" in note for note in api.load_bio_code(str(code)).notes())
+
+
+def test_a_share_codes_note_is_not_said_when_quiet(tmp_path):
+    code = tmp_path / "code.txt"
+    code.write_text(bio.encode_share_code(bio.BioModlist({
+        "format_version": 1, "game_install": "BG2EE",
+        "weidu_logs": {"bg2ee": HEADER + IEX + STAND_IN}})), encoding="utf-8")
+    for quiet in (False, True):
+        out = io.StringIO()
+        api._use_selection(api.Settings(bio_code=str(code), quiet=quiet),
+                                   str(tmp_path), out)
+        assert ("not EEex" in out.getvalue()) is not quiet
 
 
 def test_a_line_without_its_name_is_taken_for_eeex():
@@ -169,6 +184,65 @@ def test_with_eeex_there_its_rules_are_its_own(tmp_path):
     assert order.index("eeex") < order.index("buffbot")
     both = parse_weidu_log(EEEX + NEXT + IEX)
     assert check(Install.from_log(both), rules) == []
+
+
+# IEX with other components: WeiDU refuses #4 and #6 before #0 (second review of #201)
+MORE = "".join(f"~iex/iex.tp2~ #0 #{n} // x\n" for n in (4, 6))
+ZZZ = "~zzz/zzz.tp2~ #0 #0 // x\n"
+
+
+def arranged(tmp_path, text, ruled, role=EET_LOG, extra=()):
+    """[(mod, component)] of the plan of `text`, with the rules given."""
+    path = tmp_path / "in.log"
+    path.write_text(HEADER + text, encoding="utf-8")
+    rules = RuleSet.from_mapping({"rules": [
+        {"rule": rule, "direction": way, "severity": "error"} for rule, way in ruled]},
+        ORDER, "test")
+    index = OrderIndex.load(os.path.join(os.path.dirname(__file__), "data", "krion"))
+    plan = plan_order([(str(path), role), *extra], index, rules)
+    assert plan.verified and not plan.cycles
+    return {log: [(u.key, line[2]) for u in units for line in u.lines]
+            for log, units in plan.logs.items()}
+
+
+@pytest.mark.parametrize("named", ["eeex(-)", "eeex(0)"])
+@pytest.mark.parametrize("way", ["before", "after"])
+@pytest.mark.parametrize("text", [
+    "~iex/iex.tp2~ #0 #0 // x\n" + MORE + ZZZ, ZZZ + "~iex/iex.tp2~ #0 #0 // x\n" + MORE])
+def test_an_order_rule_on_eeex_does_not_cut_iex_up(tmp_path, named, way, text):
+    tweak = "~cdtweaks/setup-cdtweaks.tp2~ #0 #2370 // x\n"
+    order = arranged(tmp_path, text + tweak, [(f"zzz(-):{named}", way)])[EET_LOG]
+    core = order.index(("iex", 0))
+    assert order[core:core + 3] == [("iex", 0), ("iex", 4), ("iex", 6)]
+    assert (order.index(("zzz", 0)) < core) is (way == "before")
+
+
+@pytest.mark.parametrize("rule", ["iex(-):eeex(-)", "eeex(-):iex(-)", "iex(4):eeex(0)"])
+@pytest.mark.parametrize("way", ["before", "after"])
+def test_a_rule_between_iex_and_eeex_is_none_on_iex_alone(tmp_path, rule, way):
+    text = "~iex/iex.tp2~ #0 #0 // x\n" + MORE
+    order = arranged(tmp_path, text, [(rule, way)])[EET_LOG]
+    assert order == [("iex", 0), ("iex", 4), ("iex", 6)]
+    rules = RuleSet.from_mapping({"rules": [
+        {"rule": rule, "direction": way, "severity": "error"}]}, ORDER, "test")
+    assert check(Install.from_log(parse_weidu_log(text)), rules) == []
+
+
+def test_a_late_component_of_iex_does_not_make_its_core_late():
+    """What needs EEex needs the core: it is there."""
+    rules = RuleSet.from_mapping({"rules": BY_RULE}, ORDER, "test")
+    log = parse_weidu_log(IEX + NEXT + "~IEX/IEX.TP2~ #0 #4 // x\n")
+    assert check(Install.from_log(log), rules) == []
+
+
+def test_eeex_in_the_other_log_is_not_in_this_one(tmp_path):
+    """EEex on BG:EE, before EET, and IEX on the merged game."""
+    first = tmp_path / "first.log"
+    first.write_text(HEADER + "~eeex/eeex.tp2~ #0 #0 // x\n", encoding="utf-8")
+    found = arranged(tmp_path, ZZZ + "~iex/iex.tp2~ #0 #0 // x\n" + MORE,
+                     [("zzz(-):eeex(-)", "after")], extra=[(str(first), PRE_EET_LOG)])
+    assert found[EET_LOG][0] == ("iex", 0) and found[EET_LOG][-1] == ("zzz", 0)
+    assert found[PRE_EET_LOG] == [("eeex", 0)]
 
 
 def test_the_simulator_and_the_plan_keep_what_needs_eeex():

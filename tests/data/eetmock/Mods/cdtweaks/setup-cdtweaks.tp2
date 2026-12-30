@@ -1,8 +1,9 @@
 // A made-up tp2 for iemod-fetch's mock EET test, written for it: no line of the mod is here.
-// The tp2's name, the component numbers and what each asks for are as in Tweaks Anthology (7649ced).
+// The tp2's name, the component numbers and some of what each asks for are as in Tweaks Anthology (7649ced).
 // Not installable.
 BEGIN ~mock: a rule of the game changed~ DESIGNATED 2370
 SUBCOMPONENT ~mock: which way~
+REQUIRE_PREDICATE (NOT MOD_IS_INSTALLED ~mockrules/mockrules.tp2~ ~0~ AND NOT GAME_IS ~pstee~) ~mock: not with it~
 REQUIRE_PREDICATE NOT MOD_IS_INSTALLED ~dw_talents/dw_talents.tp2~ ~40000~ ~mock: there already~
 LABEL ~mock-tweak-2370~
 BEGIN ~mock: a spell changed~ DESIGNATED 4010

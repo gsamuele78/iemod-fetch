@@ -1,9 +1,10 @@
 // A made-up tp2 for iemod-fetch's mock EET test, written for it: no line of the mod is here.
-// The tp2's name, the component numbers and what each asks for are as in Sword Coast Stratagems (447cfc8).
+// The tp2's name, the component numbers and some of what each asks for are as in Sword Coast Stratagems (447cfc8).
 // Not installable.
 BEGIN ~mock: smarter opponents, first part~ DESIGNATED 4100
 REQUIRE_PREDICATE GAME_IS ~bgee bg2ee eet iwdee~ ~mock: another game~
 REQUIRE_PREDICATE NOT GAME_IS ~iwdee~ ~mock: not here~
+REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet~ OR MOD_IS_INSTALLED ~mockbase/mockbase.tp2~ ~0~) ~mock: neither~
 FORBID_COMPONENT ~setup-cdtweaks.tp2~ ~2370~ ~mock: one of the two~
 FORBID_COMPONENT ~setup-cdtweaks.tp2~ ~2372~ ~mock: one of the two~
 FORBID_COMPONENT ~dw_talents.tp2~ ~60300~ ~mock: one of the two~

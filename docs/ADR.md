@@ -6794,7 +6794,10 @@ archives:
   install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
 - **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
   on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
-  verified, and WeiDU would have refused every mod before it.
+  verified, and WeiDU would have refused every mod before it. In a plan the rule is on
+  all of IEX, which stays together: on its core alone, IEX was cut in two and its other
+  components could come before the core they need. Between IEX and EEex a rule then says
+  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
 - **The limits stay as without an extender.** Nothing in its documents says that it
   lifts the 256 spell states as EEex does: said as not known. It does lift the
   kits, but WeiDU's ADD_KIT stops at the same number with it.
@@ -6820,7 +6823,8 @@ archives:
   of it without its name.
 - **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
   Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
-  without consent. The tests give the same results, with the real WeiDU too. The old ones
+  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
+  what was left out. The tests give the same results, with the real WeiDU too. The old ones
   stay in git's history: taking them out of it would rewrite every commit since.
 - **The source archive no longer has the `tests` folder.** It still holds excerpts, most
   under the GPL, and the archive says MIT. Who

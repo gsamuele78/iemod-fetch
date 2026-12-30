@@ -915,20 +915,36 @@ def _stands(spec: ModSpec) -> bool:
         or (STOOD_FOR[1] in wanted and not spec.every))
 
 
-def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]]) -> list[Rule]:
+def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]],
+                    whole: bool = False) -> list[Rule]:
     """
     `rules` as they hold where IEX's core is and EEex is not: an order rule on
     EEex is one on IEX, which has to be there as early (ADR-0088). `components`:
     what there is, {mod: numbers}.
+
+    Read against a log, it is a rule on IEX's core: that is what stands for
+    EEex. Making a plan (`whole`), it is one on all of IEX: on the core alone
+    IEX was cut in two, and its other components, which need the core, could
+    come before it. Between IEX and EEex it says nothing once one is the other.
     """
     mod, number = IEX_CORE
     if number not in components.get(mod, ()) or components.get(STOOD_FOR[0]):
         return rules
-
-    def of(spec: ModSpec) -> ModSpec:
-        return ModSpec(mod, "IEX, for EEex", frozenset({number})) if _stands(spec) else spec
-    return [replace(rule, left=of(rule.left), right=tuple(map(of, rule.right)))
-            if rule.kind == ORDER else rule for rule in rules]
+    iex = ModSpec(mod, "IEX, for EEex", None if whole else frozenset({number}))
+    out = []
+    for rule in rules:
+        if rule.kind == ORDER:
+            left = iex if _stands(rule.left) else rule.left
+            right = tuple(iex if _stands(spec) else spec for spec in rule.right)
+            if left.mod == mod:
+                right = tuple(spec for spec in right if spec is not iex
+                              and not (left is iex and spec.mod == mod))
+                if not right:
+                    continue
+            out.append(replace(rule, left=left, right=right))
+        else:
+            out.append(rule)
+    return out
 
 
 def check(install: Install, ruleset: RuleSet,

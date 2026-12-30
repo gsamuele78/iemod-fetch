@@ -2456,7 +2456,7 @@ def _use_selection(settings, workdir: str, stream) -> bio.BioModlist | None:
     if settings.bio_code:
         imported = load_bio_code(settings.bio_code)
         selection = imported.to_selection()
-        for note in imported.notes():
+        for note in imported.notes() if not settings.quiet else ():
             print(f"note: {note}", file=stream)
     elif settings.selection:
         with open(settings.selection, encoding="utf-8") as fh:
@@ -3531,7 +3531,7 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
 
     if settings.weidu_log:
         installed = parse_weidu_files([split_log_spec(spec) for spec in settings.weidu_log])
-        for note in installed.notes:
+        for note in installed.notes if not settings.quiet else ():
             print(f"note: {note}", file=stream)
     else:
         installed = ParsedLog()

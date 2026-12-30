@@ -74,6 +74,7 @@ own "Source code" archives are the whole repository, tests included.
 | In the repository | From | Licence there |
 |---|---|---|
 | `tests/data/eetmock/Mods/eet`, `EET_end` | EET, Gibberlings3/EET at 6e51624 | GPL-3.0 (its readme) |
+| a few lines in `tests/test_constraints.py`, `test_eet_layout.py`, `test_real_weidu.py` | EET: how it looks at WeiDU.log, asks for the BG:EE folder and writes its flag | GPL-3.0 (its readme) |
 | `.../DlcMerger` | A7-DlcMerger (Argent77) at 8899fdb | CC BY-SA 4.0 (its readme) |
 | `.../ascension` | Ascension (David Gaider, DavidW and others) at 990b0f4 | no licence file; its readme lets it be passed on, with credit |
 | `.../rules` | one rule of BigWorldSetup Next-Generation | GPL-3.0 |
@@ -86,7 +87,7 @@ The mods' are the few lines by which each says what it needs and refuses, as
 their authors wrote them. Sword Coast Stratagems, Tweaks Anthology, EE Fixpack and the
 two Unfinished Business ask in their readmes not to be redistributed without their
 authors' consent: what stands for them in `eetmock` was written for these tests, and only
-the tp2's name, the component numbers and what each asks for are theirs. The program's
+the tp2's name, the component numbers and some of what each asks for are theirs. The program's
 own settings for mod_installer (`iemod_fetch/mi_parser.py`, `prompts.py`) repeat its short
 lists of default words ("choose", "enter", "installing"...), since a settings file
 replaces them all. `packaging/appimage/excludelist` is

@@ -826,17 +826,28 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         if reassign_phase:
             unit.target_log = wanted
 
-    there: dict[str, set[int]] = {}
-    for unit in units:
-        there.setdefault(unit.key, set()).update(_numbers(unit))
-    rules = order_rules_for(_order_rules(ruleset, include_optional), there)
-    plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in rules)
-    units = _split(units, rules, index)
-    edges, plan.edges = _edges(units, rules)
-    # What a rule places - not the player's own sorting order, which ties every
-    # unit to the next and would mark them all.
-    placed, _count = _edges(units, [r for r in rules if r.origin != SORTING_ORDER],
-                            plan.edge_rules)
+    every_rule = _order_rules(ruleset, include_optional)
+    plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in every_rule)
+    whole, units = units, []
+    edges: dict[str, set[str]] = {}
+    placed: dict[str, set[str]] = {}
+    for role in dict.fromkeys(unit.target_log for unit in whole):
+        # by log: EEex may be in one, and IEX stand for it in the other (ADR-0088)
+        members = [unit for unit in whole if unit.target_log == role]
+        there: dict[str, set[int]] = {}
+        for unit in members:
+            there.setdefault(unit.key, set()).update(_numbers(unit))
+        rules = order_rules_for(every_rule, there, whole=True)
+        members = _split(members, rules, index)
+        units += members
+        found, count = _edges(members, rules)
+        edges.update(found)                     # a node is of one log
+        plan.edges += count
+        # What a rule places - not the player's own sorting order, which ties every
+        # unit to the next and would mark them all.
+        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
+                               plan.edge_rules)
+        placed.update(found)
     plan.constrained = set(placed).union(*placed.values()) if placed else set()
     plan.rule_edges = placed
     priorities = _priorities(units)
