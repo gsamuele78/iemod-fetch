@@ -181,17 +181,26 @@ circa 2,2 GB. Sul disco, circa tre volte tanto (stessa stima di prima).
 `getUiString()`. Secondo il coordinatore, EE Fixpack ha un alias di compatibilità
 solo nel ramo `master` (luglio 2026), non nella Beta_2 del 03/05/2026. Quindi:
 
-- LeUI ed EEUITweaks sono possibili con EE Fixpack `master` prima di loro, da provare.
+- LeUI: Hidden Gameplay Options 5.1 o successivo, già nel piano dell'utente,
+  aggiunge l'alias `t = getUiString` e le etichette funzionano (riferito dal
+  coordinatore, non riletto qui). Va installato dopo LeUI (catalogo).
+- In alternativa, LeUI ed EEUITweaks con EE Fixpack `master` prima di loro, da provare.
 - EEUITweaks ha una segnalazione di schermate rotte sulla 2.7 (G3 30832, p. 9,
   riferita dal coordinatore).
-- Infinity UI++ è l'unica che dichiara la 2.7. Per krion64 non va con EEUITweaks.
+- Infinity UI++ è l'unica che dichiara la 2.7. Per krion64 non va con EEUITweaks,
+  per BWS-NG non va con Hidden Gameplay Options.
 
 **Fuori da entrambi i profili:**
 
 - *LightingPack e drunkshaders*, per la segnalazione di schermo nero con Mesa.
 - *[IEX](https://forums.beamdog.com/discussion/90883/)*: estende il motore anche su
-  Linux nativo e legge mappe 2x/4x/8x. Potrebbe rendere inutile Wine, ma è una
-  pre-release e l'autore scrive che EET non è ancora provato. Da tenere d'occhio.
+  Linux nativo e legge mappe 2x/4x/8x. Potrebbe rendere inutile Wine, ma è
+  sperimentale. Dati riferiti dal coordinatore, che ha letto il sorgente, e non
+  riletti qui: versione 0.6.13 del 26/12/2026, GPL-3.0; provato dall'autore su un
+  desktop Linux nativo (KDE) dalla 0.4.3; mappe HD solo con OpenGL; si avvia con
+  `./iex-launch.sh`; EET dichiarato supportato, ma negli annunci dell'autore
+  risulta più volte non provato. Va provato, se mai, dopo il profilo B e su una
+  copia a parte.
 
 ## Piano di lavoro
 
