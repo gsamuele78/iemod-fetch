@@ -30,6 +30,8 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+  Which interface goes with which mods, measured with the real WeiDU on a mock
+  game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
