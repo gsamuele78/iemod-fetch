@@ -21,14 +21,14 @@ MAX_ENTRIES, MAX_TEXT = 5000, 400
 BEFORE, AFTER = "bgee", "native"       # the page's own names for its two lists
 _MARKS = ("a", "span", "s", "strike", "del")
 
-# "v1.1 or above", "v14 [BETA] or above", "1.5 or above", "(since v1.2)": read
-# only where the whole of what follows the name is understood. A bare "v1.07"
-# is the version listed; "v4 RC8", "Pre-Release 1.1" or "v7 dated 17020" are
-# left in the list's own words, never compared.
+# "v1.1 or above", "1.5 or above", "(since v1.2)": read only where the whole of
+# what follows the name is understood. A bare "v1.07" is the version listed.
+# A pre-release word ("v4 Beta", "v1.5 BETA", "RC8", "(experimental)") or
+# "v.90" (0.90, not 90) gives no minimum: compared, they called newer copies
+# older. The list's own words are shown instead.
 _MINIMUM = re.compile(
-    r"(?:v\.?\s*)?(?P<version>\d[\w.]*(?:-(?:alpha|beta)\d*)?)"
-    r"\s*(?:\(experimental\)|\[beta\]|beta)?\s*(?:or above|or later|and above)"
-    r"\s*(?:\([^)]*\))?|\(since\s+v\.?\s*(?P<since>\d[\w.]*)\)", re.IGNORECASE)
+    r"v?(?P<version>\d+(?:\.\d+)*[a-z]?)\s*(?:or above|or later|and above)"
+    r"\s*(?:\([^)]*\))?|\(since\s+v?(?P<since>\d+(?:\.\d+)*)\)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -120,6 +120,9 @@ def parse(text: str) -> list[Entry]:
     return page.entries
 
 
+_THREAD = re.compile(r"((?:^|/)(?:discussion|topic)/\d+).*")
+
+
 def _page_of(url: str) -> str:
     """A link without what varies between two ways of writing it."""
     try:
@@ -129,6 +132,8 @@ def _page_of(url: str) -> str:
     host = (parts.hostname or "").removeprefix("www.")
     path = parts.path.rstrip("/").removesuffix("/releases").lower()
     query = parts.query.rstrip("/").lower()
+    # a forum's thread is its number: the words after it change, and the page
+    path, query = _THREAD.sub(r"\1", path), _THREAD.sub(r"\1", query)
     return f"{host}{path}?{query}" if host and (path or query) else ""
 
 
@@ -170,10 +175,7 @@ class Listed:
     def _keys(urls: Iterable[str], names: Iterable[str]) -> list[str]:
         found = []
         for url in urls:
-            try:
-                repo = repo_from_url(url)
-            except ValueError:
-                continue
+            repo = repo_from_url(url)
             found.append(f"repo:{repo.lower()}" if repo else f"page:{_page_of(url)}")
         found += [f"name:{_plain(name)}" for name in names if len(_plain(name)) > 2]
         return [key for key in found if not key.endswith(":")]

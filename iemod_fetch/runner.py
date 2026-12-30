@@ -1,8 +1,10 @@
 """Per-mod pipeline and concurrent orchestration."""
 import logging
+import contextlib
 import os
 import re
 import shutil
+import time
 import tempfile
 import threading
 import unicodedata
@@ -134,6 +136,23 @@ class Options:
     supplied: dict = field(default_factory=dict)
 
 
+_LEFT_AFTER = 24 * 3600          # seconds: longer than any run
+
+
+def _drop_old_shared(staging: str) -> None:
+    """The shared archives of a run that was killed (nothing else removes
+    them). A recent one may be another run's, at work now."""
+    try:
+        entries = list(os.scandir(staging))
+    except OSError:
+        return
+    for entry in entries:
+        with contextlib.suppress(OSError):
+            if (entry.name.startswith("shared-") and entry.is_dir()
+                    and time.time() - entry.stat().st_mtime > _LEFT_AFTER):
+                shutil.rmtree(entry.path, ignore_errors=True)
+
+
 class Runner:
     """
     Fetch every mod of a plan, several at a time.
@@ -174,7 +193,7 @@ class Runner:
         self._shared_dir = ""
         self._groups: dict[str, str] = {}             # folder -> the source it shares
         self._waiting: dict[str, int] = {}            # source -> mods still to come
-        self._kept_by: dict[str, set[str]] = {}       # source -> addresses kept for it
+        self._users: dict[str, set[str]] = {}         # address -> sources using it
         self._kept: dict[str, tuple[str, DownloadResult]] = {}
         self._url_locks: dict[str, threading.Lock] = {}
         self._stream = stream
@@ -257,9 +276,7 @@ class Runner:
                     "download_progress", folder=folder, bytes=done, total=total)
             extra["cancel"] = self.cancel
             if folder in self._sharing:
-                archive, result = self._shared(candidate, archive, extra)
-                with self._lock:
-                    self._kept_by.setdefault(self._groups[folder], set()).add(candidate.url)
+                archive, result = self._shared(folder, candidate, archive, extra)
             else:
                 result = self.client.download(candidate.url, archive,
                                               expected_sha256=candidate.sha256, **extra)
@@ -272,7 +289,7 @@ class Runner:
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    def _shared(self, candidate, archive: str, extra: dict):
+    def _shared(self, folder: str, candidate, archive: str, extra: dict):
         """(the file, its download) for an archive several mods come from (EET
         and EET_end): fetched by the first, kept until the run ends."""
         with self._lock:
@@ -280,7 +297,10 @@ class Runner:
         with once:
             if self.cancel.is_set():          # stopped while waiting for the other
                 raise Cancelled("cancelled")
-            kept = self._kept.get(candidate.url)
+            with self._lock:
+                # said before the copy is looked at: nobody removes it now
+                self._users.setdefault(candidate.url, set()).add(self._groups[folder])
+                kept = self._kept.get(candidate.url)
             if kept and candidate.sha256 in (None, "", kept[1].sha256):
                 return kept
             with self._lock:
@@ -308,10 +328,10 @@ class Runner:
                 # "o/r" and any address of that repository are one source
                 by_source.setdefault((repo_from_url(named) or named).lower(),
                                      []).append(item.folder)
+        self._users = {}
         self._groups = {folder: key for key, folders in by_source.items() if len(folders) > 1
                         for folder in folders}
         self._waiting = {key: len(by_source[key]) for key in set(self._groups.values())}
-        self._kept_by = {}
         return set(self._groups)
 
     def _done_with_shared(self, folder: str) -> None:
@@ -319,10 +339,14 @@ class Runner:
         key = self._groups.get(folder)
         if key is None:
             return
+        gone = []
         with self._lock:
             self._waiting[key] -= 1
-            urls = self._kept_by.pop(key, set()) if not self._waiting[key] else set()
-            gone = [self._kept.pop(url)[0] for url in urls if url in self._kept]
+            if not self._waiting[key]:
+                for url, users in self._users.items():
+                    users.discard(key)
+                    if not users and url in self._kept:     # no other source's
+                        gone.append(self._kept.pop(url)[0])
         for path in gone:
             shutil.rmtree(os.path.dirname(path), ignore_errors=True)
 
@@ -970,13 +994,18 @@ class Runner:
             if not is_forum_post(url) and (probe := from_url(url, "", "page")):
                 return probe, None
         for url in elsewhere:
-            if probe := from_url(url, "direct download ", "direct"):
+            if not is_forum_post(url) and (
+                    probe := from_url(url, "direct download ", "direct")):
                 return probe, None
         for url in direct:
-            if is_forum_post(url) and (probe := from_url(url, "forum attachment ", "direct")):
+            if url not in elsewhere and is_forum_post(url) and (
+                    probe := from_url(url, "forum attachment ", "direct")):
                 return probe, None
         for url in pages:
             if is_forum_post(url) and (probe := from_url(url, "forum thread ", "page")):
+                return probe, None
+        for url in elsewhere:
+            if is_forum_post(url) and (probe := from_url(url, "forum attachment ", "direct")):
                 return probe, None
         return None
 
@@ -1001,6 +1030,7 @@ class Runner:
     def run(self, plan: Plan) -> RunReport:
         report = RunReport(warnings=list(plan.warnings))
         os.makedirs(os.path.join(self.options.target_dir, ".staging"), exist_ok=True)
+        _drop_old_shared(os.path.join(self.options.target_dir, ".staging"))
 
         targets = list(plan.items)
         if self.has_fallbacks:

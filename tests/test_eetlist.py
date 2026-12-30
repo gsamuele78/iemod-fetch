@@ -20,11 +20,14 @@ def item(tail, name="Some Mod", url="https://github.com/o/some-mod/releases"):
 
 
 @pytest.mark.parametrize("tail, minimum", [
-    (" v1.1 or above", "1.1"), (" V4.0 or above", "4.0"), (" v14 [BETA] or above", "14"),
-    (" v2.3 beta or above", "2.3"), (" v.8 or above", "8"), (" 1.5 or above", "1.5"),
+    (" v1.1 or above", "1.1"), (" V4.0 or above", "4.0"), (" v14 [BETA] or above", None),
+    (" v2.3 beta or above", None), (" v.8 or above", None),
+    (" v.90 or above", None), (" v1.5 BETA or above", None), (" v4 Beta or above", None),
+    (" v4b10 or above", None), (" v5.1 (experimental) or above", None), (" 1.5 or above", "1.5"),
     (" Pre-Release 1.1 or above", None), (" v3.0 or later", "3.0"), (" v2.1 and above", "2.1"),
-    (" (since v1.2)", "1.2"), (" v5.2.1-alpha or above (can be installed last)", "5.2.1-alpha"),
-    (" v7 (experimental) or above", "7"),
+    (" (since v1.2)", "1.2"), (" v5.2.1-alpha or above (can be installed last)", None),
+    (" v5.2.1 or above (can be installed last)", "5.2.1"),
+    (" v7 (experimental) or above", None),
     (" v7 dated 17020 or above", None), (" v4 RC8 or above", None),
     (" v2 for BG1, v3 or above", None), (" v1.07", None), (" vBeta or above", None),
     (" vEAOB or above", None), ("", None),
@@ -37,7 +40,7 @@ def test_a_minimum_is_only_what_the_list_says_is_one(tail, minimum):
 def test_sections_links_and_struck_versions():
     got = eetlist.parse(page(
         bgee='<li><span style="text-decoration:line-through;">Drake NPC v0.1 BETA</span> '
-             '&nbsp;Updated to be EET compatible in v1.6 (see below)</li>'
+             '&nbsp;A later release took its place (see below)</li>'
              + item(" v14 or above", "BG1 Unfinished Business"),
         native=item("", "Zelink (Zelda &amp; Link)")))
     assert [(e.section, e.name, e.superseded) for e in got] == [
@@ -170,3 +173,14 @@ def test_only_the_note_known_to_be_old_is_put_right(tmp_path):
                                                             "description": new}]}))
     note, = RuleSet.load([str(tmp_path)]).notes
     assert note.summary == new and note.severity != "note"
+
+
+@pytest.mark.parametrize("listed, ours", [
+    ("https://forums.example/discussion/15867/mod-npc-name/p1",
+     "https://forums.example/discussion/15867"),
+    ("https://forums.example/topic/61629-a-mod/", "https://forums.example/topic/61629"),
+    ("https://forums.example/index.php?/topic/12-a-mod/", "https://forums.example/index.php?/topic/12"),
+])
+def test_a_forum_thread_is_its_number(listed, ours):
+    found = eetlist.Listed(eetlist.parse(page(native=item("", "Name", listed))))
+    assert found.find(urls=[ours]) is not None

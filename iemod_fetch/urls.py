@@ -72,9 +72,22 @@ def is_forum_post(url: str) -> bool:
             or route.startswith("threads/"))
 
 
+def is_url(url: str) -> bool:
+    """False for what cannot be read as an address at all ("https://[bad")."""
+    try:
+        urllib.parse.urlsplit(url or "")
+    except ValueError:
+        return False
+    return True
+
+
 def repo_from_url(url: str) -> str | None:
-    """Extract owner/repo from a github.com URL. Returns None for profile URLs."""
-    parsed = urllib.parse.urlparse(url or "")
+    """Extract owner/repo from a github.com URL. None for a profile URL, and
+    for what is no URL ("https://[bad"): one bad link is one bad link."""
+    try:
+        parsed = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return None
     if parsed.hostname not in ("github.com", "www.github.com"):
         return None
     parts = [p for p in parsed.path.split("/") if p]

@@ -5,13 +5,14 @@ One archive for the mods that share it, and another system's direct link last
 import contextlib
 import io
 import json
+import os
 import sys
 import threading
 import zipfile
 
 import pytest
 
-from iemod_fetch import runner
+from iemod_fetch import api, runner
 from iemod_fetch.errors import Cancelled
 from iemod_fetch.manifest import ModSource
 from iemod_fetch.resolvers import LandingPageResolver, for_another_system
@@ -176,9 +177,9 @@ def test_the_repository_said_two_ways_is_one(tmp_path, monkeypatch):
     stub = DiscoveryStub({}, {"o/EET": RELEASE}, {ASSET: zip_of("EET", "EET_end")})
     make(tmp_path, monkeypatch, stub,
          "~EET\\EET.tp2~ #0 #0 // x\n~EET_end\\EET_end.tp2~ #0 #0 // y\n",
-         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
-    catalogue(tmp_path, ("EET", ["https://github.com/o/EET"]),
-              ("EET_end", ["https://github.com/o/EET/releases"]))
+         {"mods": [{"tp2": "EET", "name": "EET", "github": "o/EET"},
+                   {"tp2": "EET_end", "name": "EET_end", "url": "https://github.com/o/EET"}]})
+    catalogue(tmp_path)
     code, out = run(ARGS)
     assert code == 0, out
     assert stub.downloaded == [ASSET]
@@ -190,10 +191,11 @@ def test_a_cancel_while_waiting_for_the_other_download_fetches_nothing(tmp_path)
     run_.client, run_._lock, run_._url_locks, run_._kept = client, threading.Lock(), {}, {}
     run_.cancel = threading.Event()
     run_.cancel.set()
+    run_._groups, run_._users = {"m": "k"}, {}
     run_.options = type("O", (), {"target_dir": str(tmp_path)})()
     candidate = type("Cd", (), {"url": "https://a.example/m.zip", "sha256": None})()
     with pytest.raises(Cancelled):
-        run_._shared(candidate, "m.zip", {})
+        run_._shared("m", candidate, "m.zip", {})
 
 
 @pytest.mark.parametrize("name, other", [
@@ -208,3 +210,78 @@ def test_a_pages_link_for_this_system_comes_before_another_systems():
     res = LandingPageResolver(None, platform="linux")._from_html(
         ModSource(key="m", name="m"), "https://x.example/p", html.decode())
     assert res.candidate.url == "https://x.example/f/m.zip"
+
+
+# --------------------------------------------- review of the delta of #199
+def test_an_archive_two_groups_use_stays_until_both_have_it(tmp_path):
+    """Two sources' mods falling back to one address: the first group done
+    removed the file the second was unpacking."""
+    def download(url, dest, **_kwargs):
+        with open(dest, "wb") as fh:
+            fh.write(b"x")
+        return type("R", (), {"sha256": "s"})()
+
+    run_ = runner.Runner.__new__(runner.Runner)
+    run_.client = type("C", (), {"download": staticmethod(download)})()
+    run_._lock, run_._url_locks, run_._kept, run_._users = threading.Lock(), {}, {}, {}
+    run_.cancel, run_._shared_dir = threading.Event(), ""
+    run_._groups = {"p1": "p", "p2": "p", "q1": "q", "q2": "q"}
+    run_._waiting = {"p": 2, "q": 2}
+    run_.options = type("O", (), {"target_dir": str(tmp_path)})()
+    x = type("Cd", (), {"url": "https://a.example/x.zip", "sha256": None})()
+    run_._shared("p1", x, "x.zip", {})
+    path, _result = run_._shared("q1", x, "x.zip", {})
+    run_._done_with_shared("p1")
+    run_._done_with_shared("p2")
+    assert os.path.exists(path)
+    run_._done_with_shared("q1")
+    run_._done_with_shared("q2")
+    assert not os.path.exists(path)
+
+
+def test_one_broken_link_in_the_manifest_is_that_mods_failure(tmp_path, monkeypatch):
+    stub = DiscoveryStub({}, {}, {"https://a.example/a.zip": zip_of("a")})
+    make(tmp_path, monkeypatch, stub, "~a\\a.tp2~ #0 #0 // x\n~b\\b.tp2~ #0 #0 // y\n",
+         {"mods": [{"tp2": "a", "name": "a", "url": "https://a.example/a.zip"},
+                   {"tp2": "b", "name": "b", "url": "https://[bad/b.zip"}]})
+    catalogue(tmp_path)
+    code, out = run(ARGS)
+    assert code == 1, out
+    found = records(tmp_path)
+    assert found["a"]["status"] == "ok" and found["b"]["status"] != "ok"
+
+
+def test_a_broken_link_in_the_catalogue_does_not_close_the_mods_page(tmp_path):
+    catalogue(tmp_path, ("a", ["https://[bad/x.zip", "https://a.example/a.zip"]))
+    for game in ("EET", "BGEE"):
+        mods = api.mod_choices(game, catalogues=[str(tmp_path / "lcc.json")],
+                               data_dir=str(tmp_path / "data"))
+        assert isinstance(mods, list)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the link is this system's own there")
+def test_on_a_forum_this_systems_file_comes_before_another_systems(tmp_path, monkeypatch):
+    mine = "https://forums.example/uploads/m.zip"
+    theirs = "https://forums.example/uploads/m_WIN.zip"
+    stub = DiscoveryStub({}, {}, {mine: zip_of("m"), theirs: zip_of("m")})
+    make(tmp_path, monkeypatch, stub, "~m\\m.tp2~ #0 #0 // x\n",
+         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
+    catalogue(tmp_path, ("m", [theirs, mine]))
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert stub.downloaded == [mine]
+
+
+def test_an_old_runs_leftover_is_removed_and_a_fresh_one_left(tmp_path, monkeypatch):
+    old, new = tmp_path / "Mods" / ".staging" / "shared-old", tmp_path / "Mods" / ".staging" / "shared-new"
+    for folder in (old, new):
+        folder.mkdir(parents=True)
+        (folder / "m.zip").write_bytes(b"x")
+    os.utime(old, (0, 0))
+    stub = DiscoveryStub({}, {}, {"https://a.example/a.zip": zip_of("a")})
+    make(tmp_path, monkeypatch, stub, "~a\\a.tp2~ #0 #0 // x\n",
+         {"mods": [{"tp2": "a", "name": "a", "url": "https://a.example/a.zip"}]})
+    catalogue(tmp_path)
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert not old.exists() and new.exists()

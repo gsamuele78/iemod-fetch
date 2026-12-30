@@ -153,7 +153,9 @@ def for_another_system(url: str, platform: str | None = None) -> bool:
     family = _asset_platforms([name]).get(name)
     words = re.split(r"[-_. +]+", re.sub(r"(\.tar)?\.\w+$", "", name.lower()))
     # a first word is a system's prefix (`osx-EET-v15.0`) when a version
-    # follows: `mac_and_cheese` is the mod's own name
+    # follows: `mac_and_cheese` is the mod's own name. A prefix with no number
+    # after it (`win-mymod.zip`) reads as this system's file too: it is taken
+    # in the catalogue's order, never refused
     if (family and not any(words[-1] in known for known in _PLATFORM_WORDS.values())
             and not any(char.isdigit() for word in words[1:] for char in word)):
         return False

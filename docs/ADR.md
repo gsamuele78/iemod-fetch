@@ -6771,9 +6771,9 @@ measured on 2026-12-30 (`656d316`):
 
 - before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
   after it: 378, 290 with a minimum version;
-- 332 of the 378 are matched to a mod of lcc-docs by its links or name, all of
-  them marked EET there (all of a mod's links are asked); of the 1105 mods
-  lcc-docs marks for EET, 751 are not found in the list;
+- 348 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
+  name, all of a mod's links asked and a forum thread compared by its number;
+  of the 1105 mods lcc-docs marks for EET, 733 are not found in the list;
 - EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
   matched, and the struck ones' mods too.
 
@@ -6787,8 +6787,9 @@ needs a new release is older than EEex's own "2.7 since v1.1.0".
   limits; a page that is not the list leaves the last copy.
 - **A minimum is only what the list says is one**, and only where the whole of
   what follows the name is understood ("or above", "or later", "and above",
-  "since"): 279 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
-  "Pre-Release 1.1", "v7 dated 17020" are not compared. The list's own words
+  "since"): 270 of the 378. A bare "v1.07" is the version listed; "v4 RC8",
+  "Pre-Release 1.1", "v4 Beta", "v.90", "v7 dated 17020" are not compared:
+  compared, they called newer copies older. The list's own words
   are shown, quoted: its head says versions below those stated are not
   compatible, and some lines carry a warning of their own.
 - **Matched by repository or page, and by name.** A mod no key reaches is said
@@ -6809,7 +6810,7 @@ mods. A built-in copy - no licence allows it.
 
 ### Consequences
 
-- 46 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- 30 listed mods are not matched to lcc-docs (renamed, split or absent there).
 - The list is one `Source` entry in `datasync.py`: removing it turns the
   feature off, should its author ask.
 - The warning is on the mods page; the command line says nothing, as it does

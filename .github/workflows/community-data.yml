@@ -4,7 +4,7 @@
 # runs the real thing: --update-data from nothing, then again (it must find the
 # cache current and download nothing), then parses what it fetched with the
 # floors that say "the upstream schema moved". It runs on a pull request that
-# changes the refresh, and every night, because the three repositories change
+# changes the refresh, and every night, because the four repositories change
 # under us.
 name: Community data
 
@@ -12,7 +12,8 @@ on:
   pull_request:
     paths: ["iemod_fetch/datasync.py", "iemod_fetch/kinds.py", "iemod_fetch/ordering.py",
             "iemod_fetch/available.py", "iemod_fetch/catalogues.py", "iemod_fetch/moddb.py",
-            "tools/places_check.py", ".github/workflows/community-data.yml"]
+            "tools/places_check.py", ".github/workflows/community-data.yml",
+            "iemod_fetch/eetlist.py", "iemod_fetch/rules.py"]
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
