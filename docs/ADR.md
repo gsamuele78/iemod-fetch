@@ -6971,6 +6971,90 @@ On Windows a fatal exception that a library then handles is written too.
 
 ---
 
+## ADR-0081 — Mods published on gitlab.com
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+Only github.com was known as a place with releases: a GitLab project's page
+went to the landing-page reader, which found "no download link". Measured on
+the real catalogues on 2026-12-30:
+
+- lcc-docs names 9 mods whose only link is a gitlab.com project; krion64 one
+  more (PathfinderHitDice); BWS-NG none. None of the ten has a GitHub
+  repository.
+- 9 answer; PathfinderHitDice is a 404 (removed or private), and only krion64,
+  which is no download source, names it.
+- Of the 9, six have releases and none uploads a file; three have no release
+  and no tag.
+- Seven of the 9 hold the `.tp2` lcc-docs names. Two do not, by lcc-docs'
+  spelling: `continious-npcs` (the project has `continuous-npcs.tp2`) and
+  `all-the-thing-revised` (`setup-all-the-things-revised.tp2`). The strict
+  check refuses them; `expect_tp2` in a manifest takes them.
+- gitlab.com limits requests per address: the web's `/-/archive/` answered 429
+  where the API's archive answered 200.
+
+### Decision
+
+- **A `GitLabResolver`, reached from the landing-page resolver**: a manifest or
+  catalogue link to a project, or a page that redirects to one. The runner does
+  not change, so ADR-0076's next link and the strict `.tp2` check apply.
+- **Order:** the latest release that is not upcoming; else the newest tag; else
+  the default branch. A pinned `release_tag` is that release or nothing.
+- **Files:** a release's uploaded links are chosen as GitHub assets are (same
+  system choice, `asset` pin). Else the API's source archive **of the commit**,
+  whose address names the commit: a pinned manifest keeps that address and its
+  sha256.
+- **State as for GitHub:** origin `release-asset`, `source-snapshot` or
+  `branch-snapshot`, the URL and the version.
+- **No account, no token**, and the GitHub token is never sent to GitLab.
+- **A link to a file stays that file** (`/-/releases/<tag>/downloads/...`,
+  `/-/raw/...`, the addresses from before `/-/`): only a project's own pages
+  are read as the project. A page that names a release, a tag or a branch gets
+  the latest, as on GitHub, with a warning when the two differ. `release_tag`
+  pins a release, or a tag without one (its source); a branch cannot be pinned
+  by name.
+- **Releases switched off** (403) leave the tags and the branch; "removed or
+  private" is said only when the project itself answers 404.
+- **A source passed over is said**: releases that answer 403 or 404 before a
+  tag is taken, a pinned release taken from its tag, and a GitLab link that
+  answered 404, 403 or its limit when another source is used. A limit alone is
+  waited for (the mod is left to try again) only when nothing else gives it.
+- **What GitLab does not say**: a release has no pre-release mark, so only an
+  upcoming one is skipped; "the newest tag" is the API's default order, by
+  update date; a release's link may point to another site, and then it is said.
+
+**Alternatives**: the web archive URL - it is limited harder. A GitLab token -
+nothing measured needs one.
+
+### Consequences
+
+- A source archive is the whole repository: `crucible`'s is 262 MB.
+- No update notice for a GitLab copy: ADR-0079's notices come from krion64's
+  scan of GitHub releases, which does not list these projects, so such a copy is
+  among those "not compared". **Next step** (after 4.4.0): reading a
+  repository's tags by git's `info/refs`, planned for GitHub, covers gitlab.com
+  too and would compare them.
+- A project's default branch is whatever is committed that day; the pin holds it.
+- Only gitlab.com, not other GitLab servers.
+- **Over gitlab.com's limit a run does not stand still:** a wait of up to 15 s
+  is made (*Cancel* ends it at once); a longer one is not. The mod's next link is
+  tried, else the mod is `failed` - *Retry the failed* takes it - with the time
+  to try again. The other mods go on.
+- A tp2 name lcc-docs misspells stays refused, the message naming both names:
+  the project has no list of corrections, and the check is not loosened.
+
+### Validation
+
+`tests/test_gitlab.py`, with gitlab.com's answers cut down. Against
+gitlab.com: eight of the nine resolved in one pass (the ninth, refused by the
+limit then, had answered before), and two downloaded and accepted by the real
+command (`skills-and-abilities`, `fight-the-heavens`).
+
+---
+
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted
