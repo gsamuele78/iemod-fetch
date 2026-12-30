@@ -65,6 +65,15 @@ Python API, which is internal.
 - **The plan says when something would install before the EET core** and may
   not, instead of "verified"; a mod your order or its ini puts above EET no
   longer drags the core late with other mods ahead of it.
+- **An option of a group is refused when the group's first option fails its
+  requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
+  requirements" even when its own hold. The first is the option with the lowest
+  number, wherever it is in the tp2; only its requirements count, never what its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 18 more of its
+  components, were said to install and were left out; the plan now says so -
+  "WeiDU also asks this of every option in the group: option #3021 needs ..." -
+  and orders each option by what the first asks. Measured on 12 real mods
+  against WeiDU 251: no option refused that WeiDU installs.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of

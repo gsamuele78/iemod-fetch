@@ -8028,6 +8028,38 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
 
+### Amendment (2026-12-31): a group's first option
+
+What WeiDU will leave out includes an option of a SUBCOMPONENT group whose own
+requirements hold, when the group's first fails its own. WeiDU 251
+(src/tpwork.ml, the subcomp_fails loop, 786-806) looks from module 0 up for the
+first member of the group - the lowest DESIGNATED number, not the first in the
+file - and skips the option "because it fails its requirements" (message -1037)
+when `fails_requirements` holds for that first: its REQUIRE_COMPONENT,
+FORBID_COMPONENT, DEPRECATED, REQUIRE_PREDICATE, GROUP condition, REQUIRE_FILE
+and FORBID_FILE. Measured with WeiDU 251 on a tp2 written for it, both ways
+round, and on Sword Coast Stratagems: #3021, the first of #3022's group, asks
+for BGT, Tutu, BG:EE or EET.
+
+- tp2.parse_components gives each other member its `leader`, the lowest number
+  of its group; a group is its string as WeiDU compares it (~G~ and "G" one,
+  @1 and @01 one, ~~~~~G~~~~~ read whole).
+- simulate._check asks the first's requirements of each member - its flags
+  alone (`flag_games`, `flag_not_games`, taken before its body's ABORTs are
+  read: WeiDU does not ask the first's body, and DlcMerger #2 installs on
+  BG2:EE though #1 aborts there) - and says so in plain words: "WeiDU also asks
+  this of every option in the group: option #N needs ...". A condition of the
+  first not known here is said as the first's, not the chosen option's.
+- could_be_accepted (--resolve-conflicts) and constraints.tp2_rules count what
+  the first asks: its REQUIRE and conditions as needs and order, its FORBID as
+  order - not what it says of its own group, one of which is installed alone,
+  and not its warnings again. On the 12 mods measured: 53 rules more, none
+  less.
+- Measured on 12 real mods against WeiDU 251, each component alone on each
+  game: no false refusal; SCS's differences from 24 to 3, the ones left its
+  #100, which aborts itself with no game's files. Presets B and C1: no
+  component changes outcome.
+
 ---
 
 ## ADR-0086 — What an install did and when, and why the plan is as it is

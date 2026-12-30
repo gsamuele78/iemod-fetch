@@ -205,7 +205,7 @@ def test_a_subcomponent_is_refused_when_its_groups_first_fails_its_requirements(
     from iemod_fetch.tp2 import parse_components
     by = {c.number: c for c in parse_components(_SCS_3021)}
     refusal = _check(by[3022], "BG2EE", set(), {})
-    assert refusal is not None and "#3021" in refusal[0] and "first of its SUBCOMPONENT group" \
+    assert refusal is not None and "option #3021" in refusal[0] and "every option in the group" \
         in refusal[0]
     assert _check(by[3022], "BGEE", set(), {}) is None
     assert _check(by[3021], "BG2EE", set(), {}) is not None          # its own, as before
@@ -227,7 +227,8 @@ def test_a_groups_first_left_unknown_is_said_for_the_group():
     second = Tp2Component(number=1, group="@1", leader=lead)
     result = run([("m", 0), ("m", 1)], pre=[], constraints={"m": {0: lead, 1: second}})
     assert [(n, why) for _role, _mod, n, why in result.not_known] == [
-        (0, "the game's file ui.menu"), (1, "the game's file ui.menu")]
+        (0, "the game's file ui.menu"),
+        (1, "the game's file ui.menu (WeiDU asks it of every option in the group, for option #0)")]
 
 
 def test_a_groups_first_aborting_in_its_body_does_not_refuse_the_group():
@@ -247,3 +248,62 @@ def test_a_groups_first_aborting_in_its_body_does_not_refuse_the_group():
     assert _check(first, "BG2EE", set(), {}) is not None             # its own body, as before
     assert _check(second, "BG2EE", set(), {}) is None
     assert _check(second, "EET", set(), {}) is None
+
+
+def test_the_groups_first_is_the_lowest_number_both_ways():
+    """Measured by the reviewer with WeiDU 251 on BG:EE: #10 asking for
+    BG2:EE and #5 in its group - WeiDU installs #5; the other way round, #10
+    is refused for #5."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    one = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 10 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 5 SUBCOMPONENT ~G~\n")}
+    assert _check(one[5], "BGEE", set(), {}) is None
+    other = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 5 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 10 SUBCOMPONENT ~G~\n")}
+    assert _check(other[10], "BGEE", set(), {}) is not None
+
+
+def test_the_player_is_told_in_plain_words_whose_requirement_it_is():
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    reason = _check(by[3022], "BG2EE", set(), {})[0]
+    assert reason.startswith("WeiDU also asks this of every option in the group: option #3021 "
+                             "needs game "), reason
+    assert "SUBCOMPONENT" not in reason
+
+
+def test_the_groups_first_is_asked_by_its_flags_games_alone():
+    """Mutations: the first's games by its flags, not by its body - neither
+    ignored, nor the same list as its games, nor left empty."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    body = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "ACTION_IF GAME_IS ~bg2ee~ BEGIN ABORT ~no~ END\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")}
+    assert body[1].not_games == ["BG2EE"] and body[1].flag_not_games == []
+    assert _check(body[2], "BG2EE", set(), {}) is None
+    flags = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE !GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")}
+    assert flags[1].flag_not_games == ["BG2EE"]
+    assert _check(flags[2], "BG2EE", set(), {}) is not None
+    assert _check(flags[2], "BGEE", set(), {}) is None
+
+
+def test_another_order_is_looked_for_with_what_the_groups_first_asks():
+    """--resolve-conflicts: amod #0, the first of its group, asks for xmod #0;
+    amod #1 is chosen, before xmod. Another order takes it: it must not be
+    taken out as never possible."""
+    from iemod_fetch.simulate import could_be_accepted
+    from iemod_fetch.tp2 import parse_components
+    amod = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 0 SUBCOMPONENT ~G~\nREQUIRE_COMPONENT ~xmod.tp2~ 0 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 1 SUBCOMPONENT ~G~\n")}
+    constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
+    order = [("amod", 1), ("xmod", 0)]
+    assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")
