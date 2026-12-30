@@ -6641,6 +6641,10 @@ the real catalogues on 2026-12-30:
   which is no download source, names it.
 - Of the 9, six have releases and none uploads a file; three have no release
   and no tag.
+- Seven of the 9 hold the `.tp2` lcc-docs names. Two do not, by lcc-docs'
+  spelling: `continious-npcs` (the project has `continuous-npcs.tp2`) and
+  `all-the-thing-revised` (`setup-all-the-things-revised.tp2`). The strict
+  check refuses them; `expect_tp2` in a manifest takes them.
 - gitlab.com limits requests per address: the web's `/-/archive/` answered 429
   where the API's archive answered 200.
 
@@ -6669,11 +6673,14 @@ nothing measured needs one.
   scan of GitHub releases, which does not list these projects.
 - A project's default branch is whatever is committed that day; the pin holds it.
 - Only gitlab.com, not other GitLab servers.
-- Over the request limit the download fails with GitLab's 429 after the usual
-  retries; a later run gets it.
+- Over the request limit a request waits what GitLab asks and tries again;
+  from an address shared with others a run of several GitLab mods can stall for
+  minutes, and ends with the 429 if the limit holds.
 
 ### Validation
 
-`tests/test_gitlab.py`, with gitlab.com's answers cut down; the ten projects
-resolved by hand against gitlab.com.
+`tests/test_gitlab.py`, with gitlab.com's answers cut down. Against
+gitlab.com: eight of the nine resolved in one pass (the ninth, refused by the
+limit then, had answered before), and two downloaded and accepted by the real
+command (`skills-and-abilities`, `fight-the-heavens`).
 
