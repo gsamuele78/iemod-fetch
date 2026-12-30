@@ -3,17 +3,21 @@ Presets in phase 2 (M3, GUI-AUDIT item 19), driven like a player drives them:
 a choice saved to a file and loaded back, and a WeiDU.log loaded as a choice.
 The file dialogs are answered by the test.
 """
+import json
+
 import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QFileDialog, QMessageBox  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
 
 from .test_conflicts import NEED, TW, UB, choose, page  # noqa: E402
+from .test_mods import MODS, TP2 as BG1UB, component, page as mods_page  # noqa: E402
 
 
 def answer(monkeypatch, path):
@@ -165,3 +169,96 @@ def test_a_project_folder_named_another_way_is_the_same_folder(tmp_path):
         pytest.skip("cannot make a symbolic link here")
     assert same_folder(str(tmp_path / "link"), str(tmp_path / "real") + "/")
     assert not same_folder(str(tmp_path), str(tmp_path / "real"))
+
+
+# ------------------------------------------- the list as it is (ADR-0095)
+def listed(tmp_path, *components, game="EET"):
+    """A preset's file: (tp2, number, name) each."""
+    path = tmp_path / "preset.json"
+    path.write_text(json.dumps({"schema_version": 1, "installs": [{"game": game, "components": [
+        {"tp2": tp2, "component": number, "language": 0, "label": label}
+        for tp2, number, label in components]}]}), encoding="utf-8")
+    return path
+
+
+def loaded(qtbot, folder, mods, preset, monkeypatch):
+    """The page with `mods`, and `preset` loaded into it: (page, what was said)."""
+    widget = mods_page(qtbot, folder, mods)
+    answer(monkeypatch, preset)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *a: said.append(a[2]))
+    widget.load_preset.click()
+    return widget, "\n".join(said)
+
+
+def test_a_preset_ticks_its_components_and_no_other(qtbot, tmp_path, monkeypatch):
+    """#20 needs #0, which the preset has not: said by the checks, not ticked."""
+    preset = listed(tmp_path, (BG1UB, 20, "x"))
+    widget, said = loaded(qtbot, tmp_path, MODS, preset, monkeypatch)
+    assert widget.chosen() == [(BG1UB, 20)] and said == ""
+    widget.apply_preset([(BG1UB, 10), (BG1UB, 11)])         # two of one group: the last
+    assert widget.chosen() == [(BG1UB, 11)]
+
+
+def test_what_is_not_known_yet_is_kept_until_the_download(qtbot, tmp_path, monkeypatch):
+    """A component newer than krion64's record, one of a mod with no record,
+    and one of a mod in no source, which nothing could download."""
+    project = tmp_path / "project"
+    project.mkdir()
+    preset = listed(tmp_path, (BG1UB, 0, "Restoration"), (BG1UB, 77, "Brand new"),
+                    ("Unknown/Setup-Unknown.tp2", 3, "Its third"), ("ghost/ghost.tp2", 1, "No"))
+    mods = json.loads(json.dumps(MODS))
+    widget, said = loaded(qtbot, project, mods, preset, monkeypatch)
+    new, other = (BG1UB, 77), ("Unknown/Setup-Unknown.tp2", 3)
+    assert set(widget.chosen()) == {(BG1UB, 0), new, other}
+    assert "2 component(s) are not known yet, and are kept" in said
+    assert "1 component(s) are not in the list" in said and "ghost/ghost.tp2 #1" in said
+    assert "Brand new (known once downloaded)" in widget.items[new].text(0)
+    # it can be unticked, and ticked again
+    widget.items[other].setCheckState(0, Qt.CheckState.Unchecked)
+    assert other not in widget.chosen()
+    widget.items[other].setCheckState(0, Qt.CheckState.Checked)
+    # saved under its own name and path, and back with the project
+    widget.save()
+    saved = {(c.tp2, c.component): c.label for i in
+             api.load_selection(str(project / api.SELECTION_FILE)).installs for c in i.components}
+    assert saved == {(BG1UB, 0): "Restoration", new: "Brand new", other: "Its third"}
+    again = mods_page(qtbot, project, MODS)
+    assert set(again.chosen()) == {(BG1UB, 0), new, other}
+    again.save()
+    assert {(c.tp2, c.component) for i in api.load_selection(
+        str(project / api.SELECTION_FILE)).installs for c in i.components} == set(saved)
+
+
+def test_once_downloaded_the_mods_own_files_decide(qtbot, tmp_path, monkeypatch):
+    preset = listed(tmp_path, (BG1UB, 77, "Brand new"), (BG1UB, 78, "Gone since"))
+    widget, _said = loaded(qtbot, tmp_path, MODS, preset, monkeypatch)
+    widget.save()
+    here = json.loads(json.dumps(MODS))
+    here[0]["tp2s"][0]["origin"] = "tp2"
+    here[0]["tp2s"][0]["components"].append(component(77, "Its real name"))
+    again = mods_page(qtbot, tmp_path, here)
+    assert again.chosen() == [(BG1UB, 77)]
+    assert "Its real name" in again.items[BG1UB, 77].text(0)
+    assert "1 chosen before are not in this list: " + BG1UB + " #78" in again.status.text()
+
+
+def test_other_languages_keep_what_is_not_known_yet(qtbot, tmp_path, monkeypatch):
+    """The list is loaded again for them, with what is ticked and not saved."""
+    preset = listed(tmp_path, (BG1UB, 77, "Brand new"))
+    widget, _said = loaded(qtbot, tmp_path, MODS, preset, monkeypatch)
+    api.save_project(str(tmp_path), "EET", language_preference=["it_IT"])
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [(BG1UB, 77)]
+
+
+def test_eet_end_is_not_added_to_a_preset_without_it(qtbot, tmp_path, monkeypatch):
+    eet = {"key": "eet", "name": "EET", "games": ["EET"], "categories": ["Core"], "tp2s": [
+        {"tp2": "EET/EET.tp2", "key": "eet", "origin": "krion64",
+         "components": [{**component(0, "core"), "finished_by": "eetend"}]},
+        {"tp2": "EET_end/EET_end.tp2", "key": "eetend", "origin": "krion64",
+         "components": [component(0, "end")]}]}
+    preset = listed(tmp_path, ("EET/EET.tp2", 0, "core"))
+    widget, _said = loaded(qtbot, tmp_path, [eet], preset, monkeypatch)
+    assert widget.chosen() == [("EET/EET.tp2", 0)]

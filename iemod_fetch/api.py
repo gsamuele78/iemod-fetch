@@ -116,7 +116,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
-           "import_selection", "export_selection"]
+           "import_selection", "export_selection", "keep_awaited"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1034,7 +1034,8 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
 
     Returns {"kind": "selection" | "weidu-log" | "bio-code" | "pi-list",
     "games": [install games, in order], "chosen": [[tp2, number]] in the
-    preset's order, "unmatched": ["tp2 #n" the list does not have],
+    preset's order, "unmatched": ["tp2 #n" the list does not have], "unknown":
+    the same as [[tp2, number]], "labels": {(tp2, number): its name there},
     "notes": [...]}.
     """
     try:
@@ -1083,12 +1084,14 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
     by_name: dict = {}
     for tp2 in known_tp2s:
         by_name.setdefault(tp2_key(tp2), tp2)
-    chosen, unmatched = [], []
+    chosen, unmatched, unknown = [], [], []
+    labels: dict[tuple[str, int], str] = {}
     # two installs: what the EET one has of the Fixpack is BG2:EE's own copy
     two = game.upper() == "EET" and "BGEE" in games
     for install in selection.installs:
         for choice in install.components:
             known = by_path.get(choice.tp2.lower()) or by_name.get(tp2_key(choice.tp2))
+            labels[known or choice.tp2, choice.component] = choice.label
             if known or not known_tp2s:
                 tp2 = known or choice.tp2
                 if two and install.game.upper() == "EET" and tp2_key(tp2) == choices.FIXPACK:
@@ -1096,8 +1099,17 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
                 chosen.append([tp2, choice.component])
             else:
                 unmatched.append(f"{choice.tp2} #{choice.component}")
+                unknown.append([choice.tp2, choice.component])
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
-            "notes": notes}
+            "unknown": unknown, "labels": labels, "notes": notes}
+
+
+def keep_awaited(mods: Sequence[dict], wanted: Sequence[tuple[str, int]],
+                 labels: Mapping[tuple[str, int], str] | None = None) -> dict:
+    """What a saved choice or a preset asks for and mod_choices does not know
+    yet, added to its entries (choices.keep_awaited says which, and which not)."""
+    return choices.keep_awaited(mods, [(choices.split_bg2ee(tp2)[0], number)
+                                       for tp2, number in wanted], labels or {}, tp2_key)
 
 
 def _order_index(data_dir: str | None, order_catalogue: str | None = None):

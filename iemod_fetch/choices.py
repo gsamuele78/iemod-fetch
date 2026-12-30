@@ -20,12 +20,13 @@ krion64 its `g` (mutex group) with `scn` as the subgroup's name. A component
 removed from the mod (`gone`) or that WeiDU hides (DEPRECATED) is not offered.
 """
 from dataclasses import dataclass, field
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from .naming import normalize_key, where_shipped
 
 TP2 = "tp2"
 KRION = "krion64"
+AWAITED = "known once downloaded"
 
 
 @dataclass
@@ -108,6 +109,51 @@ def unfinished(pairs: Iterable[tuple[str, int]]) -> str | None:
 # EET's own tools for mod authors, under its folder: tp2s, but not mods to
 # install in a game.
 _EET_TOOLS = "eet/other/"
+
+
+def keep_awaited(mods: Iterable[dict], wanted: Iterable[tuple[str, int]],
+                 labels: Mapping[tuple[str, int], str], key_of: Callable[[str], str]) -> dict:
+    """
+    What a list asks for and no source knows yet, added to the mods listed
+    (api.mod_choices' entries, changed in place) as "known once downloaded"
+    (ADR-0095): a component newer than krion64's record of its mod, or of a mod
+    with no record at all.
+
+    Returns {"kept": [...], "gone": [...], "unlisted": [...]}, each of (tp2,
+    number): `gone` is of a mod whose own files are here and have no such
+    component, `unlisted` of a mod in no source, which nothing could download.
+    """
+    by_path: dict[str, dict] = {}
+    by_folder: dict[str, dict] = {}
+    for each in mods:
+        by_folder.setdefault(folder_key(str(each.get("tp2") or each["key"])), each)
+        for listed in each.get("tp2s") or ():
+            by_path.setdefault(listed["tp2"].lower(), listed)
+            by_folder.setdefault(folder_key(listed["tp2"]), each)
+    out: dict[str, list[tuple[str, int]]] = {"kept": [], "gone": [], "unlisted": []}
+    for tp2, number in dict.fromkeys(wanted):
+        entry = by_path.get(tp2.lower())
+        mod = by_folder.get(folder_key(tp2))
+        if entry is not None and any(c["number"] == number for c in entry["components"]):
+            continue
+        if mod is None:
+            out["unlisted"].append((tp2, number))
+            continue
+        here = [entry] if entry is not None else mod.get("tp2s") or []
+        if any(t["origin"] == TP2 for t in here):       # its own files decide
+            out["gone"].append((tp2, number))
+            continue
+        if entry is None:
+            entry = {"tp2": tp2, "origin": AWAITED, "components": [], "refused": None,
+                     "key": key_of(tp2)}
+            mod["tp2s"] = [*(mod.get("tp2s") or []), entry]
+            by_path[tp2.lower()] = entry
+        label = labels.get((tp2, number), "")
+        entry["components"].append(
+            {**Component(number, f"{label} ({AWAITED})" if label else AWAITED).as_dict(),
+             "awaited": True, "label": label, "finished_by": None})
+        out["kept"].append((entry["tp2"], number))
+    return out
 
 
 def folder_key(tp2: str) -> str:
