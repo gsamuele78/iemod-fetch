@@ -157,6 +157,7 @@ def test_a_silence_is_said_a_few_times_and_not_more(tmp_path):
     for second in range(8 * 3600):
         journal.timeline.silent(float(second))
     journal.timeline.output("and on it goes")
+    journal.end("ended", returncode=0)
     lines = (tmp_path / "timeline.log").read_text(encoding="utf-8").splitlines()
     quiet = told(lines, "quiet")
     assert [re.search(r"no output for (.*?);", q)[1] for q in quiet[:4]] == [
