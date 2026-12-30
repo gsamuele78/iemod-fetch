@@ -107,6 +107,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
+           "outdated_answers",
            "write_install_answers", "answer_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
            "save_install_order", "reset_install_order",
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
@@ -669,12 +670,16 @@ def check_game_folders(game: str, bgee_dir: str | None = None,
                        bg2ee_dir: str | None = None) -> dict:
     """
     Whether the folders are what `game` needs, as WeiDU's GAME_IS sees them:
-    {"ok", "games": {"bgee", "bg2ee"}, "sod", "problems", "notes"}.
+    {"ok", "games": {"bgee", "bg2ee"}, "sod", "patches": {"bgee", "bg2ee"},
+    "problems", "warnings", "notes"}: a problem makes "ok" false, a warning (two
+    games at different patch levels) does not.
     """
     report = gamedir.check_folders(game, bgee_dir, bg2ee_dir)
     return {"game": game.upper(), "ok": not report.problems,
             "games": {"bgee": report.games[0], "bg2ee": report.games[1]},
             "sod": report.sod, "problems": list(report.problems),
+            "patches": {"bgee": report.patches[0], "bg2ee": report.patches[1]},
+            "warnings": list(report.warnings),
             "notes": list(report.notes)}
 
 
@@ -1389,12 +1394,72 @@ def load_install_answers(folder: str) -> dict[str, dict[str, str | None]]:
             for component, given in answers.items() if isinstance(given, dict)}
 
 
-def save_install_answers(folder: str, answers: dict[str, dict[str, str | None]]) -> str:
-    """Keep the questionnaire's answers in `folder` (load_install_answers)."""
+def save_install_answers(folder: str, answers: dict[str, dict[str, str | None]],
+                         components: Sequence[dict] = ()) -> str:
+    """Keep the questionnaire's answers in `folder` (load_install_answers), and
+    beside each the question as it read: `components` are install_questions',
+    with only the questions the player was shown - an answer to another was
+    given to whatever it read then. Of such a one, what was kept stays while
+    the answer is the same."""
     path = os.path.join(folder, INSTALL_ANSWERS_FILE)
-    write_text(path, json.dumps({"v": 1, "answers": answers}, indent=1, sort_keys=True,
-                                ensure_ascii=False) + "\n")
+    before, said = load_install_answers(folder), _kept_questions(folder)
+    # of two with one key the window shows the first
+    now = {answer_key(c): {q["key"]: _as_read(q) for q in reversed(c["questions"])}
+           for c in components}
+    questions: dict[str, dict[str, str]] = {}
+    for component, given in answers.items():
+        for key, answer in given.items():
+            text = now.get(component, {}).get(key)
+            if text is None and before.get(component, {}).get(key) == answer:
+                text = said.get(component, {}).get(key)
+            if text is not None:
+                questions.setdefault(component, {})[key] = text
+    write_text(path, json.dumps({"v": 1, "answers": answers, "questions": questions}, indent=1,
+                                sort_keys=True, ensure_ascii=False) + "\n")
     return path
+
+
+def _as_read(question: dict) -> str:
+    """A question as the player reads it: with what led to it, and one space
+    where it has a line end (WeiDU's text is the same whatever the wrapping)."""
+    return " ".join(f"{question.get('context') or ''} {question['text']}".split())
+
+
+def _kept_questions(folder: str) -> dict[str, dict[str, str]]:
+    try:
+        with open(os.path.join(folder, INSTALL_ANSWERS_FILE), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    kept = data.get("questions") if isinstance(data, dict) else None
+    return {str(c): {str(k): str(v) for k, v in given.items()} for c, given in kept.items()
+            if isinstance(given, dict)} if isinstance(kept, dict) else {}
+
+
+def outdated_answers(folder: str, components: Sequence[dict]) -> dict[str, dict[str, dict]]:
+    """
+    The answers kept in `folder` that were given to a question that reads
+    otherwise now: {component: {question key: {"answer", "text"}}}, `text`
+    the question then. A question is keyed by its .tra reference, the same in
+    every language and version of the mod, but what may be answered is not:
+    `s` for an Italian `[s]i` is no answer to `[y]es` (ADR-0049, amendment).
+    `text` is None for an answer kept before the question was: it may fit, so
+    it is to be confirmed. One whose key is its own text is outdated only by
+    what led to it (`context`), the part the key has not.
+    """
+    kept, said = load_install_answers(folder), _kept_questions(folder)
+    out: dict[str, dict[str, dict]] = {}
+    for component in components:
+        name = answer_key(component)
+        reads: dict[str, set[str]] = {}
+        for question in component["questions"]:
+            reads.setdefault(question["key"], set()).add(_as_read(question))
+        for key, now in reads.items():
+            answer, then = kept.get(name, {}).get(key), said.get(name, {}).get(key)
+            if answer is None or then in now or (then is None and not key.startswith("@")):
+                continue
+            out.setdefault(name, {})[key] = {"answer": answer, "text": then}
+    return out
 
 
 def answer_key(component: dict) -> str:
