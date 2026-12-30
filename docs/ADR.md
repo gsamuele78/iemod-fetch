@@ -6961,6 +6961,14 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): a crash
+
+A segfault ended the wizard with no line in the log. `faulthandler` now writes every
+thread's stack to `iemod-fetch-gui-crash.log`, beside it. It cannot remove names, so the
+next start puts that text through the log, which does, and empties the file; until then it
+holds the paths of the program's own files as they are. The diagnostic zip has it, redacted.
+On Windows a fatal exception that a library then handles is written too.
+
 ---
 
 ## ADR-0087 — What patch 2.7 breaks is said before installing
@@ -7262,9 +7270,14 @@ Alora was said to install.
   only when no place on its side does, never past EET_end unless what it needs is there.
   One refused itself does not hold another back: it follows in its turn, and if it cannot,
   all is done again without passing any.
-- **It removes only what no place would accept and nothing in the plan could meet.**
-  Another refused one may have a place if others moved too, which is not looked for: it
-  stays in the plan and is listed for the player. A warning is better than a loss.
+- **It removes only what WeiDU would take in no order of what the plan has**, on its side
+  of the EET core or after it (nothing goes from after the core to before it): of the
+  components it names, all those that may come before it are tried, in every combination,
+  on the game it is for and on EET when the core comes later. Another refused one may
+  have a place if others moved too, which is not looked for: it stays in the plan and is
+  listed for the player. A warning is better than a loss. With more than ten names it is
+  kept untried. (Until the review of the first version it was judged alone in the log: one
+  that needs A and refuses C was removed, which 20 real components of 1,113 do.)
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -7285,11 +7298,12 @@ component. Community rules alone - they restate these by hand, for some mods.
   and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
   first of these" was wrong, for the wizard's command and the scripts' alike.
 - **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
-  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107 mods have one, on 11 components.
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
+  mods have one, on 11 components. ADR-0092 reads it for a warning.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
   `REQUIRE_FILE` is still not read.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
-  reads it: a component that asks it may be refused in the game and not here.
+  reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
   (ADR-0025's identity, unchanged).
@@ -7299,7 +7313,9 @@ component. Community rules alone - they restate these by hand, for some mods.
 `tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
 and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
 could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
-in 100 found a place, the rest was listed.
+in 100 found a place, the rest was listed. Those plans had components with one predicate;
+on 1,990 more, with some that need one thing and refuse another, 213 lost a component some
+order would have accepted. With the rule above none did.
 A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
 ones WeiDU 251 passes over; before, none was said.
 `tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
@@ -7322,3 +7338,124 @@ Measured on the reference EET build (796 components), before and after:
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 
 Not tried in an install on a real game.
+
+---
+
+## ADR-0092 — The wizard says what WeiDU will leave out, before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The simulation of ADR-0025 and ADR-0082 ran only on the command line, with `--simulate`:
+no file of the wizard named it. Measured on a made-up EET plan with five components that
+can never go onto EET, the mods in place: the wizard asked "Install 10 component(s)?" and
+said nothing of them. mod_installer 16.0.0 with WeiDU 251 leaves such a component out in
+one line of output, goes on and ends with 0; the wizard then said "Installed".
+
+A second case is silent too. A condition written after `SUBCOMPONENT` is looked at only in
+WeiDU's own menu: under `--force-install-list`, which is how mod_installer runs it, WeiDU
+251 tries the component whatever the condition says (measured). EEUITweaks 4030 is
+excluded that way by its author with LeUI; tried with LeUI 4.9.1 in, it fails on a file
+LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the install.
+
+### Decision
+
+- **The installation page looks as soon as it is entered**, on a thread, at the order that
+  would be planned (`api.selection_refusals`; nothing is written), and shows above all the
+  rest what WeiDU will leave out: mod, component, reason.
+- **A button takes them out of the selection**, after a confirmation that lists them all.
+  Nothing is taken out by itself.
+- **Installing without them asks first**, on the plan just written, with *No* as the
+  default. The install is never refused for it.
+- **What cannot be checked is said apart**: the mods whose files are not here, by name -
+  the page is entered after the download, where none is expected, and looks again each
+  time - and the components that ask for a file or a variable, by name, with what they ask
+  for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
+  warning and no question for them; five are shown and a button lists all. On the
+  reference EET plan they are 70 of 796 components, of 22 mods.
+- **What stops the install is its own kind, first of all**: EET.tp2 checks the BG:EE log
+  and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
+  That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
+  ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
+  number the tp2 does not have, or marks `DEPRECATED` (WeiDU ends with 6 on both). The button takes out the BG:EE
+  components at fault, never the core; the rest is judged as it is without them. ADR-0025
+  counted the core, and all that needs it, among the refused.
+- **What was read is said, not promised**: "Nothing refused among the 602 components that
+  could be checked: their requirements, games and conditions, not what a mod does once it
+  runs", those WeiDU decides and those not offered there not counted. The
+  simulation's "0 unchecked" sounded like a promise that all goes in.
+- **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
+  exit status stays `--simulate`'s to change, so that no script breaks.
+- **What its author does not offer there is a warning of its own**: "WeiDU tries it all
+  the same, and it may fail or spoil something", with its own button. Whether it fails is
+  not known from here. It is not a refusal, and `--resolve-conflicts` leaves it. It is
+  judged with all the log installs, not only what comes before: the author's word does not
+  depend on the order. Before installing it is among the known issues.
+- **The Conflicts tab shows both** above its findings, when the mods are already here,
+  each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
+  an error finding names already - a requirement missing - is not said twice.
+- **Taking out says what goes with it**: the components that need the ones taken out are
+  named in the question. What an install that stopped has put in already is not taken out
+  by the button, and the page says why: the game would not match the plan, and could not
+  resume.
+- **A mod on both games of an EET build** (ADR-0091) is said for each, "on BG:EE" or "on
+  BG2:EE", and the button takes out that game's copy alone.
+- **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
+  the question before installing, beside the mods not checked; `--plan-order` warns.
+  With `--simulate`, which asks for the check, it is an error.
+- **The page scrolls as a whole**, the warnings at its top at their full height: at 960x640
+  a list with a scroll of its own had 68 pixels, and its button was out of sight.
+- **An install that left components out is not said to be whole**: "Installed without 2
+  component(s), which WeiDU left out:", with each and why. The page only counted them
+  ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
+  and in `results.json` (ADR-0077). The diagnostic report lists them above its table.
+
+**Alternatives**: refusing to install - the player may want the rest, and the check does
+not see files. Taking them out by itself - the selection is the player's.
+
+### Consequences
+
+- Entering the page plans once more, on a thread, with "Checking which components WeiDU
+  will accept..." in its place. Measured on the reference EET selection (793 components,
+  107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
+  gap is 0.19 s, once. No Cancel: entering the page again drops the older answer; leaving
+  it does not, and the answer is there on the way back. A slow disk makes it longer, not
+  the window slower.
+- **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
+  fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
+  (ADR-0077), and what was not reached.
+- The plan shown may differ from the one written at *Install*, which also fetches the
+  mods' own order files: the question before installing is asked of that one.
+- A condition after `SUBCOMPONENT` that is not read is not said.
+
+### Validation
+
+`tests/test_install_refusals.py`, with tp2s written for it in the shape of EEUITweaks
+4.0.7's; `tests/gui/test_install.py`, `test_conflicts.py` and `test_wizard.py`, on fakes.
+On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
+said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
+WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
+out, the other two in; and a made-up EET with EET.tp2's check in its shape: stopped at the
+core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
+BG:EE is the one component named, and nothing more is refused. The page itself was run
+once with both programs on a made-up BG:EE. Not tried in an install on a real game.
+
+### Amendment (2026-12-30): the scroll area
+
+The page's scroll area crashed the AppImage in CI on Arch, openSUSE Tumbleweed and Ubuntu
+26.04, with its robot reading the window through AT-SPI. Qt 6.12.1's accessible interface of
+a `QScrollArea` counts the area and each scroll bar in sight, and `child(n)` does not look
+whether there is an nth: one that counted two and asked for the second after the bar was gone
+read past the end. Older systems' memory is mostly zero there, which hid it.
+
+- **`iemod_fetch_gui/scroll.py`'s `SteadyScrollArea` is used in every page**, and a test keeps
+  Qt's own out. Its bars are widgets beside the area; Qt's are never shown, so the area has one
+  child always.
+- **Qt's bars always shown were not enough**: the count falls from 2 to 1 when the area, or
+  its page, is hidden, as at each *Next*. It crashed the same (measured).
+- Lists, tables, trees and text fields were asked for children past their count too, and did
+  not crash.
+- **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
+  `READER`, run with `QScrollArea`, then ends with 0.

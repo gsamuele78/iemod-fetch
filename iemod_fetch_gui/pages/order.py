@@ -58,14 +58,15 @@ from PySide6.QtCore import (QEvent, QItemSelectionModel, QModelIndex, QObject, Q
                             QTimer, Signal)
 from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QCompleter, QDialog,
-                               QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog,
+                               QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout,
+                               QSpinBox, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from iemod_fetch import api
 
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
 from .mods import Key, _in_thread, _target, selection_digest
 
@@ -364,9 +365,8 @@ class OrderPage(QWidget):
         # The selected row's rules, in a panel of bounded height that scrolls
         # and folds: a mod with many rules (cdtweaks: 13 in a real plan) took a
         # third of the page from the list, which made moving rows very hard.
-        self.rules_area = QScrollArea()
+        self.rules_area = SteadyScrollArea()
         self.rules_area.setWidget(self.panel)
-        self.rules_area.setWidgetResizable(True)
         self.rules_area.setMaximumHeight(RULES_HEIGHT)
         self.rules_toggle = QToolButton()
         self.rules_toggle.setText("Rules of the selected row")
@@ -375,11 +375,10 @@ class OrderPage(QWidget):
         self.rules_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.rules_toggle.setArrowType(Qt.ArrowType.DownArrow)
         self.rules_toggle.toggled.connect(self._fold_rules)
-        self.problems_area = QScrollArea()
+        self.problems_area = SteadyScrollArea()
         self.problems_area.setWidget(self.problems)
-        self.problems_area.setWidgetResizable(True)
         self.problems_area.setMaximumHeight(PROBLEMS_HEIGHT)
-        self.problems_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.problems_area.setFrameShape(QFrame.Shape.NoFrame)
         self.problems.setWordWrap(True)
         self.problems.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         # neither panel takes more than its text needs, up to its bound: the
@@ -1074,7 +1073,7 @@ class OrderPage(QWidget):
         self._fit(self.problems_area, self.problems, PROBLEMS_HEIGHT)
 
     @staticmethod
-    def _fit(area: QScrollArea, label: QLabel, bound: int) -> None:
+    def _fit(area: SteadyScrollArea, label: QLabel, bound: int) -> None:
         """`area` as high as `label`'s text needs, up to `bound`; hidden when
         there is no text."""
         area.setVisible(bool(label.text()))

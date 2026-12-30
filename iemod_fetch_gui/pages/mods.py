@@ -55,7 +55,7 @@ from iemod_fetch import api
 
 from iemod_fetch_gui import text as qtext
 
-from .conflicts import ConflictsPanel, open_findings
+from .conflicts import ConflictsPanel, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
 Key = tuple[str, int]                     # (tp2, component number)
@@ -1305,7 +1305,7 @@ class ModsPage(QWidget):
             self.panel.show_result(result)
         else:
             self.panel.clear()
-        waiting = len(open_findings(result))
+        waiting = len(open_findings(result)) + len(refused_everywhere(result))
         self.tabs.setTabText(1, f"Conflicts ({waiting})" if waiting else "Conflicts")
         if self.filter.currentText() == "Conflicts only":
             self.apply_filter()
@@ -1431,10 +1431,13 @@ class ModsPage(QWidget):
         self.check_conflicts()
 
     def _in_conflict(self) -> set[str]:
-        """Keys of the mods in a conflict still to decide."""
+        """Keys of the mods the Conflicts tab counts: in a conflict still to
+        decide, or that WeiDU will not take."""
         tp2s = {api.split_bg2ee(tp2)[0] for finding in open_findings(self.conflicts)
                 for side in (finding["left"], finding.get("right")) if side
                 for tp2, _number in side.get("chosen") or []}
+        tp2s |= {api.split_bg2ee(tp2)[0] for item in refused_everywhere(self.conflicts or {})
+                 for tp2, _number in item["chosen"]}
         return {mod["key"] for mod in self.mods
                 if any(t["tp2"] in tp2s for t in mod.get("tp2s") or [])}
 

@@ -1220,3 +1220,23 @@ def test_a_box_ticked_first_stays_through_a_deselect_and_a_reload(qtbot, tmp_pat
 def test_what_a_preset_lacks_names_the_game():
     assert _left_out("bg2ee:" + FIXPACK, 9) == f"{FIXPACK} #9 on BG2:EE"
     assert _left_out(FIXPACK, 9) == f"{FIXPACK} #9"
+
+
+def test_one_games_copy_refused_is_said_and_unticked_alone(qtbot, tmp_path):
+    """ADR-0092 with ADR-0091: two rows, each with its game and its button."""
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    widget.both.setChecked(True)
+    copy = "bg2ee:" + FIXPACK
+    widget._set_conflicts({"rules_checked": 1, "planned": True, "findings": [], "refusals": {
+        "refused": [{"mod": "EE Fixpack", "key": "eefixpack", "component": 0, "name": "Core",
+                     "log": log, "where": where, "chosen": [[tp2, 0]], "reason": "needs a game"}
+                    for log, where, tp2 in (("WeiDU-BGEE.log", "BG:EE", FIXPACK),
+                                            ("WeiDU.log", "BG2:EE", copy))]}})
+    from PySide6.QtWidgets import QLabel
+    said = [label.text() for label in widget.panel.body.findChildren(QLabel)]
+    assert "EE Fixpack: Core (#0) on BG2:EE - needs a game" in said
+    assert "EE Fixpack: Core (#0) on BG:EE - needs a game" in said
+    assert widget._in_conflict() == {mod["key"] for mod in widget.mods if mod.get("bg2ee_too")}
+    widget.panel.buttons["refused:eefixpack#0@BG2:EE"].click()
+    assert widget.chosen() == [(FIXPACK, 0)]

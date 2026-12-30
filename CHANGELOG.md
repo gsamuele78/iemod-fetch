@@ -60,8 +60,27 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no place would do; when others would have to move too, it stays in
-  the plan and is listed for you.
+  removed only when no order on its side of the EET core would do; when others would
+  have to move too, it stays in the plan and is listed for you.
+- **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
+  installation page and the *Conflicts* tab name each component and the reason, with a
+  button to take them out; installing without them asks first, *No* being the default.
+  Until now it said nothing: WeiDU leaves them out and the install ends as if all
+  were well. Mods whose files are not here are named, and so is what each component asks
+  for that only the game can tell, a file or a variable (BGGO 1).
+- **A component its author does not offer with what you chose is warned of**: WeiDU does
+  not look at that condition when mod_installer runs it, and tries it all the same - it
+  may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.
+  `--simulate` lists them too.
+- **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
+  does not import - its core ends with an error there, and nothing after it is installed -
+  and a component number the mod's files do not have, or offer no more. The simulation
+  called the first a refusal of the EET core and of all that needs it. Taking components
+  out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
+- **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
@@ -72,6 +91,9 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not

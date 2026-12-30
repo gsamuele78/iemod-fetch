@@ -285,6 +285,19 @@ def parse(text: str, at: int = 0) -> tuple[Node | None, int]:
     return node, reader.at
 
 
+def parse_group(text: str, at: int) -> Node | None:
+    """The expression in the parenthesis that opens at `at`, whatever follows
+    it; None when none opens there, or it is not one this reads."""
+    reader = _Reader(text, at)
+    if not reader.is_operator("("):
+        return None
+    try:
+        node = reader.operand()
+    except (_Unread, RecursionError):
+        return None
+    return None if _too_deep(node) else node
+
+
 def _too_deep(node: Node) -> bool:
     """Whether what works it out, a call for each level, could fail on it."""
     level, depth = [node], 0

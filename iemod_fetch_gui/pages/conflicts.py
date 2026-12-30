@@ -21,14 +21,16 @@ A finding the planned install order already settles is counted, not listed as
 work. Everything shown is third-party text (rules, mod names), so it is set as
 plain text, never as markup.
 """
+import re
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
-                               QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
+                               QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 ACTIONS = {"deselect": "Deselect", "install": "Choose", "reorder": "Install order:"}
@@ -55,6 +57,27 @@ def open_findings(result: dict) -> list[dict]:
     """The findings that are still the player's: not settled by the plan, not decided."""
     return [f for f in result.get("findings") or []
             if not f.get("fixed_by_plan") and not f.get("decision") and not only_said(f)]
+
+
+def refused(result: dict, which: str = "refused") -> list[dict]:
+    """The chosen components WeiDU will leave out of the install (ADR-0092);
+    "advised": those it tries though their author does not offer them;
+    "stops": those that end the install with an error."""
+    return list((result.get("refusals") or {}).get(which) or [])
+
+
+def refused_everywhere(result: dict) -> list[dict]:
+    """All of these the Conflicts tab lists: counted and filtered alike."""
+    return [item for which in ("stops", "refused", "advised") for item in refused(result, which)]
+
+
+def refused_text(item: dict) -> str:
+    """One of them on a line: its mod, name and number, and WeiDU's reason,
+    without the tp2's own word for it."""
+    why = re.sub(r" \((?:REQUIRE|FORBID|SUBCOMPONENT)[^()]*\)$", "", item["reason"])
+    name = f"{item['name']} (#{item['component']})" if item.get("name") else f"#{item['component']}"
+    where = f" on {item['where']}" if item.get("where") else ""
+    return f"{item['mod']}: {name}{where} - {why}"
 
 
 def only_said(finding: dict) -> bool:
@@ -88,8 +111,7 @@ class ConflictsPanel(QWidget):
         self.body = QWidget()
         self.rows = QVBoxLayout(self.body)
         self.rows.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = SteadyScrollArea()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self.body)
         layout = QVBoxLayout(self)
@@ -124,6 +146,18 @@ class ConflictsPanel(QWidget):
         notes = [f for f in findings if only_said(f) and not f.get("fixed_by_plan")
                  and not f.get("decision")]
         parts = [f"{len(waiting)} conflict(s) to decide"]
+        left_out = refused(result)
+        advised = refused(result, "advised")
+        if advised:
+            parts.insert(0, f"{len(advised)} component(s) their author does not offer here")
+        if left_out:
+            parts.insert(0, f"WeiDU will leave out {len(left_out)} of the chosen components")
+        stops = refused(result, "stops")
+        if stops:
+            parts.insert(0, f"the install will stop because of {len(stops)} component(s)")
+        problem = (result.get("refusals") or {}).get("problem")
+        if problem:
+            parts.append(f"which components WeiDU will accept could not be checked ({problem})")
         if decided:
             parts.append(f"{len(decided)} decided")
         if settled:
@@ -134,16 +168,53 @@ class ConflictsPanel(QWidget):
             parts.append("no install order to judge by (no krion64 data)")
         if not result.get("rules_checked"):
             parts = ["No rules to check against: the community data is not here yet."]
-        self.summary.setText("; ".join(parts) + ".")
+        said = "; ".join(parts)
+        self.summary.setText(said[:1].upper() + said[1:] + ".")
         if result.get("problem"):
             self.rows.insertWidget(self.rows.count() - 1, plain(
                 f"decisions.json could not be read, and is not used: {result['problem']}"))
         elif result.get("stale") and result.get("rules_checked"):
             self.rows.insertWidget(self.rows.count() - 1, self._stale(list(result["stale"])))
+        if stops:
+            self.rows.insertWidget(self.rows.count() - 1, self._left_out(
+                stops, f"Error: the install will stop because of {len(stops)} component(s)",
+                "mod_installer ends with an error when it gets to these, and installs nothing "
+                "after that."))
+        if left_out:
+            self.rows.insertWidget(self.rows.count() - 1, self._left_out(
+                left_out, f"Error: WeiDU will leave out {len(left_out)} component(s)",
+                "The install goes on without them and does not stop for it. What needs "
+                "them is left out too, and is listed here."))
+        if advised:
+            self.rows.insertWidget(self.rows.count() - 1, self._left_out(
+                advised, f"Warning: {len(advised)} component(s) not meant for this install",
+                "Their author does not offer them with what you chose. WeiDU tries them all "
+                "the same: they may fail, and stop the install, or spoil something."))
         order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
             f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
         for finding in order + notes + decided:
             self.rows.insertWidget(self.rows.count() - 1, self._row(finding))
+
+    def _left_out(self, items: list[dict], title: str, what: str) -> QGroupBox:
+        """Components the mods' own files are against, above the conflicts:
+        nothing to decide, but to untick."""
+        box = QGroupBox(title)
+        layout = QVBoxLayout(box)
+        layout.addWidget(plain(what))
+        for item in items:
+            row = QHBoxLayout()
+            row.addWidget(plain(refused_text(item)), 1)
+            button = QPushButton("Deselect")
+            where = item.get("where") or ""        # a mod on both games is two rows
+            button.setAccessibleName(f"Deselect {item['mod']} #{item['component']}"
+                                     + (f" on {where}" if where else ""))
+            button.setEnabled(bool(item["chosen"]))
+            button.clicked.connect(lambda _c=False, p=item["chosen"]: self.deselect.emit(p))
+            self.buttons[f"refused:{item['key']}#{item['component']}"
+                         + (f"@{where}" if where else "")] = button
+            row.addWidget(button)
+            layout.addLayout(row)
+        return box
 
     def _stale(self, ids: list[str]) -> QWidget:
         """The decisions no finding of this selection has, and a way to drop them."""
