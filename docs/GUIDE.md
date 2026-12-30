@@ -561,7 +561,9 @@ own text) may remain, so read it before attaching it. Nothing is sent.
 *Open the log folder* in the wizard opens it; a failed command line run prints
 where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
 `~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on
-Linux (`IEMOD_FETCH_LOG_DIR` chooses another). Attach `iemod-fetch.log` when
+Linux (`IEMOD_FETCH_LOG_DIR` chooses another). `window.ini` there holds the size
+and place of the wizard's window, nothing else: delete it to open the window as
+the first time. Attach `iemod-fetch.log` when
 there is no install to report on.
 
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save

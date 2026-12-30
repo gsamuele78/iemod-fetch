@@ -17,7 +17,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
@@ -1227,8 +1227,34 @@ def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
     many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
     page._show_refusals(many)
     assert "and 55 more" in page.refused_text.text()
-    page.show()
-    assert page.minimumSizeHint().height() < 640                # the window's height
+
+
+@pytest.mark.parametrize("size", [(960, 640), (800, 600)])
+def test_what_weidu_will_leave_out_is_in_sight_after_next(qtbot, world, tmp_path, size):
+    """In the wizard itself, entered with Next: the page scrolls in a small
+    window, and this has to be at its top and stay there."""
+    from iemod_fetch_gui.window import MainWindow
+    refusing(world, {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]})
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "BG2EE"
+    main.mods.chosen = lambda: CHOSEN
+    main.mods.labels = dict
+    main.download.is_complete = lambda: True
+    main.stack.setCurrentIndex(3)
+    main.resize(*size)
+    main.show()
+    main._refresh()
+    main.next.setFocus()
+    qtbot.mouseClick(main.next, Qt.MouseButton.LeftButton)
+    page = main.install
+    assert main.current == 4
+    settled(qtbot, page)
+    qtbot.waitUntil(lambda: page.refused_box.isVisible(), timeout=10000)
+    qtbot.wait(50)
+    view = main.page_area.viewport()
+    at = page.refused_box.mapTo(view, page.refused_box.rect().topLeft())
+    assert view.rect().contains(page.refused_box.rect().translated(at))
 
 
 def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
@@ -1735,3 +1761,77 @@ def test_on_the_native_linux_game_no_release_is_promised(qtbot, world):
     page._show_refusals({**refusals(), "taken_out": [{**OUT, "note": "It cannot start here."}]})
     said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
     assert "It cannot start here." in said and "or later works" not in said
+
+
+def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, tmp_path):
+    """Asked for before the page was laid out again, the area stopped short."""
+    from iemod_fetch_gui.window import MainWindow
+    backed_up(world)
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(4)
+    main.show()
+    main.resize(800, 420)
+    page = main.install
+    page.confirm = lambda *_a: True
+    page.prepare("BG2EE", CHOSEN, {})
+    settled(qtbot, page)
+    qtbot.wait(20)
+    page.view.to_top()
+
+    def in_sight(widget):
+        view = page.view.viewport()
+        return view.rect().contains(widget.rect().translated(
+            widget.mapTo(view, widget.rect().topLeft())))
+    assert not in_sight(page.output)
+    with qtbot.waitSignal(page.finished, timeout=30000):
+        page.install()
+        qtbot.waitUntil(lambda: page.running() and in_sight(page.output), timeout=10000)
+
+
+@pytest.mark.parametrize("bigger", [1.0, 1.5])
+def test_what_cannot_run_is_in_sight_in_the_question_on_a_small_screen(
+        qtbot, world, monkeypatch, qapp, bigger):
+    """The text scrolls there (room.hold): "Go on?" alone was in sight, with no
+    word of what it was asked despite; macOS shows no title either."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QLabel, QMessageBox, QPlainTextEdit
+
+    from iemod_fetch_gui import room
+    usual, font = qapp.font(), qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    try:
+        monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 640, 420))
+        refusing(world, unfit(kept=True))
+        page = page_of(qtbot, world)
+        qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+        backed_up(world)
+        page.refresh()
+        settled(qtbot, page)
+        del page.confirm                             # the page's own
+        seen = []
+
+        def shown_box(box):
+            box.show()
+            qapp.processEvents()
+            qapp.processEvents()
+            seen.append((box, box.findChildren(QLabel, "always_seen")))
+            return QMessageBox.StandardButton.No
+        monkeypatch.setattr(QMessageBox, "exec", shown_box)
+        run_to_end(qtbot, page)
+        box, below = seen[-1]
+        said = [line.text() for line in below]
+        assert "EEex #1 will not work on patch 2.7" in " ".join(said)
+        if said[-1] != "Go on?":                     # no room below: the text opens at it
+            qtbot.wait(20)
+            text = box.findChild(QPlainTextEdit)
+            assert bigger > 1 and said[-1] == room.AT_END
+            assert text.toPlainText().endswith("Go on?")
+            assert text.viewport().rect().intersects(text.cursorRect())
+        assert all(box.rect().contains(line.rect().translated(line.mapTo(box, line.rect().topLeft())))
+                   for line in below)
+        assert box.width() <= 640 and box.height() <= 420 - room.FRAME.height()
+        box.close()
+    finally:
+        qapp.setFont(usual)

@@ -30,12 +30,12 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
@@ -131,6 +131,17 @@ class _Question:
         self.ready.set()
 
 
+def _despite(issues: list, unfit: list) -> str:
+    """The known issues in a line, for where the question's text scrolls: what
+    cannot run by name (ADR-0093), else how many. Short: with a large font on
+    a small screen it takes the room of the question."""
+    if not unfit:
+        return f"{len(issues)} known issue(s), listed above." if issues else ""
+    named = ", ".join(f"{item['mod']} #{item['component']}" for item in unfit[:2])
+    more = f" and {len(unfit) - 2} more" if len(unfit) > 2 else ""
+    return f"{named}{more} will not work on patch {unfit[0]['patch']}."
+
+
 class InstallPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a backup, download or install ended
@@ -179,6 +190,7 @@ class InstallPage(QWidget):
         # 0. what WeiDU will leave out, above all the rest
         self._judging: QThread | None = None
         self._hand_later = False                    # what cannot run, found while busy
+        self._despite = ""                          # said in sight with the question
         self._asking_first = False                  # the questions before an install are open
         self._judge_round = 0
         self._heads: dict[str, QLabel] = {}
@@ -283,10 +295,10 @@ class InstallPage(QWidget):
         installing = QGroupBox("3. The install")
         installing.setLayout(run)
 
-        # the page scrolls as a whole: in a small window what is wrong stays
-        # at the top at its full height, with its button (review of 2108050)
-        inside = QWidget()
-        layout = QVBoxLayout(inside)
+        # the window scrolls the page as a whole: in a small one what is wrong
+        # stays at the top at its full height, with its button (review of 2108050)
+        self.view: SteadyScrollArea | None = None       # the window's, once in it
+        layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
         for box in self._boxes():
             layout.addWidget(box)
@@ -298,12 +310,6 @@ class InstallPage(QWidget):
         layout.addWidget(programs)
         layout.addWidget(backups)
         layout.addWidget(installing, 1)
-        self.view = SteadyScrollArea()
-        self.view.setFrameShape(QFrame.Shape.NoFrame)
-        self.view.setWidget(inside)
-        whole = QVBoxLayout(self)
-        whole.setContentsMargins(0, 0, 0, 0)
-        whole.addWidget(self.view)
         self._buttons()
 
     def _boxes(self) -> tuple[QGroupBox, ...]:
@@ -714,7 +720,8 @@ class InstallPage(QWidget):
         """Yes or no, asked of the player (a test answers instead). With
         `details`, the long list scrolls there and No is the default."""
         # known issues, readiness, mods' names and paths: shown as written
-        answer = (qtext.question_with_details(self, title, text, details) if details
+        answer = (qtext.question_with_details(self, title, text, details,
+                                              self._despite) if details
                   else qtext.question(self, title, text))
         return bool(answer == QMessageBox.StandardButton.Yes)
 
@@ -933,8 +940,13 @@ class InstallPage(QWidget):
         question = (f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
                     f"mod_installer and WeiDU change these folders. Nothing is undone by "
                     f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")
-        if not (self.confirm(title, question, details) if details
-                else self.confirm(title, question)):
+        self._despite = _despite(issues, refusals.get("unfit") or [])
+        try:
+            yes = (self.confirm(title, question, details) if details
+                   else self.confirm(title, question))
+        finally:
+            self._despite = ""
+        if not yes:
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return
@@ -987,9 +999,9 @@ class InstallPage(QWidget):
 
         self._say("Resuming..." if resuming else "Installing...")
         self._why, self._in_install = "", True
-        self.view.ensureWidgetVisible(self.cancel_button)
-        self.view.ensureWidgetVisible(self.output)
         self._run(run, self._installed)
+        if self.view is not None:               # the buttons and what is said changed
+            self.view.ensure_laid_out(self.cancel_button, self.output)
 
     def _said_yes(self, refusals: dict) -> None:
         """Yes, with what cannot run named in the question: none of it is taken
@@ -1015,7 +1027,8 @@ class InstallPage(QWidget):
         self._hand_later = True                # _finished takes out what cannot run
         self._show_refusals(refusals)
         self._say(f"Not installed: {why}.")
-        self.view.to_top()
+        if self.view is not None:
+            self.view.to_top()
 
     def _lowercased(self, plan: dict) -> bool | None:
         """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
@@ -1458,7 +1471,10 @@ class _Ask(QDialog):
         font.setBold(True)
         self.question.setFont(font)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.question)
+        asked = QWidget()               # as long as the mod's own words
+        words = QVBoxLayout(asked)
+        words.setContentsMargins(0, 0, 0, 0)
+        words.addWidget(self.question)
         parts = []
         if shown.get("choices"):
             parts.append("\n".join(shown["choices"]))
@@ -1468,7 +1484,9 @@ class _Ask(QDialog):
             parts.append("This question was not recognised among the mod's own: if it "
                          "does not read as one, see mod_installer's output.")
         for part in parts:
-            layout.addWidget(_plain(part))
+            words.addWidget(_plain(part))
+        words.addStretch(1)
+        layout.addWidget(room.scrolled(asked), 1)
         self.answer = QLineEdit()
         self.answer.setAccessibleName("Your answer")
         layout.addWidget(self.answer)
@@ -1481,7 +1499,7 @@ class _Ask(QDialog):
         self.toggle.setCheckable(True)
         self.toggle.toggled.connect(self.details.setVisible)
         layout.addWidget(self.toggle)
-        layout.addWidget(self.details)
+        layout.addWidget(self.details, 1)
         # not recognised: what is above is a guess, so all of it is in sight
         self.toggle.setChecked(not shown.get("recognised"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1491,6 +1509,7 @@ class _Ask(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        room.fit(self, 560, 0)
         self.answer.setFocus()
         if gone is not None:
             timer = QTimer(self)
@@ -1547,9 +1566,10 @@ class _Questionnaire(QDialog):
             "asks it again (the answer was refused), you are asked. A field left "
             "empty is asked during the install. A question marked \"asked only in "
             "some cases\" may not come at all."))
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, 1)
         layout.addWidget(self.problem)
         layout.addWidget(buttons)
+        room.fit(self, 640, 480)
 
     def _accept(self) -> None:
         bad = [edit.accessibleName() for _name, _key, edit in self.fields
