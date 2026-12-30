@@ -195,3 +195,75 @@ def test_an_ini_with_only_a_type_is_kept_before_the_download(tmp_path):
     cache.entries["m:m"] = {"repo": "o/m", "path": "m/m.ini",
                             "text": "[Metadata]\nType = Portraits\n"}
     assert cache.get(wanted).type == "Portraits"
+
+
+# ------------------------------------------------- review of the delta of #205
+def also_after(ruleset, mod, first):
+    ruleset.add_metadata_order(mod, (), (first,))
+    return ruleset
+
+
+def test_a_core_in_a_contradiction_does_not_wait_for_its_members(tmp_path, index):
+    """An ini says `Before = EET`, something else after it: almost the whole
+    install came before the EET core, a hundred lines of findings for one mod."""
+    ruleset = also_after(authored("alora", before=("eet",)), "alora", "eet")
+    plan, order = planned(tmp_path, index,
+                          ["alora", "eet", "quest", "npcmod", "cdtweaks", "scs", "eetend"],
+                          ruleset)
+    assert order[0] == "eet" and order.index("eetend") > order.index("quest"), order
+    assert plan.early == [] and len(plan.residual) == 1
+    assert any("alora" in name for cycle in plan.cycles for name in cycle), plan.cycles
+
+
+def test_a_rule_that_does_not_fix_the_place_leaves_the_label(tmp_path, index):
+    ruleset = authored("mystery", before=("eetend",))
+    plan, _order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"], ruleset)
+    assert reason(plan, "mystery").startswith("position not known")
+
+
+def test_a_rule_that_does_move_it_is_not_called_unknown(tmp_path, index):
+    ruleset = authored("mystery", after=("scs",))
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "scs", "eetend"], ruleset)
+    assert order.index("mystery") > order.index("scs")
+    assert "position not known" not in reason(plan, "mystery")
+
+
+def test_a_split_mod_is_listed_once(tmp_path, index):
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #{n} // {m}\n" for m, n in
+                           (("mystery", 0), ("mystery", 1), ("eet", 0), ("eetend", 0))))
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery", frozenset({1})),
+                              (ModSpec("eetend", "eetend", None),), direction="before"))
+    plan = plan_order([(str(log), EET_LOG)], index, ruleset)
+    assert [name for name, _c, _w in plan.by_other] == ["mystery"]
+    assert not any("mystery" in name for name in plan.unranked), plan.unranked
+
+
+def test_a_placed_mod_moved_before_the_core_loses_the_reason_it_no_longer_has(tmp_path, index):
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "eetend"],
+                          authored("mystery", "Portraits", before=("eet",)))
+    assert order[0] == "mystery"
+    assert reason(plan, "mystery") == "" and plan.by_other == []
+
+
+def test_the_fixpack_may_precede_the_core(tmp_path, index):
+    plan, order = planned(tmp_path, index, ["eefixpack", "eet", "eetend"])
+    assert order[0] == "eefixpack" and plan.early == [] and plan.verified
+
+
+def test_the_latest_of_what_an_ini_names_counts(tmp_path, index):
+    _plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "cdtweaks", "eetend"],
+                           authored("mystery", "Quest", ("tweaksmods",)))
+    assert order.index("cdtweaks") < order.index("mystery")
+
+
+def test_a_finding_reaches_the_installer_scripts(tmp_path, index):
+    from iemod_fetch.installer import build_installer
+    plan, _order = planned(tmp_path, index, ["mystery", "eet", "eetend"],
+                           authored("mystery", before=("eet",)))
+    assert plan.early and not plan.residual
+    clean, _o = planned(tmp_path, index, ["eet", "eetend"])
+    assert (build_installer(plan, "Mods").scripts["install-eet.sh"]
+            != build_installer(clean, "Mods").scripts["install-eet.sh"])

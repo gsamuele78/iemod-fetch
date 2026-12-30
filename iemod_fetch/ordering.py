@@ -515,7 +515,8 @@ def _edges(units: list[Unit], rules: list,
 
 
 def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
-                index: OrderIndex, plan: OrderPlan, early: set[str]
+                index: OrderIndex, plan: OrderPlan, early: set[str],
+                edges: dict[str, set[str]]
                 ) -> tuple[dict[str, tuple[int, int, int, int]], set[tuple[str, str]]]:
     """
     The order the catalogue wants, as a sort key per unit, and the (log, name)
@@ -532,6 +533,8 @@ def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
     priorities: dict[str, tuple[int, int, int, int]] = {}
     inherited: dict[str, tuple[int, int, int]] = {}
     unknown: set[tuple[str, str]] = set()
+    # (unit, category, why, whether it moved), said once every place is known
+    defaulted: list[tuple[Unit, str, str, bool]] = []
     for unit in units:
         if unit.slot is not None:
             base = (unit.slot.rank, unit.slot.ord, unit.slot.after)
@@ -544,7 +547,6 @@ def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
             if (core is not None and core_unit is not None and unit.target_log == EET_LOG
                     and unit.key not in early
                     and base <= (core.rank, core.ord, core.after)):
-                said = not plan.sorting_order and unit.node not in plan.constrained
                 if unit.seq < core_unit.seq:
                     base = _unknown_place(core, index)
                     why = ("put after the content mods and before the tweaks; where it "
@@ -554,16 +556,26 @@ def _priorities(units: list[Unit], core_unit: Unit | None, core: Slot | None,
                     base = (core.rank, core.ord, core.after)
                     why = "it stays where it was chosen, after the EET core"
                     category = core.category
-                if said and unit.seq < core_unit.seq:
-                    _say_unknown(unit, category, why, plan)
-                    unknown.add((unit.source_log, unit.display))
-                elif said:
-                    # it has not moved: its reason and its listing stay, and
-                    # the row says it too (review of #205)
-                    unit.placed_by = (f"position not known ({unit.no_place or 'no source places it'})"
-                                      f": {why}")
-                    unit.placed_from = "default"
+                defaulted.append((unit, category, why, unit.seq < core_unit.seq))
         priorities[unit.node] = (base[0], base[1], base[2], unit.seq)
+    after = reverse(edges)
+    for unit, category, why, moved in defaulted:
+        here = priorities[unit.node]
+        # a rule that only agrees with the place leaves it unknown; one that
+        # holds it back or brings it forward is what places it
+        fixed = (any(priorities.get(n, here) > here for n in edges.get(unit.node, ()))
+                 or any(priorities.get(n, here) < here for n in after.get(unit.node, ())))
+        if plan.sorting_order or fixed:
+            continue
+        if moved:
+            _say_unknown(unit, category, why, plan)
+            unknown.add((unit.source_log, unit.mod_display))
+        else:
+            # it has not moved: its reason and its listing stay, and the row
+            # says it too (review of #205)
+            unit.placed_by = (f"position not known ({unit.no_place or 'no source places it'})"
+                              f": {why}")
+            unit.placed_from = "default"
     return priorities, unknown
 
 
@@ -595,9 +607,11 @@ def _keep_the_core_early(units: list[Unit], core: Unit, edges: dict[str, set[str
     for unit in units:
         if unit.node in waits and priorities[unit.node] > priorities[core.node]:
             priorities[unit.node] = (-1, -1, 0, unit.seq)
-            if unit.placed_from == "default":
-                plan.by_other = [row for row in plan.by_other if row[0] != unit.mod_display]
-                unit.placed_by = unit.placed_from = ""
+            # whatever placed it after the core no longer does
+            names = {unit.mod_display, unit.display}
+            for rows in (plan.by_other, plan.by_kind, plan.by_sequence):
+                rows[:] = [row for row in rows if row[0] not in names]
+            unit.placed_by = unit.placed_from = ""
 
 
 def _reached(start: str, edges: Mapping[str, Iterable[str]]) -> set[str]:
@@ -738,8 +752,8 @@ def reverse(before: Mapping[str, Iterable[str]]) -> dict[str, set[str]]:
     return out
 
 
-def _toposort(units: list[Unit], edges: dict[str, set[str]],
-              priorities) -> tuple[list[Unit], list[list[str]]]:
+def _toposort(units: list[Unit], edges: dict[str, set[str]], priorities,
+              core: str = "") -> tuple[list[Unit], list[list[str]]]:
     """
     Kahn's algorithm, ties broken by catalogue priority.
 
@@ -759,13 +773,21 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]],
         for dep in deps:
             dependents[dep].add(key)
 
-    ready = [(priorities[k], k) for k, deps in pending.items() if not deps]
-    heapq.heapify(ready)
     emitted: list[Unit] = []
     cycles: list[list[str]] = []
     left = set(members)
-
     reported: list[set[str]] = []
+    # EET's core in a contradiction, and first by place among its members: it
+    # waits for none of them, or the whole install comes before it
+    if core in members:
+        cycle = (_reached(core, pending) & _reached(core, dependents)) - {core}
+        if cycle and all(priorities[core] <= priorities[k] for k in cycle):
+            pending[core] -= cycle
+            reported.append(cycle | {core})
+            cycles.append(_cycle_names(cycle | {core}, members, priorities))
+
+    ready = [(priorities[k], k) for k, deps in pending.items() if not deps]
+    heapq.heapify(ready)
     while left:
         if not ready:
             # Stuck: some rules contradict each other. Release a unit only from
@@ -776,10 +798,7 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]],
             cycle = _first_cycle(left, pending, priorities)
             if not any(cycle <= seen for seen in reported):
                 reported.append(cycle)
-                stuck = sorted(cycle, key=lambda k: priorities[k])
-                names = [members[k].display if members[k].split else members[k].key
-                         for k in stuck]
-                cycles.append(names if len(names) <= 12 else names[:12] + ["..."])
+                cycles.append(_cycle_names(cycle, members, priorities))
             forced = min(cycle, key=lambda k: priorities[k])
             pending[forced] = set()
             heapq.heappush(ready, (priorities[forced], forced))
@@ -794,6 +813,12 @@ def _toposort(units: list[Unit], edges: dict[str, set[str]],
             if not pending[dependent] and dependent in left:
                 heapq.heappush(ready, (priorities[dependent], dependent))
     return emitted, cycles
+
+
+def _cycle_names(cycle: set[str], members: dict[str, Unit], priorities) -> list[str]:
+    stuck = sorted(cycle, key=lambda k: priorities[k])
+    names = [members[k].display if members[k].split else members[k].key for k in stuck]
+    return names if len(names) <= 12 else names[:12] + ["..."]
 
 
 def _first_cycle(left: set[str], pending: dict[str, set[str]], priorities) -> set[str]:
@@ -940,9 +965,9 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
             unit.placed_by += f" ({disagree})"
             plan.by_kind[-1] = (*plan.by_kind[-1][:2], unit.placed_by)
         if unit.no_place:
-            plan.no_place.append((unit.source_log, unit.display, unit.no_place))
+            plan.no_place.append((unit.source_log, unit.mod_display, unit.no_place))
         if unit.slot is None:
-            unranked.append((unit.source_log, unit.display))
+            unranked.append((unit.source_log, unit.mod_display))
 
     # Phase disagreements are reported; acting on one restructures the install.
     present = {(u.target_log, u.key) for u in units}
@@ -976,7 +1001,8 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
     early = {key for (key, _number), at in in_sequence.items() if at < at_core}
     early.add("eefixpack")
     core_unit = min(cores, key=lambda u: u.seq) if at_core_slot else None
-    priorities, unknown = _priorities(units, core_unit, at_core_slot, index, plan, early)
+    priorities, unknown = _priorities(units, core_unit, at_core_slot, index, plan, early,
+                                      edges)
     if core_unit is not None and at_core_slot is not None:
         _keep_the_core_early(units, core_unit, edges, priorities, plan)
         for unit in units:
@@ -991,7 +1017,9 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         subset = [u for u in units if u.target_log == role]
         if not subset:
             continue
-        ordered, cycles = _toposort(subset, edges, priorities)
+        core_node = next((u.node for u in subset if u.key == "eet"), "") if eet_build else ""
+        ordered, cycles = _toposort(subset, edges, priorities,
+                                    core_node if role == EET_LOG else "")
         plan.logs[role] = ordered
         plan.cycles.extend(cycles)
         by_node = {u.node: u for u in ordered}

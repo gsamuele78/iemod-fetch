@@ -6880,7 +6880,10 @@ puts before the core, and has no place before it, is installed first: with a
 later place it would hold the core, and whatever is ready meanwhile would
 install before EET. Anything before the core that nothing allows there (a
 pre-EET place, BWS-NG's sequence, the EE Fixpack) is a finding: the plan is
-not said VERIFIED.
+not said VERIFIED. Where rules contradict each other around the core and its
+place is the earliest of them, it waits for none of them: the contradiction is
+reported and one rule is left unmet. A mod krion64 files before EET, chosen in
+the EET log before the core, is still said VERIFIED, as before this decision.
 
 ### Consequences
 
