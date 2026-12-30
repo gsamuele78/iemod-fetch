@@ -19,7 +19,6 @@ import configparser
 import io
 import logging
 import os
-import re
 from collections.abc import Callable, Sequence
 from typing import cast
 
@@ -340,13 +339,24 @@ def fit(dialog: QDialog, width: int, height: int, inside: QWidget | None = None)
 
 
 def _question(box: QMessageBox) -> tuple[str, str]:
-    """The box's text and the question it ends with, else the title's."""
+    """The box's text and the question it ends with; one asked before its end
+    stays there too. Not the title's: macOS never shows it."""
     text = box.text().rstrip()
-    found = re.search(r"(?:^|(?<=[.:!?)\n]))\s*([^.:!?\n]+\?)$", text)
-    if found:
-        return text[:found.start()].rstrip(), found.group(1).strip()
-    title = box.windowTitle()
-    return text, title if title.endswith("?") else ""
+    if text.endswith("?"):
+        start = _sentence(text, len(text) - 1)
+        return text[:start].rstrip(), text[start:].strip()
+    paragraphs = text.split("\n\n")
+    for paragraph in (paragraphs[-1], paragraphs[0]):
+        end = paragraph.rfind("?")
+        if end >= 0 and not paragraph[end + 1:end + 2].strip():     # not in a link
+            return text, paragraph[_sentence(paragraph, end):end + 1].strip()
+    return text, ""
+
+
+def _sentence(text: str, end: int) -> int:
+    """Where the sentence that ends at `end` begins. No regular expression: on
+    one line of many screens it took minutes."""
+    return max(text.rfind(mark, 0, end) for mark in ".:!?\n") + 1
 
 
 def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
@@ -381,7 +391,7 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         if least + _high(below) <= space or lines[-1] is AT_END:
             break
     at_end = lines[-1] is AT_END        # a question of many lines: read above
-    if at_end:
+    if at_end and body != box.text().rstrip():
         body = f"{body}\n\n{question}"
     area = QPlainTextEdit(body)
     area.setReadOnly(True)

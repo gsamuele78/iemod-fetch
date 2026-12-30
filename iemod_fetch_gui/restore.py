@@ -464,7 +464,7 @@ class RestoreDialog(QDialog):
         box = QMessageBox(QMessageBox.Icon.Warning, "Stop the restore?",
                           "The game is being restored. Stopping leaves it half done: not to be "
                           "played or installed into until the same backup is restored again, "
-                          "which finishes it.", parent=self)
+                          "which finishes it.\n\nStop the restore?", parent=self)
         stop = box.addButton("Stop and close", QMessageBox.ButtonRole.DestructiveRole)
         keep = box.addButton("Keep restoring", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)

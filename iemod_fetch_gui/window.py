@@ -38,7 +38,7 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
               "now (a few seconds to end, then they are killed): the component being "
               "installed may be left half done in the game folder. To get the game back "
               f"as it was, use \"{RESTORE}\" on this page.\n\nThe window "
-              "closes once they have stopped.")
+              "closes once they have stopped.\n\nCancel the install and close?")
 
 
 class MainWindow(QMainWindow):

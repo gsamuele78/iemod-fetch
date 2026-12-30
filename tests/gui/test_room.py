@@ -631,7 +631,7 @@ def asked(folder):
             "forget": (lambda: restore.confirm(text.replace("Go on?", "Forget it?"), "Forget it"),
                        "Forget it?", "may be incomplete"),
             "stop the restore": (restore.confirm_close, "Stop the restore?", "half restored"),
-            "close": (main.confirm_close, "Close during the installation?", "half done"),
+            "close": (main.confirm_close, "Cancel the install and close?", "half done"),
             "question": (lambda: qtext.question(None, "T", text), "Go on?", ""),
             "details": (lambda: qtext.question_with_details(None, "T", text, LONG), "Go on?", ""),
             "dependents": (lambda: main.mods.ask_dependents(["a"], ["b " * 90] * 20), "", "")}
@@ -656,7 +656,7 @@ def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monk
         assert box.width() <= screen[0] and box.height() <= screen[1]
         if not below:                       # short enough: the box as Qt has it
             label = box.findChild(QLabel, "qt_msgbox_label")
-            assert label.isVisible() and question in label.text() + box.windowTitle()
+            assert label.isVisible() and question in label.text()     # macOS shows no title
             assert label.height() >= label.heightForWidth(label.width())
             return
         said = " ".join(label.text() for label in below)
@@ -672,12 +672,10 @@ def test_a_question_keeps_its_warning_and_its_end_in_sight(qtbot, tmp_path, monk
         if read_above:                      # it opens there
             assert area.toPlainText().endswith(question)
             assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
-            asked_for, question = question, ""
+            question = ""
         whole = area.toPlainText() + "\n\n" + question
         assert whole.replace("\n", "").strip().startswith(box.text().replace("\n", "").strip()[:200])
         text = box.text() if read_above else box.text().removesuffix(question)
-        if read_above and box.windowTitle() == asked_for:
-            text += f" {asked_for}"         # the title's, which the text has not
         assert area.toPlainText().split() == text.split()
         area.verticalScrollBar().setValue(area.verticalScrollBar().maximum())
         assert area.cursorForPosition(area.viewport().rect().bottomRight()).atEnd()
@@ -757,6 +755,25 @@ def test_a_restore_that_cannot_see_the_game_says_so_with_its_question(
     dialog.offered = {"EET": {"backups": [], "stuck": []}}
     held(monkeypatch, dialog.forget)
     assert given[1] == WARNINGS["Forget it"]
+
+
+@pytest.mark.parametrize("text, question", [
+    ("Replace 3 mod(s) with their newer release?\n\n" + "a line\n" * 90, "Replace 3 mod(s) with"),
+    ("a line\n" * 90 + "\n\nLower-case every name now, then install? Only the names change.",
+     "Lower-case every name now")])
+def test_a_question_that_is_not_the_last_thing_said_is_in_sight(qtbot, text, question):
+    box = room.hold(QMessageBox(QMessageBox.Icon.Question, "T", text))
+    qtbot.addWidget(box)
+    below = box.findChildren(QLabel, "always_seen")
+    assert below[-1].text().startswith(question) and below[-1].text().endswith("?")
+    assert box.findChild(QPlainTextEdit).toPlainText().split() == text.split()
+
+
+def test_one_line_of_many_screens_does_not_hold_the_window(qtbot):
+    box = QMessageBox(QMessageBox.Icon.Critical, "T", "word " * 200000)
+    qtbot.addWidget(box)
+    began = time.monotonic()
+    assert room._question(box)[1] == "" and time.monotonic() - began < 1
 
 
 def test_a_short_message_is_qts_own(qtbot):
