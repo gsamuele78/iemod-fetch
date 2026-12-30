@@ -1,9 +1,9 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a aff1aa8. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a e40e9e8. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: tre PR unite dopo la 4.5.0. Solo la #197 cambia il programma; la #203 riguarda le
-segnalazioni, la #204 è una decisione.
+**Stato**: unite dopo la 4.5.0: #197 cambia il programma; #203 e #216 riguardano le segnalazioni, la
+guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
 
@@ -14,7 +14,8 @@ GitLab chiede di aspettare, quella mod si riprova più tardi e le altre vanno av
 **Segnalare è più facile.** Se qualcosa va storto, o se tutto funziona, c'è un modulo per dirlo,
 in italiano o in inglese. La cosa più utile da allegare è lo zip di *Save diagnostic report...*:
 aprilo prima, perché chiunque può leggerlo. Se manca qualcosa, una risposta automatica lo dice una
-volta sola. La guida per provare e scriverci è docs/TRY-IT.md.
+volta sola. La guida per provare e scriverci è docs/TRY-IT.md: ora dice
+anche come avviare il programma su ogni sistema e come fare il backup.
 
 *Nessuna installazione completa di EET è ancora confermata su un gioco vero.*
 
@@ -27,7 +28,8 @@ be tried again later and the others go on.
 **Reporting is easier.** Whether something went wrong or all went well, there is a form for it, in
 English or Italian. The most useful thing to attach is the zip of *Save diagnostic report...*:
 open it first, because anyone can read it. If something is missing, an automatic answer says so,
-once. The guide to trying it and writing to us is docs/TRY-IT.md.
+once. The guide to trying it and writing to us is docs/TRY-IT.md: it now says how
+to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
 
@@ -35,4 +37,4 @@ once. The guide to trying it and writing to us is docs/TRY-IT.md.
 
 - ADR-0090 (istantanee, installazioni affiancate): è deciso, non è nel programma. Annunciarlo
   farebbe cercare una cosa che non c'è.
-- ADR-0093 (deselezione per la 2.7), la licenza nel `.pyz` e le altre PR: non ancora unite.
+- ADR-0093 (deselezione per la 2.7) e le altre PR: non ancora unite.
