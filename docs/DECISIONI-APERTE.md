@@ -179,7 +179,7 @@ cadenza fissa. **Mai A. B richiede una decisione esplicita, ed è sconsigliata.*
 
 ### Contesto
 
-F5 chiede BG:EE+SoD e BG2:EE 2.6.6.0 per provare la fusione EET vera. Il
+F5 chiede BG:EE+SoD e BG2:EE 2.7.3.0 (la 2.6.6.0 fino a EET v14.1) per provare la fusione EET vera. Il
 repository è **pubblico**. Due fatti pesano:
 
 - **GitHub:** i runner self-hosted "should almost never be used for public

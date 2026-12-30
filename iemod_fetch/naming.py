@@ -83,6 +83,21 @@ def tp2_stem(filename: str) -> str:
     return base[:-4] if base.lower().endswith(".tp2") else base
 
 
+# A tp2 the community data and old logs name where no archive has it:
+# krion64's record puts EET_end inside `eet`, while every EET release from RC12
+# to v15.0 ships it beside EET, in a folder of its own (ADR-0075).
+_MOVED = {"eet/eet_end/eet_end.tp2": "EET_end/EET_end.tp2"}
+
+
+def where_shipped(path: str) -> str:
+    """`path` of a tp2 as its mod's archives have it: itself, but for the few
+    a source is known to misplace."""
+    moved = _MOVED.get(path.replace("\\", "/").lower())
+    if moved is None:
+        return path
+    return moved.replace("/", "\\") if "\\" in path else moved
+
+
 def matches_tp2(filename: str, folder: str) -> bool:
     """
     STRICT identity test between a .tp2 filename and a mod folder name.

@@ -993,6 +993,85 @@ def _eet_core_in(folder: str) -> bool:
     return False
 
 
+# EET v15 on: where macros.tph's INIT_WEIDU_BIN puts EET's own copy of WeiDU
+_EET_WEIDU_COPY = "weidu_external/data/%tp2_base_name%"
+
+
+def tell_eet(game: str, bgee_dir: str) -> None:
+    """
+    Write the BG:EE folder where EET v15 looks before it asks for it
+    (lib/bgee_dir.tph: `weidu_external/data/EET/bgee_dir.txt`), so that it does
+    not: the project knows it, and mod_installer answers in English only
+    (ADR-0075). An earlier EET asks as before, and so does this one when the
+    file cannot be written - but one left there naming another game would be
+    believed: it goes, or the install does not start.
+    """
+    folder = os.path.join(game, "weidu_external", "data", "EET")
+    path = os.path.join(folder, "bgee_dir.txt")
+    try:
+        # as WeiDU reads a path: the system's bytes, no line end
+        data = os.path.abspath(bgee_dir).encode("mbcs" if sys.platform == "win32"
+                                                else sys.getfilesystemencoding(),
+                                                "strict" if sys.platform == "win32"
+                                                else "surrogateescape")
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data)
+    except (OSError, UnicodeError) as exc:
+        try:
+            os.remove(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return                            # EET asks
+        except OSError:
+            raise ConfigError(f"EET would import the game named in {path}, which can be "
+                              f"neither written nor removed ({exc})") from exc
+
+
+def prepare_eet(game: str, mods_dir: str) -> str | None:
+    """
+    Give EET's data folder both its names, where a file system tells `EET`
+    from `eet` (ADR-0075); the path of the link made, None when none is needed.
+
+    EET v15 writes `weidu_external/data/EET/bgee_dir.txt`, then copies WeiDU
+    to `weidu_external/data/<its tp2's name>/weidu`: `eet`, since mod_installer
+    hands WeiDU lower-cased paths. WeiDU finds the folder whatever its case and
+    copies into `EET`; the shell EET then starts it with does not, and the
+    core fails ("weidu_external/data/eet/weidu: No such file or directory",
+    measured with WeiDU 251 and 252). EET_end uses the capitals, so one name
+    is not enough: the second is a link to the first.
+    """
+    macros = _in_folder(mods_dir, "EET/lib/macros.tph")
+    if sys.platform == "win32" or not macros or not os.path.isfile(macros):
+        return None
+    with open(macros, encoding="utf-8", errors="replace") as fh:
+        if _EET_WEIDU_COPY not in fh.read().lower():
+            return None
+    data = os.path.join(game, "weidu_external", "data")
+    names = [os.path.join(data, name) for name in ("EET", "eet")]
+    try:
+        os.makedirs(data, exist_ok=True)
+        if not any(os.path.isdir(path) for path in names):
+            os.mkdir(names[0])
+        missing = [path for path in names if not os.path.isdir(path)]
+        if not missing:
+            if os.path.samefile(*names):   # linked, or one name for both
+                return None
+            # two folders - one made by hand after EET's message: an empty one
+            # gives way; two with files are not this program's to merge
+            empty = [path for path in names if not os.listdir(path)]
+            if not empty:
+                raise OSError("both are there, each with its own files: keep one")
+            os.rmdir(empty[-1])
+            missing = empty[-1:]
+        there = next(path for path in names if path not in missing)
+        os.symlink(os.path.basename(there), missing[0], target_is_directory=True)
+    except OSError as exc:
+        raise ConfigError(f"EET cannot be installed into {game}: its data folder needs "
+                          f"both its names, EET and eet, in {data}, and the second "
+                          f"could not be made ({exc})") from exc
+    return missing[0]
+
+
 def _shown(path: str) -> str:
     """`%USERPROFILE%\\x` as the player knows it, for the message only."""
     return re.sub(r"%(\w+)%", lambda m: os.environ.get(m[1], m[0]), path)
@@ -1119,6 +1198,10 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
                          confirmed_closed=confirmed_closed)
     if problems:
         raise ConfigError("; ".join(problems))
+    if "EET" in games:
+        prepare_eet(games["EET"], mods_dir)
+        if bgee_dir:
+            tell_eet(games["EET"], bgee_dir)
     argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
     installed = phases(plan_dir, games)

@@ -424,6 +424,8 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 | `no download link … scored high enough` | The page only offered navigation links to other mods. Open it, find the real download, and pin it as the entry's `url`. |
 | `archive contains .tp2 files […] but none of them is …` | The archive is a different mod — or the mod renamed itself. If the archive is right, add `"expect_tp2": "<the name shown>"` to its manifest entry. With `-c` a catalogue usually supplies this automatically. |
 | `the mod now ships as 'X' (your log says 'Y')` | Not an error. The mod renamed its folder; it was installed under the new name because that is what WeiDU needs. |
+| `could not be used; installed from … instead` | A link failed (404, no answer, a page, a broken archive) and the catalogue's next one was used (ADR-0076). Nothing to do; after `; ` is each link's own reason. |
+| `…; tried before it: <url>: <reason>` | Every link of the mod failed. Download it by hand and give it with the wizard's *Choose the saved file...*. |
 | `did not contain this mod; installed from … instead` | The manifest's download was wrong and the catalogue's URL was used. Promote that URL into your manifest. A `; <url>: <reason>` after it names a source refused for another reason, such as a path escaping the target folder. |
 
 ---
@@ -639,6 +641,13 @@ both games of an EET setup.
 | mod_installer | <https://github.com/dark0dave/mod_installer/releases> (GPL-3.0) | runs WeiDU in plan order, both EET phases, answers prompts |
 | the two rule databases | chapter 9.1 | order + conflicts |
 
+**EET v15 on Linux.** EET writes in `weidu_external/data/EET` and starts its own
+copy of WeiDU from `weidu_external/data/eet`: on a case-sensitive file system
+its core failed with `weidu_external/data/eet/weidu: ... not found`. The wizard
+and `install-eet.sh` now make one name a link to the other before anything runs
+(ADR-0075). With mod_installer run by hand, in the clean BG2:EE folder:
+`mkdir -p weidu_external/data/EET && ln -s EET weidu_external/data/eet`.
+
 **Linux: lower-case the mods.** mod_installer hands WeiDU lower-cased paths
 (`eet/eet.tp2`), so on a case-sensitive file system a mod shipped as `EET.TP2`
 is "not found" partway through the install. The script refuses mixed-case mods
@@ -832,8 +841,8 @@ EET) - and held to what EET's readme asks for:
 | BG:EE without Siege of Dragonspear | EET needs BG:EE + SoD (`movies/sodcin05.wbm`) |
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
-Not checked, and printed as such: the patch level (EET wants v2.6.6.0 of both
-games) and whether the game data is intact.
+Not checked, and printed as such: the patch level (EET v15 wants v2.7.3.0 of
+both games, v14.1 v2.6.6.0) and whether the game data is intact.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls
@@ -845,7 +854,7 @@ there, and `--resolve-conflicts` moves it there if your log has it after the cor
 
 | Component | Use | Why |
 |---|---|---|
-| BG:EE + SoD, BG2:EE | v2.6.6.0 | what EET states it supports |
+| BG:EE + SoD, BG2:EE | v2.7.3.0 with EET v15; v2.6.6.0 with v14.1 | what EET's readme states; its v15 notes call 2.7 support experimental |
 | WeiDU | v251.00 or newer (EET: "newer than v248") | the version CI tests with, pinned by sha256 |
 | mod_installer | the version CI pins (commit `3b6827a`, Cargo 16.0.0) | no release tag past v12.1.1 |
 | each mod | a release tag + sha256 via `--emit-pinned-manifest` | "latest" changes under you; a pin refuses anything that changed |
@@ -873,7 +882,7 @@ release has no package and its tag's source lacks the mod (ADR-0065).
   does this on every push (`tests/test_real_weidu.py`).
 * **Not verified here:** an install against real game data - the merge itself,
   mods whose bodies fail on content, the patch level. No CI runner owns the
-  games. The minimum for that test is BG:EE + SoD and BG2:EE v2.6.6.0 with
+  games. The minimum for that test is BG:EE + SoD and BG2:EE v2.7.3.0 with
   DlcMerger, EEFixPack, EET and EET_end. mod_installer labels its EET mode BETA.
 * A conflict no rule database knows about is not found. The databases are
   community work; report what you find upstream.

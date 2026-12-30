@@ -22,7 +22,7 @@ removed from the mod (`gone`) or that WeiDU hides (DEPRECATED) is not offered.
 from dataclasses import dataclass, field
 from collections.abc import Iterable
 
-from .naming import normalize_key
+from .naming import normalize_key, where_shipped
 
 TP2 = "tp2"
 KRION = "krion64"
@@ -56,6 +56,38 @@ class ModTp2:
                 "components": [c.as_dict() for c in self.components]}
 
 
+# What EET_end.tp2 has (v13.0 to v15.0): one way to finish, or the same with the
+# saves updated.
+EET_END_COMPONENTS = frozenset({0, 1})
+_EET_CORE, _EET_END = ("eet", 0), "eetend"
+
+
+def finishes(key: str, number: int) -> str | None:
+    """
+    The tp2 key of the mod that must end an install holding this component,
+    None for nearly all: EET's readme says EET_end is REQUIRED, after every
+    other mod - without it the merged game is not finished (ADR-0075).
+    """
+    return _EET_END if (key, number) == _EET_CORE else None
+
+
+def unfinished(pairs: Iterable[tuple[str, int]]) -> str | None:
+    """What to say of (tp2 key, component) pairs that hold EET's core and not
+    EET_end; None when nothing is missing."""
+    chosen = set(pairs)
+    if _EET_CORE not in chosen or any(key == _EET_END for key, _number in chosen):
+        return None
+    return ("EET's core is in the install and EET_end is not: EET asks for it, after "
+            "every other mod, or the merged game is not finished. Choose EET_end's "
+            "Standard installation, unless you will install more mods later and "
+            "EET_end after them")
+
+
+# EET's own tools for mod authors, under its folder: tp2s, but not mods to
+# install in a game.
+_EET_TOOLS = "eet/other/"
+
+
 def folder_key(tp2: str) -> str:
     """The mod folder a tp2 path names, as a catalogue key."""
     return normalize_key(tp2.replace("\\", "/").split("/")[0])
@@ -66,6 +98,8 @@ def from_described(described: Iterable[dict]) -> dict[str, list[ModTp2]]:
     out: dict[str, list[ModTp2]] = {}
     for mod in described:
         if not isinstance(mod, dict) or not isinstance(mod.get("tp2"), str):
+            continue
+        if mod["tp2"].replace("\\", "/").lower().startswith(_EET_TOOLS):
             continue
         components = []
         for raw in mod.get("components") or []:
@@ -100,7 +134,10 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
             path = raw.get("wp")
             if not isinstance(path, str) or "/" not in path.replace("\\", "/"):
                 continue
-            path = path.replace("\\", "/")
+            shipped = where_shipped(path)
+            if shipped != path and numbers[index] not in EET_END_COMPONENTS:
+                continue        # krion64 gives EET_end the core's #100 as well
+            path = shipped.replace("\\", "/")
             group = raw.get("g")
             subgroup = _text(raw.get("scn"))
             requires = [numbers[i] for i in _indexes(raw.get("rd")) if i in numbers]
