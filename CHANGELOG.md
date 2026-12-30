@@ -19,15 +19,28 @@ Python API, which is internal.
   it says that IEX has to be installed by hand for now. The program never proposes it.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 
+### Changed
+- The source archive leaves the tests out: they hold excerpts of mods under their own
+  licences (docs/CREDITS.md). They are in the git repository, as before.
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is confirmed on
+  real 2.7 games only by their files' names.
+
 ### Fixed
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
-
-### Changed
-- The source archive leaves the tests out: they hold excerpts of mods under their own
-  licences (docs/CREDITS.md). They are in the git repository, as before.
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm. An answer to a question that cannot be asked before the
+  install is not used, and stays in the file.
+- **A release's source code is not taken when it has a package of the mod**
+  (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
+  over, it is named in a warning. With nothing else, or only a manual or a
+  translation, it is taken, and said.
 
 ## [4.4.0] - 2026-12-30
 

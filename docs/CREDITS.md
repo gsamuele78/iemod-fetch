@@ -96,9 +96,7 @@ AppImageCommunity/pkg2appimage's (Simon Peter and contributors, MIT:
 
 ## How this is made
 
-This project is developed with the help of Claude, an AI by Anthropic: code,
-tests and documents are written with it, under the direction of the maintainer,
-who decides what goes in. Commits say so.
+iemod-fetch is made with the help of an AI, Claude. The last word is the owner's.
 
 ## Something missing or wrong?
 
