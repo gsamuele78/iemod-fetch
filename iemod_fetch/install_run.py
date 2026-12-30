@@ -35,7 +35,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, mi_parser, redact, resume
+from . import casing, gamelock, launch, mi_parser, redact, resume
 from . import results as verdicts
 from .atomic import replace, write_text
 from . import childenv
@@ -1310,8 +1310,33 @@ def known_issues(games: dict[str, str], mods_dir: str,
                     f"bug on Windows; your saves are not affected. Until EET fixes it, a "
                     f"Documents folder whose path has no space avoids it.")
     if plan_dir:
+        issues += _iex_issues(games, mods_dir, plan_dir)
         issues += _older_in_game(games, mods_dir, plan_dir)
     return issues
+
+
+def _iex_issues(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[str]:
+    """launch.iex_issues, of each game of the plan. The game's own copy of
+    IEX is the one that runs, when it has one (_older_in_game)."""
+    out = []
+    for log, game in phases(plan_dir, games):
+        planned, present = ([(verdicts.tp2_name(path), number)
+                             for (path, _language, number), _line in resume.components(text)]
+                            for text in (_read(log), _game_log(game)))
+        own = _in_folder(game, "IEX")
+        copy = own or _in_folder(mods_dir, "IEX")
+        # as it is made to be: its own names, put there by hand
+        kept = os.path.isfile(os.path.join(game, "IEX", "alias", "EEex.tp2"))
+        out += launch.iex_issues(
+            planned, present,
+            [name for name in (launch.IEX_WINDOWS, launch.IEX_LINUX)
+             if copy and _in_folder(copy, name)],
+            [name for name in (*launch.WINDOWS_GAME, *launch.LINUX_GAME)
+             if _in_folder(game, name)],
+            where="the game folder" if own else "the mods folder",
+            capitals=(sys.platform.startswith("linux") and not kept
+                      and _case(game) == "case-sensitive"))
+    return out
 
 
 def _tp2_version(folder: str) -> str | None:

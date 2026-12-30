@@ -21,6 +21,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from .naming import normalize_key
 from .tp2 import Tp2Component
+from .weidu import IEX_CORE, STOOD_FOR
 
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
 PRE_EET_LOG = "WeiDU-BGEE.log"
@@ -139,6 +140,8 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 result.refused.append(Refusal(role, mod, number, reason))
                 continue
             installed.add((mod, number))
+            if (mod, number) == IEX_CORE:      # WeiDU finds its stand-in for EEex
+                installed.add(STOOD_FOR)
             done.append((mod, number))
             if (mod, number) == EET_CORE and role == EET_LOG:
                 game = "EET"

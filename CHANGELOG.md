@@ -12,13 +12,25 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+- **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
+  native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
+  or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
+  not go together, and when the copy is the archive for the other system. On Linux
+  it says that IEX has to be installed by hand for now. The program never proposes it.
+- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 
 ### Changed
+- The source archive leaves the tests out: they hold excerpts of mods under their own
+  licences (docs/CREDITS.md). They are in the git repository, as before.
 - **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
   games at different ones are warned of, not refused. The rule is confirmed on
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
+  looks like EEex; it was taken for another install, counted as EEex among the
+  engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
+  longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The

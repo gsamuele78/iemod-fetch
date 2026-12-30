@@ -270,7 +270,7 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
         return Outcome(1 if all(r.status == "failed" for r in results) else 0)
     _use_data(settings, stream, on_event)
     with tempfile.TemporaryDirectory(prefix="iemod-selection-") as workdir:
-        imported = _use_selection(settings, workdir)
+        imported = _use_selection(settings, workdir, stream)
         _emit_bio_code(settings, imported, stream)
         return _run(settings, stream, config, on_event, cancel, supplied)
 
@@ -978,6 +978,7 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
         kind, selection = "bio-code", bio.decode_share_code(head).to_selection()
     elif re.search(r"^\s*~[^~\r\n]+~\s*#\d+\s*#\d+", text, re.MULTILINE):
         parsed = parse_weidu_log(text, source=path)
+        notes += parsed.notes
         kind = "weidu-log"
         selection = selection_from_logs([(parsed.game or parsed.detect_game() or game,
                                           parsed)])
@@ -1955,9 +1956,9 @@ def _needs(installs, ruleset, context, chosen) -> list[dict]:
                 continue
             alternatives = []
             for spec in rule.right:
-                met = install.matched(spec)
+                met = install.met(spec)
                 if met:
-                    alternatives.append(_covered(spec.mod, sorted(met), False, chosen))
+                    alternatives.append(_covered(met[0], sorted(met[1]), False, chosen))
             alternatives = [a for a in alternatives if a]
             needing = _covered(rule.left.mod, sorted(hit), False, chosen)
             if alternatives and needing:
@@ -2500,7 +2501,7 @@ def bio_code_of(selection: Selection, base: bio.BioModlist | None = None) -> str
     return bio.encode_share_code(bio.modlist_from_selection(selection, base, __version__))
 
 
-def _use_selection(settings, workdir: str) -> bio.BioModlist | None:
+def _use_selection(settings, workdir: str, stream) -> bio.BioModlist | None:
     """
     Turn --selection or --bio-code into the WeiDU.log inputs every planner
     already reads.
@@ -2520,6 +2521,8 @@ def _use_selection(settings, workdir: str) -> bio.BioModlist | None:
     if settings.bio_code:
         imported = load_bio_code(settings.bio_code)
         selection = imported.to_selection()
+        for note in imported.notes() if not settings.quiet else ():
+            print(f"note: {note}", file=stream)
     elif settings.selection:
         with open(settings.selection, encoding="utf-8") as fh:
             selection = parse_selection(fh.read(), source=settings.selection)
@@ -3509,12 +3512,13 @@ def _engine_limits(settings) -> list:
         chosen = [(tp2_key(c.tp2_file), c.index)
                   for mod in parsed.mods.values() for c in mod.components]
         eeex = any(key == "eeex" for key, _number in chosen)
+        iex = ("iex", 0) in chosen
         folder = os.path.dirname(os.path.abspath(path))
         measured, installed = _measure_game(folder)
         if not records and measured is None:
             continue
         reports.append(limits.engine_limits(
-            game or parsed.game or os.path.basename(path), chosen, records, eeex=eeex,
+            game or parsed.game or os.path.basename(path), chosen, records, eeex=eeex, iex=iex,
             measured=measured, installed=installed,
             measured_from=folder if measured is not None else None))
     return reports
@@ -3592,6 +3596,8 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
 
     if settings.weidu_log:
         installed = parse_weidu_files([split_log_spec(spec) for spec in settings.weidu_log])
+        for note in installed.notes if not settings.quiet else ():
+            print(f"note: {note}", file=stream)
     else:
         installed = ParsedLog()
         if not settings.all_manifest_entries:
