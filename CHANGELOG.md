@@ -56,6 +56,10 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
