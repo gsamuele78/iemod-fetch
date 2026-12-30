@@ -7063,6 +7063,50 @@ the table has it; counting takes
 
 ---
 
+## ADR-0091 — The EE Fixpack on both games of an EET build
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
+page has one box per component, and an EET build's choice went to the phase the
+catalogue files the mod under (BG:EE only). Primary sources, read on
+2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
+Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
+`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
+only before the merge. It is the only mod krion64 asks for on both games.
+
+### Decision
+
+- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
+  before EET". The components ticked are then installed on both games.
+- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
+  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
+  No schema changes.
+- A preset or a saved choice with two installs that asks for it in the EET one
+  ticks the box, with that install's own components where they differ. A preset
+  of one install is read as before.
+- The planner puts it before EET's core, where the readme allows it.
+
+### Consequences
+
+- Only the Fixpack: no general "both games" rule.
+- An EET choice with a copy is always two installs, the BG:EE one empty when
+  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
+  Without krion64's data the Fixpack alone is split between the two.
+- A copy unlike the ticks (from a preset) is written beside the box. It is
+  dropped, and follows the ticks again, when the player changes a tick of the
+  Fixpack or the box itself; a conflict or order fix that names one game's
+  Fixpack changes only that game's. A list that fails to load forgets it.
+
+### Validation
+
+`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
+
+---
+
 ## ADR-0088 — IEX is recognised, and never proposed
 
 **Status:** accepted
@@ -7144,47 +7188,3 @@ archives:
 
 `tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
 listed, not run. Whether mod_installer minds the extra line was not tried.
-
----
-
-## ADR-0091 — The EE Fixpack on both games of an EET build
-
-**Status:** accepted
-**Date:** 2026-12-30
-
-### Context
-
-A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
-page has one box per component, and an EET build's choice went to the phase the
-catalogue files the mod under (BG:EE only). Primary sources, read on
-2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
-Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
-`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
-only before the merge. It is the only mod krion64 asks for on both games.
-
-### Decision
-
-- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
-  before EET". The components ticked are then installed on both games.
-- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
-  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
-  No schema changes.
-- A preset or a saved choice with two installs that asks for it in the EET one
-  ticks the box, with that install's own components where they differ. A preset
-  of one install is read as before.
-- The planner puts it before EET's core, where the readme allows it.
-
-### Consequences
-
-- Only the Fixpack: no general "both games" rule.
-- An EET choice with a copy is always two installs, the BG:EE one empty when
-  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
-  Without krion64's data the Fixpack alone is split between the two.
-- A copy unlike the ticks (from a preset) is written beside the box. It is
-  dropped, and follows the ticks again, when the player changes a tick of the
-  Fixpack or the box itself; a conflict or order fix that names one game's
-  Fixpack changes only that game's. A list that fails to load forgets it.
-
-### Validation
-
-`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
