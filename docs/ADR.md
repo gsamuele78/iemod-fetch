@@ -6754,3 +6754,92 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0087 — What patch 2.7 breaks is said before installing
+
+**Status:** accepted; the check is written and tested, and is connected to the
+install page once the games' patch level is read (#194)
+**Date:** 2026-12-30
+
+### Context
+
+Patch 2.7 renamed the function the interface asks its texts with: `t()` in
+`util.lua` is `getUiString()`. A mod written before calls a function that is not
+there, and its labels are empty. The player finds out in the game, after hours
+of installing.
+
+The idea of checking it, and of naming the mod that supplies the old name, came
+from Candlekeep's notes on 2.7 (sad0, PolyForm Noncommercial). No code, rule or
+text of it is here. Every fact below was read again in the mod it is about.
+
+### Measured, in the mods' own files
+
+| Mod, copy | calls `t` | calls `getUiString` | defines | read in |
+|---|---|---|---|---|
+| LeUI v4.9.1 | 299 | 0 | - | r-e-d/LeUI, every source |
+| EEUITweaks v4.0.7 | 449 | 0 | - | r-e-d/EEUITweaks, every source |
+| Dragonspear UI++ 22.01.3 | 311 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
+| Infinity UI++ v1.23 | 520 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
+| Infinity UI++ v1.24, v1.25, v1.26 | 246, 67, 5 | 274, 453, 515 | - | the same |
+| Infinity UI++ v1.27, v1.42 | 1, 36 | 521, 507 | `t` | the same |
+| Hidden Gameplay Options v5.0 / v5.1 | - | - | nothing / `t` | its tp2, L41-43, an ALWAYS block |
+| EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
+| EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
+| IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
+
+- **The rename itself was not measured in a game**: the authors of EEex, EE
+  Fixpack, Hidden Gameplay Options and of LeUI's pull request 10 each wrote it,
+  and Dragonspear UI++'s issue 3 shows the empty labels on 2.7.3.0. Whether it is
+  the only thing 2.7 breaks is not known here.
+- **EET v14.1** asks for 2.6.6.0 (its readme). On 2.7.3.0 a game with it stopped
+  at the start (Gibberlings3/EET issue 209: `sodZipLanguages`, a nil value);
+  without EET_gui it started and had no BG1 campaign. The fix, d5df971, is in v15.0.
+- **SCS, Talents of Faerun, IWDification** look in `UI.MENU` for
+  `t('SPECIALIST_SPELL_REQ')` to the letter (`lua/ui_spell_system.tph` L587), and
+  WeiDU says nothing when a replacement finds nothing. Infinity UI++ v1.42, made
+  for 2.7, writes `getUiString(...)` there; the game's own menu was not read.
+
+### Decision
+
+- `patchbreaks.breaks` (core, pure) says, for each game of the plan:
+  - **an issue** when a mod of a short table calls a name the patch lacks and
+    nothing in the plan or in the game defines it. With a provider: nothing.
+    It names the remedy: Hidden Gameplay Options v5.1 first, being a release,
+    then EE Fixpack's master;
+  - **an issue** for EET before v15 on 2.7;
+  - **a note** for the three mods of the specialist's line: only words, and no
+    known remedy.
+- **The copy is counted, its VERSION is not believed.** Infinity UI++ v1.23
+  declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
+  say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
+- **The other way too**: Infinity UI++ v1.24 and later on 2.6 calls a function 2.6
+  lacks. Of the providers only EEex answers there.
+- **The order is not looked at.** The alias goes at the end of `util.lua`, or is
+  made while the game runs, and none of the four mods carries a `util.lua`.
+  Deduced from the sources, not tried.
+- A patch that is not known, or a copy not read, is said nothing of.
+- **Information only: no mod's file is changed.** Candlekeep patches mods as it
+  installs them. We do not: the player's copy would no longer be the author's, its
+  checksum and its reports would be about something else, each patch would have to
+  follow every release, and a line of Lua added by us and wrong is a broken
+  interface with no author. The remedy exists already, in mods whose authors keep it.
+
+**Alternatives**: warning of every mod with a `t(` in it - Tome and Blood and others
+have one or two; not read one by one, so not in the table. Adding the remedy to the
+plan unasked - it is the player's choice, and a mod.
+
+### Consequences
+
+- A new interface mod is not known until it has a row.
+- Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
+  runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
+  request 24 is the author's side of it.
+- An alias written otherwise than `t = getUiString` is not recognised: a warning too
+  many, not one too few.
+
+### Validation
+
+`tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
+the table has it, in 0.02-0.23 s a plan. Not tried in a game.
