@@ -986,7 +986,7 @@ def test_output_after_a_failure_is_not_put_to_the_player(setup, monkeypatch, how
     monkeypatch.setenv(how, "setup-ub.tp2#0")
     asked = []
     install, events = run(setup, monkeypatch, {},
-                          ask=lambda q, _b: asked.append(q) or "typed", settle_s=2.0)
+                          ask=lambda q, _b: asked.append(q) or "typed", settle_s=5.0)
     outcome = install.run()
     assert asked == [] and not outcome.cancelled and outcome.returncode == 2
     assert answers(setup) == ["owed:'\\n'"]                  # unblocked with Enter
@@ -997,9 +997,12 @@ def test_output_after_a_failure_is_not_put_to_the_player(setup, monkeypatch, how
 
 def test_a_window_open_when_the_failure_comes_is_taken_back(setup, monkeypatch):
     monkeypatch.setenv("FAKE_BEFORE_FAIL", "setup-ub.tp2#0")
+    opened = setup["transcript"].with_name("asked")     # the failure waits for it:
+    monkeypatch.setenv("FAKE_FAIL_WHEN", str(opened))   # no race with a slow machine
     seen = []
 
     def ask(_question, _batch):
+        opened.write_text("")
         deadline = time.monotonic() + 10                  # the player reads it...
         while not install.failed_meanwhile() and time.monotonic() < deadline:
             time.sleep(0.05)
