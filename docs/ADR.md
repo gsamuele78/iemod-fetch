@@ -6847,6 +6847,19 @@ command that puts everything back. The five steps and their order stay. Everythi
 that can be dragged has a menu entry that does the same from the keyboard, and each panel
 has a name a screen reader says.
 
+Two defects of the page where mods are chosen, found in a screenshot at 1000x600 and
+measured offscreen on Linux (widths in pixels; they change with the font):
+
+| Window | Search box (its own prompt takes 173) | Kinds (the longest of two took 186) | Columns (820 in all) |
+|---|---|---|---|
+| 960x640, the size it opens at | 38 | 126 | 544 shown |
+| 1000x600 | 38 | 139 | 544 shown |
+| 1280x720 | 157 | 193 | 663 shown |
+
+The search box shares its row with a filter and three buttons and takes what is left; the
+last columns are past the edge. These are defects, not wishes: they can be corrected before,
+and without, panels that move. A test at 960x640 would hold the search box to its prompt.
+
 **E. Snapshots of the game, easier than today's backups**, with their guarantees intact
 (ADR-0042, 0078: every copy checked by its sha256, the plan shown first, a restore deletes
 nothing).
