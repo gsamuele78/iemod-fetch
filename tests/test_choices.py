@@ -336,3 +336,12 @@ def test_a_manifest_entry_pinned_to_an_asset_is_never_offered(tmp_path):
     assert not bg1ub["newer"] and bg1ub["update_available"] is not True
     assert {"origin": "manifest", "github": "Pocket-Plane-Group/bg1ub",
             "asset": "bg1ub.zip"} in bg1ub["sources"]
+
+
+def test_where_the_copy_came_from_reaches_the_wizard(tmp_path):
+    bg1ub = _with_release(tmp_path, tmp_path / "Mods")
+    assert bg1ub["copy_from"] == "pocket-plane-group/bg1ub"
+    (tmp_path / "b").mkdir()
+    forum = _with_release(tmp_path / "b", tmp_path / "b" / "Mods", url="https://forum/x.zip",
+                          origin="url")
+    assert forum["copy_from"] == ""

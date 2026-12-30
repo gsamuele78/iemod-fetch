@@ -622,15 +622,16 @@ class InstallPage(QWidget):
                                                 plan["plan_dir"])
         except Exception:                 # a check that cannot run says nothing
             issues = []
-        # at most MAX_SHOWN in the question, every one in its details: one per
-        # mod the game already has made 200 a 21102 px box (review of #192)
-        listed = [f"  - {issue}" for issue in issues[:MAX_SHOWN]]
+        # An issue's head goes in the question, the whole of it in its details
+        # (a blank line parts them: the mods a game already has, each named,
+        # install_run.said_in_game); with a known issue No is the default
+        # (reviews of #192: 10 such lines made a 1392 px box, Yes the default).
+        listed = [f"  - {issue.split(chr(10) * 2, 1)[0]}" for issue in issues[:MAX_SHOWN]]
         if len(issues) > MAX_SHOWN:
             listed.append(f"  ... and {len(issues) - MAX_SHOWN} more (Show Details...)")
         known = ("" if not issues else
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
-        details = ("\n".join(f"- {issue}" for issue in issues)
-                   if len(issues) > MAX_SHOWN else "")
+        details = "\n\n".join(issues)
         room = plan.get("readiness") or []           # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"

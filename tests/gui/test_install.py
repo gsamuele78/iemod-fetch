@@ -998,6 +998,31 @@ def test_an_unrecognised_question_shows_the_output_open(qtbot):
 
 
 
+@pytest.mark.parametrize("count", [1, 10, 200])
+def test_the_game_already_has_is_one_warning_and_the_box_fits(qtbot, world, count):
+    """Third review of #192: each "already has" line is ~370 characters - 10
+    made the whole box 1392 px high, with Yes the default. One warning per
+    game, 5 mods named, the rest in the details; No the default."""
+    from iemod_fetch import install_run
+    from iemod_fetch_gui import text as qtext
+    backed_up(world)
+    found = [("cdtweaks" if n == 0 else f"mod{n:03}", "v16", "v17") for n in range(count)]
+    world["services"].known_issues = lambda games, mods, plan=None: [
+        install_run.said_in_game("/games/bg2ee", found)]
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert text.count("mods folder v17") <= 5 and "cdtweaks (v16, mods folder v17)" in text
+    assert page.details[-1]                            # asked with details: No the default
+    assert all(name in page.details[-1] for name, _a, _b in found)
+    box = qtext.question_box(page, title, text, page.details[-1])
+    qtbot.addWidget(box)
+    box.show()
+    qtbot.waitExposed(box)
+    assert box.height() < 700, box.height()
+    assert box.defaultButton() is box.button(box.StandardButton.No)
+
+
 def test_two_hundred_known_issues_fit_the_confirmation(qtbot, world):
     """Second review of #192: one line per mod the game already has - 200
     made the box 21102 px high, with the focus on Yes."""

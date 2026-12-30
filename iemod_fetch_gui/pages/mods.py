@@ -102,12 +102,16 @@ def _krion_lines(mod: dict) -> list[str]:
             said = f"krion64, data of {when}, day of its scan not known"
         repo = _text(release.get("repo", ""))
         if release.get("offered") is False and not release.get("archived"):
-            # shown only (review of #192): the run offers no release of a
-            # repository named otherwise than the mod - nothing to tick
+            # shown only (reviews of #192): a copy from that very repository is
+            # compared with it, and a mod not downloaded yet is fetched from
+            # it - only a copy from elsewhere is offered nothing
+            came = mod.get("copy_from")
+            elsewhere = (came is not None
+                         and came.lower() != str(release.get("repo", "")).lower())
             lines.append(f"<b>Latest release of {repo}</b> ({_text(said)}): "
-                         f"{_text(release.get('tag') or '?')} - its repository is not named "
-                         "like the mod, so a download never offers it: install it by hand "
-                         "if you want it")
+                         f"{_text(release.get('tag') or '?')}"
+                         + (" - offered only for a copy that came from this repository"
+                            if elsewhere else ""))
         if release.get("archived"):
             lines.append(f"<b>Archived</b> on GitHub, according to {_text(said)} ({repo})")
         if release.get("pushed"):

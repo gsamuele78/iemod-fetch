@@ -969,13 +969,18 @@ def test_a_downloaded_copy_with_a_newer_release_is_an_update_and_says_so(qtbot, 
     assert hidden == {"bg1ub": False, "unknown": True}
 
 
-def test_a_release_shown_only_says_the_run_cannot_offer_it():
-    """Second review of #192: a release from a repository named otherwise is
-    shown, and the row must not read as one to tick on the Download page."""
+@pytest.mark.parametrize("copy_from, said", [
+    (None, None),                              # not downloaded: a download takes it there
+    ("someone/questpack", None),               # came from that repository: offered
+    ("", "offered only for a copy that came from this repository"),   # from elsewhere
+    ("other/questpack", "offered only for a copy that came from this repository"),
+])
+def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
+    """Third review of #192: "a download never offers it" was false for a copy
+    from that repository (the run compares a GitHub copy with its own), and
+    misleading for a mod not downloaded yet."""
     from iemod_fetch_gui.pages.mods import _krion_lines
     release = {"repo": "someone/questpack", "tag": "v2.0", "offered": False}
-    said = " ".join(_krion_lines({"release": release, "krion_date": "2026-12-28"}))
-    assert "v2.0" in said and "not named like the mod" in said
-    assert "Newer release" not in said
-    assert "not named like" not in " ".join(_krion_lines(
-        {"release": dict(release, offered=True)}))
+    text = " ".join(_krion_lines({"release": release, "copy_from": copy_from}))
+    assert "v2.0" in text and "never offers" not in text and "by hand" not in text
+    assert (said in text) if said else ("offered only" not in text)

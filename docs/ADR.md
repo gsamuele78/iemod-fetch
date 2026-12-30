@@ -6643,8 +6643,17 @@ nothing at all.
   when every repository the mod links has that one name and no other mod
   links it: 496 mods show a release, 148 of them shown only; finchnpc,
   whose repository a fork shares, and impasylum stay out. The release
-  carries `offered`, and the mods page says of one shown only that a
-  download never offers it - no box to tick, as there is none.
+  carries `offered`. The mods page says only what is true of one shown
+  only: its tag, and - only when the copy in the project came from
+  elsewhere - that it is offered only for a copy from that repository. A
+  copy from that very repository is compared with it (its own repository
+  first), and a mod not downloaded yet is fetched from it (the third
+  review of #192).
+- The warning that a game already has its own copy of the plan's mods is
+  one per game: five named, the explanation once, every one in the
+  question's details, No the default (10 lines of ~370 characters made a
+  1392 px box, Yes the default); with 1, 10 or 200 mods the whole box stays
+  under 700 px.
 - A copy is judged as it is on disk: a record whose tp2 VERSION the copy no
   longer declares (a release unpacked over it by hand) is not that copy's,
   in the run as in the wizard - `--take-newer all` brought v2.0 back over a

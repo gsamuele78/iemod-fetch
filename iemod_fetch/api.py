@@ -848,8 +848,14 @@ def _judge_copy(entry: dict, mod, kept: dict | None, scan: dict) -> None:
     """
     entry.setdefault("newer", None)
     entry.setdefault("newer_note", None)
+    # where the copy in the project came from: its GitHub repository, "" for
+    # anywhere else, None when there is none (the mods page says what an
+    # offer depends on, third review of #192)
+    entry.setdefault("copy_from", None)
     if not kept:
         return
+    entry["copy_from"] = (repo_of(kept.get("url")) or ""
+                          if from_github(kept.get("url"), kept.get("origin")) else "")
     # the run's own lookup (runner._release_of): the repository a copy from
     # GitHub came from, else available.release_for - never an archived one
     hit: tuple[str, Release] | None = None

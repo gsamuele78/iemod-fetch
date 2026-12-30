@@ -238,12 +238,12 @@ def test_a_game_with_another_version_of_a_mods_folder_is_said(tmp_path):
     issues = known_issues({"BG2EE": str(game)}, str(mods), documents=lambda: None,
                           plan_dir=str(plan))
 
-    assert len(issues) == 2, issues
-    newer, odd = sorted(issues, key=lambda i: "Odd" in i)
-    assert "EndlessBG1" in newer and "v1.0" in newer and "v2.0" in newer
-    assert "Restore a backup" in newer and "remove its folder" in newer
-    assert "--overwrite" not in newer
-    assert "Odd" in odd and "cannot be compared" in odd
+    (issue,) = issues                               # one per game (third review)
+    assert "own copy of 2 mod(s)" in issue
+    assert "EndlessBG1 (v1.0, mods folder v2.0)" in issue
+    assert "Odd (EAOB.9, mods folder v1_Beta260923, cannot be compared)" in issue
+    assert "Restore a backup" in issue and "remove its folder" in issue
+    assert "--overwrite" not in issue and "Same" not in issue and "Spelled" not in issue
 
 
 def test_each_eet_game_is_checked_for_its_own_install_only(tmp_path):
