@@ -228,3 +228,22 @@ def test_a_groups_first_left_unknown_is_said_for_the_group():
     result = run([("m", 0), ("m", 1)], pre=[], constraints={"m": {0: lead, 1: second}})
     assert [(n, why) for _role, _mod, n, why in result.not_known] == [
         (0, "the game's file ui.menu"), (1, "the game's file ui.menu")]
+
+
+def test_a_groups_first_aborting_in_its_body_does_not_refuse_the_group():
+    """DlcMerger: #1, the first of its group, aborts in its body unless the
+    game is BG:EE; #2, on BG2:EE, was refused for it - but WeiDU asks of the
+    group only the first's requirements (its flags: REQUIRE_PREDICATE and
+    the like), never what its body does. Measured: WeiDU installs #2."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    text = ("BEGIN @1 SUBCOMPONENT @0 DESIGNATED 1\n"
+            "REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee pstee~) @52\n"
+            "ACTION_IF (NOT GAME_IS ~bgee~) BEGIN\n  ABORT @50\nEND\n"
+            "BEGIN @2 SUBCOMPONENT @0 DESIGNATED 2\n"
+            "REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee pstee~) @52\n")
+    first, second = parse_components(text)
+    assert second.leader is first
+    assert _check(first, "BG2EE", set(), {}) is not None             # its own body, as before
+    assert _check(second, "BG2EE", set(), {}) is None
+    assert _check(second, "EET", set(), {}) is None

@@ -24,7 +24,7 @@ WeiDU leaves a refused component out and says it in one line; mod_installer
 point is to say it before the first file is copied.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import combinations
 
@@ -205,8 +205,11 @@ def _check(component: Tp2Component, game: str, installed: set[Step],
             return _unmet(condition, state)
     lead = component.leader
     if lead is not None:
+        # its requirements, not what its body ABORTs on (WeiDU 251,
+        # fails_requirements: the flags and REQUIRE_FILE)
+        flags = replace(lead, games=lead.flag_games, not_games=lead.flag_not_games, leader=None)
         first = (("it is no longer offered", ()) if lead.deprecated
-                 else _check(lead, game, installed, labels))
+                 else _check(flags, game, installed, labels))
         if first is not None:
             return (f"the first of its SUBCOMPONENT group, #{lead.number}: {first[0]} - WeiDU "
                     f"asks it of the whole group"), first[1]

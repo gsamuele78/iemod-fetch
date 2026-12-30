@@ -219,6 +219,10 @@ class Tp2Component:
     # skips it "because it fails its requirements" when that one fails its own
     # (WeiDU 251, tpwork.ml)
     leader: Tp2Component | None = field(default=None, compare=False, repr=False)
+    # its games by its flags alone, before what its body ABORTs on: what WeiDU
+    # asks of its group when it is the first
+    flag_games: list[str] = field(default_factory=list, compare=False, repr=False)
+    flag_not_games: list[str] = field(default_factory=list, compare=False, repr=False)
 
 
 def _first(groups) -> str:
@@ -396,6 +400,8 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.unread += 1
                 continue
             _add_condition(component, condition)
+        component.flag_games = list(component.games)
+        component.flag_not_games = list(component.not_games)
         for abort in _BODY_ABORT.finditer(chunk):
             games = _games(abort.group("game"))
             if abort.group("neg"):
