@@ -5896,9 +5896,11 @@ for private repositories only, since a fork's pull request can run its code ther
   Intel jobs ran side by side and one of each two stopped; #166's eight ran alone, and
   none did. The hours differ too. So Intel has one job, the suite and then the wizard's
   tests. Jobs of two pull requests, or of one and main, may still run side by side.
-  *Since then (the same evening, to 21:37 UTC):* two and three at once twice more, and
-  none stopped. Three of twenty in all, in three of five times side by side, in none of
-  nine alone: the hypothesis is weaker, and the single job stays for what it saves.
+  *Since then (to 22:59 UTC of the same day):* five of the 36 jobs that had an Intel
+  runner, #166's eight among them, stopped for good. One of them ran into GitHub's own
+  check: "The hosted runner lost communication with the server". None of the nine that
+  ran alone, five of the 27 that overlapped another: that may be chance. The single job
+  stays for what it saves.
 - A test held too long (two minutes in the wizard's tests, five in the suite) ends its
   run as a failure, with every thread's stack. A job that is stopped all the same is the
   runner's, and `tools/macos_ran.py` no longer takes it for an answer: the schedule asks
@@ -5906,6 +5908,15 @@ for private repositories only, since a fork's pull request can run its code ther
   runner costs nothing and is not counted.
 - When the schedule's look at what is left fails, no macOS job is asked for: the next
   look, two hours later, asks again.
+- **The wizard's limit of 100 ms on its event loop (GUI-AUDIT M3) is tried up to three
+  times on macOS in CI**, and is red if all are over (the owner's choice, 2026-12-27).
+  That runner goes over it with nothing to do too: 18 runs of 210 (docs/TESTING.md).
+  The limit is the same everywhere and Linux and Windows, the gate, have one attempt.
+  *Not chosen:* leaving it, about one red run in ten with no known cause; printing the
+  figure without a limit; a higher limit there, which 389 ms with nothing to do would
+  make meaningless; taking away what a sleeping process was held for, which explains 7
+  gaps of 32. *The price:* a rare stall that only Macs have may pass; it is then a
+  warning on the run's page, with every attempt's figure.
 
 *To be checked a week after the merge:* at least 80% of main's commits have run on
 Intel within 24 hours. Measured so: for each push to main, the first Intel job that had

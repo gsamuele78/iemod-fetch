@@ -33,6 +33,11 @@ Python API, which is internal.
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64. The tests'
   own server no longer looks its name up as it starts, 35 s each time on Intel.
+- **On macOS in CI the wizard's 100 ms limit is tried up to three times** (GUI-AUDIT
+  M3, ADR-0067) and fails if all are over: GitHub's Intel Macs go over it with
+  nothing to do too. Every attempt's figure is shown. The limit is unchanged, and
+  Linux and Windows keep a single attempt. The `GUI latency` measurement covers
+  Intel macOS, and tells the machine's stops and the processor time in each gap.
 
 ### Fixed
 - **Closing the wizard during an install asks first, and never leaves WeiDU
