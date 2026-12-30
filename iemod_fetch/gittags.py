@@ -18,12 +18,11 @@ Pure: the network is the caller's.
 """
 import re
 
-from .versions import _is_prerelease, compare_published, newer_release, parse_version
+from .versions import _is_prerelease, compare_published, newer_release
 
 # Words a tag can be that are no version at all.
 _WORDS = re.compile(r"^(?:nightly|latest|current|stable|snapshot|dev(?:el)?|master|main|"
                     r"head|trunk|test(?:ing)?|wip|old|new|archive[ds]?)$", re.IGNORECASE)
-_PREFIX = re.compile(r"^([A-Za-z][A-Za-z_-]*?)[-_ ]?[vV]?\d")
 _UNSAFE = re.compile(r"[\x00-\x20\x7f\\~^:?*\[]")
 
 
@@ -68,52 +67,74 @@ def valid_tag(name: str) -> bool:
     return all(part and not part.startswith(".") for part in name.split("/"))
 
 
+# A tag split as PREFIX VERSION SUFFIX: the version a number with its dots and
+# one revision letter (1.7a), after the start, a separator or a `v`; the
+# prefix everything before it, digits included (bg1-, iwd2-), the suffix
+# everything after it (-linux, _backup, b1, -rc1).
+_SPLIT = re.compile(r"^(?P<pre>(?:.*?[^A-Za-z0-9])??(?:[A-Za-z]*?))(?P<ver>[vV]?\.?\d+(?:\.\d+)*"
+                    r"(?:[A-Za-z](?![A-Za-z0-9]))?)"
+                    # no later version in the suffix: bg1-v3.0's is v3.0, not 1
+                    r"(?P<suf>(?:(?![^A-Za-z0-9][vV]?\d).)*)$")
+_DATE = re.compile(r"^(?:19|20)\d\d[-._]?(?:0[1-9]|1[0-2])[-._]?(?:0[1-9]|[12]\d|3[01])$")
+
+
+def _split(tag: str) -> tuple[str, str, str] | None:
+    found = _SPLIT.match(tag)
+    if not found:
+        return None
+    pre = found.group("pre")
+    if pre.lower().rstrip("-_. ") in ("v", "ver", "version", "release", "rel"):
+        pre = ""                             # a word that only says "version"
+    return pre.lower(), found.group("ver"), found.group("suf")
+
+
 def highest(tags: list[str]) -> tuple[str | None, str | None]:
     """
-    (the highest tag, a note): the highest as compare_published ranks them,
-    a stable one before any pre-release; words that are no version set aside.
-    (None, a note) when the tags cannot all be ranked against each other - two
-    mods' prefixes in one repository, `v1_Beta260923` and `EAOB.9`, only words
-    - and (None, None) for no tag at all.
+    (the highest tag, a note), the same whatever order the tags come in:
+    words that are no version set aside; dates set aside when there are
+    versions; a plain tag before one with a word after its number (v2.0
+    before v2.0-linux, -test, b1); and the winner must rank at or above every
+    other - else (None, a note), as for two mods' prefixes in one repository
+    (bg1-v3.0 against bg2-v1.0). (None, None) for no tag at all (review of
+    #198: the order was not transitive, and a worded tag won).
     """
     if not tags:
         return None, None
-    versions = [t for t in tags if valid_tag(t) and not _WORDS.match(t) and parse_version(t)
-                and any(isinstance(p, int) for p in parse_version(t) or ())]
-    note = (f"its tags ({', '.join(tags[:3])}{', ...' if len(tags) > 3 else ''}) cannot be "
-            "compared as versions")
-    if not versions:
+    note = (f"its tags ({', '.join(sorted(tags)[:3])}{', ...' if len(tags) > 3 else ''}) "
+            "cannot be compared as versions")
+    parts: dict[str, tuple[str, str, str]] = {}
+    for t in sorted(set(tags)):
+        split = _split(t) if valid_tag(t) and not _WORDS.match(t) else None
+        if split is not None:
+            parts[t] = split
+    if not parts:
         return None, note
-    prefixes = {m.group(1).lower() for t in versions if (m := _PREFIX.match(t))}
-    prefixes -= {"v", "ver", "version", "release", "rel"}
-    if len(prefixes) > 1 or (prefixes and len(prefixes) < len(versions)
-                             and any(not _PREFIX.match(t) for t in versions)):
+    dated = {t for t, p in parts.items() if _DATE.match(p[1].lstrip("vV"))}
+    if dated and len(dated) < len(parts):
+        parts = {t: p for t, p in parts.items() if t not in dated}
+    if len({p[0] for p in parts.values()}) > 1:
+        return None, note                    # two prefixes: two mods, or not versions
+    plain = [t for t, p in parts.items() if not p[2]]
+    pool = plain or list(parts)
+    stable = [t for t in pool if not _is_prerelease(t)] or pool
+    winners = [t for t in stable
+               if all(t == o or (compare_published(t, o) or -2) >= 0 for o in stable)]
+    if not winners:
         return None, note
-    stable = [t for t in versions if not _is_prerelease(t)] or versions
-    best = stable[0]
-    for tag in stable[1:]:
-        ranked = compare_published(tag, best)
-        if ranked is None:
-            return None, note
-        if ranked > 0:
-            best = tag
-    for tag in versions:                  # pre-releases too: all must rank
-        if tag != best and compare_published(best, tag) is None:
-            return None, note
-    return best, None
+    return min(winners), None
 
 
 # What a newer tag means for the copy in the project (ADR-0083). A copy that
 # came as a tag's source archive can be given the newer tag the same way; one
 # from a release's asset is told of a tag without a release - likely a
 # publication half done - and offered nothing; a branch's snapshot may be ahead
-# of every tag, and is offered one only when its tp2's VERSION is plainly older.
+# of every tag: told, never offered.
 _ARCHIVES = frozenset({"source-snapshot", "tag-snapshot"})
 _BRANCHES = frozenset({"branch-snapshot", "branch-head"})
 
 
 def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: str | None,
-                version: str | None, release: str) -> dict | None:
+                release: str) -> dict | None:
     """
     {"offer": an offer or None, "note": what is said or None}, or None when
     there is nothing to say. `best` is the repository's highest tag (highest);
@@ -123,12 +144,12 @@ def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: st
     if not best:
         return None
     if origin in _BRANCHES:
-        installed, kind = version, "tp2"
-        if not version or compare_published(best, version) is None:
-            return {"offer": None,
-                    "note": f"{repo} has tag {best}; this copy is a snapshot of branch "
-                            f"{copy_tag or '?'}, which may be newer: not compared"}
-    elif origin in _ARCHIVES or origin == "release-asset":
+        # a branch may be ahead of every tag: told, never offered (the
+        # owner's call in the review of #198)
+        return {"offer": None,
+                "note": f"{repo} has tag {best}; this copy is a snapshot of branch "
+                        f"{copy_tag or '?'}, which may be newer: not offered"}
+    if origin in _ARCHIVES or origin == "release-asset":
         installed, kind = copy_tag, "tag" if origin in _ARCHIVES else "release"
         if not copy_tag:
             return None

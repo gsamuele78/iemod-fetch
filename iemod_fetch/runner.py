@@ -670,8 +670,7 @@ class Runner:
         best, note = highest(tags)
         if best is None:
             return None, note, bool(tags)
-        args = {"origin": origin, "copy_tag": kept.get("version"),
-                "version": kept.get("mod_version")}
+        args = {"origin": origin, "copy_tag": kept.get("version")}
         first = tag_verdict(repo, best, release="unverified", **args)
         if first is None or not first.get("pending"):
             return (first or {}).get("offer"), (first or {}).get("note"), True
@@ -788,7 +787,9 @@ class Runner:
         source = _replace(item.source or ModSource(key=folder, name=folder),
                           url=None, github=repo, release_tag=tag, asset=None,
                           sha256=None)
-        if known.get("path") == "archive":
+        if known.get("path") == "archive" or known.get("host") == "gitlab.com":
+            # GitLab's release of a tag is that tag's source: its archive, never
+            # the GitHub resolver - group/project there may be someone else's
             # a tag with no release: its source archive, as a release's
             # snapshot is taken - the same checks after (ADR-0083)
             resolution = Resolution(candidate=_tag_archive(known.get("host"), repo, tag))

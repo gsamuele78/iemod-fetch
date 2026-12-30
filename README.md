@@ -1078,7 +1078,7 @@ newer tag: v2.0, with no release". It is offered only to a copy that came as a
 tag's source archive - by its release when it has one, else by the tag's own
 archive, checked as any download; a copy from a release is told of a tag
 without one and offered nothing; a branch's snapshot, which may be ahead of
-every tag, is told, and offered only when its tp2's VERSION is plainly older.
+every tag, is told and never offered.
 GitHub not answering is "not verified", a repository gone "does not answer";
 neither is "up to date".
 

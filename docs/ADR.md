@@ -6795,7 +6795,8 @@ never for the whole catalogue:
   any download; the tag name is validated and encoded first. A copy from a
   release's asset is told of a tag without a release - often a publication
   half done - and offered nothing. A branch's snapshot may be ahead of every
-  tag: told, and offered only when its tp2's VERSION is plainly older. ADR-0079's
+  tag: told, never offered - a tp2's VERSION is too often left behind to rank
+  a branch against a tag (review of #198). ADR-0079's
   rules hold: the repository the copy came from, never a pinned entry.
 
 **B. A file off GitHub**:

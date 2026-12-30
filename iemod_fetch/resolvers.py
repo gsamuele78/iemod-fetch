@@ -143,6 +143,33 @@ def _pinned_commit(source: ModSource) -> Resolution | None:
         origin="branch-snapshot", sha256=source.sha256))
 
 
+_TAG_ARCHIVE = (
+    re.compile(r"^https://github\.com/([^/]+/[^/]+)/archive/refs/tags/(.+)\.zip$"),
+    re.compile(r"^https://gitlab\.com/(.+?)/-/archive/([^/]+)/[^/]+\.zip$"))
+
+
+def tag_archive(url: str) -> tuple[str, str] | None:
+    """(repository, tag) of a tag's source archive address, or None."""
+    for pattern in _TAG_ARCHIVE:
+        found = pattern.match(url or "")
+        if found:
+            return found.group(1), urllib.parse.unquote(found.group(2))
+    return None
+
+
+def _pinned_tag(source: ModSource) -> Resolution | None:
+    """A tag's archive named by its address - a tag with no release, as
+    --emit-pinned-manifest writes it (ADR-0083): taken as named, never read
+    back as its repository's latest release (review of #198)."""
+    found = tag_archive(source.url or "")
+    if not found:
+        return None
+    repo, tag = found
+    return Resolution(candidate=Candidate(
+        source.url or "", posixpath.basename(urllib.parse.urlsplit(source.url or "").path),
+        origin="tag-snapshot", version=tag, sha256=source.sha256))
+
+
 def unpinnable_branch(candidate: Candidate) -> str:
     """What to say of a copy taken from a moving branch, "" for any other."""
     if candidate.origin != "branch-head":
@@ -160,7 +187,7 @@ class GitHubResolver:
         self.platform = _platform_family(platform or sys.platform)
 
     def resolve(self, source: ModSource) -> Resolution:
-        pinned = _pinned_commit(source)
+        pinned = _pinned_commit(source) or _pinned_tag(source)
         if pinned:
             return pinned
         repo = source.github or repo_from_url(source.url or "")
@@ -399,7 +426,7 @@ class LandingPageResolver:
                 urllib.parse.urlparse(direct).path) or f"{source.key}.zip",
                 origin="direct", sha256=source.sha256))
 
-        pinned = _pinned_commit(source)
+        pinned = _pinned_commit(source) or _pinned_tag(source)
         if pinned:
             return pinned
 

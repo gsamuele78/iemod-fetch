@@ -78,9 +78,8 @@ from iemod_fetch.gittags import tag_verdict  # noqa: E402
 REPO = "someone/questpack"
 
 
-def verdict(origin, release, copy_tag="v1.0", version="v1.0", best="v2.0"):
-    return tag_verdict(REPO, best, origin=origin, copy_tag=copy_tag, version=version,
-                       release=release)
+def verdict(origin, release, copy_tag="v1.0", best="v2.0"):
+    return tag_verdict(REPO, best, origin=origin, copy_tag=copy_tag, release=release)
 
 
 def test_a_snapshot_of_a_tag_is_offered_the_newer_tag_by_its_archive():
@@ -105,11 +104,13 @@ def test_github_not_answering_is_not_no_release():
     assert got["offer"] is None and "not verified" in got["note"]
 
 
-def test_a_branch_snapshot_is_told_not_offered_unless_its_version_is_plainly_older():
-    got = verdict("branch-snapshot", "none", copy_tag="master", version=None)
-    assert got["offer"] is None and "tag v2.0" in got["note"] and "branch" in got["note"]
-    older = verdict("branch-snapshot", "none", copy_tag="master", version="v1.0")
-    assert older["offer"]["installed"] == "v1.0" and older["offer"]["installed_from"] == "tp2"
+def test_a_branch_snapshot_is_told_never_offered():
+    """The review of #198 (H4, the owner's call): a branch may be ahead of
+    every tag - told, never offered, whatever its tp2 says."""
+    for origin, release in (("branch-snapshot", "none"), ("branch-head", "release"),
+                            ("branch-snapshot", "unverified")):
+        got = verdict(origin, release, copy_tag="master")
+        assert got["offer"] is None and "tag v2.0" in got["note"] and "branch" in got["note"]
 
 
 def test_nothing_when_the_tag_is_not_newer_or_cannot_be_ranked():
@@ -119,3 +120,48 @@ def test_nothing_when_the_tag_is_not_newer_or_cannot_be_ranked():
                                        best="v1_Beta260923")["note"]}
     assert "cannot be compared" in verdict("source-snapshot", "none", copy_tag="EAOB.9",
                                            best="v1_Beta260923")["note"]
+
+
+# ------------------------------------------------- the review of #198 (H3)
+import itertools  # noqa: E402
+import random  # noqa: E402
+
+
+@pytest.mark.parametrize("tags, best", [
+    (["v2.0", "v2.0-linux", "v2.0-fr", "v2.0-old"], "v2.0"),   # the plain tag first
+    (["v2.0", "V20_backup"], "v2.0"),
+    (["v1.0", "v2.0-test", "v2.0b1"], "v1.0"),                  # a worded or beta one is no stable
+    (["v2.0", "20180101"], "v2.0"),                             # a date set aside for versions
+    (["20180101", "20190505"], "20190505"),                     # only dates: the dates
+])
+def test_the_highest_tag_is_the_plain_one(tags, best):
+    assert highest(tags)[0] == best
+
+
+@pytest.mark.parametrize("tags", [
+    ["bg1-v3.0", "bg2-v1.0"],                                   # two mods, one repository
+    ["iwd1-v5", "iwd2-v1"],
+])
+def test_two_mods_prefixes_with_digits_cannot_be_compared(tags):
+    assert highest(tags)[0] is None
+
+
+SETS = [
+    ["v1.0", "v2.0", "v1.5", "v2.0-linux", "20180101", "latest"],
+    ["CotSCV1.3", "CotSCV1.4", "CotSCV1.5", "EET", "v.1.6", "v1.2"],
+    ["Release3.1", "v4.0", "v5.0"],
+    ["Wip3", "Wip3.1", "v1", "v2", "wip2.0", "wip2.1"],
+    ["v1.7", "v1.7a", "v1.7b", "v1.8-rc1", "v1.6"],
+    ["Alpha_1", "Alpha_2", "Beta_1", "docs_031525"],
+    ["v0.1.0", "v0.1hotfix"],
+]
+
+
+@pytest.mark.parametrize("tags", SETS)
+def test_the_highest_does_not_depend_on_the_order_the_tags_come_in(tags):
+    """The review of #198: the order was not transitive - 543 sets in 5000
+    gave another answer in another order."""
+    first = highest(tags)
+    orders = (itertools.permutations(tags) if len(tags) <= 6
+              else (random.Random(n).sample(tags, len(tags)) for n in range(200)))
+    assert all(highest(list(order)) == first for order in orders)

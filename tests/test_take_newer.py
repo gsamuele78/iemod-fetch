@@ -692,3 +692,53 @@ def test_the_same_file_on_its_site_says_nothing_new(tmp_path, monkeypatch):
 def test_a_gitlab_copys_project_is_read_from_its_url(url, repo):
     from iemod_fetch.runner import _gitlab_repo
     assert _gitlab_repo(url) == repo
+
+
+def test_a_pinned_tag_archive_is_downloaded_again_as_pinned(tmp_path, monkeypatch):
+    """Review of #198 (H1): the pinned archive's address came back as o/r and
+    asked releases/latest - v1.0 with v2.0's sha256, or "manual"."""
+    stub = snapshot_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+    assert run([*ARGS, "--take-newer", "EndlessBG1"])[0] == 0
+    assert run([*ARGS, "--emit-pinned-manifest", "pinned.json"])[0] == 0
+    pinned = json.loads((tmp_path / "pinned.json").read_text())["mods"][0]
+    assert pinned["url"] == TAG_ZIP and pinned.get("sha256")
+
+    import shutil
+    shutil.rmtree(tmp_path / "Mods")
+    stub.downloaded.clear()
+    stub.calls.clear()
+    (tmp_path / "mod_downloads.json").write_text(json.dumps({"mods": [pinned]}))
+    code, out = run([a for a in ARGS if a not in ("-c", "lcc.json")])
+
+    assert code == 0, out
+    assert stub.downloaded == [TAG_ZIP]
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+    assert not any("releases/latest" in c for c in stub.calls)
+
+
+def test_a_tag_archive_address_resolves_to_itself():
+    from iemod_fetch.manifest import ModSource
+    from iemod_fetch.resolvers import GitHubResolver, LandingPageResolver
+    source = ModSource(key="m", name="m", url=TAG_ZIP, sha256="ab" * 32,
+                       github="Gibberlings3/EndlessBG1")
+    for resolver in (GitHubResolver(None), LandingPageResolver(None)):
+        candidate = resolver.resolve(source).candidate
+        assert candidate.url == TAG_ZIP and candidate.origin == "tag-snapshot"
+        assert candidate.version == "v2.0" and candidate.sha256 == "ab" * 32
+
+
+def test_a_gitlab_tag_is_never_asked_of_github(tmp_path):
+    """Review of #198 (H2): an offer from gitlab.com with a release went to
+    the GitHub resolver - group/project there may be someone else's."""
+    from iemod_fetch.plan import WorkItem
+    from iemod_fetch.runner import Options, Runner
+    archive = "https://gitlab.com/morpheus562/crucible/-/archive/v2.0/crucible-v2.0.zip"
+    stub = DiscoveryStub(owners={}, releases={"morpheus562/crucible": {"tag_name": "v9"}},
+                         blobs={archive: mod_zip("v2.0", folder="crucible")})
+    runner = Runner(stub, Options(target_dir=str(tmp_path)))
+    item = WorkItem(folder="crucible", source=None, origin="weidu", match="exact")
+    record = runner._take_newer(item, {"repo": "morpheus562/crucible", "version": "v2.0",
+                                       "path": "release", "host": "gitlab.com"}, None, [])
+    assert stub.calls == []                                # GitHub's API never asked
+    assert stub.downloaded == [archive] and record.status.value == "ok", record.detail
