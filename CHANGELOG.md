@@ -13,6 +13,12 @@ Python API, which is internal.
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
 
+### Fixed
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says
