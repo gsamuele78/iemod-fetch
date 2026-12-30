@@ -397,6 +397,8 @@ class ModsPage(QWidget):
         self.details.setOpenLinks(False)          # catalogue text is third-party
         self.panel = ConflictsPanel()
         self.panel.can_choose = self._can_choose
+        self.panel.name_of = self._component_name
+        self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
         self.panel.choose.connect(self._choose_in)
         self.panel.decide.connect(self._decide)
@@ -975,7 +977,12 @@ class ModsPage(QWidget):
                     and [key[0], key[1]] in [list(p) for p in side.get("chosen") or ()]]
             if not mine:
                 continue
-            if finding["kind"] == "depends" and mine[0] is finding["left"]:
+            if (finding["kind"] == "depends" and mine[0] is finding["left"]
+                    and finding.get("alternatives")):
+                left.append(f"{finding['left']['mod']} needs one of: "
+                            + ", ".join(map(self.panel.named, finding["alternatives"]))
+                            + " - choose it in Conflicts")
+            elif finding["kind"] == "depends" and mine[0] is finding["left"]:
                 install = next((o for o in finding["options"] if o["action"] == "install"),
                                None)
                 if install and self._can_choose(install["key"], install["components"]):
@@ -1251,6 +1258,15 @@ class ModsPage(QWidget):
 
     def _can_choose(self, key: str, numbers: list[int]) -> bool:
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
+
+    def _component_name(self, key: str, number: int) -> str:
+        item = self._mod_items(key, [number]).get(number)
+        return str(item.data(0, ROLE)[2]["name"]) if item is not None else ""
+
+    def _mod_name(self, key: str) -> str:
+        """The name of the mod whose tp2 a rule's key names."""
+        return next((str(mod["name"]) for mod in self.mods for tp2 in mod.get("tp2s") or []
+                     if tp2.get("key") == key), "")
 
     def _choose_in(self, key: str, numbers: list) -> None:
         for item in self._mod_items(key, numbers).values():

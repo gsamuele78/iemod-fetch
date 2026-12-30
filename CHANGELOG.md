@@ -32,12 +32,34 @@ Python API, which is internal.
   native Linux was found; what to try first, and how. Nothing was tried in a game.
   Which interface goes with which mods, measured with the real WeiDU on a mock
   game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
+  A selection for EET 2.7 with Infinity UI++, three quest mods and SCS's AI, simulated
+  only. Of Baldur's Gate Graphical Overhaul a PC needs component 0 alone.
 - **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
   native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
   or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
   not go together, and when the copy is the archive for the other system. On Linux
   it says that IEX has to be installed by hand for now. The program never proposes it.
+- **What the games' patch breaks is said before installing** (ADR-0087). Patch 2.7 renamed
+  the function the interface asks its texts with, and components of LeUI, EEUITweaks,
+  Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older
+  Infinity UI++ are likely to show empty labels there: the wizard says which of them the
+  plan has, and which mod puts it right. It says too when a newer Infinity UI++ goes on
+  2.6, EET before v15 on 2.7, and EET v15 on 2.6. No mod is changed. Read in the mods'
+  files, not tried in a game.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
+- **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
+  `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
+  on the reference EET build. Now the simulation and the conflict check say "needs A
+  or B", and the mods page names the components and lets you choose one. What depends
+  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
+  ~sod~` too, which was taken for a refusal on BG:EE.
+  Tried on a real plan for EET (76 components): 5 that WeiDU 251 passes over are now
+  said, where 4.4.0 said none.
+- **`--resolve-conflicts` moves a refused component where it is accepted** - after what
+  it needs, before what it refuses, after the EET core - instead of removing it. It is
+  removed only when no place would do; when others would have to move too, it stays in
+  the plan and is listed for you.
+- **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
 - The source archive leaves the tests out: they hold excerpts of mods under their own
@@ -47,10 +69,17 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
   longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The

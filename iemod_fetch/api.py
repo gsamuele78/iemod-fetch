@@ -104,7 +104,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "start_log", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
@@ -1705,6 +1705,18 @@ def install_known_issues(games: dict[str, str], mods_dir: str,
     return install_run.known_issues(games, mods_dir, plan_dir=plan_dir)
 
 
+def install_patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str) -> dict:
+    """
+    What the patch of `games` breaks among the mods planned in `plan_dir`
+    (ADR-0087): {"issues": [what will be broken in the game], "notes": [what
+    is small or not known for sure]}, each in words, never a refusal; nothing
+    of a game whose patch is not known. It reads the sources of a few mods:
+    call it off a window's thread.
+    """
+    found = install_run.patch_breaks(games, mods_dir, plan_dir, gamedir.patch_level)
+    return {"issues": found.issues, "notes": found.notes}
+
+
 def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[dict]:
     """
     How to start the game once `plan_dir`'s planned install is done
@@ -1924,6 +1936,8 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
                 entry[name]["key"] = side.key
                 entry[name]["chosen"] = _covered(side.key, side.numbers, side.whole_mod,
                                                  chosen)
+        for described, one in zip(entry["alternatives"], finding.alternatives, strict=True):
+            described["key"] = one.key
         for described, option in zip(entry["options"], finding.options, strict=False):
             described["key"] = option.key
             described["chosen"] = _covered(option.key, option.components,
