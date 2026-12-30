@@ -179,3 +179,52 @@ def test_what_must_not_be_there_is_not_said_to_be_missing():
     result = run([("cdtweaks", 2100), ("xmod", 0)], constraints=dict(CONSTRAINTS, xmod={0: asked}))
     assert refused(result)["xmod", 0].startswith("needs no cdtweaks #2100, which is not so by then")
     assert "WeiDU leaves these out, and the install goes on without them" in result.render()
+
+
+# ------------------------------------------------ a SUBCOMPONENT group's first
+_SCS_3021 = """BEGIN @20073 DESIGNATED 3021 GROUP @4 SUBCOMPONENT @36 // no-shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+REQUIRE_PREDICATE GAME_IS ~bgt tutu tutu_totsc bgee eet~ @16001
+BEGIN @20072 DESIGNATED 3022 GROUP @4 SUBCOMPONENT @36 // shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+BEGIN @3325 DESIGNATED 3040 GROUP @4 SUBCOMPONENT @16005
+BEGIN @16006 DESIGNATED 3041 GROUP @4 SUBCOMPONENT @16005
+REQUIRE_COMPONENT ~setup-stratagems.tp2~ 3021 @1
+BEGIN @1 DESIGNATED 3050
+"""
+
+
+def test_a_subcomponent_is_refused_when_its_groups_first_fails_its_requirements():
+    """SCS #3022 on BG2:EE: its own predicates hold there, but #3021, the
+    first of its group, asks for BGT, Tutu, BG:EE or EET - and WeiDU 251
+    skips #3022 "because it fails its requirements" (measured, and
+    tpwork.ml). A FORBID or REQUIRE of the first holds for the group too."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    refusal = _check(by[3022], "BG2EE", set(), {})
+    assert refusal is not None and "#3021" in refusal[0] and "first of its SUBCOMPONENT group" \
+        in refusal[0]
+    assert _check(by[3022], "BGEE", set(), {}) is None
+    assert _check(by[3021], "BG2EE", set(), {}) is not None          # its own, as before
+    lead = Tp2Component(number=1, group="@9", requires=[("x", 0)])
+    second = Tp2Component(number=2, group="@9", leader=lead)
+    refusal = _check(second, "BGEE", set(), {})
+    assert refusal is not None and refusal[1] == (("x", 0),)
+    assert _check(second, "BGEE", {("x", 0)}, {}) is None
+    gone = Tp2Component(number=3, group="@8", deprecated=True)
+    assert _check(Tp2Component(number=4, group="@8", leader=gone), "BGEE", set(), {}) is not None
+
+
+def test_a_groups_first_left_unknown_is_said_for_the_group():
+    """What the first asks that this program cannot work out is said for the
+    whole group, as for a component's own."""
+    from iemod_fetch.predicates import parse
+    asked, _end = parse("FILE_EXISTS_IN_GAME ~ui.menu~ @1")
+    lead = Tp2Component(number=0, group="@1", conditions=[asked])
+    second = Tp2Component(number=1, group="@1", leader=lead)
+    result = run([("m", 0), ("m", 1)], pre=[], constraints={"m": {0: lead, 1: second}})
+    assert [(n, why) for _role, _mod, n, why in result.not_known] == [
+        (0, "the game's file ui.menu"), (1, "the game's file ui.menu")]

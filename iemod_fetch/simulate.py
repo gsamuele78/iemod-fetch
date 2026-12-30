@@ -203,6 +203,13 @@ def _check(component: Tp2Component, game: str, installed: set[Step],
     for condition in component.conditions:
         if evaluate(condition, state) == 0:
             return _unmet(condition, state)
+    lead = component.leader
+    if lead is not None:
+        first = (("it is no longer offered", ()) if lead.deprecated
+                 else _check(lead, game, installed, labels))
+        if first is not None:
+            return (f"the first of its SUBCOMPONENT group, #{lead.number}: {first[0]} - WeiDU "
+                    f"asks it of the whole group"), first[1]
     return None
 
 
@@ -273,8 +280,10 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 result.stops += _merge_faults(eet_rules, result.installed.get(PRE_EET_LOG, []))
             if component is not None and not reason:
                 state = State(game, installed, labels, tp2_identity)
+                asking = [*component.conditions,
+                          *(component.leader.conditions if component.leader else ())]
                 result.not_known += [(role, mod, number, in_words(reduce(asked, state)))
-                                     for asked in component.conditions
+                                     for asked in asking
                                      if evaluate(asked, state) is None][:1]
             if reason:
                 result.refused.append(Refusal(role, mod, number, reason, wanted))

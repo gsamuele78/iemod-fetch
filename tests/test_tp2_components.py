@@ -203,3 +203,28 @@ def test_forced_subcomponent_is_a_subcomponent_group():
 def test_begin_alone_on_its_line_with_the_name_on_the_next():
     """LCA's tp2: `BEGIN` then `@800` on the following line."""
     assert [c.number for c in parse_components("BEGIN\n  @800\nCOPY ~a~ ~b~\n")] == [0]
+
+
+# ------------------------------------------------ a SUBCOMPONENT group's first
+_SCS_3021 = """BEGIN @20073 DESIGNATED 3021 GROUP @4 SUBCOMPONENT @36 // no-shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+REQUIRE_PREDICATE GAME_IS ~bgt tutu tutu_totsc bgee eet~ @16001
+BEGIN @20072 DESIGNATED 3022 GROUP @4 SUBCOMPONENT @36 // shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+BEGIN @3325 DESIGNATED 3040 GROUP @4 SUBCOMPONENT @16005
+BEGIN @16006 DESIGNATED 3041 GROUP @4 SUBCOMPONENT @16005
+REQUIRE_COMPONENT ~setup-stratagems.tp2~ 3021 @1
+BEGIN @1 DESIGNATED 3050
+"""
+
+
+def test_each_member_of_a_subcomponent_group_knows_its_first():
+    """WeiDU 251 (tpwork.ml, the subcomp_fails loop): a component of a
+    SUBCOMPONENT group is skipped "because it fails its requirements" when
+    the group's first member, in the tp2's order, fails its own."""
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    assert by[3021].leader is None and by[3040].leader is None and by[3050].leader is None
+    assert by[3022].leader is by[3021]
+    assert by[3041].leader is by[3040]

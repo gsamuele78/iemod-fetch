@@ -215,6 +215,10 @@ class Tp2Component:
     label: str = ""
     deprecated: bool = False                             # WeiDU has it no more
     game_rules: int = 0                                  # game requirements read
+    # the first of its SUBCOMPONENT group in the tp2, when it is not: WeiDU
+    # skips it "because it fails its requirements" when that one fails its own
+    # (WeiDU 251, tpwork.ml)
+    leader: Tp2Component | None = field(default=None, compare=False, repr=False)
 
 
 def _first(groups) -> str:
@@ -400,6 +404,11 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.not_games.extend(g for g in games
                                            if g not in component.not_games)
         components.append(component)
+    first: dict[str, Tp2Component] = {}
+    for component in components:
+        if component.group:
+            lead = first.setdefault(component.group, component)
+            component.leader = lead if lead is not component else None
     return components
 
 
@@ -413,8 +422,9 @@ def own_needs(content: str, tp2_file: str) -> dict[int, list[int]]:
     me = tp2_identity(tp2_file)
     out: dict[int, list[int]] = {}
     for component in parse_components(content):
-        needed = [number for tp2, number in component.requires if tp2 == me]
-        for condition in component.conditions:
+        own = [component, *([component.leader] if component.leader else [])]
+        needed = [number for one in own for tp2, number in one.requires if tp2 == me]
+        for condition in (c for one in own for c in one.conditions):
             flagged = _needed_or_flagged(condition, me)
             if flagged is not None:
                 needed.append(flagged)
