@@ -49,6 +49,7 @@ Campi proposti dal thread grafica, tutti facoltativi: `name`, `for`, `game`, `pa
 
 - Il livello di prova non è scritto: lo calcola il programma.
 - Una prova vale per l'elenco con cui è stata fatta: serve un modo per accorgersi che
-  `selection.json` è cambiato dopo, per esempio il suo digest (`api.selection_digest`), anche
-  quando è il programma ad aver tolto un componente.
+  `selection.json` è cambiato dopo, anche quando è il programma ad aver tolto un componente.
+  Per esempio un sha256 dei soli gioco, tp2, componenti e lingua, nell'ordine. Non
+  `api.selection_digest`: conta date e dimensioni dei file di quel computer.
 - `by_hand` si mostra soltanto: nessun file del gioco si cambia perché lo dice questo file.
