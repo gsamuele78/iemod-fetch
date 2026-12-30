@@ -3444,12 +3444,13 @@ def _engine_limits(settings) -> list:
         chosen = [(tp2_key(c.tp2_file), c.index)
                   for mod in parsed.mods.values() for c in mod.components]
         eeex = any(key == "eeex" for key, _number in chosen)
+        iex = ("iex", 0) in chosen
         folder = os.path.dirname(os.path.abspath(path))
         measured, installed = _measure_game(folder)
         if not records and measured is None:
             continue
         reports.append(limits.engine_limits(
-            game or parsed.game or os.path.basename(path), chosen, records, eeex=eeex,
+            game or parsed.game or os.path.basename(path), chosen, records, eeex=eeex, iex=iex,
             measured=measured, installed=installed,
             measured_from=folder if measured is not None else None))
     return reports

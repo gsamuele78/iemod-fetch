@@ -1,0 +1,7 @@
+iemod-fetch
+Copyright (c) 2026 gsamuele78. MIT License (see LICENSE).
+
+It uses other people's data, formats and programs. Who made them, under what
+licence, and what is used of each: docs/CREDITS.md. No code of theirs is in
+this repository. What a release carries besides (Python, Qt, mod_installer and
+their libraries) is listed in the licence files inside that release.

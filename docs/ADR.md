@@ -6754,3 +6754,57 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0088 — IEX is recognised, and never proposed
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
+written for EEex, on Windows and on native Linux, where EEex does not run. A
+player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
+archives:
+
+- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
+  EEex's loader and said nothing.
+- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
+  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
+  Reproduced with the text of such a log: the install could not be resumed ("the
+  game is not this plan's install"), the spell states were called unlimited as
+  with EEex, and a WeiDU.log read as a list asked for EEex.
+- Its two archives hold one system's program each, and its tp2 chooses by the
+  game's program. On Linux with the Windows game, the archive this tool picks for
+  the computer is the wrong one.
+- Its installer refuses a game with EEex.
+- GitHub has no "latest" release of it, all being pre-releases.
+
+### Decision
+
+- `launch.LOADERS` has its core, with the program for each system.
+- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
+  gives itself - EEex's own main component was number 0 too, until v1 - and the
+  log's readers leave it out. Reading a log as a list says so.
+- **The limits stay as without an extender.** Nothing in its documents says that it
+  lifts the 256 spell states as EEex does: said as not known. It does lift the
+  kits, but WeiDU's ADD_KIT stops at the same number with it.
+- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
+  wrote of several versions that EET was not tested (one, v0.6.11, does report a
+  try on EET, under Wine); the archive for the other system, when both the copy
+  and the game are known; EEex and IEX together, in the plan or in the game.
+- **Never proposed.** It is said only when the player's plan has it.
+
+### Consequences
+
+- An IEX that renamed its stand-in would be taken for EEex again.
+- Its download is by hand, or an entry that pins its release: with no "latest"
+  release, this tool finds none by itself.
+- On Linux with the Windows game the archive is warned of, not changed.
+
+### Validation
+
+`tests/test_iex.py`, on synthetic games and logs. The two archives of v0.6.13 were
+listed, not run. Whether mod_installer minds the extra line was not tried.

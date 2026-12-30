@@ -40,6 +40,20 @@ _LINE = re.compile(
 )
 
 
+# IEX, another engine extender, installs an empty EEex/EEex.tp2 of its own so
+# that mods asking WeiDU for EEex find one, and WeiDU logs it after IEX
+# (IEX.tp2 v0.6.13, IEX_INSTALL_EEEX_ALIAS; ADR-0088). It is not EEex, nobody
+# chose it, and no plan has it. Told by its name: EEex's own main component was
+# number 0 too, until v1.
+_STAND_IN = re.compile(r"^\s*~[^~]*\beeex\.tp2~\s*#\d+\s*#0\s*//\s*IEX compatibility alias\b",
+                       re.IGNORECASE)
+
+
+def is_stand_in(line: str) -> bool:
+    """A WeiDU.log line that is IEX's stand-in for EEex, not EEex."""
+    return _STAND_IN.match(line) is not None
+
+
 @dataclass(frozen=True)
 class Component:
     folder: str
@@ -128,6 +142,10 @@ def parse_weidu_log(text: str, source: str = "<weidu.log>") -> ParsedLog:
     for lineno, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip().lstrip("﻿")
         if not line or line.startswith("//"):
+            continue
+        if is_stand_in(line):
+            out.warnings.append(f"{source}:{lineno}: IEX's stand-in for EEex, not EEex: "
+                                f"not counted as a mod")
             continue
         m = _LINE.match(line)
         if not m:
