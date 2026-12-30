@@ -47,7 +47,7 @@ FRAME = QSize(16, 40)               # a window's borders and title, not known be
 MORE = "There is more above: scroll to read all of it."
 AT_END = "The question is at the end of the text above."
 BOX_GAP, BOX_ICON = 6, 90
-BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 120, 130
+BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 100, 130
 
 
 def available(widget: QWidget | None = None) -> QRect:
@@ -361,7 +361,9 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     width = min(BOX_WIDTH, room.width() - BOX_SIDES)
     metrics = box.fontMetrics()
 
-    rest = BOX_REST + metrics.height() * 2 + (BOX_DETAILS if box.detailedText() else 0)
+    rest = BOX_REST + metrics.height() * 2
+    if box.detailedText():
+        rest += BOX_DETAILS + metrics.height()
     # Qt makes the box, its icon counted, half the screen wide where that is less
     narrow = max(100, min(BOX_WIDTH, room.width() // 2) - BOX_ICON)
     needed = metrics.boundingRect(QRect(0, 0, narrow, 1 << 24),
