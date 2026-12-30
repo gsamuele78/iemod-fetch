@@ -1,4 +1,5 @@
 """Per-mod pipeline and concurrent orchestration."""
+import logging
 import os
 import shutil
 import tempfile
@@ -39,6 +40,8 @@ _GITHUB_ORIGINS = frozenset({"release-asset", "source-snapshot", "branch-snapsho
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
                            "codeload.github.com", "objects.githubusercontent.com",
                            "release-assets.githubusercontent.com"})
+
+_LOG = logging.getLogger("iemod_fetch.download")
 
 
 def _from_github(url, origin) -> bool:
@@ -750,6 +753,9 @@ class Runner:
                             f"internal error: {type(exc).__name__}: {exc}",
                             error_code="internal")
         report.records.append(record)
+        _LOG.info("mod %s: %s: %s; %s", record.folder, record.status.value, record.detail,
+                  {k: v for k, v in vars(record).items()
+                   if v and k not in ("folder", "status", "detail")})
         report.warnings.extend(record.warnings)
         self._emit("mod_finished", folder=record.folder, status=record.status.value,
                    detail=record.detail)

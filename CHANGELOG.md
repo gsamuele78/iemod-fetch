@@ -9,6 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The program keeps a log of what it did** (ADR-0078), for the wizard and the
+  command line: every window shown and what was answered, every link tried and
+  why it was refused, the files a release offers and the one chosen, every
+  command and its exit status, errors with their traceback. Local, rotating,
+  your names removed as it is written; nothing is sent. *Open the log folder*
+  opens it, failures say where it is, and the diagnostic zip holds it.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,

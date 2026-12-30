@@ -32,7 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from .atomic import write_text
 from .auth import resolve_credential
-from . import backup
+from . import applog, backup
 from .available import AvailableMod, available_mods, mark_fetched, mods_document
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
@@ -94,6 +94,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
+           "start_log", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
@@ -1375,7 +1376,17 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
         games = {"BGEE": bgee_dir, "EET": bg2ee_dir} if bgee_dir else {"BG2EE": bg2ee_dir}
     elif bgee_dir:
         games = {"BGEE": bgee_dir}
-    return diagnostics.write(dest, project, games, mods, error=error)
+    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files())
+
+
+def start_log(program: str, argv: Sequence[str] = ()) -> str:
+    """Keep the application's log (ADR-0078); its folder, "" when it cannot be."""
+    return applog.start(program, argv)
+
+
+def log_folder() -> str:
+    """Where the application's log is."""
+    return applog.folder()
 
 
 def has_diagnostics(project: str) -> bool:

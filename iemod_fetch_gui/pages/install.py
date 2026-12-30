@@ -841,6 +841,7 @@ class InstallPage(QWidget):
         stopped = f"mod_installer stopped with exit status {outcome.returncode}"
         plan_dir = (self._installing or {}).get("plan_dir", "")
         output = (f" All output: {os.path.join(plan_dir, 'output.log')}." if plan_dir else "")
+        output += f" Program log: {api.log_folder()} (Open the log folder)."
         failed = [r for r in getattr(outcome, "results", []) or []
                   if r.status == "not installed (errors)"]
         if not failed:

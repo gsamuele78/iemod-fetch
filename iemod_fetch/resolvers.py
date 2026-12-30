@@ -7,6 +7,7 @@ and, failing that, installed the first hit of a GitHub code search - a name
 anyone can register. Both are removed. An unresolvable entry is reported for a
 human to decide, which is slower and correct.
 """
+import logging
 import fnmatch
 import posixpath
 import re
@@ -29,6 +30,8 @@ _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz
 # setup binary targets. A published convention, so it may decide; anything
 # unprefixed is platform-neutral.
 _PLATFORM_PREFIXES = {"win": ("win-", "wzp-"), "lin": ("lin-",), "mac": ("osx-", "mac-")}
+
+_LOG = logging.getLogger("iemod_fetch.resolve")
 
 
 def _platform_family(platform: str) -> str:
@@ -189,6 +192,10 @@ class GitHubResolver:
         version = data.get("tag_name")
         assets = [a for a in data.get("assets", []) if a.get("browser_download_url")]
         res = self._pick_asset(source, assets, version)
+        _LOG.info("%s: %s release %s offers %s; chosen %s%s", source.key, repo, version,
+                  [a.get("name") for a in assets],
+                  res.candidate.filename if res.candidate else None,
+                  "" if res.ok else f" ({res.reason})")
         if res.ok:
             return res
 

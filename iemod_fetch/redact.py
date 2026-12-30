@@ -21,7 +21,8 @@ MIN_BARE = 3          # utf-8 bytes; a shorter name is removed from paths only
 _BEFORE = r"(?:(?<![A-Za-z0-9])|(?<=[^\x00-\x7f][A-Za-z0-9]))"
 _AFTER = r"(?![A-Za-z0-9])"
 # scripts written against Latin letters and digits with no space: no edge at all
-_SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+                        "\u1100-\u11ff\u3130-\u318f\uff66-\uff9f]")
 ROUNDS = 3                      # an escape of an escape: read until nothing changes
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them

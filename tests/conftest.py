@@ -15,6 +15,15 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 
+@pytest.fixture(autouse=True)
+def _log_in_a_temporary_folder(tmp_path_factory, monkeypatch):
+    """No test writes the application's log into the home folder."""
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path_factory.mktemp("log")))
+    yield
+    from iemod_fetch import applog
+    applog.stop()
+
+
 class FakeResponse(io.BytesIO):
     """Minimal stand-in for http.client.HTTPResponse."""
 

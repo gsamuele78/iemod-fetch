@@ -4,8 +4,11 @@ on the right, Back and Next below. A phase is entered only when the one
 before it is complete; leaving it saves what it decided.
 """
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+import contextlib
+import os
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -80,7 +83,12 @@ class MainWindow(QMainWindow):
         self.download.completeChanged.connect(lambda _complete: self._refresh())
         self.install.completeChanged.connect(lambda _complete: self._refresh())
 
+        self.log_button = QPushButton("Open the log folder")
+        self.log_button.setToolTip(qtext.plain_tip(
+            f"What the program did, names removed: {api.log_folder()}"))
+        self.log_button.clicked.connect(self.open_log_folder)
         buttons = QHBoxLayout()
+        buttons.addWidget(self.log_button)
         buttons.addStretch(1)
         buttons.addWidget(self.back)
         buttons.addWidget(self.next)
@@ -97,6 +105,13 @@ class MainWindow(QMainWindow):
         self.status.setTextFormat(Qt.TextFormat.PlainText)      # paths
         self.statusBar().addWidget(self.status, 1)
         self._refresh()
+
+    def open_log_folder(self) -> None:
+        where = api.log_folder()
+        with contextlib.suppress(OSError):
+            os.makedirs(where, exist_ok=True)
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(where)):
+            qtext.information(self, "The log folder", where)
 
     @property
     def current(self) -> int:

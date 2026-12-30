@@ -1,0 +1,113 @@
+"""
+The application's own log (ADR-0078): what the program did, for a bug report.
+
+Local rotating files in the user's state folder, every line through redact.py
+before it is written. Nothing is sent anywhere. Modules log with
+`logging.getLogger("iemod_fetch.<what>")`; without `start` nothing is kept.
+A log that cannot be written never stops the program.
+"""
+import logging
+import logging.handlers
+import os
+import platform
+import sys
+import threading
+from collections.abc import Sequence
+
+from . import diagnostics, redact
+
+NAME = "iemod-fetch.log"
+MAX_BYTES, BACKUPS = 2 * 1024 * 1024, 3
+ROOT = logging.getLogger("iemod_fetch")
+
+
+def folder() -> str:
+    """Where the log is: IEMOD_FETCH_LOG_DIR, else the system's place for a
+    program's state (a Flatpak's own data, which lasts)."""
+    env = os.environ.get
+    if env("IEMOD_FETCH_LOG_DIR"):
+        return os.path.abspath(env("IEMOD_FETCH_LOG_DIR", ""))
+    if sys.platform == "win32":
+        base = env("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+        return os.path.join(base, "iemod-fetch", "logs")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Logs/iemod-fetch")
+    base = env("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    if env("FLATPAK_ID"):
+        base = env("XDG_DATA_HOME") or base
+    return os.path.join(base, "iemod-fetch", "logs")
+
+
+def files() -> list[str]:
+    """The log files there are, the newest first."""
+    base = os.path.join(folder(), NAME)
+    return [p for p in (base, *(f"{base}.{n}" for n in range(1, BACKUPS + 1)))
+            if os.path.isfile(p)]
+
+
+class _Redacted(logging.Formatter):
+    """Every record, its traceback too, without what names the player."""
+
+    def __init__(self) -> None:
+        super().__init__("%(asctime)s %(levelname)s %(name)s: %(message)s")
+        self.redactor = redact.Redactor(diagnostics.identity())
+
+    def format(self, record: logging.LogRecord) -> str:
+        return self.redactor.text(super().format(record))
+
+
+class _Quiet(logging.handlers.RotatingFileHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        pass
+
+
+_handlers: list[_Quiet] = []              # the one that keeps the log, if any
+
+
+def start(program: str, argv: Sequence[str] = ()) -> str:
+    """Keep a log from here on; the folder it is in, "" when it cannot be.
+    Exceptions nothing caught are logged with their traceback."""
+    stop()
+    where = folder()
+    try:
+        os.makedirs(where, exist_ok=True)
+        handler = _Quiet(os.path.join(where, NAME), maxBytes=MAX_BYTES,
+                         backupCount=BACKUPS, encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    handler.setFormatter(_Redacted())
+    ROOT.addHandler(handler)
+    _handlers.append(handler)
+    ROOT.setLevel(logging.DEBUG)
+    ROOT.propagate = False
+    said = ", ".join(f"{name} {value}" for name, value in diagnostics.versions().items())
+    ROOT.info("started %s: %s; %s; arguments %s", program, said, platform.platform(),
+              list(argv))
+    _hook()
+    return where
+
+
+def stop() -> None:
+    while _handlers:
+        handler = _handlers.pop()
+        ROOT.removeHandler(handler)
+        handler.close()
+
+
+def _hook() -> None:
+    """Once: what nothing caught is logged, then handled as before."""
+    if getattr(sys.excepthook, "iemod_log", False):
+        return
+    before, threads = sys.excepthook, threading.excepthook
+
+    def uncaught(kind, value, trace) -> None:
+        ROOT.critical("unhandled exception", exc_info=(kind, value, trace))
+        before(kind, value, trace)
+
+    def in_thread(args) -> None:
+        ROOT.critical("unhandled exception in thread %s",
+                      getattr(args.thread, "name", "?"),
+                      exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+        threads(args)
+    uncaught.iemod_log = True  # type: ignore[attr-defined]
+    sys.excepthook, threading.excepthook = uncaught, in_thread

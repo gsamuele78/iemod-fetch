@@ -334,3 +334,16 @@ def test_a_hard_link_to_a_file_elsewhere_is_left_out(world, tmp_path):
 def test_no_project_has_nothing_to_report(world, monkeypatch):
     monkeypatch.chdir(world["project"])          # a plan in the current folder
     assert api.has_diagnostics(str(world["project"])) and not api.has_diagnostics("")
+
+
+def test_the_applications_log_goes_in_without_the_players_names(world):
+    """ADR-0078: the log, redacted as it was written and looked at again."""
+    import logging
+    api.start_log("test")
+    logging.getLogger("iemod_fetch.net").info("%s asked from %s", USER, world["home"])
+    assert install(world).ok
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    said = entries(world["out"])["app/iemod-fetch.log"]
+    assert b"iemod_fetch.command" in said and b"<USER> asked" in said
+    assert b"question" in said or b"install: " in said
+    assert leaks(said, world["home"]) == []

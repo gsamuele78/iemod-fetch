@@ -59,8 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
     from .window import MainWindow
+    from .windowlog import keep
+    api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv)
     # instance() is typed as the core application, which has no session signals
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
+    keep(app)
     window = MainWindow(os.path.abspath(args.project))
     ended = [True]
     app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))

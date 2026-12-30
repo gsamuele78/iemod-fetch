@@ -440,6 +440,15 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 
 ## Reporting a problem
 
+The program keeps a log of what it did (ADR-0078): windows and their answers,
+links tried and refused, commands and exit statuses, errors with tracebacks.
+Your names and folders are removed as it is written and nothing is sent.
+*Open the log folder* in the wizard opens it; a failed command line run prints
+where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
+`~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on
+Linux (`IEMOD_FETCH_LOG_DIR` chooses another). Attach `iemod-fetch.log` when
+there is no install to report on.
+
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save
 diagnostic report...*) writes what a bug report needs, your names and folders
 replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
