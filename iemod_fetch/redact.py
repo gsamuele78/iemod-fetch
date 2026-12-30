@@ -27,12 +27,17 @@ ROUNDS = 3                      # an escape of an escape: read until nothing cha
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
 _PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|USER|HOST|"
-                          r"UID|TOKEN|removed)>")
+                          r"FOLDER|UID|TOKEN|removed)>")
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
 _URL_USER = re.compile(r"(?i)\b((?:https?|ftp)://)[^/\s\"'<>@]+@")
-_URL_QUERY = re.compile(r"(?i)(\b(?:https?|ftp)://[^\s\"'<>?]+)\?(?!<removed>)"
-                        r"(?:<TOKEN>|[^\s\"'<>])+")
+# a "'" inside a URL is part of it; one before a space or a bracket closes a quote
+_IN_URL = r"""(?:'(?=[^\s"<>)\]},.;:'])|[^\s"'<>?#])"""
+_QUERY = r"""(?:<TOKEN>|'(?=[^\s"<>)\]},.;:'])|[^\s"'<>])"""
+_URL_QUERY = re.compile(rf"(?i)(\b(?:https?|ftp)://{_IN_URL}+)\?(?!<removed>){_QUERY}+")
+# a fragment holding "=" can carry a secret (#access_token=...)
+_URL_FRAGMENT = re.compile(rf"""(?i)(\b(?:https?|ftp)://(?:{_IN_URL}|\?|<removed>)+)"""
+                           rf"""#(?!<removed>)(?=[^\s"<>]*=){_QUERY}+""")
 _TOKEN = re.compile(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 # a classic token is 40 hex like a commit id: only one said to be a credential
@@ -186,6 +191,7 @@ class Redactor:
         text = self._sub("token", _HEX_TOKEN, r"\1<TOKEN>", text)
         text = self._sub("url-credential", _URL_USER, r"\1", text)
         text = self._sub("url-query", _URL_QUERY, r"\1?<removed>", text)
+        text = self._sub("url-query", _URL_FRAGMENT, r"\1#<removed>", text)
         return self._sub("token", _TOKEN, "<TOKEN>", text)
 
     def text(self, text: str) -> str:

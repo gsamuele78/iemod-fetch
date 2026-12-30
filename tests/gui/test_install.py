@@ -218,9 +218,9 @@ def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
 
 def test_the_reports_path_ends_in_zip_and_the_bar_shows_while_it_is_written(
         qtbot, world, monkeypatch):
-    from iemod_fetch_gui.pages import install
+    from iemod_fetch_gui import text
     asked, answers, seen = [], ["", "/x/report", "/x/r.ZIP"], []
-    monkeypatch.setattr(install.QFileDialog, "getSaveFileName",
+    monkeypatch.setattr(text.QFileDialog, "getSaveFileName",
                         lambda _parent, _title, start, _filter:
                         (asked.append(start), (answers.pop(0), ""))[1])
     release = threading.Event()

@@ -25,11 +25,12 @@ second, so the window stays responsive however fast the network is.
 """
 import threading
 import time
+import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeyEvent
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QPushButton, QTreeWidget,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
@@ -48,6 +49,8 @@ STATES = {"ok": "Done", "skipped": "Already there", "failed": "Failed",
           "manual": "No download found", "conflict": "Not installed (conflict)",
           "cancelled": "Cancelled", "planned": "Planned"}
 
+_LOG = logging.getLogger("iemod_fetch.page")
+
 
 def download_project(folder: str, on_event: Callable[[dict], None],
                      cancel: threading.Event, only: list[str],
@@ -61,11 +64,10 @@ def download_project(folder: str, on_event: Callable[[dict], None],
 
 def _choose_file(parent: QWidget, mod: str) -> str:
     """The file the player saved for `mod`, or '' when they cancel."""
-    path, _filter = QFileDialog.getOpenFileName(
+    return qtext.choose_file(
         parent, f"The file you saved for {mod}", "",
         "Mod archives (*.zip *.7z *.rar *.tar *.tar.gz *.tgz *.tar.bz2 *.tbz2 *.iemod "
-        "*.exe);;All files (*)")
-    return str(path or "")
+        "*.exe);;All files (*)", known=f"{mod} could not be downloaded")
 
 
 def _open_url(url: str) -> bool:
@@ -367,6 +369,7 @@ class DownloadPage(QWidget):
     def _done(self, outcome: tuple) -> None:
         result, problem = outcome
         if result is None:
+            _LOG.error("the download could not start: %s", problem)
             self.summary.setText(f"The download could not start: {problem}")
             return
         reported = {record["folder"] for record in result["records"]}

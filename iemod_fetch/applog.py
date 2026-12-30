@@ -6,15 +6,17 @@ before it is written. Nothing is sent anywhere. Modules log with
 `logging.getLogger("iemod_fetch.<what>")`; without `start` nothing is kept.
 A log that cannot be written never stops the program.
 """
+import contextlib
 import logging
 import logging.handlers
 import os
 import platform
 import sys
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
-from . import diagnostics, redact
+from . import atomic, diagnostics, redact
 
 NAME = "iemod-fetch.log"
 MAX_BYTES, BACKUPS = 2 * 1024 * 1024, 3
@@ -50,18 +52,57 @@ class _Redacted(logging.Formatter):
 
     def __init__(self) -> None:
         super().__init__("%(asctime)s %(levelname)s %(name)s: %(message)s")
-        self.redactor = redact.Redactor(diagnostics.identity())
+        self.renew()
+
+    def renew(self) -> None:
+        who = diagnostics.identity()
+        for label, path in _folders:
+            found = diagnostics.identity({label: os.path.abspath(path)})
+            who = replace(who, roots=tuple(dict.fromkeys((*found.roots, *who.roots))))
+        self.redactor = redact.Redactor(who)
 
     def format(self, record: logging.LogRecord) -> str:
-        return self.redactor.text(super().format(record))
+        text = self.redactor.text(super().format(record))
+        # indented: a line break in a name cannot pass for another record
+        return "\n    ".join(text.splitlines())
 
 
 class _Quiet(logging.handlers.RotatingFileHandler):
+    def doRollover(self) -> None:  # noqa: N802 (logging's name)
+        """The older files move only once this one could be moved: where
+        another program holds it (Windows), it goes on being appended to,
+        and nothing is deleted."""
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        aside = self.baseFilename + ".rolling"
+        with contextlib.suppress(OSError):
+            atomic.replace(self.baseFilename, aside, budget_s=0.5)
+            for n in range(self.backupCount - 1, 0, -1):
+                with contextlib.suppress(OSError):
+                    atomic.replace(f"{self.baseFilename}.{n}",
+                                   f"{self.baseFilename}.{n + 1}", budget_s=0.5)
+            atomic.replace(aside, f"{self.baseFilename}.1", budget_s=0.5)
+        self.stream = self._open()
+
     def handleError(self, record: logging.LogRecord) -> None:
         pass
 
 
 _handlers: list[_Quiet] = []              # the one that keeps the log, if any
+_folders: dict[tuple[str, str], None] = {}   # (label, path), removed from every line
+
+
+def note_folders(folders: Mapping[str, str | None]) -> None:
+    """Folders of this run ({label: path}), written as <label> from here on."""
+    new = [(label, path) for label, path in folders.items()
+           if path and (label, path) not in _folders]
+    if not new:
+        return
+    _folders.update(dict.fromkeys(new))
+    for handler in _handlers:
+        if isinstance(handler.formatter, _Redacted):
+            handler.formatter.renew()
 
 
 def start(program: str, argv: Sequence[str] = ()) -> str:

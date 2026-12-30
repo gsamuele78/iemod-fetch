@@ -319,7 +319,10 @@ def main(argv=None, stream=sys.stdout) -> int:
     except ConfigError as exc:
         print(f"configuration error: {exc}", file=sys.stderr)
         return 2
-    where = api.start_log("iemod-fetch", sys.argv[1:] if argv is None else argv)
+    where = api.start_log("iemod-fetch", sys.argv[1:] if argv is None else argv,
+                          {"PROJECT": None if args.project == "." else args.project,
+                           "MODS": args.target, "GAME_BGEE": args.bgee_dir,
+                           "GAME_BG2EE": args.bg2ee_dir})
     log = logging.getLogger("iemod_fetch.cli")
     code = None
     try:

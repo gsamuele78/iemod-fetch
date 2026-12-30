@@ -60,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from .window import MainWindow
     from .windowlog import keep
-    api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv)
+    api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv,
+                  {"PROJECT": args.project})
     # instance() is typed as the core application, which has no session signals
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
     keep(app)

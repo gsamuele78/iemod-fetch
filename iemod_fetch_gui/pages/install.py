@@ -20,6 +20,7 @@ Three steps, each the player's:
 Every slow step runs in a worker thread; what it says reaches the page
 through a queued signal.
 """
+import logging
 import os
 import threading
 import time
@@ -29,7 +30,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
@@ -42,6 +43,8 @@ from .mods import _in_thread
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
 PROGRESS_EVERY_S = 0.1
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
+
+_LOG = logging.getLogger("iemod_fetch.page")
 
 
 def _plan(game: str, chosen: list, labels: dict, folder: str) -> dict:
@@ -395,7 +398,8 @@ class InstallPage(QWidget):
 
     # ------------------------------------------------------------ the programs
     def _choose(self, tool: str) -> None:
-        path, _filter = QFileDialog.getOpenFileName(self, f"Where is {tool}?")
+        path = qtext.choose_file(self, f"Where is {tool}?",
+                                 known="no usable program found, or another wanted")
         if path:
             self.use(tool, path)
 
@@ -790,11 +794,10 @@ class InstallPage(QWidget):
 
     def choose_report_path(self) -> str:
         """Where to write it; "" cancels (a test answers instead)."""
-        dest, _filter = QFileDialog.getSaveFileName(
+        dest = qtext.choose_save(
             self, "Save diagnostic report",
             os.path.join(os.path.expanduser("~"), "iemod-fetch-report.zip"),
             "Zip files (*.zip)")
-        dest = str(dest)
         return dest if not dest or dest.lower().endswith(".zip") else dest + ".zip"
 
     def _reported(self, done: dict) -> None:
@@ -944,6 +947,7 @@ class InstallPage(QWidget):
         self.output.appendPlainText(text)
 
     def _say(self, text: str) -> None:
+        _LOG.info("%s says: %s", type(self).__name__, text)
         self.summary.setText(text)
 
     def _buttons(self) -> None:

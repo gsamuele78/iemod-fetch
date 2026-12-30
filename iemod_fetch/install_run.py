@@ -877,6 +877,9 @@ class InstallRun:
                     self._release(process, question.batch)
                     return True
                 if given is None:
+                    _LOG.info("question while installing %s cancelled; %s; asked:\n%s",
+                              [f"{tp2} #{number}" for tp2, number in question.batch],
+                              self._knew(text, question.batch), text)
                     return False
                 answer, source = given, "player"
         if not self._send(process, answer):

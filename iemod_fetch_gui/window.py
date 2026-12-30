@@ -110,7 +110,9 @@ class MainWindow(QMainWindow):
         where = api.log_folder()
         with contextlib.suppress(OSError):
             os.makedirs(where, exist_ok=True)
-        if not QDesktopServices.openUrl(QUrl.fromLocalFile(where)):
+        with api.starting_program():      # not the bundle's DLL folder (ADR-0058)
+            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(where))
+        if not opened:
             qtext.information(self, "The log folder", where)
 
     @property

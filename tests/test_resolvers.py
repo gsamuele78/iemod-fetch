@@ -429,3 +429,36 @@ def test_a_page_listing_wpdm_packages_is_not_a_package(fake_opener):
     body = weasel_page().replace(b"<html>", b'<html><body class="home blog postid-12">')
     res = LandingPageResolver(landing(page, body)).resolve(src(url=page))
     assert not res.ok
+
+
+def test_a_landing_page_and_what_it_led_to_are_logged(caplog):
+    """Review of #191: these do not go through the client's retries."""
+    import logging
+
+    from iemod_fetch.manifest import ModSource
+    from iemod_fetch.resolvers import LandingPageResolver
+
+    class Page:
+        headers = {"Content-Type": "application/zip"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def geturl(self):
+            return "https://cdn.test/mod.zip"
+
+    class Client:
+        def open(self, _url):
+            return Page()
+    logger = logging.getLogger("iemod_fetch")
+    logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.DEBUG, logger="iemod_fetch"):
+            LandingPageResolver(Client()).resolve(
+                ModSource(key="m", name="m", url="https://x.test/download"))
+    finally:
+        logger.removeHandler(caplog.handler)
+    assert "https://x.test/download" in caplog.text and "https://cdn.test/mod.zip" in caplog.text

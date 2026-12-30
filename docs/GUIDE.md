@@ -442,7 +442,9 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 
 The program keeps a log of what it did (ADR-0080): windows and their answers,
 links tried and refused, commands and exit statuses, errors with tracebacks.
-Your names and folders are removed as it is written and nothing is sent.
+Your home folder, user and computer names and the game, mods, project and chosen
+folders are removed as it is written; a name elsewhere (another folder, a mod's
+own text) may remain, so read it before attaching it. Nothing is sent.
 *Open the log folder* in the wizard opens it; a failed command line run prints
 where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
 `~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on

@@ -389,6 +389,7 @@ class LandingPageResolver:
             with self.client.open(url) as resp:
                 content_type = (resp.headers.get("Content-Type") or "").lower()
                 final_url = resp.geturl()
+                _LOG.info("%s: page %s -> %s (%s)", source.key, url, final_url, content_type)
                 if any(ct in content_type for ct in _ARCHIVE_CT):
                     name = self._filename(resp, final_url, source)
                     return Resolution(candidate=Candidate(final_url, name, "direct",
@@ -407,7 +408,10 @@ class LandingPageResolver:
         except OSError as exc:
             return Resolution(reason=f"cannot fetch landing page: {exc}")
 
-        return self._from_html(source, final_url, body)
+        found = self._from_html(source, final_url, body)
+        _LOG.info("%s: from %s chosen %s", source.key, final_url,
+                  found.candidate.url if found.candidate else f"nothing ({found.reason})")
+        return found
 
     @staticmethod
     def _filename(resp, url, source) -> str:

@@ -38,13 +38,14 @@ other components puts it back, as WeiDU would ask for one. A check is not run
 again when nothing it reads has changed (api.selection_digest).
 """
 import html
+import logging
 import os
 import time
 from typing import Any
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -69,6 +70,8 @@ DISAGREE = "\u26a0 "        # the mark on a row whose sources disagree on its ki
 CHECK_DELAY_MS = 700      # a burst of clicks is checked once, after it ends
 KRION_NOTE = ("Components from krion64's records: the mod is not downloaded yet. "
               "Its own tp2 decides once it is, and the choice is checked again then.")
+
+_LOG = logging.getLogger("iemod_fetch.page")
 
 
 def _text(value) -> str:
@@ -218,6 +221,7 @@ class _Worker(QObject):
         try:
             self.done.emit(self.call())
         except Exception as exc:          # shown on the page, never a crash
+            _LOG.exception("a page's work failed: %s", exc)
             self.failed.emit(str(exc))
 
 
@@ -794,7 +798,7 @@ class ModsPage(QWidget):
         self.save_preset.setEnabled(enabled)
 
     def _load_preset(self) -> None:
-        path, _kind = QFileDialog.getOpenFileName(
+        path = qtext.choose_file(
             self, "Load a preset", self.project_dir,
             "Presets (*.json *.log *.txt *.csv *.bio);;All files (*)")
         if not path:
@@ -851,7 +855,7 @@ class ModsPage(QWidget):
         return skipped
 
     def _save_preset(self) -> None:
-        path, _kind = QFileDialog.getSaveFileName(
+        path = qtext.choose_save(
             self, "Save the choice as a preset", self.project_dir, "Selection (*.json)")
         if not path:
             return

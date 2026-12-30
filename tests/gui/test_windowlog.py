@@ -55,3 +55,49 @@ def test_the_log_folder_is_opened_or_said(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(window.QDesktopServices, "openUrl", lambda _url: False)
     window.MainWindow.open_log_folder(None)
     assert said == [str(tmp_path / "logs")]
+
+
+# ------------------------------------------------------- review of #191
+def test_a_qt_warning_with_no_console_raises_nothing(monkeypatch):
+    """The Windows bundle is --windowed: sys.stderr is None."""
+    import sys
+
+    from PySide6.QtCore import QtMsgType
+    monkeypatch.setattr(sys, "stderr", None)
+    _qt_message(QtMsgType.QtWarningMsg, None, "a warning")
+
+
+def test_the_filter_never_raises(qtbot, monkeypatch):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QDialog
+    from iemod_fetch_gui import windowlog
+    monkeypatch.setattr(windowlog, "shown", lambda _d: 1 / 0)
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    assert windowlog._Windows().eventFilter(dialog, QEvent(QEvent.Type.Show)) is False
+
+
+def test_a_workers_failure_is_logged_with_its_traceback(qtbot, caplog):
+    from iemod_fetch_gui.pages.mods import _Worker
+    worker = _Worker(lambda: 1 / 0)
+    with caplog.at_level(logging.DEBUG, logger="iemod_fetch"):
+        logging.getLogger("iemod_fetch").addHandler(caplog.handler)
+        try:
+            worker.run()
+        finally:
+            logging.getLogger("iemod_fetch").removeHandler(caplog.handler)
+    assert "ZeroDivisionError" in caplog.text
+
+
+def test_a_native_file_chooser_is_logged_with_what_was_known(qtbot, monkeypatch, caplog):
+    from PySide6.QtWidgets import QFileDialog
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *_a: "/mnt/Anna/BG2")
+    with caplog.at_level(logging.DEBUG, logger="iemod_fetch"):
+        logging.getLogger("iemod_fetch").addHandler(caplog.handler)
+        try:
+            assert qtext.choose_folder(None, "Where is the game?", "/old",
+                                       known="nothing found") == "/mnt/Anna/BG2"
+        finally:
+            logging.getLogger("iemod_fetch").removeHandler(caplog.handler)
+    for part in ("Where is the game?", "/old", "nothing found", "/mnt/Anna/BG2"):
+        assert part in caplog.text

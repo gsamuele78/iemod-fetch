@@ -97,7 +97,7 @@ def spawning() -> Iterator[None]:
 
 def popen(args, **kwargs) -> subprocess.Popen:
     """subprocess.Popen, created under `spawning`."""
-    _LOG.info("start %s (in %s)", args, kwargs.get("cwd") or os.getcwd())
+    _LOG.info("start %s (in %s)", args, kwargs.get("cwd") or ".")
     with spawning():
         return subprocess.Popen(args, **kwargs)  # noqa: S603 (the caller's program)
 

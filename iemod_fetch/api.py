@@ -94,7 +94,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
-           "start_log", "log_folder",
+           "start_log", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues",
@@ -247,6 +247,8 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
     path}) installs the file the player saved for a mod instead of
     downloading it (GUI-AUDIT item 68, ADR-0052).
     """
+    applog.note_folders({"MODS": settings.target, "GAME_BGEE": settings.bgee_dir,
+                         "GAME_BG2EE": settings.bg2ee_dir})
     settings = replace(settings, weidu_log=list(settings.weidu_log or []))
     stream = stream if stream is not None else _Silent()
     if not settings.restore_backup and (settings.apply or settings.restore_to):
@@ -626,6 +628,7 @@ def load_project(folder: str) -> dict:
     folders and the language preference. Missing values are None or []; a file
     that cannot be read is `problem`, with nothing else filled in.
     """
+    applog.note_folders({"PROJECT": folder})
     path = os.path.join(folder, PROJECT_FILE)
     project: dict = {"path": path, "game": None, "bgee_dir": None, "bg2ee_dir": None,
                      "language_preference": [], "target": None, "problem": None}
@@ -652,6 +655,7 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
     option there: `iemod-fetch` run in that folder then uses the same game
     folders and languages. A folder the game does not use is removed.
     """
+    applog.note_folders({"PROJECT": folder, "GAME_BGEE": bgee_dir, "GAME_BG2EE": bg2ee_dir})
     game = game.upper()
     if game not in GAMES:
         raise ConfigError(f"unknown game {game!r}: one of {', '.join(GAMES)}")
@@ -1317,6 +1321,9 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
     the running programs cannot be seen (games_unseen() says why, ADR-0063)
     the install is refused without it; elsewhere it changes nothing.
     """
+    applog.note_folders({"MODS": mods_dir, "PROJECT": os.path.dirname(os.path.abspath(plan_dir)),
+                         **{diagnostics.LABELS.get(name, "GAME"): folder
+                            for name, folder in games.items()}})
     if questions is None:
         try:
             questions = install_questions(plan_dir, mods_dir)
@@ -1379,9 +1386,17 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
     return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files())
 
 
-def start_log(program: str, argv: Sequence[str] = ()) -> str:
-    """Keep the application's log (ADR-0080); its folder, "" when it cannot be."""
+def start_log(program: str, argv: Sequence[str] = (),
+              folders: Mapping[str, str | None] | None = None) -> str:
+    """Keep the application's log (ADR-0080); its folder, "" when it cannot be.
+    `folders` ({label: path}) are removed from the first line on."""
+    applog.note_folders(folders or {})
     return applog.start(program, argv)
+
+
+def note_folders(folders: Mapping[str, str | None]) -> None:
+    """Folders the log writes as <label>, not by their path."""
+    applog.note_folders(folders)
 
 
 def log_folder() -> str:

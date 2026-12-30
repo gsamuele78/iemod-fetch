@@ -4,7 +4,9 @@ Every window that asks or says something, in the application's log
 One filter on the application, so that no window has to remember to.
 The log's formatter removes what names the player.
 """
+import contextlib
 import logging
+import sys
 
 from PySide6.QtCore import QEvent, QObject, QtMsgType, qInstallMessageHandler
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QDialog, QFileDialog, QLabel,
@@ -43,19 +45,29 @@ def answered(dialog: QDialog, result: int) -> str:
 
 class _Windows(QObject):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's)
-        if event.type() == QEvent.Type.Show and isinstance(watched, QDialog):
-            _LOG.info("window shown: %s", shown(watched))
-        elif event.type() == QEvent.Type.Hide and isinstance(watched, QDialog):
-            _LOG.info("window closed: %s", answered(watched, watched.result()))
+        try:
+            if event.type() == QEvent.Type.Show and isinstance(watched, QDialog):
+                _LOG.info("window shown: %s", shown(watched))
+            # hidden itself, not only along with the window behind it
+            elif (event.type() == QEvent.Type.Hide and isinstance(watched, QDialog)
+                  and watched.isHidden()):
+                _LOG.info("window closed: %s", answered(watched, watched.result()))
+        except Exception:               # the log never breaks a window
+            _LOG.exception("a window could not be described")
         return False
 
 
 def _qt_message(kind: QtMsgType, _context, message: str) -> None:
+    with contextlib.suppress(Exception):       # never into Qt's caller
+        _say(kind, message)
+
+
+def _say(kind: QtMsgType, message: str) -> None:
     level = {QtMsgType.QtDebugMsg: logging.DEBUG, QtMsgType.QtInfoMsg: logging.INFO,
              QtMsgType.QtWarningMsg: logging.WARNING}.get(kind, logging.ERROR)
     _QT.log(level, "%s", message)
-    if level >= logging.WARNING:            # as Qt itself would have said it
-        import sys
+    # as Qt itself would have said it; a windowed bundle has no stderr
+    if level >= logging.WARNING and sys.stderr is not None:
         sys.stderr.write(message + "\n")
 
 

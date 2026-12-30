@@ -10,11 +10,12 @@ iemod-fetch.ini, which the command line reads too.
 import html
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QRadioButton, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import text as qtext
 
 GAMES = {
     "EET": "Enhanced Edition Trilogy: BG:EE with Siege of Dragonspear, merged into BG2:EE",
@@ -41,7 +42,8 @@ class FolderRow(QWidget):
         layout.addWidget(browse)
 
     def _browse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, self.title, self.edit.text())
+        folder = qtext.choose_folder(self, self.title, self.edit.text(),
+                                     known=f"the field holds {self.edit.text()!r}")
         if folder:
             self.edit.setText(folder)
 
