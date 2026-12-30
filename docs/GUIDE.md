@@ -488,6 +488,17 @@ need it.
 
 ---
 
+## Trying 4.4.0 on a real EET
+
+4.4.0's EET fixes are measured on EET's own files and on mock installs only: **it
+has not been run on a real EET yet**. On copies of BG:EE (with SoD) and BG2:EE at
+patch 2.7, worth checking: EET and EET_end are found and installed; a failure
+names the component and WeiDU's reason, in your language; *Restore a backup...*
+and *Start over...*; the log (*Open the log folder*); the mods page's language
+filter; the order page's *Up*, *Down* and *Move to...*; a newer release offered
+for a mod downloaded from GitHub. Whatever fails, send the diagnostic report
+(below). docs/GUIDA-TEST-REALE.md is the step-by-step test.
+
 ## Reporting a problem
 
 The program keeps a log of what it did (ADR-0080): windows and their answers,

@@ -15,26 +15,41 @@ Python API, which is internal.
   the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
   Over gitlab.com's request limit a mod is left to be tried again, with the time,
   and the others go on.
-- **A copy from GitHub is offered a newer release too** (ADR-0079). Measured
-  before: EndlessBG1 v1.0 from GitHub, krion64's scan at v2.0 - the next run
-  said "skipped", offered nothing, and `--take-newer` could not take it. A
-  copy from a GitHub release is now compared by the tag it came as (a tp2 may
-  lag it), and only with a release of the repository it came from; a branch's
-  snapshot and a manifest entry pinned to a file are never offered. Versions
-  that cannot be ranked are said in one line instead of nothing. Nothing is
-  replaced unasked. In the wizard, *Updates available* on the mods page lists
-  the copies downloaded into the project that have a newer release - it was
-  always empty, as the wizard reads no WeiDU.log - and the download page has
-  *Tick every newer release* and asks before installing them, saying that a
-  game that already has the mod's folder keeps running its own copy
-  (mod_installer copies no mod over it: restore the game's clean backup, or
-  uninstall the mod and remove its folder), and that each take is one GitHub
-  API request (60 an hour without a token; 200 mods made 203). Before an
-  install, the wizard names each mod the game already has at another version
-  than the mods folder. The run says what it compared the copies with
-  (krion64's scan and its day, how many were compared, offered, not
-  compared). A single letter after a number is a revision: `v1.7a` is newer
-  than `v1.7`. A mods folder that holds `chitin.key` - a game's - is refused.
+
+## [4.4.0] - 2026-12-30
+
+EET's core installs on Linux again and EET_end is found; a failed install says
+what failed, in your language; the wizard can restore a backup and start over,
+keeps a log of what it did, hides mods in none of your languages, makes the
+install order easier to change, and offers newer releases for mods downloaded
+from GitHub. EET has not been tried on a real game with this release yet: the
+EET fixes are measured on EET's own files and on mock installs only. If you try
+it, docs/GUIDA-TEST-REALE.md says what to check and what to send.
+
+### Added
+- **A copy downloaded from GitHub is offered a newer release too** (ADR-0079).
+  Until now only a copy from elsewhere was: EndlessBG1 v1.0 from GitHub, with
+  v2.0 out, was said "skipped" and could not be updated. Nothing is replaced
+  unless you ask: `--take-newer`, or on the wizard's download page a box per
+  mod (or *Tick every newer release*) and a confirmation that lists each one,
+  old version and new. The mods page marks a downloaded copy that has a newer
+  release (`v17 -> v18`), and *Updates available* now lists them - it was
+  always empty in the wizard. A copy is compared by the release it came from,
+  only with its own repository, never when its entry is pinned to a file;
+  versions that cannot be compared are said so, and every run says which
+  release scan it compared with and how many mods it could not compare. A
+  single letter after a number is a revision: `v1.7a` is newer than `v1.7`.
+- **Updating the mods folder does not update a game that already has the mod.**
+  mod_installer does not copy a mod over its folder in the game, so the
+  game keeps running its own copy. Before an install the wizard now says,
+  once per game, which mods of the plan the game already has at another
+  version - the version that would really run - and how to get the new one:
+  restore the game's clean backup (*Restore a backup...*), or uninstall the
+  mod and remove its folder from the game. After an update, components a new
+  release renamed or removed are said too: the selection names them by number
+  and could install something else.
+- **A mods folder that is a game's is refused** (it holds `chitin.key`): an
+  update would move WeiDU's backups aside with the mod's folder.
 - **The program keeps a log of what it did** (ADR-0080), for the wizard and the
   command line: every window shown and what was answered, every link tried and
   why it was refused, the files a release offers and the one chosen, every
@@ -90,6 +105,9 @@ Python API, which is internal.
   with cdtweaks selected (9 before this change); the rules panel takes at
   most a fifth of the page. *Move to...* on 850 rows took 0.5 s here; it
   now takes 0.01 s.
+- **CI's actions and runtime libraries**: softprops/action-gh-release
+  3.1.0 → 3.1.1, pinned to its release's commit; publicsuffixlist
+  1.1.2.20261223 → 1.1.2.20261224 (the current Public Suffix List).
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64. The tests'
