@@ -1,6 +1,6 @@
 # ADR-0093, bozza dello schema del file accanto alla selezione
 
-Bozza concordata fra i thread degli ADR 0093 e 0095, non codice; la decide il coordinatore. Entrerà nell'ADR-0093.
+Bozza concordata fra i thread degli ADR 0093 e 0095, non codice. Approvata dal coordinatore con le correzioni qui dentro. Entrerà nell'ADR-0093.
 
 `selection-notes.json`, nella stessa cartella di `selection.json`:
 
@@ -38,6 +38,10 @@ Bozza concordata fra i thread degli ADR 0093 e 0095, non codice; la decide il co
   della copia, non questo numero.
 - `put_back`: il giocatore l'ha rimesso; il programma non lo toglie più per lo stesso `why` e
   la stessa `patch`.
+- **Dove non si può ricordare, non si toglie.** File illeggibile, di una versione più nuova, o
+  cartella in sola lettura: "rimesso" non si potrebbe scrivere e il componente verrebbe tolto
+  ogni volta. Il programma allora avvisa soltanto. File assente: caso normale, si crea. Perciò
+  prima si scrive qui, poi si toglie dalla selezione. Test per i quattro casi.
 - Un componente che è in `selection.json` ed è qui con `put_back` falso è stato scelto di nuovo:
   vale come rimesso.
 
@@ -70,9 +74,9 @@ Il livello non è scritto: lo calcola il programma.
   se fosse di queste copie.
 - **Una prova scritta in un file è una dichiarazione, non un fatto.** Il livello si mostra solo
   se `id`, `revision` e `list` sono quelli di un preset del nostro pacchetto, e si legge da
-  quello, non dal file del progetto. Altrimenti: "chi ha scritto il file dichiara: ...".
+  quello, non dal file del progetto. Altrimenti la prova non si mostra affatto.
 - La forma esatta di ciò che entra negli sha256 (separatori, maiuscole, codifica) va fissata
   nell'ADR-0095, con un esempio e il suo valore come test.
 
 Un preset distribuito è un file separato con lo stesso formato e la sola parte `preset`:
-`<nome>.json` e `<nome>.notes.json`. Il progetto ne copia la parte `preset` nel suo.
+`<nome>.json` e `<nome>.notes.json` (non `.about.json`). Il progetto ne copia la parte `preset` nel suo.
