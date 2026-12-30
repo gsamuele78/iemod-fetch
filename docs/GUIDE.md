@@ -442,7 +442,8 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
    the installation page too). The game folders are the project's: if the window says
    it names none, set them on the first page and press *Next* once.
 2. Each game has its list of backups. The one from before any mod is chosen already;
-   for EET leave both games chosen.
+   for EET leave both games chosen. NOT CLEAN means that backup has traces of mods though
+   its log has none: prefer an older one, or repair the game in your store's launcher.
 3. *Check and show what changes* reads every copy - minutes, on a large game - and
    says how many files come back and how many are moved aside. A file the backup only
    lists, not copies, and that a mod changed is named: your store's launcher repairs it.
@@ -451,7 +452,9 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
    you are sure.
 
 If it is stopped half-way, do not play or install: open it again, and the same backup,
-marked, finishes it (ADR-0078).
+marked, finishes it (ADR-0078). *Finish* instead of *Restore...* means that every file
+is back already. If that backup is damaged, restore another one; with no other, repair
+the game in your store's launcher, then use *Forget the interrupted restore...*.
 
 ---
 

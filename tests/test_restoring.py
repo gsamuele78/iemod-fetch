@@ -1,6 +1,7 @@
 """Games brought back to their backups (ADR-0078): what is offered, what stops
 it, both games of an EET install in one go, and one cut short finished."""
 import os
+import shutil
 import threading
 from pathlib import Path
 from collections import namedtuple
@@ -164,9 +165,9 @@ def test_one_cancelled_is_marked_offered_first_and_finished_by_running_it_again(
     def stop(event):
         if event["event"] == "restoring" and event["game"] == "EET":
             cancel.set()
-    with pytest.raises(InterruptedError):
-        api.restore_backups(eet, picks, on_event=stop, cancel=cancel)
-    backup.create(eet["EET"], api.backups_dir(eet["EET"]), name="made-in-between")
+    said = api.restore_backups(eet, picks, on_event=stop, cancel=cancel)
+    assert set(said["games"]) == {"BGEE"} and said["left"] == []
+    assert said["stopped"] == {"game": "EET", "why": "cancelled", "cancelled": True, "half": True}
     offered = api.restore_choices(eet)
     assert not offered["BGEE"]["backups"][0]["interrupted"]       # that game had finished
     eet_best = offered["EET"]["backups"][offered["EET"]["best"]]
@@ -184,9 +185,9 @@ def test_one_cut_short_is_ended_by_the_restore_of_another_backup(tmp_path):
     second = backup.create(str(folder), where, name="second")
     install(folder)
     cancel, games = threading.Event(), {"BG2EE": str(folder)}
-    with pytest.raises(InterruptedError):
-        api.restore_backups(games, {"BG2EE": first}, cancel=cancel,
-                            on_event=lambda e: e["event"] == "restoring" and cancel.set())
+    assert api.restore_backups(games, {"BG2EE": first}, cancel=cancel,
+                               on_event=lambda e: e["event"] == "restoring" and cancel.set()
+                               )["stopped"]["half"]
     assert backup.interrupted(first, str(folder))
     moved = [name for name in os.listdir(first) if name.startswith("displaced-")]
     api.restore_backups(games, {"BG2EE": second})
@@ -204,3 +205,195 @@ def test_a_check_can_be_cancelled(eet):
 def test_no_pick_is_an_error():
     with pytest.raises(ConfigError, match="no backup chosen"):
         api.restore_backups({}, {})
+
+
+# ---------------------------------------------------- the review of #187
+def cut(folder, name="clean"):
+    """A restore of `name` into `folder` stopped after its first move."""
+    path, cancel = os.path.join(api.backups_dir(str(folder)), name), threading.Event()
+    said = api.restore_backups({"G": str(folder)}, {"G": path}, cancel=cancel,
+                               on_event=lambda e: e["event"] == "restoring" and cancel.set())
+    assert said["stopped"]["half"]
+    return path
+
+
+@pytest.fixture
+def modded(tmp_path):
+    folder = game(tmp_path)
+    backup.create(str(folder), api.backups_dir(str(folder)), name="clean")
+    install(folder)
+    return folder
+
+
+def test_no_install_starts_into_a_half_restored_game(modded, tmp_path):
+    cut(modded)
+    with pytest.raises(ConfigError, match="half-way.*[Rr]estore"):
+        api.start_install(str(tmp_path), {"BG2EE": str(modded)}, str(tmp_path), "mi", "weidu",
+                          ask=lambda _q, _b: None)
+
+
+def test_no_backup_is_made_of_a_half_restored_game(modded, tmp_path):
+    cut(modded)
+    for where in (None, str(tmp_path / "elsewhere")):
+        with pytest.raises(ConfigError, match="half-way"):
+            api.backup_game(str(modded), where)
+
+
+def test_a_mark_with_nothing_left_to_do_can_be_finished(modded):
+    path = cut(modded)
+    games, picks = {"G": str(modded)}, {"G": path}
+    journal = backup._journal_path(path, str(modded))
+    kept = Path(journal).read_text(encoding="utf-8")
+    api.restore_backups(games, picks)
+    Path(journal).write_text(kept, encoding="utf-8")            # killed after its last copy
+    plan = api.plan_restores(games, picks)
+    assert plan["steps"] == 0 and plan["unfinished"] == ["G"]
+    api.restore_backups(games, picks, planned=plan)
+    assert not backup.interrupted(path, str(modded))
+    assert api.plan_restores(games, picks)["unfinished"] == []
+
+
+def test_the_command_lines_restore_ends_another_backups_mark_too(modded):
+    first = cut(modded)
+    second = os.path.join(os.path.dirname(first), "second")
+    shutil.copytree(first, second)
+    os.remove(backup._journal_path(second, str(modded)))
+    settings = api.Settings(restore_backup=second, apply=True, quiet=True)
+    api.run(settings)
+    assert not backup.interrupted(first, str(modded))
+
+
+def test_a_mark_of_a_damaged_backup_can_be_dropped_only_then(modded):
+    path = cut(modded)
+    games, picks = {"G": str(modded)}, {"G": path}
+    with pytest.raises(ConfigError, match="can still finish it"):
+        api.forget_restore(games, "G")
+    write(Path(path) / "files" / "chitin.key", b"broken")
+    assert api.plan_restores(games, picks)["damaged"] == [path]
+    api.forget_restore(games, "G")
+    assert not backup.interrupted(path, str(modded))
+
+
+@pytest.mark.parametrize("trace", ["WSETUP.DEBUG", "SETUP-MYMOD.DEBUG", "mymod/setup-mymod.tp2",
+                                   "mymod/mymod.tp2"])
+def test_a_backup_with_traces_of_mods_and_no_log_is_not_offered_as_clean(tmp_path, trace):
+    folder = game(tmp_path)
+    where = api.backups_dir(str(folder))
+    backup.create(str(folder), where, name="1-clean")
+    write(folder / trace, b"x")
+    write(folder / "override" / "half.itm", b"left by an install that stopped")
+    backup.create(str(folder), where, name="2-dirty")
+    offered = api.restore_choices({"G": str(folder)})["G"]
+    by_name = {b["name"]: b for b in offered["backups"]}
+    assert by_name["2-dirty"]["traces"] == [trace] and by_name["2-dirty"]["components"] == 0
+    assert by_name["1-clean"]["traces"] == []
+    assert offered["backups"][offered["best"]]["name"] == "1-clean"
+
+
+def test_a_clean_looking_backup_unlike_an_older_one_says_so(tmp_path):
+    folder = game(tmp_path)
+    where = api.backups_dir(str(folder))
+    old = backup.create(str(folder), where, name="old")
+    backup.create(str(folder), where, name="same")
+    write(folder / "override" / "stray.itm", b"nothing says who put it there")
+    backup.create(str(folder), where, name="unlike")
+    for path, day in (("old", 1), ("same", 2), ("unlike", 3)):
+        manifest = Path(where) / path / backup.MANIFEST
+        made = backup.read_manifest(str(Path(where) / path))["created"]
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+            made, f"2026-12-0{day}T10:00:00+0000"), encoding="utf-8")
+    by_name = {b["name"]: b for b in api.restore_choices({"G": str(folder)})["G"]["backups"]}
+    assert by_name["old"]["unlike"] is None and by_name["same"]["unlike"] is None
+    assert by_name["unlike"]["unlike"] == {"created": "2026-12-01T10:00:00+0000", "files": 1}
+    assert os.path.isdir(old)
+
+
+def test_cancelled_between_two_games_the_first_is_told_and_the_second_untouched(eet):
+    before, picks, cancel = tree(eet["EET"]), picks_of(eet), threading.Event()
+    plan = api.plan_restores(eet, picks)
+    last = len(plan["games"]["BGEE"]["put_back"]) + plan["games"]["BGEE"]["aside"]
+
+    def stop(event):
+        if event["event"] == "restoring" and event["done"] == last:
+            cancel.set()
+    said = api.restore_backups(eet, picks, on_event=stop, cancel=cancel, planned=plan)
+    assert set(said["games"]) == {"BGEE"}
+    assert said["stopped"]["game"] == "EET" and not said["stopped"]["half"]
+    assert tree(eet["EET"]) == before and not backup.interrupted(picks["EET"], eet["EET"])
+
+
+def test_what_runs_is_looked_at_again_before_each_game(eet, monkeypatch):
+    picks, before = picks_of(eet), tree(eet["EET"])
+    plan = api.plan_restores(eet, picks)
+
+    def started_meanwhile(event):
+        if event["event"] == "restoring" and event["game"] == "BGEE":
+            monkeypatch.setattr(gamelock, "running_executables",
+                                lambda: [(5, os.path.join(eet["EET"], "Baldur.exe"))])
+    said = api.restore_backups(eet, picks, on_event=started_meanwhile, planned=plan)
+    assert set(said["games"]) == {"BGEE"} and "pid 5" in said["stopped"]["why"]
+    assert tree(eet["EET"]) == before
+
+
+def test_one_that_only_put_files_back_so_far_is_marked_too(tmp_path):
+    folder = game(tmp_path)
+    path = backup.create(str(folder), api.backups_dir(str(folder)), name="clean")
+    for gone in ("Baldur.exe", "override/spwi101.spl"):          # nothing to move aside
+        os.remove(folder / gone)
+    cancel = threading.Event()
+    said = api.restore_backups({"G": str(folder)}, {"G": path}, cancel=cancel,
+                               on_event=lambda e: e["event"] == "restoring" and cancel.set())
+    assert said["stopped"]["half"] and backup.interrupted(path, str(folder))
+
+
+def test_one_that_fails_before_any_change_is_not_called_half_done(modded):
+    games = {"G": str(modded)}
+    picks = picks_of(games)
+    plan, before = api.plan_restores(games, picks), tree(modded)
+    os.rename(picks["G"], picks["G"] + "-moved")                  # gone since the plan
+    said = api.restore_backups(games, picks, planned=plan)
+    assert said["games"] == {} and said["stopped"]["half"] is False
+    assert tree(modded) == before
+
+
+def test_a_link_there_when_backed_up_stays_and_one_gone_since_is_said(tmp_path):
+    """EET's data/eet, a link: listed, never entered, never moved."""
+    folder, elsewhere = game(tmp_path), tmp_path / "elsewhere"
+    write(elsewhere / "eet.bif", b"BIFF")
+    try:
+        (folder / "data" / "eet").symlink_to(elsewhere, target_is_directory=True)
+        (folder / "data" / "gone").symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("no links here")
+    path = backup.create(str(folder), api.backups_dir(str(folder)), name="clean")
+    install(folder)
+    (folder / "data" / "gone").unlink()
+    games, picks = {"G": str(folder)}, {"G": path}
+    plan = api.plan_restores(games, picks)
+    assert plan["games"]["G"]["links"] == ["data/eet"] and plan["problems"] == []
+    assert any(line.startswith("data/gone: a link") for line in plan["games"]["G"]["cannot_restore"])
+    api.restore_backups(games, picks, planned=plan)
+    assert (folder / "data" / "eet").is_symlink()
+    assert (elsewhere / "eet.bif").read_bytes() == b"BIFF"
+    assert not (folder / "WeiDU.log").exists()
+
+
+def test_finishing_changes_no_file_even_if_the_game_changed_since(modded):
+    path = cut(modded)
+    games, picks = {"G": str(modded)}, {"G": path}
+    kept = Path(backup._journal_path(path, str(modded))).read_text(encoding="utf-8")
+    api.restore_backups(games, picks)
+    Path(backup._journal_path(path, str(modded))).write_text(kept, encoding="utf-8")
+    plan = api.plan_restores(games, picks)
+    write(modded / "override" / "new.itm", b"since the check")
+    said = api.restore_backups(games, picks, planned=plan)
+    assert "changed since it was checked" in said["stopped"]["why"]
+    assert (modded / "override" / "new.itm").exists() and backup.interrupted(path, str(modded))
+
+
+def test_one_killed_while_it_wrote_its_first_line_still_counts_and_finishes(modded):
+    path = os.path.join(api.backups_dir(str(modded)), "clean")
+    Path(backup._journal_path(path, str(modded))).touch()
+    assert api.half_restored([str(modded)]) == [str(modded)]
+    api.restore_backups({"G": str(modded)}, {"G": path})
+    assert api.half_restored([str(modded)]) == [] and not (modded / "mymod").exists()

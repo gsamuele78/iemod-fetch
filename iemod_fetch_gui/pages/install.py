@@ -62,6 +62,7 @@ class Services:
     download: Callable[..., Any] = api.download_tool
     backups: Callable[[str], list] = api.list_backups
     backup: Callable[..., str] = api.backup_game
+    half_restored: Callable[[list], list] = api.half_restored  # ADR-0078
     backups_note: Callable[[list], str] = api.backups_note     # a Flatpak (ADR-0042)
     plan: Callable[..., dict] = _plan
     games: Callable[[str], dict] = api.install_games
@@ -263,8 +264,11 @@ class InstallPage(QWidget):
         self.restored.update(backups)
         self.outcome = self.last_error = self.cancelled_in = self._running_batch = None
         self.output.clear()
-        self._say("Restored: the game folders are as they were in the backup."
-                  + ("" if self.wanted is None else " Install starts from the beginning."))
+        whole = set(filter(None, self.services.games(self.project_dir).values())) <= set(backups)
+        self._say(("Restored: the game folders are as they were in the backup." if whole else
+                   f"Restored: {', '.join(backups)} - as in the backup; no other game folder.")
+                  + (" Install starts from the beginning." if whole and self.wanted is not None
+                     else ""))
         if self.wanted is not None:
             self.refresh()
         self.completeChanged.emit(self.is_complete())
@@ -523,6 +527,12 @@ class InstallPage(QWidget):
         what the order still breaks - and only then run mod_installer.
         """
         if self.running() or self.ready() or self.wanted is None:
+            return
+        half = self.services.half_restored(list(self.games.values()))
+        if half:                            # since the page was last looked at
+            self.refresh()
+            self._say(f"Not installed: a restore of {', '.join(half)} stopped half-way. "
+                      f"Finish it with \"{RESTORE}\" first.")
             return
         game, chosen, labels = self.wanted
         services, folder = self.services, self.project_dir

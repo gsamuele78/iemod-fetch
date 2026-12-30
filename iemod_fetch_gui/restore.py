@@ -48,15 +48,24 @@ class RestoreServices:
     plan: Callable[..., dict] = api.plan_restores
     restore: Callable[..., dict] = api.restore_backups
     unseen: Callable[[], str | None] = api.games_unseen
+    forget: Callable[[dict, str], None] = api.forget_restore
 
 
 def describe(backup: dict, checked: str = "not checked yet") -> str:
     """One backup, in the list."""
     count = backup.get("components", 0)
     when = str(backup["created"])[:16].replace("T", " ")
-    text = (f"{when}, {_size(int(backup['bytes']))} - "
-            + (f"with {count} component(s) installed" if count else "before any mod")
-            + f" - {checked}")
+    traces, unlike = backup.get("traces"), backup.get("unlike")
+    if count:
+        what = f"with {count} component(s) installed"
+    elif traces:
+        what = (f"NOT CLEAN: no mod in its log, but {traces[0]}"
+                + (f" and {len(traces) - 1} more" if len(traces) > 1 else "") + " in the game")
+    else:
+        what = "before any mod" + ("" if not unlike else
+                                   f", but {unlike['files']} file(s) unlike the older one of "
+                                   f"{str(unlike['created'])[:10]}")
+    text = f"{when}, {_size(int(backup['bytes']))} - {what} - {checked}"
     return text + (" - A RESTORE OF IT WAS INTERRUPTED: choose it to finish"
                    if backup.get("interrupted") else "")
 
@@ -78,7 +87,7 @@ class RestoreDialog(QDialog):
         self._thread: QThread | None = None
         self._cancel = threading.Event()
         self._writing = False            # files are being moved: closing would cut it
-        self._closing = False
+        self._closing = self._again = False
         self._last = 0.0
         self._bridge = _Bridge()
         self._bridge.progress.connect(self._show_progress)
@@ -89,13 +98,17 @@ class RestoreDialog(QDialog):
         chosen.setLayout(self.rows)
         self.plan_button = QPushButton("Check and show what changes")
         self.restore_button = QPushButton("Restore...")
+        self.forget_button = QPushButton("Forget the interrupted restore...")
+        self.forget_button.hide()                 # only when nothing can finish it
         self.cancel_button = QPushButton("Cancel")
         self.close_button = QPushButton("Close")
         self.plan_button.clicked.connect(self.show_plan)
         self.restore_button.clicked.connect(self.restore)
+        self.forget_button.clicked.connect(self.forget)
         self.cancel_button.clicked.connect(self.stop)
         self.close_button.clicked.connect(self.close)
-        for button in (self.plan_button, self.restore_button, self.cancel_button):
+        for button in (self.plan_button, self.restore_button, self.forget_button,
+                       self.cancel_button):
             button.setAutoDefault(False)          # Enter in the list restores nothing
         self.status = _plain("")
         self.bar = QProgressBar()
@@ -107,6 +120,7 @@ class RestoreDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addWidget(self.plan_button)
         buttons.addWidget(self.restore_button)
+        buttons.addWidget(self.forget_button)
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
         buttons.addWidget(self.close_button)
@@ -121,12 +135,16 @@ class RestoreDialog(QDialog):
         layout.addWidget(self.details, 1)
         layout.addLayout(buttons)
 
-        games, choices = self.services.games, self.services.choices
-        self._run("Looking for backups...",
-                  lambda: (lambda found: (found, choices(found)))(games(project_dir)),
-                  self._offer)
+        self.project_dir = project_dir
+        self.lost: list[str] = []        # games whose interrupted restore nothing can finish
+        self._look()
 
     # ------------------------------------------------------------ 1. what there is
+    def _look(self) -> None:
+        games, choices, project = self.services.games, self.services.choices, self.project_dir
+        self._run("Looking for backups...",
+                  lambda: (lambda found: (found, choices(found)))(games(project)), self._offer)
+
     def _offer(self, found: tuple) -> None:
         self.games, self.offered = found
         while self.rows.count():
@@ -154,6 +172,10 @@ class RestoreDialog(QDialog):
         self._say("Choose what to go back to." if self.pick else
                   "No backup of these game folders: there is nothing to restore. Backups are "
                   "made on the installation page, before installing.")
+        self.lost = [name for name, offered in self.offered.items() if offered.get("stuck")]
+        if self.lost:
+            self._say(f"A restore of {', '.join(self.lost)} was interrupted, and its backup cannot "
+                      "be read any more: restore another one, or forget it.")
 
     def _changed(self, _index: int) -> None:
         self.planned = None                       # it was of another choice
@@ -187,6 +209,10 @@ class RestoreDialog(QDialog):
             self._mark(game["backup"], "checked, whole")
         for path in plan["damaged"]:
             self._mark(path, "DAMAGED")
+        self.lost = [name for name in plan.get("unfinished", [])
+                     if self.picks().get(name) in plan["damaged"]
+                     and any(b["interrupted"] and b["path"] in plan["damaged"]
+                             for b in self.offered[name]["backups"])]
         lines = []
         for name, game in plan["games"].items():
             lines += [f"{name}: {game['game_dir']}",
@@ -205,7 +231,13 @@ class RestoreDialog(QDialog):
                     lines.append(f"    ... and {len(missing) - MAX_SHOWN} more")
         if plan["problems"]:
             lines += ["", "In the way:"] + [f"  - {line}" for line in plan["problems"]]
-            self._say("It cannot be restored now: see below. Once that is put right, check again.")
+            self._say("It cannot be restored now: see below. Once that is put right, check again."
+                      + ("" if not self.lost else " A damaged backup cannot finish the "
+                         "interrupted restore: choose another, or forget it."))
+        elif not plan["steps"] and plan.get("unfinished"):
+            self.planned = plan
+            self._say("Every file is back already: only the end of an interrupted restore is "
+                      "missing. \"Finish\" ends it, and changes no file.")
         elif not plan["steps"]:
             self._say("Nothing to do: the game is already as it was then.")
         else:
@@ -214,11 +246,11 @@ class RestoreDialog(QDialog):
         self.details.setPlainText("\n".join(lines))
 
     # ------------------------------------------------------------ 3. the restore
-    def confirm(self, text: str) -> bool:
+    def confirm(self, text: str, yes_text: str = "Restore") -> bool:
         """Yes or no; Cancel is the default (a test answers instead)."""
         box = QMessageBox(QMessageBox.Icon.Warning, TITLE, text, parent=self)
         box.setTextFormat(Qt.TextFormat.PlainText)
-        yes = box.addButton("Restore", QMessageBox.ButtonRole.DestructiveRole)
+        yes = box.addButton(yes_text, QMessageBox.ButtonRole.DestructiveRole)
         no = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(no)
         box.setEscapeButton(no)
@@ -244,7 +276,7 @@ class RestoreDialog(QDialog):
         missing = "" if not lost else (
             f"{lost} file(s) cannot come back: the backup only lists them. They are named in "
             f"the window; your store's launcher can repair them.\n\n")
-        if not self.confirm(
+        if plan["steps"] and not self.confirm(      # "Finish" changes no file
                 f"Bring back to the backup:\n{folders}\n\n{back} file(s) come back and {aside} "
                 f"are moved into the backup's folder: every mod installed since is gone from "
                 f"the game. Saved games are not in the game folder and are not touched.\n\n"
@@ -259,8 +291,25 @@ class RestoreDialog(QDialog):
                              confirmed_closed=bool(unseen), planned=plan),
                   lambda result: self._restored(result, picks))
 
+    def forget(self) -> None:
+        """The interrupted restore's backup is damaged: the mark can go, on the
+        player's word."""
+        games, names, forget = dict(self.games), list(self.lost), self.services.forget
+        if self.working() or not names or not self.confirm(
+                f"The restore of {', '.join(names)} was interrupted and its backup is damaged: it "
+                "cannot be finished. If another backup is listed, restore that one instead.\n\n"
+                "Otherwise repair the game first, in your store's launcher: it stays half "
+                "restored, and forgetting only stops this program from saying so.\n\nForget it?",
+                "Forget it"):
+            return
+        self._run("Forgetting the interrupted restore...",
+                  lambda: [forget(games, name) for name in names], lambda _done: self._forgotten())
+
+    def _forgotten(self) -> None:
+        self.lost, self._again = [], True         # look again, once this has ended
+
     def _restored(self, result: dict, picks: dict[str, str]) -> None:
-        lines, left = [], 0
+        lines, left, stopped = [], 0, result.get("stopped")
         for name, game in result["games"].items():
             lines.append(f"{name}: {game['game_dir']} is as it was then.")
             lines += [f"  moved aside to {folder}" for folder in game["displaced"]]
@@ -268,10 +317,25 @@ class RestoreDialog(QDialog):
             lines += [f"  could not come back: {line}" for line in game["cannot_restore"]]
         self.details.setPlainText("\n".join(lines))
         self.planned = None
-        self._say("Restored." + ("" if not left else
-                                 f" {left} file(s) could not come back: they are named below. "
-                                 "Verify the game's files in your store's launcher."))
-        self.restored.emit({self.games[name]: path for name, path in picks.items()})
+        lost = "" if not left else (f" {left} file(s) could not come back: they are named below. "
+                                    "Verify the game's files in your store's launcher.")
+        if stopped is None:
+            self._say("Restored." + lost)
+        else:
+            self._say(self._stopped(stopped, list(result["games"]), result["left"]) + lost)
+        finished = {self.games[name]: picks[name] for name in result["games"]}
+        if finished:
+            self.restored.emit(finished)
+
+    def _stopped(self, stopped: dict, finished: list[str], left: list[str]) -> str:
+        said = "Stopped." if stopped["cancelled"] else f"It stopped: {stopped['why']}."
+        if stopped["half"]:
+            said += (f" {stopped['game']} is half restored: do not play or install. Nothing is "
+                     "lost - restore the same backup again to finish it.")
+        untouched = ([] if stopped["half"] else [stopped["game"]]) + left
+        if untouched:
+            said += f" {' and '.join(untouched)} {'was' if len(untouched) == 1 else 'were'} not touched."
+        return said + (f" {' and '.join(finished)} is restored." if finished else "")
 
     # ------------------------------------------------------------ plumbing
     def _told(self, event: dict) -> None:
@@ -318,22 +382,11 @@ class RestoreDialog(QDialog):
         how, result = said
         if how == "ok":
             done(result)
-        elif self._writing:
-            self._half("Stopped")
-        else:
+        else:                                # before any game was begun
             self._say("Stopped: nothing was changed.")
 
     def _failed(self, message: str) -> None:
-        if self._writing and not message.startswith("nothing restored"):
-            self._half(f"It stopped: {message}")
-        else:
-            self._say(message[:1].upper() + message[1:])
-
-    def _half(self, why: str) -> None:
-        self.planned = None
-        self.details.clear()
-        self._say(f"{why}. The game may be half restored: do not play or install. Nothing is "
-                  "lost - restore the same backup again to finish it.")
+        self._say(message[:1].upper() + message[1:])     # raised before any change
 
     def _finished(self) -> None:
         self._thread = None
@@ -342,6 +395,9 @@ class RestoreDialog(QDialog):
         self._buttons()
         if self._closing:
             self.close()
+        elif self._again:
+            self._again = False
+            self._look()
 
     def stop(self) -> None:
         self._cancel.set()
@@ -392,5 +448,8 @@ class RestoreDialog(QDialog):
             box.setEnabled(not busy)
         self.plan_button.setEnabled(not busy and bool(self.picks()))
         self.restore_button.setEnabled(not busy and self.planned is not None)
+        ends = self.planned is not None and not self.planned["steps"]
+        self.restore_button.setText("Finish" if ends else "Restore...")
+        self.forget_button.setVisible(bool(self.lost) and not busy)
         self.cancel_button.setEnabled(busy)
         self.close_button.setEnabled(True)

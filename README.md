@@ -504,11 +504,11 @@ steps that are each yours.
 **Restore a backup...** (ADR-0078), in the *Game* menu on every page and on the
 installation page, brings the game folders back to how they were: for EET both in one
 go. It offers each game's backups with their date and size, the newest from before any
-mod already chosen; checks every copy and shows how many files come back and how many
+mod already chosen (one with traces of mods is marked NOT CLEAN); checks every copy and shows how many files come back and how many
 are moved aside; and restores after a confirmation. Nothing is deleted: what was added
 or changed since goes into the backup's `displaced-<time>/`. It is refused while the
 game, mod_installer or WeiDU is running, or without room for it. Stopped half-way, the
-same backup finishes it, and nothing can be installed until then.
+same backup finishes it, and until then nothing can be installed and no backup made.
 
 ### Reporting a problem
 

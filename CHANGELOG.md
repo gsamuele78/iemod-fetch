@@ -12,7 +12,9 @@ Python API, which is internal.
 - **Restore a backup... in the wizard** (ADR-0078), in the *Game* menu on every page
   and on the installation page: the game folders go back to how they were, both of
   EET's in one go. It shows what changes first, asks, and deletes nothing. Until now
-  the wizard told you to restore the backup, and only the command line could.
+  the wizard told you to restore the backup, and only the command line could. A game a
+  restore stopped half-way in is neither installed into nor backed up until it is
+  finished, from the command line too.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,
