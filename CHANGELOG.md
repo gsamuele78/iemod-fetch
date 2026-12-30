@@ -15,6 +15,9 @@ Python API, which is internal.
   list* shows only those. Advice only: a mod not in the list is not
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
 
 ### Fixed
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
@@ -24,17 +27,6 @@ Python API, which is internal.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
   `.exe` on Linux or macOS): taken only when nothing else gives the mod.
 
-## [4.4.0] - 2026-12-30
-
-EET's core installs on Linux again and EET_end is found; a failed install says
-what failed, in your language; the wizard can restore a backup and start over,
-keeps a log of what it did, hides mods in none of your languages, makes the
-install order easier to change, and offers newer releases for mods downloaded
-from GitHub. EET has not been tried on a real game with this release yet: the
-EET fixes are measured on EET's own files and on mock installs only. If you try
-it, docs/GUIDA-TEST-REALE.md says what to check and what to send.
-
-### Added
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says
