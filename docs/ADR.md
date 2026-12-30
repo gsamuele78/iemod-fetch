@@ -6843,14 +6843,15 @@ text of it is here. Every fact below was read again in the mod it is about.
 
 ### Measured, in the mods' own files
 
-What is in a comment is not counted.
+What is in a comment is not counted. Block comments (`/* */`, `--[[ ]]`) and a `--` inside a
+string are not told apart: what follows such a `--` on its line is left out too.
 
 | Mod, copy | calls `t` | calls `getUiString` | defines | read in |
 |---|---|---|---|---|
 | LeUI v4.9.1, LeUI-BG1EE, LeUI-SoD | 299 each | 0 | - | r-e-d/LeUI, LeUI-BG1EE 8df393e, LeUI-SoD 98dd3bf |
 | EEUITweaks v4.0.7 | 448, in 21 of its 67 components | 0 | - | r-e-d/EEUITweaks, each component's includes followed |
 | Dragonspear UI++ 22.01.3 | 304 | 0 | its own wrapper of `t` | anongit/DragonspearUI, every source |
-| Tipun's User Interface | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
+| Tipun's User Interface, component 10 | 386 | 0 | - | tipun81/tipun_gui_mod 7e030bf |
 | Pocket-play UI++ | 9 | 283 | - | Renegade0/PocketPlayUI 59ae27d, `override/UI.MENU` |
 | Infinity UI++ v1.23 | 444 | 0 | - | Renegade0/InfinityUI, `content/UI.MENU` |
 | Infinity UI++ v1.24, v1.25, v1.26 | 207, 39, 5 | 237, 405, 439 | - | the same |
@@ -6887,7 +6888,8 @@ What is in a comment is not counted.
   - **a note** for EET v15 on 2.6: its readme asks for 2.7.3.0, and `lib/bg1_GUI.tph` L151
     calls `getUiString`.
 - **Component by component**: a mod is said only when a component that calls the name is in
-  the plan. Which ones was read in each mod's tp2 and its includes, at the version above.
+  the plan. Which ones was read in each mod's tp2 and its includes, at the version above;
+  that each number is one its tp2 has was checked with this program's own reader.
 - **"Likely to be empty", not "will be"**: read in files, not seen in a game.
 - **Hidden Gameplay Options before v5.1 is said too**: it calls `t` and does not put it back.
 - **What puts it back also counts when it is in the game's `override/util.lua`**, whoever

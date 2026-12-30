@@ -43,6 +43,7 @@ def test_a_mod_that_calls_t_on_27_is_said_with_the_remedy():
     assert len(said.issues) == 1 and not said.notes
     assert "Some labels and buttons of LeUI are likely to be empty" in said.issues[0]
     assert "Hidden Gameplay Options v5.1" in said.issues[0] and "EE Fixpack" in said.issues[0]
+    assert "for Windows' game only" in said.issues[0]                       # EEex
 
 
 @pytest.mark.parametrize("provider, component", [
@@ -75,6 +76,13 @@ def test_infinity_ui_that_makes_its_own_t_serves_the_others_too():
     planned = {IUI: {0}, "eeuitweaks.tp2": {3000}}
     texts = {IUI: Texts(36, 507, makes_t=True), "eeuitweaks.tp2": Texts(449)}
     assert breaks("2.7", planned, texts, {}).issues == []
+
+
+def test_only_the_component_that_makes_it_serves_the_others():
+    """Infinity UI++'s #1 is its tooltips: its menu, with the t of its own, is #0's."""
+    texts = {IUI: Texts(15, 451, makes_t=True), LEUI: Texts(299)}
+    assert breaks("2.7", {LEUI: {0}, IUI: {1}}, texts, {}).issues
+    assert breaks("2.7", {LEUI: {0}, IUI: {0}}, texts, {}).issues == []
 
 
 def test_a_mod_made_for_27_is_said_on_26_and_eeex_answers():
@@ -133,7 +141,8 @@ def test_nothing_is_said_of_the_specialists_line():
     ("eeuitweaks.tp2", 1070, True), ("eeuitweaks.tp2", 4040, True), ("eeuitweaks.tp2", 3050, True),
     ("eeuitweaks.tp2", 2130, False), ("eeuitweaks.tp2", 5020, False),
     (LEUI, 0, True), (LEUI, 2, False),                      # its styles only
-    ("leui-sod.tp2", 0, True), ("leui-bg1ee.tp2", 0, True), ("tipun_gui.tp2", 0, True),
+    ("leui-sod.tp2", 0, True), ("leui-bg1ee.tp2", 0, True), ("tipun_gui.tp2", 10, True), ("tipun_gui.tp2", 20, False),
+    (IUI, 0, True), (IUI, 1, False),
     ("pocket_play_ui.tp2", 0, True),
     ("dragonspear_ui++.tp2", 1, True), ("dragonspear_ui++.tp2", 4, False),
     (HGO, 29, True), (HGO, 200, True), (HGO, 11, False)])
@@ -324,7 +333,7 @@ def test_neither_a_huge_file_nor_one_outside_the_mod_is_read(tmp_path, monkeypat
 
 
 def test_a_folder_that_cannot_be_read_silences_only_its_own_mod(tmp_path, monkeypatch):
-    look = world(tmp_path, ("LeUI/LeUI.tp2", 0), ("tipun_gui/tipun_gui.tp2", 0))
+    look = world(tmp_path, ("LeUI/LeUI.tp2", 0), ("tipun_gui/tipun_gui.tp2", 10))
     for mod in ("LeUI", "tipun_gui"):
         put(tmp_path / "mods", f"{mod}/lua/UI.MENU", T_CALL)
     real = install_run._in_folder

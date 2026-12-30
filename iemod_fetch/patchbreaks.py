@@ -93,7 +93,7 @@ USERS = {
                                                     "Renegade0/DragonspearUI issue 3",
                                 components=frozenset({1})),
     "tipun_gui.tp2": Mod("Tipun's User Interface", "tipun81/tipun_gui_mod 7e030bf",
-                         components=frozenset({0})),
+                         components=frozenset({10})),
     "pocket_play_ui.tp2": Mod("Pocket-play UI++", "Renegade0/PocketPlayUI 59ae27d",
                               look="override/UI.MENU", components=frozenset({0})),
     IWDUI: Mod("IWDEE-UI-BGEE", "AedrianRansom/IWDEE-UI-BGEE v1.9, each UI.MENU",
@@ -157,8 +157,10 @@ def breaks(level: str | None, planned: Mapping[str, Iterable[int]],
     there = [key for key, row in PROVIDERS.items() if _chosen(row, planned.get(key))]
     # a mod of USERS that defines it (Infinity UI++ v1.27 on) does so for all,
     # unless it is a component of its own that does (PROVIDERS)
+    makers = [*there, *(key for key, row in USERS.items()
+                        if key not in PROVIDERS and _chosen(row, planned.get(key)))]
     given = any(texts[key].makes_t if level == NEW else texts[key].makes_get
-                for key in (*there, *(k for k in USERS if k in planned and k not in PROVIDERS)) if key in texts)
+                for key in makers if key in texts)
     if game is not None:
         given = given or (game.makes_t if level == NEW else game.makes_get)
     empty = []
