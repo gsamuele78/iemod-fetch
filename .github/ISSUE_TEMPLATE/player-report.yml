@@ -1,0 +1,93 @@
+name: Something went wrong
+description: For players. An install stopped, a window said something odd, a download failed. | Per chi gioca. Qualcosa non è andato.
+labels: [player-report, bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        English or Italian, as you like. **The most useful thing is the diagnostic
+        report**: *Save diagnostic report...* on the installation page makes a zip with
+        what happened, your names removed. With it attached, the version and the system
+        can stay empty. [How to try it, and what to send](https://github.com/gsamuele78/iemod-fetch/blob/main/docs/TRY-IT.md).
+
+
+        In italiano o in inglese. **La cosa più utile è il rapporto diagnostico**: *Save
+        diagnostic report...* nella pagina dell'installazione crea uno zip con quello che
+        è successo, senza i tuoi nomi. Se lo alleghi, versione e sistema possono restare
+        vuoti.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, what you expected. A screenshot helps; the window's title shows your project's folder, often with your name in it, so cut it off. | Che cosa hai fatto, che cosa hai visto, che cosa ti aspettavi. Un'immagine aiuta; il titolo della finestra mostra la cartella del progetto, spesso con il tuo nome dentro, quindi ritaglialo.
+    validations: { required: true }
+
+  - type: textarea
+    id: report
+    attributes:
+      label: The diagnostic report
+      description: Drop the zip here. Open it first and check that you are happy to publish it. Anyone can read what you attach. | Trascina qui lo zip. Prima aprilo e controlla che ti vada bene pubblicarlo. Chiunque può leggere quello che alleghi.
+
+  - type: input
+    id: no-report
+    attributes:
+      label: If there is no diagnostic report, why
+      description: For example "it stopped before the installation page". There, attach iemod-fetch.log instead (Open the log folder). | Per esempio "si è fermato prima dell'installazione". In quel caso allega iemod-fetch.log (Open the log folder).
+
+  - type: dropdown
+    id: page
+    attributes:
+      label: Where
+      options:
+        - It does not start
+        - Choosing the game and its folders
+        - Choosing the mods
+        - The order or the conflicts
+        - Downloading
+        - Installing
+        - In the game, after installing
+        - Restoring a backup or starting over
+        - The command line
+    validations: { required: true }
+
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - EET (both games together)
+        - "Baldur's Gate: Enhanced Edition"
+        - "Baldur's Gate II: Enhanced Edition"
+    validations: { required: true }
+
+  - type: dropdown
+    id: store
+    attributes:
+      label: Where the game comes from
+      options: [Steam, GOG, Beamdog, Epic, Something else]
+
+  - type: input
+    id: version
+    attributes:
+      label: Version of iemod-fetch
+      description: In the window's title, for example 4.5.0. | Nel titolo della finestra, per esempio 4.5.0.
+
+  - type: dropdown
+    id: packaging
+    attributes:
+      label: Which download
+      options:
+        - Windows installer
+        - Windows zip
+        - AppImage
+        - Flatpak
+        - Linux zip
+        - macOS zip
+        - iemod-fetch.pyz or the source
+
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      description: For example Windows 11, Ubuntu 24.04, Steam Deck. On Linux, say if the game is the Windows one (Proton, Wine). | Per esempio Windows 11. Su Linux, scrivi se il gioco è quello per Windows.

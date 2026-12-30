@@ -116,6 +116,15 @@ def question_box(parent: QWidget | None, title: str, text: str,
     return box
 
 
+def information_with_details(parent: QWidget | None, title: str, text: str,
+                             details: str) -> None:
+    """A long list to read, scrolling in the box's details."""
+    box = question_box(parent, title, text, details)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.exec()
+
+
 def question_with_details(parent: QWidget | None, title: str, text: str,
                           details: str) -> QMessageBox.StandardButton:
     return QMessageBox.StandardButton(question_box(parent, title, text, details).exec())

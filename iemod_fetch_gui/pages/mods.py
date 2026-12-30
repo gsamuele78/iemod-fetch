@@ -44,7 +44,8 @@ import time
 from typing import Any
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton,
                                QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
@@ -54,7 +55,7 @@ from iemod_fetch import api
 
 from iemod_fetch_gui import text as qtext
 
-from .conflicts import ConflictsPanel, open_findings
+from .conflicts import ConflictsPanel, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
 Key = tuple[str, int]                     # (tp2, component number)
@@ -68,6 +69,10 @@ EET_FILTER = "In the EET list"
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
+# the least of a name and of the details shown, in average letters
+NAME_LETTERS, DETAILS_LETTERS = 24, 26
+# as wide as a kind gets: a longer one may be cut, and does not hold the window wide
+WIDEST_KIND = "portraits and sound (1000)"
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
 # what a language verdict says in the row (api.language_verdict)
@@ -79,6 +84,14 @@ KRION_NOTE = ("Components from krion64's records: the mod is not downloaded yet.
               "Its own tp2 decides once it is, and the choice is checked again then.")
 
 _LOG = logging.getLogger("iemod_fetch.page")
+
+FIXPACK_BOX = "EE Fixpack on BG2:EE too, before EET"
+
+
+def _left_out(tp2: str, number: int) -> str:
+    """A (tp2, number) as a message names it: the BG2:EE copy says so."""
+    path, copy = api.split_bg2ee(tp2)
+    return f"{path} #{number}" + (" on BG2:EE" if copy else "")
 
 
 def _text(value) -> str:
@@ -355,6 +368,18 @@ PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FIL
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 
+class _Split(QSplitter):
+    """A splitter that asks for its widths again when its own changes."""
+
+    def __init__(self, share: Callable[[], None]) -> None:
+        super().__init__()
+        self._share = share
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._share()
+
+
 class ModsPage(QWidget):
     LANGUAGES_COLUMN = LANGUAGES_COLUMN
     completeChanged = Signal(bool)
@@ -385,6 +410,10 @@ class ModsPage(QWidget):
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
+        self._fixpack: set[str] = set()         # the tp2s that may go on BG2:EE too
+        # the copy's own components where a preset gave others than BG:EE's
+        self._copy: set[Key] | None = None
+        self._dropped: set[Key] | None = None   # it, while an untick is asked about
         self.brought: tuple[Key, Key] | None = None     # EET's core, and the end it chose
         self._thread: QThread | None = None
         self._updating = False
@@ -401,7 +430,6 @@ class ModsPage(QWidget):
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind",
                                    "Languages"])
-        self.tree.setColumnWidth(0, 420)
         self.tree.itemChanged.connect(self._changed)
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
@@ -409,6 +437,8 @@ class ModsPage(QWidget):
         self.details.setOpenLinks(False)          # catalogue text is third-party
         self.panel = ConflictsPanel()
         self.panel.can_choose = self._can_choose
+        self.panel.name_of = self._component_name
+        self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
         self.panel.choose.connect(self._choose_in)
         self.panel.decide.connect(self._decide)
@@ -463,27 +493,127 @@ class ModsPage(QWidget):
         bar = QHBoxLayout()
         bar.addWidget(self.search, 1)
         bar.addWidget(self.filter)
-        bar.addWidget(self.load_preset)
-        bar.addWidget(self.save_preset)
-        bar.addWidget(self.resolve)
+        # on a row of their own: beside them the search had 38 pixels
+        actions = QHBoxLayout()
+        actions.addWidget(self.load_preset)
+        actions.addWidget(self.save_preset)
+        actions.addWidget(self.resolve)
+        actions.addStretch(1)
         middle = QWidget()
         middle_layout = QVBoxLayout(middle)
         middle_layout.setContentsMargins(0, 0, 0, 0)
         middle_layout.addLayout(bar)
+        middle_layout.addLayout(actions)
         language_bar = QHBoxLayout()
         language_bar.addWidget(self.languages_note, 1)
         language_bar.addWidget(self.show_all_languages)
         middle_layout.addLayout(language_bar)
         middle_layout.addWidget(self.tree, 1)
-        split = QSplitter()
+        self.both = QCheckBox(FIXPACK_BOX)
+        self.both.setToolTip(qtext.plain_tip(
+            "EET's readme allows the Fixpack on both games before the merge: on the clean "
+            "BG2:EE, before EET, and on BG:EE with Siege of Dragonspear. The components "
+            "ticked for it are then installed on both. Off unless you tick it."))
+        self.both.setVisible(False)
+        self.both.toggled.connect(self._both_toggled)
+        middle_layout.addWidget(self.both)
+        split = _Split(self._share_room)
         split.addWidget(self.categories)
         split.addWidget(middle)
         split.addWidget(self.tabs)
-        split.setSizes([160, 520, 320])
+        self._split = split
+        self._sharing = False
+        for part in range(3):       # the list takes what a wider window adds
+            split.setStretchFactor(part, int(part == 1))
+        self._shown: tuple[int, list[int]] | None = None    # what _measure found
+        # the part beside each handle the player moved -> its width: theirs from then on
+        self._dragged: dict[int, int] = {}
+        self._sized = False         # the same, for the list's columns
+        split.splitterMoved.connect(self._handle_moved)
+        self.tree.header().sectionResized.connect(self._column_sized)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>2. Mod selection</h2>"))
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
+
+    # --------------------------------------------------------------- room
+    def _column_sized(self, column: int, _old: int, _new: int) -> None:
+        # the last one is stretched by Qt whenever the list grows: not the player
+        if not self._sharing and column != self.tree.columnCount() - 1:
+            self._sized = True
+
+    def _handle_moved(self, _at: int, handle: int) -> None:
+        now = self._split.sizes()       # one handle may have pushed the other
+        for part in {*self._dragged, 0 if handle == 1 else 2}:
+            self._dragged[part] = now[part]
+        self._share_room()
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange and self._shown is not None:
+            self._measure()
+            self._share_room()
+
+    def _measure(self) -> None:
+        """
+        What the kinds and the list's columns need, once for each list and
+        font: of every row, as Qt measures only those not hidden, and the
+        widths must not depend on what is searched when the window is resized.
+        """
+        letter = self.fontMetrics().averageCharWidth()
+        bar = self.tree.verticalScrollBar().sizeHint().width()
+        hidden = [item for item in self._top_items().values() if item.isHidden()]
+        for item in hidden:
+            item.setHidden(False)
+        # the name takes what the others leave; a long cell is elided
+        others = [max(self.tree.header().sectionSizeHint(i),
+                      min(self.tree.sizeHintForColumn(i), most * letter))
+                  for i, most in ((1, 24), (2, 16), (3, 17), (4, 17))]
+        for item in hidden:
+            item.setHidden(True)
+        beside = bar + 2 * self.categories.frameWidth()
+        kinds = self.categories.sizeHintForColumn(0) + beside
+        self.categories.setMinimumWidth(min(
+            kinds, self.categories.fontMetrics().horizontalAdvance(WIDEST_KIND)
+            + 2 * letter + beside))
+        self._shown = (kinds, others)
+
+    def _share_room(self) -> None:
+        """
+        The width, by what each part has to show: the kinds their names, up to
+        a third, the list its columns, and the details what is left, up to a
+        third. A width the player dragged is kept, and comes back when the
+        window is wide enough again.
+        """
+        total = self._split.width()
+        if self._sharing or total <= 0:
+            return
+        self._sharing = True
+        try:
+            if self._shown is None:
+                self._measure()
+            assert self._shown is not None
+            kinds, others = self._shown
+            letter = self.fontMetrics().averageCharWidth()
+            edges = (self.tree.verticalScrollBar().sizeHint().width()
+                     + 2 * self.tree.frameWidth())
+            least = NAME_LETTERS * letter
+            # what was dragged, and not what a narrow window squeezed it to
+            kinds = self._dragged.get(0, min(kinds, total // 3))
+            left = total - kinds - 2 * self._split.handleWidth()
+            rest = left - edges - least
+            details = self._dragged.get(2, max(
+                self.tabs.minimumSizeHint().width(),
+                min(DETAILS_LETTERS * letter, rest - others[0]),
+                min(rest - sum(others), total // 3)))
+            self._split.setSizes([kinds, max(0, left - details), details])
+            if not self._sized:
+                for i, width in enumerate(others, start=1):
+                    self.tree.setColumnWidth(i, width)
+                self.tree.setColumnWidth(0, max(
+                    least, self._split.sizes()[1] - edges - sum(others)))
+        finally:
+            self._sharing = False
 
     # ------------------------------------------------------------ loading
     def start(self, game: str) -> None:
@@ -543,6 +673,10 @@ class ModsPage(QWidget):
         # review of #183: Back raised "already deleted", Next stayed on)
         self.items.clear()
         self.exclusive.clear()
+        # and the BG2:EE copy: kept, it was all a Next then saved (ADR-0091)
+        self._fixpack = set()
+        self._set_copy([])
+        self.both.setVisible(False)
         self.completeChanged.emit(False)
         self.languages_note.setText("")
         self.languages_note.setToolTip("")
@@ -567,6 +701,7 @@ class ModsPage(QWidget):
         # of #183).
         if self._carry is not None and self.mods:
             self._carry = set(self.chosen())
+        boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
         self._kept_once = set()
@@ -577,6 +712,9 @@ class ModsPage(QWidget):
         self._carry = None
         # compared case-insensitively: a saved key may be lower-cased
         saved = {(tp2.lower(), number) for tp2, number in chosen}
+        self._fixpack = {t["tp2"] for mod in mods if mod.get("bg2ee_too")
+                         for t in mod.get("tp2s") or ()}
+        self._copy = None
         counts: dict[str, int] = {}
         for mod in mods:
             for kind in kinds_of(mod):
@@ -589,6 +727,15 @@ class ModsPage(QWidget):
             item.setData(ROLE, category)
             self.categories.addItem(item)
         self.categories.setCurrentRow(0)
+        self.both.setVisible(bool(self._fixpack))
+        self._set_copy([(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
+                        if api.split_bg2ee(tp2)[1]])      # one the list lost: not there
+        if boxed and self._fixpack and not self.both.isChecked():
+            self.both.blockSignals(True)
+            self.both.setChecked(True)                  # ticked before any component
+            self.both.blockSignals(False)
+        self._measure()                 # before a filter hides rows
+        self._share_room()
         self._updating = False
         self.apply_filter()
         self._count()
@@ -655,6 +802,14 @@ class ModsPage(QWidget):
                                     if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
+                if component.get("may_need"):
+                    names = {c["number"]: c["name"] for c in tp2["components"]}
+                    needed = ", ".join(f"#{n} {names.get(n, '')}".strip()
+                                       for n in component["may_need"])
+                    child.setToolTip(0, qtext.plain_tip(
+                        f"krion64 says it may need {needed}. Not ticked for you: its list "
+                        "can be out of date. The mod's own files decide once it is "
+                        "downloaded."))
                 self.items[key] = child
                 if component["exclusive"]:
                     self.exclusive.setdefault((tp2["tp2"], component["exclusive"]),
@@ -674,8 +829,16 @@ class ModsPage(QWidget):
         saved = {install.game.upper() for install in selection.installs}
         games = ({"EET", "BGEE"} if self.game.upper() == "EET" and "EET" in saved
                  else {self.game.upper()})
-        return {(c.tp2.lower(), c.component) for install in selection.installs
-                if install.game.upper() in games for c in install.components}
+        out: set[Key] = set()
+        for install in selection.installs:
+            for c in install.components if install.game.upper() in games else ():
+                tp2 = c.tp2.lower()
+                # beside a BG:EE install, the EET one's Fixpack is BG2:EE's copy
+                if (install.game.upper() == "EET" and "BGEE" in saved
+                        and tp2.split("/")[0] == "eefixpack"):
+                    tp2 = api.on_bg2ee(tp2)
+                out.add((tp2, c.component))
+        return out
 
     # ---------------------------------------------------------- choosing
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:
@@ -690,6 +853,12 @@ class ModsPage(QWidget):
                 self._settle(item, self._burst_before)
             self._count()
             return
+        if data[1][0] in self._fixpack:
+            if item.checkState(0) != Qt.CheckState.Unchecked:
+                self._dropped = None
+            elif self._copy is not None:
+                self._dropped = self._copy      # back if the untick is undone
+            self._copy = None           # the copy follows what the player ticks now
         if item.checkState(0) == Qt.CheckState.Checked:
             if not self._burst:
                 self._burst_before = self._checked() - {data[1]}
@@ -830,6 +999,7 @@ class ModsPage(QWidget):
                    if key in self.items
                    and self.items[key].checkState(0) == Qt.CheckState.Unchecked}
         self._unticked.clear()
+        dropped, self._dropped = self._dropped, None
         if not removed:
             return
         back = self._forced_back(removed)
@@ -841,6 +1011,8 @@ class ModsPage(QWidget):
             finally:
                 self._updating = False
             removed -= set(back)
+            if not removed:
+                self._copy = dropped            # nothing unticked after all
             self._count()
             self.status.setText(f"{self._name(back[0])}: its mod needs one option of "
                                 "this group; choose another instead of none.")
@@ -859,6 +1031,7 @@ class ModsPage(QWidget):
             elif answer == "keep":
                 for key in removed:
                     self.items[key].setCheckState(0, Qt.CheckState.Checked)
+                self._copy = dropped
         finally:
             self._updating = False
         self._count()
@@ -880,6 +1053,9 @@ class ModsPage(QWidget):
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 
     def _name(self, key: Key) -> str:
+        tp2, copy = api.split_bg2ee(key[0])
+        if copy:
+            return f"{self._name((tp2, key[1]))} on BG2:EE"
         item = self.items.get(key)
         mod = item.parent() if item is not None else None
         while mod is not None and mod.parent() is not None:
@@ -902,7 +1078,12 @@ class ModsPage(QWidget):
                     and [key[0], key[1]] in [list(p) for p in side.get("chosen") or ()]]
             if not mine:
                 continue
-            if finding["kind"] == "depends" and mine[0] is finding["left"]:
+            if (finding["kind"] == "depends" and mine[0] is finding["left"]
+                    and finding.get("alternatives")):
+                left.append(f"{finding['left']['mod']} needs one of: "
+                            + ", ".join(map(self.panel.named, finding["alternatives"]))
+                            + " - choose it in Conflicts")
+            elif finding["kind"] == "depends" and mine[0] is finding["left"]:
                 install = next((o for o in finding["options"] if o["action"] == "install"),
                                None)
                 if install and self._can_choose(install["key"], install["components"]):
@@ -942,15 +1123,7 @@ class ModsPage(QWidget):
             return
         for key, numbers in add:
             self._choose_in(key, numbers)
-        self._updating = True                 # the player asked for exactly this
-        try:
-            for tp2, number in remove:
-                target = self.items.get((tp2, number))
-                if target is not None:
-                    target.setCheckState(0, Qt.CheckState.Unchecked)
-        finally:
-            self._updating = False
-        self._count()
+        self.deselect(remove)
 
     def confirm_resolve(self, text: str) -> bool:
         answer = qtext.question(self, "Resolve for this component", text)
@@ -984,14 +1157,15 @@ class ModsPage(QWidget):
         wanted = [tuple(pair) for pair in preset["chosen"]]
         skipped = self.apply_preset(wanted)
         lines = list(preset["notes"])
-        missing = preset["unmatched"] + [f"{tp2} #{number}" for tp2, number in skipped]
+        missing = preset["unmatched"] + [_left_out(tp2, number) for tp2, number in skipped]
         if missing:
             lines.append(f"{len(missing)} component(s) are not in the list for "
                          f"{self.game} and were left out: " + ", ".join(missing[:10])
                          + (", ..." if len(missing) > 10 else ""))
         chosen = set(self.chosen())
         lost = [f"{tp2} #{number}" for tp2, number in wanted
-                if (tp2, number) not in chosen and (tp2, number) not in skipped]
+                if (tp2, number) not in chosen and (tp2, number) not in skipped
+                and not api.split_bg2ee(tp2)[1]]
         if lost:
             lines.append(f"{len(lost)} component(s) were replaced by another option of "
                          f"the same group, which the preset also chose: "
@@ -1008,12 +1182,15 @@ class ModsPage(QWidget):
             for item in self.items.values():
                 item.setCheckState(0, Qt.CheckState.Unchecked)
             seen: set[Key] = set()
-            for key in chosen:
+            copy = [(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
+                    if api.split_bg2ee(tp2)[1]]
+            for key in [key for key in chosen if not api.split_bg2ee(key[0])[1]]:
                 item = self.items.get(key)
                 if item is None or item.isDisabled():
                     skipped.append(key)
                     continue
                 self._choose(item, seen)
+            skipped += self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1049,13 +1226,49 @@ class ModsPage(QWidget):
         self.status.setText(f"Preset saved: {saved}")
 
     def chosen(self) -> list[Key]:
-        """(tp2, number) of every chosen component, in catalogue order."""
+        """(tp2, number) of every chosen component, in catalogue order; then
+        the BG2:EE copy of the Fixpack's, when asked for (api.on_bg2ee)."""
+        return self._checked_in_order() + [(api.on_bg2ee(tp2), number)
+                                           for tp2, number in self._copied()]
+
+    def _copied(self) -> list[Key]:
+        """The components the BG2:EE copy has, unmarked; none with the box off."""
+        if not self._fixpack or not self.both.isChecked():
+            return []
+        if self._copy is not None:
+            return sorted(self._copy)
+        return [key for key in self._checked_in_order() if key[0] in self._fixpack]
+
+    def _checked_in_order(self) -> list[Key]:
         return [key for key, item in self.items.items()
                 if item.checkState(0) == Qt.CheckState.Checked]
 
+    def _set_copy(self, copy: list[Key]) -> list[Key]:
+        """Tick the box for a BG2:EE copy of `copy`; its own components are
+        kept only where they differ from the ones ticked. Returns, marked,
+        what the list does not have."""
+        by_lower = {(tp2.lower(), number): (tp2, number) for tp2, number in self.items}
+        wanted = {by_lower[tp2.lower(), number] for tp2, number in copy
+                  if (tp2.lower(), number) in by_lower}
+        lacking = [(api.on_bg2ee(tp2), number) for tp2, number in copy
+                   if (tp2.lower(), number) not in by_lower]
+        ticked = {key for key in self._checked() if key[0] in self._fixpack}
+        self.both.blockSignals(True)
+        self.both.setChecked(bool(wanted))
+        self.both.blockSignals(False)
+        self._copy = wanted if wanted and wanted != ticked else None
+        return lacking
+
+    def _both_toggled(self, _on: bool) -> None:
+        self._copy = None
+        self._count()
+
     def _count(self) -> None:
+        # a copy unlike the ticks is shown: nothing else in the tree says it
+        theirs = ", ".join(f"#{number}" for _tp2, number in sorted(self._copy or ()))
+        self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
         chosen = self.chosen()
-        mods = {tp2.split("/")[0].lower() for tp2, _number in chosen}
+        mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
                             f"of {len(self.mods)} mods for {self.game}."
                             + ("" if self.brought is None or not set(self.brought) <= set(chosen)
@@ -1129,7 +1342,7 @@ class ModsPage(QWidget):
             self.panel.show_result(result)
         else:
             self.panel.clear()
-        waiting = len(open_findings(result))
+        waiting = len(open_findings(result)) + len(refused_everywhere(result))
         self.tabs.setTabText(1, f"Conflicts ({waiting})" if waiting else "Conflicts")
         if self.filter.currentText() == "Conflicts only":
             self.apply_filter()
@@ -1146,12 +1359,20 @@ class ModsPage(QWidget):
         """Untick the chosen (tp2, number) `pairs` (a conflict option, a fix
         on the order page): asked for by the player, so not asked about again;
         a dependency it breaks is the next check's finding."""
+        # the copy as it is: unticking BG:EE's alone must not take BG2:EE's
+        gone = {(api.split_bg2ee(tp2)[0], number) for tp2, number in pairs
+                if api.split_bg2ee(tp2)[1]}
+        copy = [key for key in self._copied() if key not in gone]
         self._updating = True
         try:
             for tp2, number in pairs:
                 item = self.items.get((tp2, number))
                 if item is not None:
                     item.setCheckState(0, Qt.CheckState.Unchecked)
+            # only when the Fixpack is touched: a box ticked before any
+            # component would untick itself
+            if any(api.split_bg2ee(tp2)[0] in self._fixpack for tp2, _number in pairs):
+                self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1179,9 +1400,30 @@ class ModsPage(QWidget):
     def _can_choose(self, key: str, numbers: list[int]) -> bool:
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
 
+    def _component_name(self, key: str, number: int) -> str:
+        item = self._mod_items(key, [number]).get(number)
+        return str(item.data(0, ROLE)[2]["name"]) if item is not None else ""
+
+    def _mod_name(self, key: str) -> str:
+        """The name of the mod whose tp2 a rule's key names."""
+        return next((str(mod["name"]) for mod in self.mods for tp2 in mod.get("tp2s") or []
+                     if tp2.get("key") == key), "")
+
     def _choose_in(self, key: str, numbers: list) -> None:
-        for item in self._mod_items(key, numbers).values():
+        items = list(self._mod_items(key, numbers).values())
+        asked = [item.data(0, ROLE)[1] for item in items]
+        asked = [key for key in asked if key[0] in self._fixpack]
+        ticked = all(item.checkState(0) == Qt.CheckState.Checked for item in items)
+        copy = self._copy               # one of its own, which ticking would drop
+        for item in items:
             item.setCheckState(0, Qt.CheckState.Checked)
+        if asked and copy is not None:
+            # the option does not say for which game: both get it
+            self._set_copy(sorted(copy) + asked)
+        elif asked and ticked and not self.both.isChecked():
+            # "install eefixpack" with BG:EE's already ticked asks for BG2:EE's
+            self.both.setChecked(True)
+        self._count()
 
     def _decide(self, finding: str, option: str, why: str) -> None:
         self._write_decisions(lambda choose, accept: (
@@ -1226,10 +1468,13 @@ class ModsPage(QWidget):
         self.check_conflicts()
 
     def _in_conflict(self) -> set[str]:
-        """Keys of the mods in a conflict still to decide."""
-        tp2s = {tp2 for finding in open_findings(self.conflicts)
+        """Keys of the mods the Conflicts tab counts: in a conflict still to
+        decide, or that WeiDU will not take."""
+        tp2s = {api.split_bg2ee(tp2)[0] for finding in open_findings(self.conflicts)
                 for side in (finding["left"], finding.get("right")) if side
                 for tp2, _number in side.get("chosen") or []}
+        tp2s |= {api.split_bg2ee(tp2)[0] for item in refused_everywhere(self.conflicts or {})
+                 for tp2, _number in item["chosen"]}
         return {mod["key"] for mod in self.mods
                 if any(t["tp2"] in tp2s for t in mod.get("tp2s") or [])}
 
@@ -1245,6 +1490,8 @@ class ModsPage(QWidget):
         by_key = {m["key"]: m for m in self.mods}
         in_conflict = self._in_conflict() if mode == "Conflicts only" else set()
         verdicts = self._language_verdicts()
+        # once, not per row: it walks every item (5 s with the real catalogue)
+        copied = {tp2 for tp2, _number in self._copied()} if mode == "Chosen only" else set()
         found_hidden = 0                    # mods the search finds that a language hides
         for row in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(row)
@@ -1254,7 +1501,9 @@ class ModsPage(QWidget):
             visible = not category or category in kinds_of(mod)
             visible = visible and all(word in text for word in words)
             if mode == "Chosen only":
-                visible = visible and item.checkState(0) != Qt.CheckState.Unchecked
+                # ticked here, or asked for BG2:EE alone (ADR-0091)
+                visible = visible and (item.checkState(0) != Qt.CheckState.Unchecked or any(
+                    t["tp2"] in copied for t in mod.get("tp2s") or ()))
             elif mode == "Conflicts only":
                 visible = visible and mod.get("key") in in_conflict
             elif mode == "Updates available":

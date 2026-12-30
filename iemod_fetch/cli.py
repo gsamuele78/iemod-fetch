@@ -109,8 +109,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--only", action="append", default=None, metavar="FOLDER",
                      help="restrict the run to these mod folders; repeatable")
     src.add_argument("--take-newer", action="append", default=None, metavar="FOLDER",
-                     help="install the newer GitHub release a run offered for this "
-                          "mod, over the copy on disk (kept in .backup/); 'all' "
+                     help="install the newer GitHub release, or tag without a "
+                          "release, a run offered for this mod, over the copy on disk (kept in .backup/); 'all' "
                           "takes every one offered. Repeatable")
 
     out = parser.add_argument_group("output")

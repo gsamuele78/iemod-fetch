@@ -41,7 +41,7 @@ from collections.abc import Callable
 from . import atomic
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, HttpStatusError, InsecureURL, ModFetchError,
-                     NetworkError, NotAnArchive, TooLarge)
+                     NetworkError, NotAnArchive, TooLarge, TRY_LATER)
 
 if TYPE_CHECKING:
     from .etagcache import ETagCache
@@ -72,6 +72,10 @@ _CHUNK = 64 * 1024
 _PROGRESS_STEP = 256 * 1024     # a progress bar needs a few updates, not thousands
 _RETRYABLE_STATUS = {408, 425, 429, 500, 502, 503, 504}
 _MAX_WAIT = 300.0               # seconds; a longer Retry-After is not waited out
+# gitlab.com limits requests per address: a run does not stand still for it
+# (ADR-0081). A longer wait than this leaves the mod to be tried again later.
+_GITLAB_HOSTS = frozenset({"gitlab.com", "www.gitlab.com"})
+_GITLAB_WAIT = 15.0
 # Errors from the local filesystem, which no amount of retrying will fix.
 _LOCAL_ERRNOS = {errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS,
                  errno.ENAMETOOLONG, getattr(errno, "EDQUOT", errno.ENOSPC)}
@@ -145,6 +149,10 @@ class DownloadResult:
     size: int
     kind: Kind
     final_url: str
+    # the validators of the answer that gave the file, after its redirects:
+    # whether it has changed on its site is told by them later (ADR-0083)
+    etag: str | None = None
+    last_modified: str | None = None
 
 
 def _release(exc: urllib.error.HTTPError) -> None:
@@ -324,13 +332,20 @@ class HttpClient:
         return headers
 
     # -- transport ---------------------------------------------------------
-    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None):
+    def open(self, url: str, method: str = "GET", extra_headers: dict | None = None, *,
+             credentials: bool = True, timeout: float | None = None):
+        """One request, no retry. `credentials=False` sends no token, for an
+        answer that is public (git's own, ADR-0083); `timeout` a shorter
+        wait than a download's."""
         self.check_url(url)
         url = ascii_url(url)
         headers = self.headers_for(url)
+        if not credentials:
+            for name in ("Authorization", "X-GitHub-Api-Version", "Accept"):
+                headers.pop(name, None)
         headers.update(extra_headers or {})
         req = urllib.request.Request(url, headers=headers, method=method)
-        return self._opener.open(req, timeout=self.timeout)
+        return self._opener.open(req, timeout=timeout if timeout is not None else self.timeout)
 
     def _with_retries(self, url: str, action: Callable[[], _T], cancel=None) -> _T:
         stop = cancel if cancel is not None else self.cancel
@@ -350,6 +365,8 @@ class HttpClient:
                 # and the start of its body are used, so release the connection
                 # now rather than whenever the exception is garbage-collected.
                 _release(exc)
+                if exc.code == 429 and host_of(url) in _GITLAB_HOSTS:
+                    self._gitlab_limit(url, exc)
                 spent = self._rate_limit_reason(exc)
                 # A spent hourly quota resets up to an hour away, a 429 as much
                 # as a 403: GitHub's docs say wait for the reset, not retry
@@ -381,9 +398,23 @@ class HttpClient:
             if attempt == self.retries:
                 break
             self._wait(url, delay, stop)
+        if (isinstance(last, urllib.error.HTTPError) and last.code == 429
+                and host_of(url) in _GITLAB_HOSTS):
+            # short or untimed limits that go on: the same "try again" (ADR-0081)
+            raise HttpStatusError(url, 429, f"gitlab.com's {TRY_LATER} a few minutes") from last
         why = f" - {_NO_CAS}" if not _cas_found and _unverified(last) else ""
         raise NetworkError(
             f"{url}: giving up after {self.retries} attempts: {last}{why}") from last
+
+    def _gitlab_limit(self, url: str, exc) -> None:
+        """Raise when gitlab.com asks for more than a short wait."""
+        asked = self._retry_after(exc, cap=math.inf)
+        if asked is None:
+            reset = (getattr(exc, "headers", None) or {}).get("RateLimit-Reset") or ""
+            asked = float(reset) - time.time() if reset.isdigit() else None
+        if asked is not None and asked > _GITLAB_WAIT:
+            when = time.strftime("%H:%M", time.localtime(time.time() + min(asked, 86400)))
+            raise HttpStatusError(url, exc.code, f"gitlab.com's {TRY_LATER} {when}") from exc
 
     def _wait(self, url: str, delay: float, stop) -> None:
         """Sleep `delay`, or less if the run is cancelled meanwhile."""
@@ -567,6 +598,7 @@ class HttpClient:
             try:
                 with self.open(url) as resp, open(part, "wb") as out:
                     final_url = resp.geturl()
+                    etag, modified = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
                     declared = resp.headers.get("Content-Length")
                     if declared and declared.isdigit() and int(declared) > self.max_bytes:
                         raise TooLarge(f"{url}: Content-Length {declared} exceeds "
@@ -607,7 +639,8 @@ class HttpClient:
                     raise ChecksumMismatch(url, expected_sha256, actual)
 
                 atomic.replace(part, dest_path)
-                return DownloadResult(dest_path, actual, total, kind, final_url)
+                return DownloadResult(dest_path, actual, total, kind, final_url,
+                                      etag=etag, last_modified=modified)
             finally:
                 if os.path.exists(part):
                     os.remove(part)

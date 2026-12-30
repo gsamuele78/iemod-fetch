@@ -40,6 +40,26 @@ _LINE = re.compile(
 )
 
 
+# IEX, another engine extender, installs an empty EEex/EEex.tp2 of its own so
+# that mods asking WeiDU for EEex find one, and WeiDU logs it after IEX
+# (IEX.tp2 v0.6.13, IEX_INSTALL_EEEX_ALIAS; ADR-0088). It is not EEex, nobody
+# chose it, and no plan has it. Told by its name: EEex's own main component was
+# number 0 too, until v1.
+_STAND_IN = re.compile(r"^\s*~[^~]*\beeex\.tp2~\s*#\d+\s*#0\s*//\s*IEX compatibility alias\b",
+                       re.IGNORECASE)
+
+
+# What answers for EEex's component 0 to WeiDU once IEX's core is in, before the
+# stand-in is logged too. Not for its others: IEX's MODDERS.md says that
+# REQUIRE_COMPONENT ~EEex.tp2~ 1 fails.
+IEX_CORE, STOOD_FOR = ("iex", 0), ("eeex", 0)
+
+
+def is_stand_in(line: str) -> bool:
+    """A WeiDU.log line that is IEX's stand-in for EEex, not EEex."""
+    return _STAND_IN.match(line) is not None
+
+
 @dataclass(frozen=True)
 class Component:
     folder: str
@@ -70,6 +90,7 @@ class ParsedLog:
     mods: dict[str, InstalledMod] = field(default_factory=dict)
     order: list[str] = field(default_factory=list)   # install order, oldest first
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)   # left out, and nothing is wrong
     component_count: int = 0
     game: str | None = None
 
@@ -129,6 +150,10 @@ def parse_weidu_log(text: str, source: str = "<weidu.log>") -> ParsedLog:
         line = raw.strip().lstrip("﻿")
         if not line or line.startswith("//"):
             continue
+        if is_stand_in(line):
+            out.notes.append(f"{source}:{lineno}: IEX's stand-in for EEex, not EEex: "
+                                f"not counted as a mod")
+            continue
         m = _LINE.match(line)
         if not m:
             out.warnings.append(f"{source}:{lineno}: unparseable line: {line[:90]!r}")
@@ -185,6 +210,7 @@ def parse_weidu_files(paths) -> ParsedLog:
         for mod in parsed.mods.values():
             mod.game = parsed.game
         merged.warnings.extend(parsed.warnings)
+        merged.notes.extend(parsed.notes)
         merged.component_count += parsed.component_count
         merged.game = merged.game or parsed.game
         for key in parsed.order:

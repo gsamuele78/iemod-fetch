@@ -1,4 +1,5 @@
 """Per-mod pipeline and concurrent orchestration."""
+import calendar
 import logging
 import contextlib
 import os
@@ -7,7 +8,9 @@ import shutil
 import time
 import tempfile
 import threading
+import time
 import unicodedata
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -18,19 +21,20 @@ from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
-                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
+                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed, TRY_LATER)
 from .install import State, install_from_archive, verify_mod_dir
 from .tp2 import read_mod_tp2
 from .manifest import ModSource
 from .naming import archive_filename, normalize_key
-from .net import DownloadResult, sha256_file
+from .net import DownloadResult, host_of, sha256_file
 from .plan import Plan, WorkItem
 from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
                         repo_from_url,
                         for_another_system, unpinnable_branch)
-from .urls import is_forum_post
-from .freshness import from_github, release_offer, repo_of
+from .urls import gitlab_project, is_forum_post
+from .freshness import file_verdict, from_github, release_offer, repo_of
+from .gittags import highest, rankable, tag_verdict, valid_tag
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
 _from_github = from_github
@@ -68,6 +72,63 @@ def changed_components_of(detail: str | None) -> str:
     """What a take's detail says it changed of the components, or ''."""
     head, _, rest = (detail or "").partition(CHANGED)
     return rest.split(" - check what your selection installs", 1)[0] if _ else ""
+
+
+def _spelled(url: str | None) -> str | None:
+    """repo_of, spelled as the URL spells it (repo_of lowercases)."""
+    came = repo_of(url)
+    if not came:
+        return None
+    at = (url or "").lower().find(came)
+    return (url or "")[at:at + len(came)] if at >= 0 else came
+
+
+def _gitlab_repo(url: str | None) -> str | None:
+    """`namespace/project` of a gitlab.com URL, or None."""
+    parts = urllib.parse.urlsplit(url or "")
+    path = [p for p in parts.path.split("/") if p]
+    if (parts.hostname or "").lower() != "gitlab.com" or len(path) < 2:
+        return None
+    if path[:3] == ["api", "v4", "projects"] and len(path) > 3:
+        # the API's archive of a commit, as the GitLab sources fetch it
+        return urllib.parse.unquote(path[3]) or None
+    names = path[:path.index("-")] if "-" in path else path[:2]
+    return "/".join(names).removesuffix(".git") if len(names) >= 2 else None
+
+
+def _came_elsewhere(kept: dict, repo: str) -> bool:
+    """Whether a copy came from a repository other than `repo`, the one the
+    scan compares the mod with: GitLab's, or another GitHub one."""
+    url, origin = kept.get("url") or "", kept.get("origin")
+    if host_of(url) == "gitlab.com":
+        # only a copy its tags can rank: a direct or supplied one keeps the
+        # GitHub release by its tp2's VERSION (third review of #198)
+        return rankable(origin, kept.get("version"))
+    came = repo_of(url) if from_github(url, origin) else None
+    return bool(came) and came != repo.lower()
+
+
+def _epoch(stamp) -> float | None:
+    """installed_at ("2026-12-01T10:00:00Z") as seconds; None when absent or
+    malformed - then any answer of the day is used."""
+    try:
+        return float(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _tag_archive(host: str | None, repo: str, tag: str) -> Candidate | None:
+    """A tag's source archive, outside GitHub's API: none for a tag name that
+    could leave the URL's path (ADR-0083)."""
+    if not valid_tag(tag):
+        return None
+    quoted = urllib.parse.quote(tag, safe="")
+    name = repo.rsplit("/", 1)[-1]
+    url = (f"https://gitlab.com/{repo}/-/archive/{quoted}/{name}-{quoted}.zip"
+           if host == "gitlab.com" else
+           f"https://github.com/{repo}/archive/refs/tags/{quoted}.zip")
+    return Candidate(url=url, filename=f"{name}-{quoted}.zip", origin="tag-snapshot",
+                     version=tag)
 
 
 def _changed_components(before: dict, after: dict) -> str:
@@ -167,7 +228,7 @@ class Runner:
 
     def __init__(self, client, options: Options, stream=None, org_index=None,
                  catalogue=None, on_event=None, cancel=None, releases=None,
-                 release_cache=None, components_of=None):
+                 release_cache=None, components_of=None, tagscan=None):
         self.client = client
         self.options = options
         # mod key -> (owner/repo, the latest release krion64's weekly scan saw)
@@ -178,9 +239,11 @@ class Runner:
         # (mod folder, tp2 file) -> {component number: name}: what a take
         # changed is said (review of #192); api passes its reader
         self.components_of = components_of
+        # a repository's tags, for a copy the release scan cannot judge (ADR-0083)
+        self.tagscan = tagscan
         # what the copies were compared with, so that no offer is not read as
         # "up to date" (review of #192): compared, offered, not compared
-        self.release_stats = {"compared": 0, "offered": 0, "not_compared": 0}
+        self.release_stats = {"compared": 0, "offered": 0, "not_compared": 0, "by_tags": 0}
         self.org_index = org_index
         self.catalogue = catalogue
         self.github = GitHubResolver(client, allow_exe=options.allow_exe)
@@ -393,12 +456,15 @@ class Runner:
             if existing:
                 kept = self._as_on_disk(dest, self.state.get(os.path.basename(dest)) or {})
                 newer, note = self._compared(folder, kept, source)
+                site = self._on_its_site(kept) if not newer else None
                 return Record(folder, Status.SKIPPED,
                               f"already installed and verified ({existing})",
                               source_key=source.key if source else None,
                               tp2_file=existing,
-                              advisories=advisories + self._offer(folder, newer, note),
-                              newer=newer)
+                              advisories=advisories + self._offer(folder, newer, note)
+                              + ([site] if site else []),
+                              # the wizard's column: the site's word, else the tags'
+                              newer=newer, update_note=site or (note if not newer else None))
 
         if source is None:
             if not self.has_fallbacks:
@@ -409,7 +475,9 @@ class Runner:
 
         resolution, discovered = self._resolve(source, folder)
         if not resolution.ok:
-            return Record(folder, Status.MANUAL, resolution.reason,
+            # a server's limit passes: that mod is tried again, not fetched by hand
+            status = Status.FAILED if TRY_LATER in resolution.reason else Status.MANUAL
+            return Record(folder, status, resolution.reason,
                           source_key=source.key, url=source.url,
                           advisories=advisories, warnings=list(resolution.warnings),
                           error_code=Unresolved.code)
@@ -420,6 +488,9 @@ class Runner:
                           f"would download {candidate.origin} {candidate.filename}",
                           source_key=source.key, url=candidate.url,
                           version=candidate.version, origin=candidate.origin,
+                          tag=candidate.version,
+                          asset=(candidate.filename if candidate.origin == "release-asset"
+                                 else None),
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 
@@ -542,12 +613,17 @@ class Runner:
 
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
+                              etag=getattr(result, "etag", None),
+                              last_modified=getattr(result, "last_modified", None),
+                              content_length=result.size,
                               version=candidate.version, tp2_file=outcome.tp2_file,
                               mod_version=outcome.version,
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         # Prefer the version the mod declares over the release tag it shipped in.
         shown = outcome.version or candidate.version
         detail = f"installed {outcome.tp2_file} ({result.size:,} bytes"
@@ -562,10 +638,14 @@ class Runner:
         return Record(outcome.folder, Status.OK, detail, source_key=source.key,
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       tp2_file=outcome.tp2_file,
                       origin=candidate.origin, bytes=result.size,
                       discovered_github=discovered, advisories=advisories,
-                      warnings=list(resolution.warnings), newer=newer)
+                      warnings=list(resolution.warnings), newer=newer,
+                      update_note=note if not newer else None)
 
     def _github_behind(self, source, folder, exc, skip, resolution):
         """
@@ -658,10 +738,22 @@ class Runner:
         """
         pinned = _pinned(source) if source else ""
         known = self._release_of(folder, kept)
+        if known and _came_elsewhere(kept, known[0]):
+            # a fork's copy, or GitLab's: the mod's release is not its newer
+            # version - its own repository's tags are read (review of #198)
+            known = None
         if not known:
+            try:
+                newer, note, read = (None, None, False) if pinned else self._by_tags(kept)
+            except Exception:              # a check never fails the mod: logged
+                _LOG.exception("the tags of %s were not read", kept.get("url"))
+                newer, note, read = None, None, False
             if count and not pinned:
-                self._count("not_compared")
-            return None, None
+                self._count("offered" if newer else "compared" if read and not note
+                            else "not_compared")
+                if read:
+                    self._count("by_tags")
+            return newer, note
         repo, release = known
         newer, note = release_offer(repo, release.tag, release.date, release.url,
                                     copy_url=kept.get("url"), origin=kept.get("origin"),
@@ -671,9 +763,72 @@ class Runner:
             self._count("offered" if newer else "not_compared" if note else "compared")
         return newer, note
 
+    def _on_its_site(self, kept):
+        """For a copy downloaded off GitHub, what its site says of the file
+        now, when it is not "the same" (freshness.file_verdict; ADR-0083)."""
+        url = kept.get("url")
+        if self.tagscan is None or not url or from_github(url, kept.get("origin")) \
+                or kept.get("origin") in ("supplied", "tag-snapshot"):
+            return None
+        if not (kept.get("etag") or kept.get("last_modified") or kept.get("content_length")):
+            return None                    # recorded before: said nothing, asked nothing
+        try:
+            seen = self.tagscan.file(url, since=_epoch(kept.get("installed_at")))
+        except Exception:                  # a check never fails the mod: logged
+            _LOG.exception("the site check of %s failed", url)
+            return None
+        verdict, text = file_verdict(kept, seen)
+        return text if verdict in ("changed", "might have changed", "no longer answers",
+                                   "no answer") else None
+
+    def _by_tags(self, kept):
+        """
+        (an offer, a note) from the tags of the repository a copy from GitHub
+        or GitLab came from, when the release scan has none of it (ADR-0083):
+        the highest tag (gittags.highest), what it means for the copy
+        (gittags.tag_verdict) - its release asked by its tag only for a tag
+        newer than the copy, as a release comes first.
+        """
+        url, origin = kept.get("url"), kept.get("origin")
+        host = "gitlab.com" if host_of(url or "") == "gitlab.com" else "github.com"
+        repo = _spelled(url) if host == "github.com" and from_github(url, origin) else (
+            _gitlab_repo(url) if host == "gitlab.com" else None)
+        if self.tagscan is None or not repo or not rankable(origin, kept.get("version")):
+            return None, None, False
+        scanned = self.release_cache.get(repo.lower())
+        if scanned is not None and getattr(scanned, "archived", False):
+            return None, f"{repo} is archived: not compared", False
+        tags, status = self.tagscan.tags(host, repo)
+        if status == "unreachable":
+            return None, f"{repo} does not answer (gone, or private): not compared", False
+        if tags is None:
+            return None, f"{repo}'s tags were not read (no answer in time): not compared", False
+        best, note = highest(tags)
+        if best is None:
+            return None, f"{repo}: {note}" if note else None, bool(tags)
+        if origin in ("tag-snapshot", "source-snapshot") and kept.get("version") \
+                and kept["version"] not in tags:
+            if host != "gitlab.com":
+                # tags kept since before this copy's tag was made: on GitHub
+                # an archive by tag is a tag - not ranked, nothing offered
+                return None, (f"{repo}: this copy's tag {kept['version']} is not among its "
+                              "tags as last read: not compared"), False
+            # GitLab's archive address is the same for a branch: not a tag of
+            # the repository, it is a branch's snapshot (review of #198)
+            origin = "branch-snapshot"
+        args = {"origin": origin, "copy_tag": kept.get("version")}
+        first = tag_verdict(repo, best, release="unverified", **args)
+        if first is None or not first.get("pending"):
+            return (first or {}).get("offer"), (first or {}).get("note"), True
+        said = tag_verdict(repo, best, release=self.tagscan.release(host, repo, best), **args)
+        offer = said["offer"] if said else None
+        if offer:
+            offer["host"] = host
+        return offer, said["note"] if said else None, True
+
     def _count(self, what):
         with self._lock:
-            self.release_stats[what] += 1
+            self.release_stats[what] = self.release_stats.get(what, 0) + 1
             if what == "offered":
                 self.release_stats["compared"] += 1
 
@@ -727,10 +882,16 @@ class Runner:
         if not newer:
             return [note] if note else []
         when = f", {newer['date']}" if newer.get("date") else ""
-        copy = ("is release" if newer.get("installed_from") == "release"
-                else "declares")
-        return [(f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when}); "
-                 f"this copy {copy} {newer['installed']}. To install it instead: "
+        copy = {"release": "is release", "tag": "is tag"}.get(
+            newer.get("installed_from") or "", "declares")
+        if newer.get("kind") == "tag":
+            # a tag is not a release: said so (ADR-0083)
+            how = ("which has a release" if newer.get("path") == "release"
+                   else "with no release: its source archive would be installed")
+            what = f"{newer['repo']} has a newer tag: {newer['version']}, {how}"
+        else:
+            what = f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when})"
+        return [(f"{what}; this copy {copy} {newer['installed']}. To install it instead: "
                  f"--take-newer {folder}. {_IN_THE_GAME}")]
 
     def _taking_newer(self, folder, expect_tp2, source=None):
@@ -750,9 +911,13 @@ class Runner:
         if not os.path.isdir(here):
             here = os.path.join(self.options.target_dir, casing.lower(name or folder))
         kept = self._as_on_disk(here, kept)
-        if not self._compared(folder, kept, source, count=False)[0]:
+        offer = self._compared(folder, kept, source, count=False)[0]
+        if not offer:
             return None
-        return self._release_of(folder, kept)
+        if offer.get("kind") == "tag":
+            return offer                # by its release or the tag's archive (ADR-0083)
+        repo, release = self._release_of(folder, kept)
+        return {"repo": repo, "version": release.tag, "path": "release"}
 
     def _take_newer(self, item, known, expect_tp2, advisories) -> Record:
         """
@@ -763,22 +928,29 @@ class Runner:
         bring back the copy being replaced.
         """
         folder = item.folder
-        repo, release = known
+        repo, tag = known["repo"], known["version"]
         before = self._components(folder, self.state.get(folder) or {})
         source = _replace(item.source or ModSource(key=folder, name=folder),
-                          url=None, github=repo, release_tag=release.tag, asset=None,
+                          url=None, github=repo, release_tag=tag, asset=None,
                           sha256=None)
-        resolution = self.github.resolve(source)
+        if known.get("path") == "archive" or known.get("host") == "gitlab.com":
+            # GitLab's release of a tag is that tag's source: its archive, never
+            # the GitHub resolver - group/project there may be someone else's
+            # a tag with no release: its source archive, as a release's
+            # snapshot is taken - the same checks after (ADR-0083)
+            resolution = Resolution(candidate=_tag_archive(known.get("host"), repo, tag))
+        else:
+            resolution = self.github.resolve(source)
         candidate = resolution.candidate
         if candidate is None:
             return Record(folder, Status.MANUAL,
-                          f"--take-newer: {repo} {release.tag} could not be had "
+                          f"--take-newer: {repo} {tag} could not be had "
                           f"({resolution.reason}); the copy on disk is kept",
                           source_key=source.key, advisories=advisories,
                           error_code=Unresolved.code)
         if self.options.dry_run:
             return Record(folder, Status.PLANNED,
-                          f"would replace the copy on disk with {repo} {release.tag}",
+                          f"would replace the copy on disk with {repo} {tag}",
                           source_key=source.key, url=candidate.url,
                           version=candidate.version, origin=candidate.origin,
                           advisories=advisories)
@@ -799,12 +971,17 @@ class Runner:
         advisories = self._reconcile_with_tp2(advisories, outcome, item.game)
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
+                              etag=getattr(result, "etag", None),
+                              last_modified=getattr(result, "last_modified", None),
+                              content_length=result.size,
                               version=candidate.version, tp2_file=outcome.tp2_file,
                               mod_version=outcome.version,
                               declares_games=", ".join(
                                   outcome.tp2_info.normalised_games) or None
                               if outcome.tp2_info else None,
-                              source_key=source.key, origin=candidate.origin)
+                              source_key=source.key, origin=candidate.origin,
+                              asset=(candidate.filename
+                                     if candidate.origin == "release-asset" else None))
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
         changed = _changed_components(before, self._components(
@@ -819,6 +996,9 @@ class Runner:
                       url=candidate.url, sha256=result.sha256,
                       version=outcome.version or candidate.version,
                       tp2_file=outcome.tp2_file, origin=candidate.origin,
+                      tag=candidate.version,
+                      asset=(candidate.filename if candidate.origin == "release-asset"
+                             else None),
                       bytes=result.size, advisories=advisories,
                       warnings=list(resolution.warnings))
 
@@ -866,6 +1046,13 @@ class Runner:
             tried: list = []
             probe = self._probe_catalogue(source, folder, entry, tried)
             if probe:
+                # a GitLab source that answered 404, 403 or its limit is named
+                # when another is taken (ADR-0081)
+                skipped = [] if empty or not gitlab_project(source.url or "") else [
+                    f"{source.url}: {resolution.reason}"]
+                skipped += [line for line in tried if "gitlab" in line.lower()]
+                if skipped:
+                    probe[0].warnings.append(f"{folder}: passed over " + "; ".join(skipped))
                 return probe
             if tried:
                 # what the catalogue's sources answered, not only that the
@@ -883,7 +1070,7 @@ class Runner:
 
         for candidate in candidates[:max(0, self.options.discovery_attempts)]:
             repo = candidate.repo.full_name
-            probe = self.github.resolve(_replace(source, github=repo))
+            probe = self.github.resolve(_replace(source, github=repo, url=None))
             if probe.ok:
                 probe.warnings.append(
                     f"{folder}: no catalogue source resolved; using {repo} found in "
@@ -982,7 +1169,9 @@ class Runner:
                 return probe, None
 
         if entry.github and ("github", entry.github) not in skip:
-            probe = self.github.resolve(_replace(source, github=entry.github))
+            # without the manifest's url: a tag's address there would be read
+            # again as the pin, and this repository never tried (review of #198)
+            probe = self.github.resolve(_replace(source, github=entry.github, url=None))
             if fresh(probe, ("github", entry.github)):
                 probe.warnings.append(
                     f"{folder}: resolved via {entry.origin} -> {entry.github}; it will "

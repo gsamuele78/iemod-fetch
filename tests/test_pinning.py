@@ -53,6 +53,19 @@ def test_a_source_snapshot_is_not_pinned_as_an_asset():
     assert entry["sha256"] == "ef" * 32
 
 
+def test_a_tags_archive_is_pinned_by_its_address_not_by_a_release_tag():
+    """ADR-0083: a tag with no release - pinned as `release_tag` the resolver
+    would ask for a release that is not there."""
+    url = "https://github.com/o/r/archive/refs/tags/v2.0.zip"
+    records = [Record("DlcMerger", Status.OK, "", source_key="DlcMerger", url=url,
+                      sha256="ab" * 32, version="v2.0", origin="tag-snapshot")]
+    entry = build_pinned_manifest(manifest(), records)["mods"][0]
+    assert entry["url"] == url and entry["sha256"] == "ab" * 32
+    assert "release_tag" not in entry and "asset" not in entry
+    # the mod's `github` is not this copy's: never asked for its latest release
+    assert "github" not in entry
+
+
 def test_a_dry_run_pins_the_tag_but_not_the_digest():
     records = [Record("DlcMerger", Status.PLANNED, "", source_key="DlcMerger",
                       url="https://github.com/o/r/releases/download/v2/DlcMerger.iemod",
@@ -76,3 +89,29 @@ def test_existing_manifest_pins_survive_a_run_that_pinned_nothing():
                                      "asset": "x.iemod"}]})
     entry = build_pinned_manifest(base, [])["mods"][0]
     assert entry["sha256"] == "aa" * 32 and entry["asset"] == "x.iemod"
+
+
+def test_a_run_pins_the_tag_it_came_as_not_the_tp2s_version(tmp_path, monkeypatch):
+    """Review of #197, on main for GitHub too: tag `v8.0`, tp2 VERSION "8.0"
+    - a manifest pinned to "8.0" did not resolve again."""
+    import io
+    import json
+    import zipfile
+
+    from test_discovery_end_to_end import DiscoveryStub, make, run
+
+    url = "https://github.com/o/fa/releases/download/v8.0/fa.zip"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("fa/fa.tp2", 'BACKUP ~x~\nAUTHOR ~a~\nVERSION ~8.0~\nBEGIN ~c~\n')
+    stub = DiscoveryStub({}, {"o/fa": {"tag_name": "v8.0", "assets": [
+        {"name": "fa.zip", "browser_download_url": url}]}}, {url: buf.getvalue()})
+    make(tmp_path, monkeypatch, stub, "~fa\\fa.tp2~ #0 #0 // x\n",
+         {"mods": [{"tp2": "fa", "name": "fa", "github": "o/fa"}]})
+    args = ["-w", "WeiDU.log", "-t", "Mods", "--no-discovery",
+            "--emit-pinned-manifest", "pinned.json"]
+    for _again in range(2):                  # installed, then found on disk
+        code, out = run(args)
+        assert code == 0, out
+        entry = json.loads((tmp_path / "pinned.json").read_text())["mods"][0]
+        assert (entry["release_tag"], entry["asset"]) == ("v8.0", "fa.zip")
