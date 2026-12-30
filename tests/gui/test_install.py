@@ -16,7 +16,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
@@ -1226,8 +1226,34 @@ def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
     many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
     page._show_refusals(many)
     assert "and 55 more" in page.refused_text.text()
-    page.show()
-    assert page.minimumSizeHint().height() < 640                # the window's height
+
+
+@pytest.mark.parametrize("size", [(960, 640), (800, 600)])
+def test_what_weidu_will_leave_out_is_in_sight_after_next(qtbot, world, tmp_path, size):
+    """In the wizard itself, entered with Next: the page scrolls in a small
+    window, and this has to be at its top and stay there."""
+    from iemod_fetch_gui.window import MainWindow
+    refusing(world, {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]})
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "BG2EE"
+    main.mods.chosen = lambda: CHOSEN
+    main.mods.labels = dict
+    main.download.is_complete = lambda: True
+    main.stack.setCurrentIndex(3)
+    main.resize(*size)
+    main.show()
+    main._refresh()
+    main.next.setFocus()
+    qtbot.mouseClick(main.next, Qt.MouseButton.LeftButton)
+    page = main.install
+    assert main.current == 4
+    settled(qtbot, page)
+    qtbot.waitUntil(lambda: page.refused_box.isVisible(), timeout=10000)
+    qtbot.wait(50)
+    view = main.page_area.viewport()
+    at = page.refused_box.mapTo(view, page.refused_box.rect().topLeft())
+    assert view.rect().contains(page.refused_box.rect().translated(at))
 
 
 def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
@@ -1551,3 +1577,29 @@ def test_a_mod_on_both_games_is_named_without_the_mark(qtbot, world):
     page = page_of(qtbot, world)
     page._show_refusals(refusals(not_checked=[("bg2ee:fix/fix.tp2", 0), ("fix/fix.tp2", 0)]))
     assert "the files of fix are not" in page.refused_note.text()
+
+
+def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, tmp_path):
+    """Asked for before the page was laid out again, the area stopped short."""
+    from iemod_fetch_gui.window import MainWindow
+    backed_up(world)
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(4)
+    main.show()
+    main.resize(800, 420)
+    page = main.install
+    page.confirm = lambda *_a: True
+    page.prepare("BG2EE", CHOSEN, {})
+    settled(qtbot, page)
+    qtbot.wait(20)
+    page.view.to_top()
+
+    def in_sight(widget):
+        view = page.view.viewport()
+        return view.rect().contains(widget.rect().translated(
+            widget.mapTo(view, widget.rect().topLeft())))
+    assert not in_sight(page.output)
+    with qtbot.waitSignal(page.finished, timeout=30000):
+        page.install()
+        qtbot.waitUntil(lambda: page.running() and in_sight(page.output), timeout=10000)

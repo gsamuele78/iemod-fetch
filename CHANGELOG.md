@@ -28,6 +28,30 @@ Python API, which is internal.
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, the rules not used, your choices, the mods your languages hide.
+
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question in sight below; a question of
+  many lines is read in the text, which opens at its end. *Start over* and *Restore a
+  backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
@@ -77,6 +101,10 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- On macOS two confirmations - closing during an install, stopping a restore - did not
+  show their question: it was only in the title, which macOS does not show.
+- When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
 

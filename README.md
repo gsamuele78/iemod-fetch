@@ -209,7 +209,9 @@ libarchive opens 95, with unar 100 to 103; two archives need the official
 
 A desktop wizard on the same tool (milestone M3, released in 3.0.0; ADR-0031): a
 PySide6 app that reaches the tool only through `iemod_fetch.api`, in BWS-NG's
-phases. It is separate from the CLI, which stays one standard-library file.
+phases. It is separate from the CLI, which stays one standard-library file. Its
+window fits a small screen and opens where it was closed: the place is kept in
+`window.ini`, beside the log, and not in the project.
 
 ```bash
 pip install "iemod-fetch[gui] @ git+https://github.com/gsamuele78/iemod-fetch"
@@ -462,8 +464,10 @@ name. *Use the computed order* forgets it. WeiDU's prompts are answered at insta
 question got is recorded in `install-plan/answers.json` (ADR-0045), and what
 each component came to in `install-plan/results.json` (ADR-0053): installed,
 installed with warnings, skipped (with WeiDU's reason), not installed because of
-errors, or not reached. These come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
-WeiDU.log before and after the run. Where the two disagree, the log wins.
+errors, or not reached. The outcomes come from WeiDU's own `WSETUP.DEBUG`, checked
+against the game's WeiDU.log before and after the run. Where the two disagree, the log
+wins. `install-plan/timeline.log` has the time of each, and `install-plan/why.txt` the
+reasons for the plan (ADR-0086).
 Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 
 **Phase 4, download and extraction** (ADR-0039): *Download* fetches every mod
@@ -583,8 +587,8 @@ anything moves, and offers the backup when a game still has mods in it.
 
 *Save diagnostic report...* on the install page (after an install, a failure or
 a Cancel) writes a zip to attach to a bug report: the plan, your choices and
-answers, mod_installer's output, each game's WeiDU.log and this run's part of
-WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
+answers, why the plan is as it is, what the install did and when, mod_installer's output,
+each game's WeiDU.log and this run's part of WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
 mod files. From the command line, also for an install run by the scripts
 (without output and duration):
 
