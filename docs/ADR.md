@@ -8280,7 +8280,7 @@ What was found reading and running today's code:
 |---|---|
 | "Only checked. Never installed in a real game." | our simulation: nothing refused, order verified |
 | "Only checked, and partly installed on a made-up game. Never installed in a real one." | that, and some components installed by the real WeiDU |
-| "Every component accepted by WeiDU on a made-up game. Never installed in a real one." | that, and every component accepted by the real WeiDU in the weekly run, none left out |
+| "WeiDU accepted all of it, with no game there. Never installed in a real one." | that, and every component accepted by the real WeiDU in the weekly run, none left out |
 | "Installed and played by a person." | the first, and a person's try on a real game: date, system, versions, how far they played |
 
    "Works" and "tested" are never written. The level is worked out each time, never stored.
@@ -8329,7 +8329,7 @@ What was found reading and running today's code:
    of its level in bold: "Never installed in a real one". It was from the second level, as
    the owner had asked for presets "tried and without errors"; the owner changed it on
    2026-12-30, to try the first one on a real game without waiting for the nightly run
-   (ADR-0094), which tries it all the same. So below the second level, or with other
+   (ADR-0094), which tries it all the same. So below the third level, or with other
    versions of the mods than those tried, taking one is asked about first: "Not proven yet:
    back up both games first", with No as the default and what was not tried in its details.
    Nothing is installed without the backups anyway. The threshold is one line,

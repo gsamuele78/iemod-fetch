@@ -71,10 +71,12 @@ def test_below_the_owners_threshold_a_preset_is_not_offered():
     assert readypresets.offered([whole], "BGEE", None) == []
 
 
-def test_one_is_proven_once_weidu_has_taken_all_of_it_in_these_versions():
+def test_one_is_proven_once_a_person_has_installed_it_in_these_versions():
+    """WeiDU's yes, with no game there, is no install without errors."""
     assert not readypresets.proven(preset(CHECK))
     assert not readypresets.proven(preset(CHECK, tried("weidu", accepted=5)))
-    whole = preset(CHECK, WEIDU)
+    assert not readypresets.proven(preset(CHECK, WEIDU))
+    whole = preset(CHECK, WEIDU, tried("played"))
     assert readypresets.proven(whole) and readypresets.proven(whole, {"stratagems": "35.21"})
     assert not readypresets.proven(whole, {"stratagems": "35.22"})
 

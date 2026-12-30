@@ -21,13 +21,13 @@ SIMULATION, WEIDU, PLAYED_BY = "simulation", "weidu", "played"      # a try's `k
 
 NOTHING, CHECKED, PARTLY, ACCEPTED, PLAYED = range(5)
 OFFERED_FROM = CHECKED          # the owner's word (ADR-0095, point 3). The one place.
-PROVEN_FROM = ACCEPTED          # below it, taking one is asked about first
+PROVEN_FROM = PLAYED            # below it, taking one is asked about first
 WORDS = {
     NOTHING: "Nothing of it was tried.",
     CHECKED: "Only checked. Never installed in a real game.",
     PARTLY: "Only checked, and partly installed on a made-up game. "
             "Never installed in a real one.",
-    ACCEPTED: "Every component accepted by WeiDU on a made-up game. "
+    ACCEPTED: "WeiDU accepted all of it, with no game there. "
               "Never installed in a real one.",
     PLAYED: "Installed and played by a person.",
 }
