@@ -659,10 +659,10 @@ def real_page(qtbot, folder, extra_rules=()):
     """The order page on the run's own planner and the mock EET install."""
     here = os.path.join(os.path.dirname(__file__), os.pardir)
     mock = os.path.join(here, "data", "eetmock")
-    common = {"order_catalogue": os.path.join(here, "data", "krion"),
+    from test_selection_plan import CHOSEN, dlc_merger_first
+    common = {"order_catalogue": dlc_merger_first(folder),
               "rules": [os.path.join(mock, "rules"), *extra_rules],
               "target": os.path.join(mock, "Mods")}
-    from test_selection_plan import CHOSEN
 
     def real(game, chosen, labels, project):
         return api.selection_plan(game, chosen, labels, folder=project,
