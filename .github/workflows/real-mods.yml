@@ -1,0 +1,191 @@
+# The real mods against the real WeiDU, with no game (ADR-0094).
+#
+# Every night a census of the catalogue (what each mod is, where it comes from,
+# its version and size - nothing downloaded), the fixed plans of
+# tools/real_mods_plans.json, and two of the 14 groups the mods are split in:
+# every mod of the catalogue for the EE games once a week. A mod is downloaded
+# from the place the program itself would take it, tried, and deleted before
+# the next; one already tried at the same version by the same code of ours is
+# not downloaded again.
+#
+# What is tried: our reading of each tp2 against WeiDU 251's - each
+# component's name, and whether its condition accepts it - on a BG:EE, a
+# BG2:EE and an EET folder that hold no game. Not the game: a component its
+# condition accepts then fails for want of the game's files, and that is said
+# as that. The game is tried on a player's machine (F5).
+#
+# Nothing of a mod is kept: the results and the cache hold names, numbers,
+# versions, sha256 and one line of why. WeiDU runs third parties' code: with an
+# empty environment, a timeout, on this runner only - never on a pull request.
+# A difference goes to the job's summary; no issue is opened.
+name: Real mods
+
+on:
+  schedule:
+    - cron: "7 1 * * *"        # 01:07 UTC: no other schedule starts in that hour
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "One group, 0-13, instead of tonight's two (empty: tonight's)"
+        default: ""
+
+permissions:
+  contents: read
+  actions: read                # the previous run's results, to skip what is tried
+
+concurrency:
+  group: real-mods
+  cancel-in-progress: false
+
+env:
+  WEIDU_URL: https://github.com/WeiDUorg/weidu/releases/download/v251.00/WeiDU-Linux-251.zip
+  WEIDU_SHA256: 3e1a34ec5d6e934b1d4a34541a1312d0170b120c6efe903a732415acde3bd3c0
+  GROUPS: "14"
+  IEMOD_DATA_DIR: iemod-data
+
+jobs:
+  census:
+    name: What the catalogue holds, and where each mod comes from
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      groups: ${{ steps.tonight.outputs.groups }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - name: The runtime's libraries, by hash (ADR-0043)
+        run: pip install --require-hashes -r requirements/runtime.txt
+      - name: Community data
+        run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
+      # The one step with a token: GitHub's API allows 60 requests an hour
+      # without one. Nothing is downloaded and no mod's code runs here.
+      - name: Census, one ask at a time per host
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/real_mods.py census --out census.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Tonight's groups
+        id: tonight
+        env:
+          ONE: ${{ inputs.group }}
+        run: |
+          if [ -n "$ONE" ]; then
+            if ! printf '%s' "$ONE" | grep -Eqx '[0-9]|1[0-3]'; then
+              echo "::error::group is 0-13"; exit 1
+            fi
+            echo "groups=[$ONE]" >> "$GITHUB_OUTPUT"
+          else
+            day=$(( $(date -u +%s) / 86400 % 7 ))
+            echo "groups=[$(( day * 2 )), $(( day * 2 + 1 ))]" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-mods-census
+          path: census.json
+          retention-days: 7
+
+  plans:
+    name: The fixed plans, in their order
+    needs: census
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: real-mods-census }
+      - name: WeiDU, verified against its pinned digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/weidu"
+          curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
+          echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
+          chmod +x "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
+      - name: The plans (no token here)
+        run: |
+          df -h "$RUNNER_TEMP" | tail -1
+          python tools/real_mods.py test --census census.json \
+            --weidu "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" \
+            --plans tools/real_mods_plans.json --out results-plans.json --minutes 100
+          python tools/real_mods.py summary results-plans.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-mods-plans
+          path: results-plans.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  mods:
+    name: Group ${{ matrix.group }}, each mod alone
+    needs: census
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 2          # pull requests and releases do not wait on this
+      matrix:
+        group: ${{ fromJSON(needs.census.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: real-mods-census }
+      # What the last successful run tried in this group: names, versions,
+      # sha256 and verdicts, never a mod's file.
+      - name: The previous results of this group
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run=$(gh api "repos/$REPO/actions/workflows/real-mods.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty' || true)
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.previous.outputs.run != ''
+        continue-on-error: true
+        with:
+          name: real-mods-cache-${{ matrix.group }}
+          run-id: ${{ steps.previous.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: WeiDU, verified against its pinned digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/weidu"
+          curl -fsSL --retry 4 --retry-delay 10 --retry-connrefused -o "$RUNNER_TEMP/weidu.zip" "$WEIDU_URL"
+          echo "$WEIDU_SHA256  $RUNNER_TEMP/weidu.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/weidu.zip" -d "$RUNNER_TEMP/weidu"
+          chmod +x "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu"
+      - name: Each mod alone, downloaded, tried and deleted (no token here)
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          df -h "$RUNNER_TEMP" | tail -1
+          [ -f cache.json ] || echo '{}' > cache.json
+          python tools/real_mods.py test --census census.json \
+            --weidu "$RUNNER_TEMP/weidu/WeiDU-Linux/weidu" \
+            --group "$GROUP" --of "$GROUPS" --cache cache.json \
+            --out "results-$GROUP.json" --minutes 300
+          python tools/real_mods.py summary "results-$GROUP.json" --census census.json \
+            >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-mods-cache-${{ matrix.group }}
+          path: cache.json
+          if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: real-mods-results-${{ matrix.group }}
+          path: results-${{ matrix.group }}.json
+          if-no-files-found: ignore
+          retention-days: 30

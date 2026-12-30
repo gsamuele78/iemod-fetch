@@ -6899,6 +6899,109 @@ reaches them (a read-only CI job, the player's machine) is to come.
 
 ---
 
+## ADR-0094 — The real mods against the real WeiDU, with no game, every week
+
+**Status:** accepted; the workflow has not run yet - its first run measures what this ADR estimates
+**Date:** 2026-12-30
+
+### Context
+
+The tests install mock mods: excerpts of real tp2s and tp2s written for them
+(tests/test_real_weidu.py, ADR-0026). They prove the simulator against the
+real WeiDU on what the excerpts keep, not on the mods as published - their
+full predicates, their INCLUDEs, their languages. tools/tra_oracle.py
+measured the names on 105 real mods (1,499 of 1,499 components), by hand.
+
+The catalogue the program uses with no manifest (lcc-docs, 2026-12-30): 2,005
+mods. 1,493 for the EE games - 1,058 with a GitHub repository, 9 on GitLab,
+425 on other sites, 1 with no link; 88 of them for IWDEE or PSTEE only - and
+508 for the classic games only, with 4 that say no game. The community's
+reading for ADR-0093 cloned 622 repositories' default branches (6,109
+components in 604) in about 40 s with a sparse, blob-less clone; 47 asked
+for an account, 18 have their tp2 only in a release.
+
+Measured on the runners (download-sources.yml, 2026-12-30): 20 mods
+downloaded in 24 s, 4 over 300 MB (BGGO 1.46 GB, Autumn's Twilight 853 MB,
+BGEE Classic Movies 585 MB, Aura); Gibberlings3's site, SHS and Nexus answer
+the runners with Cloudflare's 403. The mock EET install with the real WeiDU
+and mod_installer takes 129 s for about 15 components on two games and the
+plan's installs. WeiDU's time on a real tp2 is not measured yet.
+
+### Decision
+
+A workflow, `real-mods.yml`, on a schedule and by hand, never on a pull
+request, with `contents: read` and `actions: read` and no secret:
+
+1. **Census**, every night: each mod of the catalogue resolved as the program
+   resolves it - its source, version, size - downloading nothing. The one
+   step with the job's token (GitHub's API allows 60 requests an hour
+   without). Each mod gets a line: to be tried, or why not.
+2. **The fixed plans** (tools/real_mods_plans.json, a list of mods), every
+   night: run in their order on one folder per game, our verdict taken with
+   what WeiDU.log holds by then.
+3. **Each mod alone**, the mods split in 14 groups by their name's hash, two
+   groups a night with two jobs at most: every mod for the EE games once a
+   week. Downloaded from where the program would take it, tried, deleted
+   before the next. On a BG:EE, a BG2:EE and an EET folder with no game (the
+   marker files, an empty chitin.key and dialog.tlk), each component:
+   - its name, ours against `weidu --nogame --list-components`;
+   - our verdict (simulate._check: refused, accepted, WeiDU decides) against
+     what WeiDU 251 does with it alone: `SKIPPING` is refused, `Installing`
+     accepted by its condition - an error after it, for want of the game's
+     files, is said as that and never "the mod is broken" - and an error
+     before it (a tp2 WeiDU cannot parse, a language) "not tried".
+   Each run starts from the folder as it was: what a run added is removed,
+   what it changed put back.
+4. A mod tried at the same version by the same code of ours (the hash of
+   simulate.py, tp2.py, tra.py and the tool) is not downloaded again: the
+   previous run's results, an artifact of names, versions and verdicts.
+5. Manners: one ask at a time per host, a second between two, robots.txt
+   read, a host that answered 403 or 429 not asked again in the run.
+   gibberlings3.net, Nexus and SHS are never read. Over 300 MB, a mod with a
+   GitHub repository gives its tp2s, tph, tpa and .tra by a sparse clone of
+   its tag ("tp2 only"); one without is named, not tried.
+6. Nothing of a mod is kept - not in the results, the artifacts, the job's
+   log: its name, version, sha256, the components' numbers and, where ours
+   and WeiDU's differ, a line of why in our words. WeiDU's output stays in
+   memory. Mods whose licence forbids redistribution (SCS, Tweaks Anthology,
+   EE Fixpack, UB) are tried too: downloading and running is not
+   redistributing. WeiDU runs third parties' code: with an empty
+   environment, no token, a timeout of 60 s a call, on the runner only.
+7. A difference goes to the job's summary. No issue is opened.
+
+### Consequences
+
+- What is said is "tried N of M", with each one not tried named and why -
+  never silence. M is given in two lines: the mods for the EE games, and the
+  rest (classic only: counted, not tried).
+- It proves our reading of the tp2s and their conditions against WeiDU's, not
+  the game: a component accepted then failing is the missing game's files.
+  The game is tried on a player's machine (F5). IEX and EEex are programs
+  that start with the game: only what WeiDU does with them is tried.
+- Every combination of every mod cannot be tried (the plans' components in
+  their order are); a difference between two mods outside the plans is not
+  found here.
+- A predicate that reads the game's files or variables stays "WeiDU decides":
+  with no game, WeiDU's own answer to it is not the player's.
+- Estimated, to be measured by the first run: about 16,000 components on
+  three games, 13 to 40 hours a week in all at 1-3 s a call - two hours or so
+  a night in two jobs. If a group does not end in its 300 minutes, what is
+  left is named "the job's time ran out" and the groups are made more.
+- Mods for IWDEE or PSTEE only (88) are counted among the EE ones and not
+  tried: no fake game for them yet.
+
+### Verification
+
+`tests/test_real_mods.py` (44 tests): WeiDU's verdict read from its output, in
+the mod's language too; ours; the comparison; the groups; the census's lines;
+the manners; a fake WeiDU that skips as WeiDU does, each component alone on
+each game, a difference named in our words; the folder put back between two
+runs; nothing of the mod in the results and no token in WeiDU's environment;
+the cache; the plans in their order. The workflow is checked by zizmor with
+the others.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted
