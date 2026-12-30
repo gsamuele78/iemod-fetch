@@ -727,3 +727,20 @@ def test_a_choice_saved_before_the_mods_were_lower_cased_is_kept(qtbot, tmp_path
                          .replace(END, END.lower()))
     widget = page(qtbot, tmp_path, lowered)
     assert widget.chosen() == [(CORE.lower(), 0), (END.lower(), 0)]
+
+
+# ------------------- a newer release for a downloaded copy (ADR-0079) ----
+def test_a_downloaded_copy_with_a_newer_release_is_an_update_and_says_so(qtbot, tmp_path):
+    newer = {"version": "v18", "installed": "v17", "repo": "Pocket-Plane-Group/bg1ub",
+             "date": "2026-11-02", "url": None, "installed_from": "release"}
+    mods = [dict(MODS[0], installed=None, latest={"version": "v19-beta"}, newer=newer),
+            dict(MODS[1], update_available=None)]
+    widget = page(qtbot, tmp_path, mods)
+    row = next(widget.tree.topLevelItem(i) for i in range(widget.tree.topLevelItemCount())
+               if widget.tree.topLevelItem(i).data(0, ROLE)[1] == "bg1ub")
+    assert row.text(1) == "v17 -> v18"
+    assert "Download" in row.toolTip(1) and "Newer release" in row.toolTip(1)
+    widget.filter.setCurrentText("Updates available")
+    hidden = {widget.tree.topLevelItem(i).data(0, ROLE)[1]: widget.tree.topLevelItem(i).isHidden()
+              for i in range(widget.tree.topLevelItemCount())}
+    assert hidden == {"bg1ub": False, "unknown": True}

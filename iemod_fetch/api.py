@@ -44,7 +44,8 @@ from . import gamelock
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
-from .freshness import parse_release_cache
+from .freshness import from_github, parse_release_cache, release_offer
+from .versions import compare_published
 from . import gamedir
 from . import mi_parser
 from .gamedir import verify_eet
@@ -692,10 +693,12 @@ def mod_choices(game: str | None = None, target: str | None = None,
     # cache's record of what it fetched, when the data is the cache's
     krion_date = (_source_day(data_dir or datasync.default_data_dir(), "krion64")
                   if releases == cached.releases else None)
-    if target and os.path.isdir(target):
+    copies = _fetched_copies(target) if target and os.path.isdir(target) else {}
+    if copies:
         # the day each copy under `target` was fetched: lcc-docs' newer date
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
-        mark_fetched(mods, _fetch_days(target))
+        mark_fetched(mods, {key: str(entry.get("installed_at") or "")
+                            for key, entry in copies.items()})
     staged = (choices.from_described(describe_mods(target, preferences))
               if target and os.path.isdir(target) else {})
     records = os.path.join(krion, "mods") if krion else None
@@ -712,6 +715,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         entry.update(page=mod.page, fetched=mod.fetched, maybe_updated=mod.maybe_updated,
                      release=mod.release, krion_notes=[list(n) for n in mod.notes],
                      krion_date=krion_date)
+        _judge_copy(entry, mod, copies.get(mod.key))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -733,8 +737,39 @@ def _source_day(data_dir: str, name: str) -> str | None:
     return day or None
 
 
-def _fetch_days(target: str) -> dict[str, str]:
-    """{mod key: installed_at} for the copies this tool fetched that are still
+def _judge_copy(entry: dict, mod, kept: dict | None) -> None:
+    """
+    For a copy this tool fetched into the project (`kept`, its record): the
+    GitHub release to offer instead, as a run would offer it
+    (freshness.release_offer, ADR-0079) - "newer", "newer_note", and
+    "update_available" when no WeiDU.log said it (the wizard reads none: the
+    filter "Updates available" stayed empty). A source pinned to a file in
+    the project's manifest is never offered.
+    """
+    entry.setdefault("newer", None)
+    entry.setdefault("newer_note", None)
+    release = mod.release or {}
+    if not kept or not release.get("repo") or not release.get("tag"):
+        return
+    pinned = ", ".join(f"{name} {source[name]}" for source in mod.sources
+                       if source.get("origin") == "manifest"
+                       for name in ("sha256", "release_tag", "asset") if source.get(name))
+    newer, note = release_offer(release["repo"], release["tag"], release.get("date"), None,
+                                copy_url=kept.get("url"), origin=kept.get("origin"),
+                                copy_tag=kept.get("version"), version=kept.get("mod_version"),
+                                pinned=pinned)
+    entry.update(newer=newer, newer_note=note)
+    if entry.get("update_available") is None and not pinned:
+        installed = kept.get("version") if from_github(kept.get("url"), kept.get("origin")) \
+            else kept.get("mod_version")
+        if newer:
+            entry["update_available"] = True
+        elif not note and installed and compare_published(release["tag"], installed) in (0, -1):
+            entry["update_available"] = False
+
+
+def _fetched_copies(target: str) -> dict[str, dict]:
+    """{mod key: its record} for the copies this tool fetched that are still
     the ones in `target`: the folder is there and, where the record has the
     tp2's VERSION, the tp2 still says it (review of #122: a release the
     player unpacked by hand over a fetched folder keeps the old record)."""
@@ -755,7 +790,7 @@ def _fetch_days(target: str) -> dict[str, str]:
             info = read_mod_tp2(os.path.join(target, actual), tp2_file)
             if info is None or info.version != recorded:
                 continue
-        days[normalize_key(folder)] = str(entry.get("installed_at") or "")
+        days[normalize_key(folder)] = entry
     return days
 
 
