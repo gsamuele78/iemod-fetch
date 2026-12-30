@@ -620,6 +620,14 @@ class ModsPage(QWidget):
                                     if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
+                if component.get("may_need"):
+                    names = {c["number"]: c["name"] for c in tp2["components"]}
+                    needed = ", ".join(f"#{n} {names.get(n, '')}".strip()
+                                       for n in component["may_need"])
+                    child.setToolTip(0, qtext.plain_tip(
+                        f"krion64 says it may need {needed}. Not ticked for you: its list "
+                        "can be out of date. The mod's own files decide once it is "
+                        "downloaded."))
                 self.items[key] = child
                 if component["exclusive"]:
                     self.exclusive.setdefault((tp2["tp2"], component["exclusive"]),
