@@ -8,6 +8,11 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **Graphics mods for EET on native Linux: research and proposal** (in Italian,
+  docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
+  native Linux was found; what to try first, and how. Nothing was tried in a game.
+
 ### Fixed
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
