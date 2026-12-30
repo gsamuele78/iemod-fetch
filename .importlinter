@@ -5,7 +5,7 @@
 #
 #   core     naming, errors, versions, weidu, weidu_lex, tp2, modmeta, manifest,
 #            catalogues, moddb, rules, ordering, conflicts, resolution,
-#            installer, languages, plan, report,
+#            installer, languages, langcodes, plan, report,
 #            config, pinning, selection, available, contract, tra, freshness, kinds,
 #            decisions, bio, pi, limits, choices, prompts, resume, results, launch, readln
 #            -> pure. Parse, compare, decide. No sockets, no subprocesses.
@@ -47,6 +47,7 @@ source_modules =
     iemod_fetch.conflicts
     iemod_fetch.resolution
     iemod_fetch.languages
+    iemod_fetch.langcodes
     iemod_fetch.simulate
     iemod_fetch.constraints
     iemod_fetch.gamedir
@@ -181,6 +182,7 @@ layers =
     iemod_fetch.manifest | iemod_fetch.catalogues | iemod_fetch.moddb | iemod_fetch.selection | iemod_fetch.freshness | iemod_fetch.kinds | iemod_fetch.decisions
     iemod_fetch.weidu | iemod_fetch.tp2 | iemod_fetch.modmeta | iemod_fetch.versions
     iemod_fetch.urls
+    iemod_fetch.langcodes
     iemod_fetch.naming | iemod_fetch.contract | iemod_fetch.redact
     iemod_fetch.errors
 
@@ -232,6 +234,7 @@ forbidden_modules =
     iemod_fetch.installer
     iemod_fetch.kinds
     iemod_fetch.languages
+    iemod_fetch.langcodes
     iemod_fetch.limits
     iemod_fetch.manifest
     iemod_fetch.moddb

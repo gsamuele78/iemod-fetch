@@ -20,65 +20,13 @@ Never guessed:
   index, and is reported.
 """
 import os
-import re
 from dataclasses import dataclass, field
 from collections.abc import Sequence
 
 from .errors import ConfigError
+from .langcodes import (ALWAYS_OFFERED, LANGUAGES, canonical, language_verdict,  # noqa: F401
+                        mod_languages)
 from .tp2 import read_mod_tp2
-
-# canonical code -> every spelling seen in tp2 LANGUAGE declarations and in
-# what an operator would type. Lower-case, without accents where tp2s vary.
-_ALIASES: dict[str, tuple[str, ...]] = {
-    "en_US": ("english", "american", "en", "en_us", "en_gb", "en-us", "en-gb",
-              "eng", "anglais", "englisch", "inglese", "ingles"),
-    "it_IT": ("italian", "italiano", "it", "it_it", "ita"),
-    "fr_FR": ("french", "francais", "francaise", "fr", "fr_fr", "fra", "fre"),
-    "de_DE": ("german", "deutsch", "de", "de_de", "ger", "deu", "allemand"),
-    "es_ES": ("spanish", "espanol", "castellano", "castilian", "es", "es_es",
-              "spa"),
-    "pl_PL": ("polish", "polski", "pl", "pl_pl", "pol"),
-    "ru_RU": ("russian", "russkiy", "ru", "ru_ru", "rus"),
-    "pt_BR": ("portuguese", "portugues", "brazilian", "brasileiro", "pt",
-              "pt_br", "por"),
-    "cs_CZ": ("czech", "cesky", "cestina", "cs", "cs_cz", "cze"),
-    "zh_CN": ("chinese", "schinese", "zh", "zh_cn", "chs"),
-    "ja_JP": ("japanese", "ja", "ja_jp", "jpn"),
-    "ko_KR": ("korean", "ko", "ko_kr", "kor"),
-    "uk_UA": ("ukrainian", "uk_ua", "ukr"),
-    "nl_NL": ("dutch", "nederlands", "nl", "nl_nl"),
-    "hu_HU": ("hungarian", "magyar", "hu", "hu_hu"),
-    "tr_TR": ("turkish", "turkce", "tr", "tr_tr"),
-    "sv_SE": ("swedish", "svenska", "sv", "sv_se"),
-}
-# Every language a preference can name: (code, English name), for a UI's list.
-LANGUAGES: tuple[tuple[str, str], ...] = tuple(
-    (code, names[0].capitalize()) for code, names in _ALIASES.items())
-_LOOKUP = {alias: code for code, names in _ALIASES.items() for alias in names}
-_FOLD = str.maketrans("àáâãäçèéêëìíîïñòóôõöùúûüčěřšž", "aaaaaceeeeiiiinooooouuuucersz")
-
-
-def _fold(text: str) -> str:
-    return text.strip().lower().translate(_FOLD)
-
-
-def canonical(text: str) -> str | None:
-    """The language a name, code or language path means; None if unknown."""
-    folded = _fold(text or "")
-    if not folded:
-        return None
-    last = re.split(r"[\\/]", folded.rstrip("\\/"))[-1]
-    if last in _LOOKUP:
-        return _LOOKUP[last]
-    if folded in _LOOKUP:
-        return _LOOKUP[folded]
-    # "American English", "Italiano (traduzione di ...)": the language is a
-    # word of the name, but only the FIRST word that is a language counts -
-    # later words are credits ("traduccion de X" must not read as German).
-    for word in re.findall(r"[a-z_]+", last):
-        if word in _LOOKUP and len(word) > 2:
-            return _LOOKUP[word]
-    return None
 
 
 def parse_preferences(value) -> list[str]:
@@ -200,3 +148,4 @@ def apply_language_preference(plan, mods_dir: str,
                           for path, _lang, comp, comment in unit.lines]
             report.changed.append(Change(name, old, index, code))
     return report
+

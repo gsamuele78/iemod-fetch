@@ -51,7 +51,9 @@ from .gamedir import verify_eet
 from .install import State, find_tp2_files
 from .installer import build_installer
 from . import config as _config
-from .languages import LANGUAGES, apply_language_preference, parse_preferences
+from .languages import (LANGUAGES, apply_language_preference, canonical, mod_languages,
+                        parse_preferences)
+from .languages import language_verdict as _language_verdict
 from .manifest import Manifest, load_manifest
 from .kinds import KindHint
 from .moddb import ModDatabase
@@ -94,7 +96,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
-           "load_bio_code", "bio_code_of", "check_game_folders", "languages",
+           "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
@@ -698,8 +700,10 @@ def mod_choices(game: str | None = None, target: str | None = None,
         # the day each copy under `target` was fetched: lcc-docs' newer date
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
         mark_fetched(mods, _fetch_days(target))
-    staged = (choices.from_described(describe_mods(target, preferences))
-              if target and os.path.isdir(target) else {})
+    on_disk = (describe_mods(target, preferences)
+               if target and os.path.isdir(target) else [])
+    staged = choices.from_described(on_disk)
+    staged_languages = _staged_languages(on_disk)
     records = os.path.join(krion, "mods") if krion else None
     krion_tp2s = (choices.from_krion(_json_records(records))
                   if records and os.path.isdir(records) else {})
@@ -714,6 +718,13 @@ def mod_choices(game: str | None = None, target: str | None = None,
         entry.update(page=mod.page, fetched=mod.fetched, maybe_updated=mod.maybe_updated,
                      release=mod.release, krion_notes=[list(n) for n in mod.notes],
                      krion_date=krion_date)
+        # a staged mod's own tp2 is exact and wins over the catalogues; one
+        # that declares no LANGUAGE has no text to translate
+        entry["text_free"] = False
+        own = staged_languages.get(choices.folder_key(mod.tp2))
+        if own is not None and (own[0] or own[1]):
+            codes, free = own
+            entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -726,6 +737,35 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["tp2s"].append(described)
         out.append(entry)
     return out
+
+
+def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:
+    """{folder key: (language codes, whether it is text-free)} from
+    describe_mods: each declaration by its directory, else its name; the
+    tp2s of one folder (EET's) together. Text-free is a tp2 with components
+    and no LANGUAGE: an empty one says nothing (review of #183)."""
+    out: dict[str, tuple[tuple[str, ...], bool]] = {}
+    for mod in described:
+        if not isinstance(mod, dict) or not isinstance(mod.get("tp2"), str):
+            continue
+        decls = [d for d in mod.get("languages") or [] if isinstance(d, dict)]
+        codes = mod_languages(canonical(d.get("directory") or "") or d.get("name") or ""
+                              for d in decls)
+        key = choices.folder_key(mod["tp2"])
+        before, free = out.get(key, ((), None))
+        this_free = not decls and bool(mod.get("components"))
+        out[key] = (tuple(dict.fromkeys(before + codes)),
+                    this_free if free is None else free and this_free)
+    return out
+
+
+def language_verdict(languages: Sequence[str], preference: Sequence[str], *,
+                     text_free: bool = False, any_language: bool = False,
+                     chosen: bool = False, key: str = "") -> str:
+    """What the mods page does with a mod for a language preference
+    (languages.language_verdict): shown, hidden, kept, unknown or no text."""
+    return _language_verdict(languages, preference, text_free=text_free,
+                             any_language=any_language, chosen=chosen, key=key)
 
 
 def _source_day(data_dir: str, name: str) -> str | None:
