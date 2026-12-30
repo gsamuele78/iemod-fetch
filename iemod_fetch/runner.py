@@ -947,7 +947,7 @@ class Runner:
 
         for candidate in candidates[:max(0, self.options.discovery_attempts)]:
             repo = candidate.repo.full_name
-            probe = self.github.resolve(_replace(source, github=repo))
+            probe = self.github.resolve(_replace(source, github=repo, url=None))
             if probe.ok:
                 probe.warnings.append(
                     f"{folder}: no catalogue source resolved; using {repo} found in "
@@ -1044,7 +1044,9 @@ class Runner:
                 return probe, None
 
         if entry.github and ("github", entry.github) not in skip:
-            probe = self.github.resolve(_replace(source, github=entry.github))
+            # without the manifest's url: a tag's address there would be read
+            # again as the pin, and this repository never tried (review of #198)
+            probe = self.github.resolve(_replace(source, github=entry.github, url=None))
             if fresh(probe, ("github", entry.github)):
                 probe.warnings.append(
                     f"{folder}: resolved via {entry.origin} -> {entry.github}; it will "

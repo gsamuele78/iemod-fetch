@@ -973,3 +973,93 @@ def test_a_copy_from_another_repository_without_tags_to_read_is_not_compared(tmp
     assert runner._compared("questpack", kept, None) == (None, None)
     assert runner.release_stats["compared"] == 0
     assert runner.release_stats["not_compared"] == 1
+
+
+# ------------------------------- the coordinator's scripts for the second review
+@pytest.mark.parametrize("url", [
+    "https://github.com/old/EndlessBG1/archive/refs/tags/v1.0.zip",
+    "https://github.com/old/EndlessBG1/archive/v1.0.zip",
+    "https://example.org/dead.zip",
+])
+def test_a_dead_manifest_link_gives_way_to_the_catalogues_repository(tmp_path, monkeypatch,
+                                                                    url):
+    """N1: the catalogue's repository was tried with the manifest's dead url
+    kept in the source - _pinned_tag read it again and nothing else was tried
+    (main: ok, v2.0; the branch: failed 404)."""
+    asset = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v2.0/m.zip"
+    stub = DiscoveryStub(owners={}, releases={"Gibberlings3/EndlessBG1": {
+        "tag_name": "v2.0", "assets": [{"name": "m.zip", "browser_download_url": asset}]}},
+        blobs={asset: mod_zip("v2.0")})
+    setup(tmp_path, monkeypatch, stub, cache={})
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "E", "urls": ["https://github.com/Gibberlings3/EndlessBG1"]}]}))
+    (tmp_path / "mod_downloads.json").write_text(json.dumps({"mods": [
+        {"name": "E", "tp2": "EndlessBG1", "url": url}]}))
+    code, out = run(ARGS)
+    assert record(tmp_path)["status"] == "ok", out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+
+
+def test_a_dead_commit_link_gives_way_to_the_catalogues_repository(tmp_path, monkeypatch):
+    """N1 ("url=None"): the catalogue's repository was tried with the
+    manifest's dead url still in the source - a commit's archive is read as
+    its pin, the same dead address comes back, and the repository is never
+    tried. A pin by sha256 never gives way: that file or nothing."""
+    asset = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v2.0/m.zip"
+    stub = DiscoveryStub(owners={}, releases={"Gibberlings3/EndlessBG1": {
+        "tag_name": "v2.0", "assets": [{"name": "m.zip", "browser_download_url": asset}]}},
+        blobs={asset: mod_zip("v2.0")})
+    setup(tmp_path, monkeypatch, stub, cache={})
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "E", "urls": ["https://github.com/Gibberlings3/EndlessBG1"]}]}))
+    (tmp_path / "mod_downloads.json").write_text(json.dumps({"mods": [
+        {"name": "E", "tp2": "EndlessBG1",
+         "url": "https://github.com/old/EndlessBG1/archive/" + "a" * 40 + ".zip"}]}))
+    code, out = run(ARGS)
+    assert record(tmp_path)["status"] == "ok", out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+
+
+def test_a_bare_tag_address_beside_github_takes_the_latest_release(tmp_path, monkeypatch):
+    """N1, second case: no sha256 - not a pin; main downloads v2.0."""
+    asset = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v2.0/m.zip"
+    stub = DiscoveryStub(owners={}, releases={"Gibberlings3/EndlessBG1": {
+        "tag_name": "v2.0", "assets": [{"name": "m.zip", "browser_download_url": asset}]}},
+        blobs={asset: mod_zip("v2.0"), TAG_ZIP.replace("v2.0", "v1.0"): mod_zip("v1.0")})
+    setup(tmp_path, monkeypatch, stub, cache={})
+    (tmp_path / "mod_downloads.json").write_text(json.dumps({"mods": [
+        {"name": "E", "tp2": "EndlessBG1", "github": "Gibberlings3/EndlessBG1",
+         "url": TAG_ZIP.replace("v2.0", "v1.0")}]}))
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+
+
+@pytest.mark.parametrize("ref", ["master", "main", "develop", "a" * 40])
+def test_a_gitlab_branch_archive_is_never_offered_a_tag(tmp_path, ref):
+    """N3, by the coordinator's script: resolved and then compared."""
+    from iemod_fetch.manifest import ModSource
+    from iemod_fetch.resolvers import LandingPageResolver
+    from iemod_fetch.runner import Options, Runner
+    url = f"https://gitlab.com/g/p/-/archive/{ref}/p-{ref}.zip"
+    got = LandingPageResolver(None).resolve(ModSource(key="p", name="p", url=url)).candidate
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=FakeTags(["v1.0", "v2.0"]))
+    newer, _ = runner._compared("p", {"url": got.url, "origin": got.origin,
+                                      "version": got.version}, None)
+    assert newer is None
+
+
+def test_a_release_github_calls_a_prerelease_is_not_offered(tmp_path):
+    """N6, by the coordinator's script, through the runner."""
+    from iemod_fetch.runner import Options, Runner
+
+    class Pre(FakeTags):
+        def release(self, host, repo, tag):
+            return "prerelease"
+    runner = Runner(DiscoveryStub(owners={}, releases={}, blobs={}),
+                    Options(target_dir=str(tmp_path)), tagscan=Pre(["v1.0", "v2.0"]))
+    kept = {"url": "https://github.com/someone/questpack/archive/refs/tags/v1.0.zip",
+            "origin": "tag-snapshot", "version": "v1.0"}
+    newer, note = runner._compared("questpack", kept, None)
+    assert newer is None and "prerelease" in note
