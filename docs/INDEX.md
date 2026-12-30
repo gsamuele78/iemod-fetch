@@ -16,6 +16,7 @@ to change it, and `AUDIT.md` if you want to know why it exists.
 | [`ROADMAP.md`](ROADMAP.md) | Where the project is now, what is next, and what is deliberately not planned |
 | [`RELEASING.md`](RELEASING.md) | How a release is cut, and what an operator can verify about a download |
 | [`DECISIONI-APERTE.md`](DECISIONI-APERTE.md) | The owner's decisions of 2026-12-23, in Italian: each question's state, what is left, and the analysis behind it |
+| [`RICERCA-GRAFICA.md`](RICERCA-GRAFICA.md) | Graphics mods for EET on native Linux, in Italian: what the sources say, what was measured, two proposed profiles; nothing tried in a game |
 
 Repository root: [`README.md`](../README.md) ·
 [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`SECURITY.md`](../SECURITY.md) ·
