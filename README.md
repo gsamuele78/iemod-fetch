@@ -1180,3 +1180,5 @@ tool guess is rejected, however convenient it is.
 security model, decision records, audit, roadmap, release process.
 [`docs/DECISIONI-APERTE.md`](docs/DECISIONI-APERTE.md) (in Italian) - the owner's
 decisions, what is left of each, and the analysis behind them.
+[`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
+for EET on native Linux: what to try first; nothing was tried in a game.
