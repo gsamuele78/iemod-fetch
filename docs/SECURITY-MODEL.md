@@ -54,6 +54,10 @@ their tp2 paths from the staged mods or from krion64's records, and go through
 the same checks. An author's `mod-forge.json` is read as data, size-capped,
 and only into the rule set.
 
+**`selection-notes.json` may come from someone else** (ADR-0093). It never says what to
+install: only what was taken out and what the player put back. The reason and the source shown
+are the program's own, by the mod's name; the rest is cut to a line and shown as plain text.
+
 **A game folder is read, never written, by the limit check.** When a WeiDU.log
 sits beside a `chitin.key`, KITLIST.2DA, SPELL.IDS, ADD_SPELL.IDS and
 SPLSTATE.IDS are read from override/ or from the BIFF the key names. Each read

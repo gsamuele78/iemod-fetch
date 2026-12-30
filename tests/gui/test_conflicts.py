@@ -542,3 +542,44 @@ def test_the_conflicts_filter_shows_the_mods_the_tab_counts(qtbot, tmp_path):
     widget, _checker = page(qtbot, tmp_path, Refusing())
     choose(qtbot, widget, (TW, 200))
     assert widget.tabs.tabText(1) == "Conflicts (1)" and widget._in_conflict() == {"cdtweaks"}
+
+
+# ------------------------------------------- what cannot run on patch 2.7 (ADR-0093)
+class Unfit(Checker):
+    def __call__(self, game, chosen, labels, project_dir):
+        result = super().__call__(game, chosen, labels, project_dir)
+
+        def item(n, kept):
+            return {"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": "", "log": "WeiDU.log",
+                    "chosen": [[TW, n]], "reason": "will not work on patch 2.7. v2 or later works",
+                    "kept": kept, "source": "its page"}
+        result["refusals"] = {
+            "patch": "2.7", "unfit": [item(n, n == 200) for tp2_, n in chosen if tp2_ == TW],
+            "taken_out": [{"tp2": TW, "component": 100, "game": "EET", "mod": "cdtweaks", "patch": "2.7",
+                           "version": "v1", "why": "no loader", "source": "its page",
+                           "works_from": "v2", "fits_now": False}] if (TW, 100) not in chosen else []}
+        return result
+
+
+def test_what_cannot_run_is_said_with_the_update_first(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Unfit())
+    choose(qtbot, widget, (TW, 100), (TW, 200))
+    titles = [box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    assert "Warning: 1 component(s) will not work on patch 2.7" in titles
+    assert "Warning: 1 component(s) will not work on patch 2.7, and you keep them" in titles
+    text = said(widget)
+    assert "Take a newer version first" in text and "v2 or later works" in text
+    assert "whether the other mods run on it is mostly not declared" in text
+    assert set(widget.chosen()) == {(TW, 100), (TW, 200)}          # nothing by itself, here
+
+
+def test_what_was_taken_out_is_put_back_from_the_tab(qtbot, tmp_path, monkeypatch):
+    back = []
+    monkeypatch.setattr(api, "put_back", lambda folder, items: back.append((folder, items)))
+    widget, _checker = page(qtbot, tmp_path, Unfit())
+    choose(qtbot, widget, (TW, 200))
+    assert "Taken out by the program: 1 component(s)" in [
+        box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    click(qtbot, widget, "back:cdtweaks/setup-cdtweaks.tp2#100" if "back:cdtweaks/setup-cdtweaks.tp2#100"
+          in widget.panel.buttons else next(k for k in widget.panel.buttons if k.startswith("back:")))
+    assert (TW, 100) in widget.chosen() and back[0][0] == str(tmp_path)

@@ -35,13 +35,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume
+from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume, unfit
 from . import results as verdicts
 from .atomic import replace, write_text
 from . import childenv
 from .childenv import child_env
 from .errors import ConfigError
-from .tp2 import read_mod_tp2
+from .tp2 import component_texts, read_mod_tp2
 from .versions import compare_published
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
@@ -1429,7 +1429,8 @@ def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[
 _MAX_SOURCE_BYTES = 8 * 1024 * 1024        # as a tp2's: a menu is 1-2 MB
 
 
-def _sources(folder: str, look: str | None) -> list[str]:
+def _sources(folder: str, look: str | None,
+             kinds: tuple[str, ...] = patchbreaks.SOURCES) -> list[str]:
     """The texts to count in: the file `look`, or every source in `folder`.
     Only files that are files (a pipe would never end), of the mod's own
     folder wherever a link leads, and of a size a source has."""
@@ -1438,7 +1439,7 @@ def _sources(folder: str, look: str | None) -> list[str]:
         paths = [path] if path and os.path.isfile(path) else []
     else:
         paths = [os.path.join(here, name) for here, _dirs, names in os.walk(folder)
-                 for name in names if name.lower().endswith(patchbreaks.SOURCES)]
+                 for name in names if name.lower().endswith(kinds)]
     texts, root = [], os.path.realpath(folder)
     for path in paths:
         with contextlib.suppress(OSError, ValueError):       # ValueError: another drive
@@ -1447,6 +1448,27 @@ def _sources(folder: str, look: str | None) -> list[str]:
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     texts.append(fh.read())
     return texts
+
+
+def unfit_components(game: str, mods_dir: str, tp2: str) -> tuple[set[int] | None, str | None]:
+    """
+    The components of `tp2` whose copy shows that they cannot run on patch 2.7
+    (unfit.py, ADR-0093), and the version it declares. The copy is the one WeiDU
+    runs, as in patch_breaks; None when it is not here, or cannot be read.
+    """
+    key, folder = patchbreaks.tp2_name(tp2), tp2.replace("\\", "/").rpartition("/")[0]
+    if key not in unfit.ROWS or not folder:
+        return None, None
+    with contextlib.suppress(OSError):
+        copy = (_in_folder(game, folder) if game else None) or _in_folder(mods_dir, folder)
+        texts = _sources(copy, tp2.replace("\\", "/").rpartition("/")[2]) if copy else []
+        if copy and texts:
+            loader = _in_folder(copy, "loader")
+            return unfit.components(
+                key, dict(component_texts(texts[0])),
+                os.listdir(loader) if loader and os.path.isdir(loader) else [],
+                _sources(copy, None, (".lua",))), _tp2_version(copy)
+    return None, None
 
 
 def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,

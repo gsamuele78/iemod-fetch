@@ -50,6 +50,7 @@ from .freshness import Release, from_github, parse_release_cache, release_offer,
 from .versions import compare_published
 from . import gamedir
 from . import mi_parser
+from . import unfit as patch_unfit
 from .gamedir import verify_eet
 from .install import State, find_tp2_files
 from .installer import build_installer
@@ -70,7 +71,7 @@ from .orgindex import OwnerIndex, load_trusted_owners
 from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
-from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, readiness,
+from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi, premeta, prompts, readiness,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
@@ -105,6 +106,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "start_log", "catch_crashes", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
+           "NOTES_FILE", "take_out", "put_back", "forget_taken_out",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
@@ -1142,6 +1144,61 @@ def save_decisions(folder: str, choose: dict | None = None,
     return _write_whole(folder, DECISIONS_FILE, text)
 
 
+NOTES_FILE = "selection-notes.json"
+
+
+def _load_notes(folder: str) -> dict:
+    """`folder`/selection-notes.json's dict (notes.py); a missing file is an empty
+    one. ConfigError when it cannot be read, or is a newer version's."""
+    path = os.path.join(folder, NOTES_FILE)
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(_MAX_NOTES_BYTES + 1)
+    except FileNotFoundError:
+        return notes.empty()
+    except OSError as exc:
+        raise ConfigError(f"{NOTES_FILE}: {exc.strerror or exc}") from exc
+    if len(data) > _MAX_NOTES_BYTES:
+        raise ConfigError(f"{NOTES_FILE}: larger than {_MAX_NOTES_BYTES} bytes")
+    return notes.parse(data.decode("utf-8", "replace"), source=NOTES_FILE)
+
+
+_MAX_NOTES_BYTES = 1024 * 1024
+
+
+def take_out(folder: str, items: Sequence[dict]) -> None:
+    """
+    Write in `folder`/selection-notes.json that the program takes these out of
+    the selection: selection_refusals' "unfit" ones (ADR-0093). First this, then
+    the selection: ConfigError or OSError when it cannot be remembered, and then
+    nothing may be taken out - it would be again, each time, whatever the player
+    said.
+    """
+    _write_whole(folder, NOTES_FILE, notes.render(notes.take_out(_load_notes(folder), [
+        notes.TakenOut(tp2, number, item["game"], notes.PATCH, item["patch"],
+                       item["version"] or "", item["source"])
+        for item in items for tp2, number in item["chosen"]])))
+
+
+def put_back(folder: str, items: Sequence[dict]) -> None:
+    """The player puts these back, selection_refusals' "taken_out" ones: they
+    are not taken out again."""
+    _write_whole(folder, NOTES_FILE, notes.render(notes.put_back(
+        _load_notes(folder), {(i["tp2"].lower(), i["component"], i["game"]) for i in items})))
+
+
+def forget_taken_out(folder: str, chosen: Sequence[tuple[str, int]]) -> None:
+    """A whole list was loaded with `chosen` in it: what was taken out of the
+    one before is judged anew, what the player put back stays so. A file that
+    cannot be read or written is left as it is: nothing is taken out then."""
+    with contextlib.suppress(ConfigError, OSError):
+        data = _load_notes(folder)
+        after = notes.forget(data, {(tp2.lower(), number, game) for tp2, number in chosen
+                                    for game in ("BGEE", "BG2EE", "EET")})
+        if after.get("taken_out", []) != data.get("taken_out", []):
+            _write_whole(folder, NOTES_FILE, notes.render(after))
+
+
 _WEIDU_FILES = (".tp2", ".tpa", ".tph", ".tpp", ".tpc", ".tra")
 
 
@@ -1856,7 +1913,8 @@ def selection_digest(game: str, chosen: Sequence[tuple[str, int]],
     """
     A digest of what a check or a plan of a wizard selection reads: the game,
     the components chosen, their labels, the project files that change the
-    answer (its ini, install-order.txt, decisions.json), the data cache's
+    answer (its ini, install-order.txt, decisions.json,
+    selection-notes.json), the data cache's
     record of its last refresh and its cache of the mods' own inis, and the
     mods staged under `target` - each mod folder and the files directly in it
     (its tp2, its metadata ini) - each by size and modification time. The
@@ -1864,7 +1922,7 @@ def selection_digest(game: str, chosen: Sequence[tuple[str, int]],
     """
     data = data_dir or datasync.default_data_dir()
     paths = [(name, os.path.join(folder, name) if folder else "")
-             for name in (PROJECT_FILE, INSTALL_ORDER_FILE, DECISIONS_FILE)]
+             for name in (PROJECT_FILE, INSTALL_ORDER_FILE, DECISIONS_FILE, NOTES_FILE)]
     paths += [("data", os.path.join(data, datasync.MANIFEST)),
               ("metadata", os.path.join(data, premeta.CACHE_FILE))]
     files = [[name, *_stamp(path)] for name, path in paths]
@@ -1965,7 +2023,7 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
         installs = _judged_installs(settings, analysis, True)
         report = build_conflict_report(installs, ruleset, analysis.context, plan)
         needs = _needs(installs, ruleset, analysis.context, chosen)
-        refusals = _refusals(plan, analysis, settings, chosen)
+        refusals = _refusals(plan, analysis, settings, chosen, folder)
         refusals["refused"] = _not_in_a_finding(refusals["refused"], report)
     findings = []
     for finding in report.findings:
@@ -2136,6 +2194,15 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
     refused once these are out}, "not_checked": [[tp2, number]] whose mod is not
     here, "checked": of how many the answer is known, refused or not, "problem":
     why nothing could be checked, or None}. All empty with no order data to plan by.
+
+    With a project `folder`, also (ADR-0093): "patch": "2.7" when a game of it is
+    at that; "unfit": the same shape, of those whose copy shows that they cannot
+    run on it, each with "game", "patch", "version", "source", "works_from" and
+    "kept": the player wants it all the same; "taken_out": those the program took
+    out and are not chosen, {"tp2", "component", "game", "mod", "why", "version",
+    "source", "works_from", "fits_now": whether the copy here now works};
+    "notes_problem": why what was taken out cannot be read. Then, and when
+    take_out fails, nothing may be taken out.
     """
     order_file = os.path.join(folder, INSTALL_ORDER_FILE) if folder else None
     with _selection_analysis(game, chosen, labels, target or (
@@ -2143,26 +2210,98 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
             order_catalogue, fetch_metadata,
             order_file if order_file and os.path.isfile(order_file) else None,
             load_decisions(folder) if folder else None) as (settings, analysis, _ruleset, plan):
-        return _refusals(plan, analysis, settings, chosen)
+        return _refusals(plan, analysis, settings, chosen, folder)
 
 
-def _refusals(plan, analysis, settings, chosen) -> dict:
+def _refusals(plan, analysis, settings, chosen, folder=None) -> dict:
     """selection_refusals' answer, for a plan and what its analysis read. A
     check that fails is said, and stops neither the page nor the install."""
     out: dict = {"stops": [], "refused": [], "advised": [], "not_checked": [], "not_known": [],
-                 "checked": 0, "then_refused": {}, "problem": None}
+                 "checked": 0, "then_refused": {}, "problem": None,
+                 "unfit": [], "taken_out": [], "notes_problem": None, "patch": None}
     if plan is None:
         return out
     try:
-        return {**out, **_judged_plan(plan, analysis.constraints or ModConstraints(),
-                                      _phase_games(settings, _log_roles(settings.weidu_log)),
-                                      chosen)}
+        games = _role_folders(plan, _games_or_none(folder)) if folder else {}
+        unfit = _unfit(plan, games, settings.target)
+        judged = _judged_plan(plan, analysis.constraints or ModConstraints(),
+                              _phase_games(settings, _log_roles(settings.weidu_log)),
+                              chosen, [refusal for refusal, _more in unfit])
+        for item, (_refusal, more) in zip(judged["unfit"], unfit, strict=True):
+            item.update(more)
+        if folder:
+            judged.update(_noted(folder, judged["unfit"], chosen, settings.target))
+        if any(gamedir.patch_level(game) == patch_unfit.NEW for _name, game in games.values()):
+            judged["patch"] = patch_unfit.NEW
+        return {**out, **judged}
     except Exception as exc:
         _LOG.exception("the check of what WeiDU will accept failed")
         return {**out, "problem": f"{type(exc).__name__}: {exc}"}
 
 
-def _judged_plan(plan, constraints, games, chosen) -> dict:
+def _role_folders(plan, games: dict[str, str]) -> dict[str, tuple[str, str]]:
+    """{the plan's log: (game, folder)} of the project's games."""
+    if len(games) == 2:
+        return {PRE_EET_LOG: ("BGEE", games["BGEE"]), EET_LOG: ("EET", games["EET"])}
+    return {role: pair for pair in games.items() for role in plan.logs}
+
+
+def _unfit(plan, games: dict[str, tuple[str, str]], target: str) -> list[tuple[Refusal, dict]]:
+    """The planned components whose copy shows that they cannot run on the
+    patch of the game they are for (ADR-0093), and what to say of each."""
+    out = []
+    for role, units in plan.logs.items():
+        name, game = games.get(role, ("", ""))
+        if not game or gamedir.patch_level(game) != patch_unfit.NEW:
+            continue
+        for unit in units:
+            for path, _lang, number, _comment in unit.lines:
+                row = patch_unfit.ROWS.get(patchbreaks.tp2_name(path))
+                if row is None:
+                    continue
+                numbers, version = install_run.unfit_components(game, target, path)
+                if number in (numbers or ()):
+                    out.append((Refusal(role, unit.key, number, (
+                        f"will not work on patch {patch_unfit.NEW}: {row.why}. {row.works_from} or "
+                        f"later works")), {"game": name, "patch": patch_unfit.NEW,
+                                           "version": version, "source": row.source,
+                                           "works_from": row.works_from}))
+    return out
+
+
+def _noted(folder: str, unfit: list[dict], chosen, target: str) -> dict:
+    """What selection-notes.json says of them: marks those the player wants all
+    the same ("kept": put back, or chosen again after they were taken out), and
+    lists those that are out."""
+    for item in unfit:
+        item["kept"] = False
+    try:
+        entries = [e for e in notes.taken_out(_load_notes(folder)) if e.why == notes.PATCH]
+    except ConfigError as exc:
+        return {"notes_problem": str(exc)}
+    said = {(e.key, e.patch) for e in entries}
+    for item in unfit:
+        item["kept"] = any(((tp2.lower(), number, item["game"]), item["patch"]) in said
+                           for tp2, number in item["chosen"])
+    there = {(tp2.lower(), number) for tp2, number in chosen}
+    games = _games_or_none(folder)
+    out = []
+    for entry in entries:
+        row = patch_unfit.ROWS.get(patchbreaks.tp2_name(entry.tp2))
+        if entry.put_back or (entry.tp2.lower(), entry.component) in there or row is None:
+            continue
+        game = games.get(entry.install, "")
+        numbers, _version = install_run.unfit_components(game, target, entry.tp2)
+        out.append({"tp2": entry.tp2, "component": entry.component, "game": entry.install,
+                    "mod": entry.tp2.split("/")[0], "patch": entry.patch, "why": row.why,
+                    "version": entry.version, "source": row.source,
+                    "works_from": row.works_from,
+                    "fits_now": bool(game) and gamedir.patch_level(game) != patch_unfit.NEW
+                    or numbers is not None and entry.component not in numbers})
+    return {"taken_out": out}
+
+
+def _judged_plan(plan, constraints, games, chosen, unfit: Sequence[Refusal] = ()) -> dict:
     """What _refusals says when the check does not fail."""
     logs = {role: steps_of(units) for role, units in plan.logs.items()}
 
@@ -2202,11 +2341,12 @@ def _judged_plan(plan, constraints, games, chosen) -> dict:
     # what each button's components would take with them
     then = {name: shown(r for r in simulate(without=taken).refused
                         if (r.log, r.mod, r.component) not in known)
-            for name, taken in (("stops", stops), ("advised", result.advised)) if taken}
+            for name, taken in (("stops", stops), ("advised", result.advised),
+                                ("unfit", unfit)) if taken}
     unknown = [Refusal(log, mod, number, f"it asks for {asked}")
                for log, mod, number, asked in result.not_known]
     unsure = {(r.log, r.mod, r.component) for r in (*unknown, *result.advised, *result.no_such)}
-    return {"stops": shown(stops), "refused": shown(result.refused),
+    return {"unfit": shown(unfit), "stops": shown(stops), "refused": shown(result.refused),
             "advised": shown(result.advised), "not_known": shown(unknown),
             "not_checked": [pair for role, mod, number in result.unchecked
                             for pair in picked(role, mod, number)],
@@ -2265,7 +2405,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
         names = [[unit.key, number, unit.mod_display, comment.rsplit(" : ", 1)[0].strip()]
                  for units in plan.logs.values() for unit in units
                  for _path, _lang, number, comment in unit.lines]
-        refusals = _refusals(plan, analysis, settings, chosen)
+        refusals = _refusals(plan, analysis, settings, chosen, folder)
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
             "violations": violations, "cycles": cycles, "refusals": refusals, "names": names}
 
@@ -2906,6 +3046,7 @@ def forget_restore(games: dict[str, str], name: str, even_whole: bool = False) -
 _STARTED = {SELECTION_FILE: "the mods and components chosen",
             INSTALL_ORDER_FILE: "the order set by hand, and the line of the ini that names it",
             DECISIONS_FILE: "the decisions on conflicts and ignored rules",
+            NOTES_FILE: "what the program took out of the choice, and what you put back",
             INSTALL_ANSWERS_FILE: "the answers to the mods' questions",
             INSTALL_PLAN_DIR: "the install's plan, output and results"}
 
@@ -3331,6 +3472,9 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
     for warning in unread:
         print(f"warning: {warning}", file=stream)
     games = _phase_games(settings, specs)
+    for warning in _unfit_warnings(plan, settings):
+        plan.warnings.append(warning)
+        print(f"warning: {warning}", file=stream)
     resolution = None
     if settings.decisions or settings.resolve_conflicts:
         resolution = ResolutionResult()
@@ -3416,6 +3560,17 @@ def _staged_constraints(settings, specs):
     if not os.path.isdir(target):
         return ModConstraints()
     return load_constraints(target, mods)
+
+
+def _unfit_warnings(plan, settings) -> list[str]:
+    """What cannot run on the patch of the games the project or --bgee-dir and
+    --bg2ee-dir name. Said only: the command line takes nothing out (ADR-0093)."""
+    games = {name: folder for name, folder in (
+        ("BGEE", settings.bgee_dir),
+        ("EET" if settings.bgee_dir else "BG2EE", settings.bg2ee_dir)) if folder}
+    return [f"{refusal.mod} #{refusal.component} ({refusal.log}) {refusal.reason}. "
+            f"Source: {more['source']}"
+            for refusal, more in _unfit(plan, _role_folders(plan, games), settings.target)]
 
 
 def _phase_games(settings, specs):

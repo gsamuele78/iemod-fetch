@@ -1551,3 +1551,79 @@ def test_a_mod_on_both_games_is_named_without_the_mark(qtbot, world):
     page = page_of(qtbot, world)
     page._show_refusals(refusals(not_checked=[("bg2ee:fix/fix.tp2", 0), ("fix/fix.tp2", 0)]))
     assert "the files of fix are not" in page.refused_note.text()
+
+
+# ------------------------------------------------- what cannot run on patch 2.7 (ADR-0093)
+EEEX = "EEex/EEex.tp2"
+
+
+def unfit(kept=False, **more):
+    return {**refusals(), "patch": "2.7", "unfit": [{
+        "mod": "EEex", "key": "eeex", "component": 1, "name": "Main", "log": "WeiDU.log",
+        "chosen": [[EEEX, 1]], "game": "EET", "patch": "2.7", "version": "v1.0.0",
+        "source": "EEex's page", "works_from": "v1.1.0", "kept": kept,
+        "reason": "will not work on patch 2.7: it has no loader. v1.1.0 or later works"}], **more}
+
+
+OUT = {"tp2": EEEX, "component": 1, "game": "EET", "mod": "EEex", "patch": "2.7", "version": "v1.0.0",
+       "why": "it has no loader for 2.7", "source": "EEex's page", "works_from": "v1.1.0",
+       "fits_now": False}
+
+
+def handed(page):
+    got = []
+    page.takeOutWanted.connect(got.append)
+    return got
+
+
+def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    got = handed(page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert [item["chosen"] for item in got[0]] == [[[EEEX, 1]]] and len(got) == 1
+
+
+@pytest.mark.parametrize("found, why", [
+    (unfit(kept=True), "you put them back"),
+    (unfit(notes_problem="selection-notes.json: not readable"), "not readable")])
+def test_one_put_back_or_that_cannot_be_remembered_is_only_said(qtbot, world, found, why):
+    refusing(world, found)
+    page = page_of(qtbot, world, answers=(False,))
+    got = handed(page)
+    qtbot.waitUntil(lambda: page.unfit_box.isVisibleTo(page), timeout=5000)
+    assert got == [] and why in page.unfit_text.text() and "v1.1.0" in page.unfit_text.text()
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert "despite a known issue" in title and "will not work on patch 2.7" in text
+
+
+def test_one_the_game_has_already_is_not_taken_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got = handed(page)
+    page.progress = {"phases": [{"log": "WeiDU.log", "in": [("eeex", 1)]}]}
+    page._judge()
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    assert got == [] and "in the game already" in page.unfit_text.text()
+
+
+def test_what_was_taken_out_is_listed_with_a_way_back(qtbot, world):
+    refusing(world, {**refusals(), "taken_out": [OUT, {**OUT, "component": 2, "fits_now": True}]})
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.out_box.isVisibleTo(page), timeout=5000)
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "it has no loader for 2.7" in said and "v1.1.0" in said and "EEex's page" in said
+    assert said.count("It would work now") == 1
+    back = []
+    page.putBackWanted.connect(back.append)
+    first = page.out_buttons[0]
+    assert first.accessibleName() == "Put back EEex #1"
+    first.click()
+    assert back == [[OUT]]
+    page._show_refusals(refusals())
+    assert not page.out_box.isVisibleTo(page)

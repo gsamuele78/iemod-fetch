@@ -9,6 +9,11 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
+  at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
+  be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
+  taken out is listed with the reason, and *Put back* is remembered, in `selection-notes.json`
+  beside the selection. `--plan-order` only warns. Not tried on a real game.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report

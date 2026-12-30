@@ -5,6 +5,7 @@ before it is complete; leaving it saves what it decided.
 """
 
 import contextlib
+import logging
 import os
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -24,6 +25,8 @@ from .pages.install import RESTORE, InstallPage, Services
 from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_selection
 from .restore import RestoreDialog, RestoreServices
 from .startover import START_OVER, StartOverDialog, StartOverServices
+
+_LOG = logging.getLogger("iemod_fetch.window")
 
 # BWS-NG's order (ADR-0031). Its download and extraction are one step per mod
 # in the engine, so one page here (ADR-0039); installing is M4's (ADR-0045).
@@ -138,6 +141,8 @@ class MainWindow(QMainWindow):
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
         self.install.removeWanted.connect(self._leave_out)
+        self.install.takeOutWanted.connect(self._take_out)
+        self.install.putBackWanted.connect(self._put_back)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
@@ -214,10 +219,31 @@ class MainWindow(QMainWindow):
             self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
             self._refresh()
 
+    def _take_out(self, items: list) -> None:
+        """Components whose copy cannot run on the game's patch, taken out by
+        the program (ADR-0093): written down first. Where they cannot be, they
+        stay: "put back" would be forgotten, and they would go each time."""
+        try:
+            api.take_out(self.project_dir, items)
+        except Exception as exc:
+            _LOG.exception("what is taken out could not be written down")
+            self.install.not_taken_out(str(exc))
+            return
+        self._leave_out([pair for item in items for pair in item["chosen"]])
+
+    def _put_back(self, items: list) -> None:
+        self.mods.put_back(items)
+        if self._save_and_plan():
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self._refresh()
+
     def _turn_off(self, keys: list) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
+        return self._save_and_plan()
+
+    def _save_and_plan(self) -> bool:
         try:
             path = self.mods.save()
         except Exception as exc:     # refused by selection.json's own checks

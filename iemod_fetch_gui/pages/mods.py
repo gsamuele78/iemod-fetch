@@ -336,7 +336,7 @@ def _in_thread(call: Callable[[], Any], done: Callable, failed: Callable,
 
 # The project's own files: a preset saved under one of these names would
 # replace it (decisions.json holds the player's answers).
-PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FILE,
+PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.NOTES_FILE, api.DECISIONS_FILE,
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 
@@ -412,6 +412,7 @@ class ModsPage(QWidget):
         self.panel.name_of = self._component_name
         self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
+        self.panel.put_back.connect(self.put_back)
         self.panel.choose.connect(self._choose_in)
         self.panel.decide.connect(self._decide)
         self.panel.undo.connect(self._undo)
@@ -1140,6 +1141,7 @@ class ModsPage(QWidget):
         """Choose exactly `chosen` (each as a click would: its SUBCOMPONENT
         cleared, what it needs chosen too); returns what the list cannot."""
         skipped = []
+        api.forget_taken_out(self.project_dir, chosen)       # a list's choice, not the player's word
         self._updating = True
         try:
             for item in self.items.values():
@@ -1338,6 +1340,19 @@ class ModsPage(QWidget):
                 self._set_copy(copy)
         finally:
             self._updating = False
+        self._count()
+
+    def put_back(self, items: list) -> None:
+        """Choose again what the program took out (ADR-0093), and have it
+        remembered. If that cannot be written, being chosen says the same."""
+        try:
+            api.put_back(self.project_dir, items)
+        except Exception:
+            _LOG.exception("what was put back could not be written down")
+        for entry in items:
+            item = self.items.get((entry["tp2"], entry["component"]))
+            if item is not None:
+                item.setCheckState(0, Qt.CheckState.Checked)
         self._count()
 
     def _mod_items(self, key: str, numbers: list[int]) -> dict[int, QTreeWidgetItem]:

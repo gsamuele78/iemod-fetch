@@ -1240,3 +1240,12 @@ def test_one_games_copy_refused_is_said_and_unticked_alone(qtbot, tmp_path):
     assert widget._in_conflict() == {mod["key"] for mod in widget.mods if mod.get("bg2ee_too")}
     widget.panel.buttons["refused:eefixpack#0@BG2:EE"].click()
     assert widget.chosen() == [(FIXPACK, 0)]
+
+
+def test_a_preset_has_what_was_taken_out_judged_anew(qtbot, tmp_path, monkeypatch):
+    """ADR-0093: chosen again by a list, not by the player's own word."""
+    widget = page(qtbot, tmp_path)
+    asked = []
+    monkeypatch.setattr(api, "forget_taken_out", lambda *args: asked.append(args))
+    widget.apply_preset([(TP2, 0)])
+    assert asked == [(str(tmp_path), [(TP2, 0)])]
