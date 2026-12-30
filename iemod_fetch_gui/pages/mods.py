@@ -54,7 +54,7 @@ from iemod_fetch import api
 
 from iemod_fetch_gui import text as qtext
 
-from .conflicts import ConflictsPanel, open_findings
+from .conflicts import ConflictsPanel, open_findings, refused
 
 Loader = Callable[[str, dict], list[dict]]
 Key = tuple[str, int]                     # (tp2, component number)
@@ -1099,7 +1099,8 @@ class ModsPage(QWidget):
             self.panel.show_result(result)
         else:
             self.panel.clear()
-        waiting = len(open_findings(result))
+        waiting = len(open_findings(result)) + len(refused(result)) + len(
+            refused(result, "advised"))
         self.tabs.setTabText(1, f"Conflicts ({waiting})" if waiting else "Conflicts")
         if self.filter.currentText() == "Conflicts only":
             self.apply_filter()

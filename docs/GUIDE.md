@@ -771,6 +771,11 @@ INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
     [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
 ```
 
+`--plan-order` alone says it too when there is anything to say; `--simulate` always
+prints it, and makes the exit status 1. Mods whose files are not here are named: what
+WeiDU makes of them is not known. Components listed as *against their author's word* go in
+all the same (ADR-0092).
+
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
 accepted, when nothing else breaks there; removes it when no place would do; else leaves

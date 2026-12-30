@@ -74,7 +74,8 @@ from . import (bio, choices, install_run, launch, limits, pi, premeta, prompts, 
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
-from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
+from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet, check_all,
+                    load_suppressions)
 from .results import UNPLANNED, known_cause, shown_errors
 from .runner import Options, Runner, changed_components_of
 from .selection import Install as SelectionInstall
@@ -1830,7 +1831,9 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
     when no rule was checked],
     "rules_checked": n, "planned": bool, "problem": None or why decisions.json
     could not be read, "needs": the dependencies the selection satisfies now,
-    [{"chosen": [[tp2, n]], "on": [[[tp2, n]] per alternative], "rule"}]}.
+    [{"chosen": [[tp2, n]], "on": [[[tp2, n]] per alternative], "rule"}],
+    "refusals": what WeiDU will leave out and no error finding names already
+    (selection_refusals) - beside the findings, which --decisions must know}.
 
     Each mod's own metadata ini (Before/After) is used for the mods not staged
     yet when it is in the data cache; `fetch_metadata` fetches the missing ones
@@ -1846,6 +1849,8 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
         installs = _judged_installs(settings, analysis, True)
         report = build_conflict_report(installs, ruleset, analysis.context, plan)
         needs = _needs(installs, ruleset, analysis.context, chosen)
+        refusals = _refusals(plan, analysis, settings, chosen)
+        refusals["refused"] = _not_in_a_finding(refusals["refused"], report)
     findings = []
     for finding in report.findings:
         entry = finding.as_dict()
@@ -1871,7 +1876,19 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
     stale = (sorted((set(decided["choose"]) | set(decided["accept"])) - known)
              if report.rules_checked else [])
     return {"findings": findings, "stale": stale, "rules_checked": report.rules_checked,
-            "planned": plan is not None, "problem": decided["problem"], "needs": needs}
+            "planned": plan is not None, "problem": decided["problem"], "needs": needs,
+            "refusals": refusals}
+
+
+def _not_in_a_finding(refused: list[dict], report: ConflictReport) -> list[dict]:
+    """Those of _refusals' that no error finding names already: a requirement
+    missing, a mutual FORBID."""
+    named = {(side.key, number) for finding in report.findings
+             if finding.severity == "error" and finding.kind in (DEPENDS, INCOMPATIBLE)
+             for side in (finding.left, finding.right) if side is not None
+             and (finding.kind == INCOMPATIBLE or side is finding.left)
+             for number in side.numbers}
+    return [item for item in refused if (item["key"], item["component"]) not in named]
 
 
 def _needs(installs, ruleset, context, chosen) -> list[dict]:
@@ -1982,6 +1999,56 @@ def selection_plan(game: str, chosen: Sequence[tuple[str, int]],
                            fetch_metadata)[0]
 
 
+def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
+                       labels: dict | None = None, folder: str | None = None,
+                       target: str | None = None, data_dir: str | None = None,
+                       rules: Sequence[str] = (), mod_db: str | None = None,
+                       order_catalogue: str | None = None,
+                       fetch_metadata: bool = False) -> dict:
+    """
+    What WeiDU would leave out of a wizard selection's install, by the tp2s of
+    the mods already here, in the order it would be planned; nothing is
+    written (ADR-0092). {"refused": [{"log", "mod", "component", "name",
+    "reason", "chosen": [[tp2, number]]}], "advised": the same, of those it
+    installs though their author does not offer them there, "not_checked": [[tp2, number]] whose
+    mod is not here, "not_known": how many ask for what only the game can tell,
+    "checked": how many were}. All empty with no order data to plan by.
+    """
+    order_file = os.path.join(folder, INSTALL_ORDER_FILE) if folder else None
+    with _selection_analysis(game, chosen, labels, target or (
+            project_settings(folder).target if folder else None), data_dir, rules, mod_db,
+            order_catalogue, fetch_metadata,
+            order_file if order_file and os.path.isfile(order_file) else None,
+            load_decisions(folder) if folder else None) as (settings, analysis, _ruleset, plan):
+        return _refusals(plan, analysis, settings, chosen)
+
+
+def _refusals(plan, analysis, settings, chosen) -> dict:
+    """selection_refusals' answer, for a plan and what its analysis read."""
+    out: dict = {"refused": [], "advised": [], "not_checked": [], "not_known": 0, "checked": 0}
+    if plan is None:
+        return out
+    constraints = analysis.constraints or ModConstraints()
+    result = simulate_install(
+        {role: steps_of(units) for role, units in plan.logs.items()}, constraints.by_mod,
+        games=_phase_games(settings, _log_roles(settings.weidu_log)), eet_rules=constraints.eet)
+    said = {(role, unit.key, number): (unit.mod_display, comment)
+            for role, units in plan.logs.items() for unit in units
+            for _path, _lang, number, comment in unit.lines}
+    for name, item in [*(("refused", r) for r in result.refused),
+                       *(("advised", r) for r in result.advised)]:
+        mod, comment = said[item.log, item.mod, item.component]
+        out[name].append({
+            "log": item.log, "mod": mod, "key": item.mod, "component": item.component,
+            "name": comment.rsplit(" : ", 1)[0].strip(), "reason": item.reason,
+            "chosen": _covered(item.mod, [item.component], False, chosen)})
+    out["not_checked"] = [pair for _role, mod, number in result.unchecked
+                          for pair in _covered(mod, [number], False, chosen)]
+    out["not_known"] = len(result.not_known)
+    out["checked"] = len(said) - len(result.unchecked)
+    return out
+
+
 INSTALL_PLAN_DIR = "install-plan"
 
 
@@ -2000,7 +2067,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
 
     Returns {"plan_dir", "logs": [paths], "languages": [notes], "violations":
     [the order rules the plan breaks, as selection_plan words them], "cycles":
-    [[names]]} - for the player to see before installing; ConfigError when
+    [[names]], "refusals": what WeiDU will leave out (selection_refusals)} - for the player to see before installing; ConfigError when
     nothing could be planned (no order data, or nothing chosen).
     """
     order_file = os.path.join(folder, INSTALL_ORDER_FILE)
@@ -2009,7 +2076,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
     with _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                              order_catalogue, fetch_metadata, order_file if os.path.isfile(order_file)
                              else None, load_decisions(folder)) as (
-                                 _settings, _analysis, _ruleset, plan):
+                                 settings, analysis, _ruleset, plan):
         if plan is None or not plan.logs:
             raise ConfigError("no install order could be planned: refresh the community "
                               "data, and choose at least one component")
@@ -2025,8 +2092,9 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
         logs = plan.write(plan_dir)
         violations = [v.summary for v in plan.residual]
         cycles = [list(c) for c in plan.cycles]
+        refusals = _refusals(plan, analysis, settings, chosen)
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
-            "violations": violations, "cycles": cycles}
+            "violations": violations, "cycles": cycles, "refusals": refusals}
 
 
 def install_games(folder: str) -> dict[str, str]:
@@ -3117,12 +3185,13 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
             print("\n" + resolution.render(), file=stream)
         if languages is not None:
             print("\n" + languages.render(), file=stream)
+    simulation = simulate_install(
+        {role: steps_of(units) for role, units in plan.logs.items()},
+        constraints.by_mod, games=games, eet_rules=constraints.eet)
     if settings.simulate:
-        plan.simulation = simulate_install(
-            {role: steps_of(units) for role, units in plan.logs.items()},
-            constraints.by_mod, games=games, eet_rules=constraints.eet)
-        if not settings.quiet:
-            print("\n" + plan.simulation.render(), file=stream)
+        plan.simulation = simulation            # its refusals set the exit status too
+    if not settings.quiet and (settings.simulate or simulation.refused or simulation.advised):
+        print("\n" + simulation.render(), file=stream)      # always said (ADR-0092)
     if bool(settings.bgee_dir) != bool(settings.bg2ee_dir) and PRE_EET_LOG in plan.logs:
         print("[warning] the game folders are not checked: an EET install needs "
               "both bgee_dir and bg2ee_dir", file=sys.stderr)

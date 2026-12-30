@@ -137,6 +137,7 @@ class MainWindow(QMainWindow):
         self.order.turn_off.connect(self._turn_off)
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
+        self.install.removeWanted.connect(self._leave_out)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
@@ -206,7 +207,14 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
 
-    def _turn_off(self, keys: list) -> None:
+    def _leave_out(self, keys: list) -> None:
+        """The components WeiDU would leave out, unticked from the install
+        page: the selection saved, planned and looked at again."""
+        if self._turn_off(keys):
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self._refresh()
+
+    def _turn_off(self, keys: list) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
@@ -214,9 +222,10 @@ class MainWindow(QMainWindow):
             path = self.mods.save()
         except Exception as exc:     # refused by selection.json's own checks
             qtext.critical(self, "Cannot save the selection", str(exc))
-            return
+            return False
         self.status.setText(f"saved {path}")
         self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+        return True
 
     def busy(self) -> bool:
         """A download, backup or install is running: the selection must not change."""

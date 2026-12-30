@@ -1039,3 +1039,132 @@ def test_two_hundred_known_issues_fit_the_confirmation(qtbot, world):
     assert text.count("already has") <= 10 and "and 190 more" in text
     assert all(f"mod{n:03}" in page.details[-1] for n in range(200))
     assert plans[-1]                              # the plan's own folder: its mods only
+
+
+# ------------------------------------------- what WeiDU will leave out (ADR-0092)
+UI = "eeuitweaks/eeuitweaks.tp2"
+
+
+def refusals(*numbers, not_checked=(), not_known=0):
+    return {"refused": [{"mod": "EEUITweaks", "component": n, "name": f"Tweak {n}",
+                         "chosen": [[UI, n]], "log": "WeiDU.log",
+                         "reason": "needs game BGEE, but the game is EET"} for n in numbers],
+            "not_checked": [list(p) for p in not_checked], "not_known": not_known,
+            "checked": len(numbers) + 3}
+
+
+def refusing(world, found, then=None):
+    """The services with `found` said of every selection (`then`: of the next)."""
+    answers = [found, *([then] if then is not None else [])]
+    services = world["services"]
+    services.refusals = lambda *_args: answers.pop(0) if len(answers) > 1 else answers[0]
+    plan = services.plan
+    services.plan = lambda *args: {**plan(*args), "refusals": found}
+
+
+def shown(page):
+    return page.refused_box.isVisibleTo(page), page.refused_text.text()
+
+
+def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
+    refusing(world, refusals(1060, 2080, not_checked=[("absent/absent.tp2", 0)], not_known=2))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    text = shown(page)[1]
+    assert "WeiDU will leave out 2 of the components you chose" in text
+    assert "EEUITweaks: Tweak 2080 (#2080) - needs game BGEE, but the game is EET" in text
+    assert "1 component(s) not checked" in text and "the files of absent are not in" in text
+    assert "2 ask for something only the game can tell" in text
+    assert page.remove_refused.text() == "Remove these 2 components..."
+    assert page.layout().indexOf(page.warned) == 1                 # under the title
+    many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
+    page._show_refusals(many)
+    assert "and 55 more" in page.refused_text.text()
+    page.show()
+    assert page.minimumSizeHint().height() < 640                # the window's height
+
+
+def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "WeiDU accepts" in page.refused_note.text(), timeout=5000)
+    assert page.refused_note.text() == "WeiDU accepts all 3 components checked."
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_removing_them_asks_and_hands_them_to_the_window(qtbot, world):
+    refusing(world, refusals(1060, 2080))
+    page = page_of(qtbot, world, answers=(False, True))
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_refused.click()
+    assert asked == [] and "Tweak 1060" in page.details[0]
+    page.remove_refused.click()
+    assert asked == [[[UI, 1060], [UI, 2080]]]
+
+
+def test_installing_without_them_is_asked_first_and_no_is_the_default(qtbot, world):
+    refusing(world, refusals(1060))
+    page = page_of(qtbot, world, answers=(False,))
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[0]
+    assert title == "Install without 1 component" and "leaves it out" in text
+    assert "Tweak 1060" in page.details[0]                 # with details, No is the default
+    assert "Not installed" in page.summary.text() and page.outcome is None
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(page.confirmed) == 3 and page.outcome.ok        # the usual question follows
+
+
+def test_a_check_that_fails_is_said_and_stops_nothing(qtbot, world):
+    def broken(*_args):
+        raise OSError("unreadable")
+    world["services"].refusals = broken
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "could not be checked" in page.refused_note.text(), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_what_its_author_does_not_offer_is_a_warning_of_its_own(qtbot, world):
+    found = {**refusals(), "advised": [{
+        "mod": "EEUITweaks", "component": 4030, "name": "Spellbooks", "chosen": [[UI, 4030]],
+        "log": "WeiDU.log", "reason": "its author does not offer it with leui #0; WeiDU will not stop it (SUBCOMPONENT)"}]}
+    refusing(world, found)
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(True, False))
+    qtbot.waitUntil(lambda: page.advised_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page) and "accepts all 3" in page.refused_note.text()
+    assert page.advised_text.text().splitlines()[-1].strip(" -") == \
+        "EEUITweaks: Spellbooks (#4030) - its author does not offer it with leui #0; WeiDU will not stop it"
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_advised.click()
+    assert asked == [[[UI, 4030]]]
+    run_to_end(qtbot, page)                       # and before installing, among the known issues
+    title, text = page.confirmed[1]
+    assert "despite a known issue" in title and "leui #0" in text and page.details[1]
+
+
+def test_an_install_that_left_components_out_is_not_said_to_be_whole(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    page._installed(SimpleNamespace(ok=True, cancelled=False, returncode=0, results=[
+        SimpleNamespace(key=("a.tp2", 0), name="A", status="installed", note="", errors=[]),
+        SimpleNamespace(key=("b.tp2", 7), name="B", status="skipped", note="needs a gui",
+                        errors=[])]))
+    assert page.summary.text().startswith(
+        "Installed without 1 component(s), which WeiDU left out: b.tp2 #7 (needs a gui). Each")
+
+
+def test_the_page_looks_again_each_time_it_is_entered(qtbot, world):
+    """After the download, the mods are here: what was not checked is refused."""
+    refusing(world, refusals(not_checked=[("hgo/hgo.tp2", 15)]), then=refusals(2080))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "the files of hgo are not" in page.refused_note.text(), timeout=5000)
+    page.prepare("BG2EE", CHOSEN, {})
+    qtbot.waitUntil(lambda: page.refused_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_note.isVisibleTo(page)

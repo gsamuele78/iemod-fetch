@@ -650,3 +650,36 @@ def test_a_question_without_choice_words_is_asked_through_the_parser_config(tmp_
     assert (plan / "mod_installer-config").is_dir()
     assert (game / "plain-answer.txt").read_text().split() == ["4"], transcript
     assert [a.source for a in outcome.answered] == ["by question"], transcript
+
+
+REFUSED = """BACKUP ~{mod}/backup~
+AUTHOR ~iemod-fetch test~
+VERSION ~1~
+
+BEGIN ~Not here~
+REQUIRE_PREDICATE GAME_IS ~pstee~ ~This component needs PSTEE~
+PRINT ~x~
+BEGIN ~Not offered here~
+SUBCOMPONENT ~Choice~ (GAME_IS ~pstee~)
+PRINT ~y~
+BEGIN ~Goes in~
+PRINT ~z~
+"""
+
+
+def test_a_refused_component_is_left_out_and_the_exit_status_does_not_say_it(tmp_path):
+    """ADR-0092: what the wizard warns of, as it happens. The one after
+    SUBCOMPONENT goes in, whatever its condition says."""
+    from test_real_weidu import make_game
+    game, mods, plan = tmp_path / "bg2ee", tmp_path / "mods", tmp_path / "plan"
+    make_game(str(game), "BG2EE")
+    (mods / "left").mkdir(parents=True)
+    (mods / "left" / "left.tp2").write_text(REFUSED.replace("{mod}", "left"))
+    plan.mkdir()
+    (plan / "WeiDU.log").write_text("".join(
+        f"~left\\left.tp2~ #0 #{n} // x\n" for n in range(3)))
+    outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
+                                WEIDU, ask=lambda q, b: None).run()
+    assert outcome.ok and outcome.returncode == 0
+    assert [(r.key[1], r.status, r.note) for r in outcome.results] == [
+        (0, "skipped", "This component needs PSTEE"), (1, "installed", ""), (2, "installed", "")]

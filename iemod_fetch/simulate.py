@@ -53,6 +53,9 @@ class SimulationResult:
     # (log, mod, component, what it asks) that a plan cannot tell: a file, a
     # variable. Not refused
     not_known: list[tuple[str, str, int, str]] = field(default_factory=list)
+    # installed though their author does not offer them there: WeiDU does not
+    # stop it (ADR-0092)
+    advised: list[Refusal] = field(default_factory=list)
 
     def render(self) -> str:
         total = sum(len(v) for v in self.installed.values())
@@ -60,11 +63,20 @@ class SimulationResult:
                  "in plan order)"),
                  (f"  {total} component(s) would install, {len(self.refused)} "
                   f"would be refused, {len(self.unchecked)} unchecked (no tp2 read)")]
+        if self.unchecked:
+            missing = sorted({mod for _log, mod, _number in self.unchecked})
+            shown = ", ".join(missing[:20]) + (f" and {len(missing) - 20} more"
+                                               if len(missing) > 20 else "")
+            lines.append(f"  NOT CHECKED - {len(missing)} mod(s) whose files are not here: {shown}")
         if self.refused:
             lines.append("  WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:")
             for item in self.refused:
                 lines.append(f"    [{item.log}] {item.mod} #{item.component}: "
                              f"{item.reason}")
+        if self.advised:
+            lines.append("  AGAINST THEIR AUTHOR'S WORD - WeiDU installs these all the same:")
+            lines += [f"    [{item.log}] {item.mod} #{item.component}: {item.reason}"
+                      for item in self.advised]
         if self.not_known:
             lines.append(f"  {len(self.not_known)} component(s) ask for what a plan does not "
                          f"know (a file, a variable): not counted as refused")
@@ -184,6 +196,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
         game = games[role]
         installed: set[Step] = installed_on.setdefault(role, set())
         done: list[Step] = result.installed.setdefault(role, [])
+        where: dict[Step, str] = {}                       # the game each one met
         for mod, number in logs[role]:
             component = constraints.get(mod, {}).get(number)
             if component is None:
@@ -206,10 +219,17 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 continue
             installed.add((mod, number))
             done.append((mod, number))
+            where[mod, number] = game
             if (mod, number) == EET_CORE and role == EET_LOG:
                 game = "EET"
                 if eet_imports_bgee:
                     installed |= installed_on.get(PRE_EET_LOG, set())
+        for (mod, number), game in where.items():
+            component = constraints.get(mod, {}).get(number)
+            why = component and _against_the_author(
+                component, State(game, installed, labels, tp2_identity))
+            if why:
+                result.advised.append(Refusal(role, mod, number, why))
     return result
 
 
@@ -246,6 +266,23 @@ def places_for(step: Step, role: str, order: Sequence[Step], constraints: Constr
         if _check(mine, game, installed, labels) is None:
             places.append(i)
     return places, first
+
+
+def _against_the_author(component: Tp2Component, state: State) -> str | None:
+    """Why the component's author does not offer it with what the log installs
+    in all: "it is not offered with leui #0"."""
+    if component.offered is None or evaluate(component.offered, state) != 0:
+        return None
+    asked = reduce(component.offered, state)
+    parts = [part for part in (asked.args if asked.op == "all" else (asked,))
+             if evaluate(part, state) == 0]
+    if parts and all(part.op == "lacks" for part in parts):
+        said = "with " + " and ".join(f"{part.args[0]} #{part.args[1]}" for part in parts)
+    elif parts and all(part.op in ("has", "any") for part in parts):
+        said = "without " + " and ".join(asks(part) for part in parts)
+    else:
+        said = f"on {state.game}"
+    return f"its author does not offer it {said}; WeiDU will not stop it (SUBCOMPONENT)"
 
 
 def steps_of(units: Iterable) -> list[Step]:

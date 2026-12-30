@@ -488,6 +488,9 @@ steps that are each yours.
    (GPL-2.0), checked against its sha256. What is wrong with one is said as is.
 2. *A backup of each game folder* (ADR-0042): *Back up now*, or one made before.
    Without it, *Install* stays off.
+   Above all this, what WeiDU will leave out of your choice, by the mods' own files, with
+   the reason of each and a button to take them out (ADR-0092); and apart, what a mod's
+   author does not offer with what you chose, which WeiDU installs all the same.
 3. *Install*, after a last confirmation - which also names a known upstream fault
    the install will meet, without refusing it (today: EET's core and a Documents
    folder registered with a space, on Windows - EET's settings would go to a folder the

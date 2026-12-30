@@ -6831,7 +6831,8 @@ component. Community rules alone - they restate these by hand, for some mods.
   and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
   first of these" was wrong, for the wizard's command and the scripts' alike.
 - **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
-  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107 mods have one, on 11 components.
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
+  mods have one, on 11 components. ADR-0092 reads it for a warning.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
   `REQUIRE_FILE` is still not read.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
@@ -6868,3 +6869,68 @@ Measured on the reference EET build (796 components), before and after:
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 
 Not tried in an install on a real game.
+
+## ADR-0092 — The wizard says what WeiDU will leave out, before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The simulation of ADR-0025 and ADR-0082 ran only on the command line, with `--simulate`:
+no file of the wizard named it. Measured on a made-up EET plan with five components that
+can never go onto EET, the mods in place: the wizard asked "Install 10 component(s)?" and
+said nothing of them. mod_installer 16.0.0 with WeiDU 251 leaves such a component out in
+one line of output, goes on and ends with 0; the wizard then said "Installed".
+
+A second case is silent too. A condition written after `SUBCOMPONENT` is looked at only in
+WeiDU's own menu: under `--force-install-list`, which is how mod_installer runs it, WeiDU
+251 installs the component whatever the condition says (measured). EEUITweaks 4030 is
+excluded that way by its author with LeUI, and goes in over it.
+
+### Decision
+
+- **The installation page looks as soon as it is entered**, on a thread, at the order that
+  would be planned (`api.selection_refusals`; nothing is written), and shows above all the
+  rest what WeiDU will leave out: mod, component, reason.
+- **A button takes them out of the selection**, after a confirmation that lists them all.
+  Nothing is taken out by itself.
+- **Installing without them asks first**, on the plan just written, with *No* as the
+  default. The install is never refused for it.
+- **What cannot be checked is said apart**: the mods whose files are not here, by name -
+  the page is entered after the download, where none is expected, and looks again each
+  time - and how many components ask for what only the game can tell.
+- **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
+  exit status stays `--simulate`'s to change, so that no script breaks.
+- **What its author does not offer there is a warning of its own**, "WeiDU will not stop
+  it", with its own button; it is not a refusal, and `--resolve-conflicts` leaves it. It is
+  judged with all the log installs, not only what comes before: the author's word does not
+  depend on the order. Before installing it is among the known issues.
+- **The Conflicts tab shows both** above its findings, when the mods are already here,
+  each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
+  an error finding names already - a requirement missing - is not said twice.
+- **An install that left components out is not said to be whole**: "Installed without 2
+  component(s), which WeiDU left out:", with each and why. The page only counted them
+  ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
+  and in `results.json` (ADR-0077). The diagnostic report lists them above its table.
+
+**Alternatives**: refusing to install - the player may want the rest, and the check does
+not see files. Taking them out by itself - the selection is the player's.
+
+### Consequences
+
+- Entering the page plans once more, on a thread; on the 796-component reference plan the
+  time was not measured in the window.
+- The plan shown may differ from the one written at *Install*, which also fetches the
+  mods' own order files: the question before installing is asked of that one.
+- A condition after `SUBCOMPONENT` that is not read is not said.
+
+### Validation
+
+`tests/test_install_refusals.py`, with tp2s written for it in the shape of EEUITweaks
+4.0.7's; `tests/gui/test_install.py`, `test_conflicts.py` and `test_wizard.py`, on fakes.
+On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
+said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
+WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
+out, the other two in. The page itself was run once with both programs on a made-up
+BG:EE. Not tried in an install on a real game.

@@ -21,6 +21,15 @@ Python API, which is internal.
   it needs, before what it refuses, after the EET core - instead of removing it. It is
   removed only when no place would do; when others would have to move too, it stays in
   the plan and is listed for you.
+- **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
+  installation page and the *Conflicts* tab name each component and the reason, with a
+  button to take them out; installing without them asks first, *No* being the default.
+  Until now it said nothing: WeiDU leaves them out and the install ends as if all
+  were well. What could not be checked is counted apart.
+- **A component its author does not offer with what you chose is warned of**: WeiDU does
+  not look at that condition when mod_installer runs it, and installs it (EEUITweaks 4030
+  with LeUI). `--simulate` lists them too.
+- **An install that left components out says so** at the end, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Fixed

@@ -482,3 +482,26 @@ def test_what_cannot_be_verified_is_shown_and_not_counted(qtbot, tmp_path):
         box.title() for box in widget.panel.body.findChildren(QGroupBox)]
     assert widget.tabs.tabText(1) == "Conflicts"
     assert widget.panel.summary.text() == "0 conflict(s) to decide; 1 note(s)."
+
+
+# ------------------------------------------- what WeiDU will leave out (ADR-0092)
+class Refusing(Checker):
+    def __call__(self, game, chosen, labels, project_dir):
+        result = super().__call__(game, chosen, labels, project_dir)
+        result["refusals"] = {"refused": [
+            {"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": f"cdtweaks {n}",
+             "log": "WeiDU.log", "chosen": [[TW, n]], "reason": "needs game BGEE"}
+            for tp2_, n in chosen if tp2_ == TW], "not_checked": [], "not_known": 0, "checked": 2}
+        return result
+
+
+def test_what_weidu_will_leave_out_is_above_the_conflicts_and_can_be_unticked(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Refusing())
+    choose(qtbot, widget, (TW, 200))
+    assert widget.panel.summary.text().startswith("WeiDU will leave out 1 of the chosen")
+    assert widget.tabs.tabText(1) == "Conflicts (1)"
+    box = widget.panel.rows.itemAt(0).widget()
+    assert box.title() == "Error: WeiDU will leave out 1 component(s)"
+    assert "cdtweaks: cdtweaks 200 (#200) - needs game BGEE" in said(widget)
+    click(qtbot, widget, "refused:cdtweaks#200")
+    assert set(widget.chosen()) == set() and "leave out" not in widget.panel.summary.text()

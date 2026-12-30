@@ -24,7 +24,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .predicates import PLANNED, Node, State, evaluate, leaves, parse, reduce
+from .predicates import PLANNED, Node, State, evaluate, leaves, parse, parse_group, reduce
 from .weidu_lex import _skip, _string, _strip, keyword_ends, languages
 
 _MAX_TP2_BYTES = 8 * 1024 * 1024
@@ -209,6 +209,9 @@ class Tp2Component:
     # what else it asks for, as predicates.reduce gives it: "A or B", and what
     # depends on a file or a variable (ADR-0082)
     conditions: list[Node] = field(default_factory=list)
+    # what its author offers it for, after SUBCOMPONENT: WeiDU looks at it in its
+    # own menu alone, never in an install by mod_installer (ADR-0092)
+    offered: Node | None = None
     label: str = ""
     game_rules: int = 0                                  # game requirements read
 
@@ -324,6 +327,7 @@ def parse_components(content: str) -> list[Tp2Component]:
         component = Tp2Component(number=previous)
         group = _SUBCOMPONENT.search(chunk)
         component.group = group.group(1) if group else ""
+        component.offered = parse_group(chunk, group.end()) if group else None
         label = _LABEL.search(chunk)
         component.label = _unquote(label.group(1)) if label else ""
         for match in _REQUIRE_COMPONENT.finditer(chunk):
