@@ -8192,7 +8192,8 @@ Two text files beside the planned logs, in English, for a person to read.
   before WeiDU undoes it: an earlier one may have been caught by the mod, and the undoing
   prints the exception again without the file. With none, mod_installer's own last word.
 - **An install that ends with 0 did not stop**, but the sentence says how many planned
-  components are not in, and the first: mod_installer goes on past a tp2 WeiDU cannot read,
+  components are not in, and the first; those WeiDU skipped are counted apart, and named only
+  where there is no other: mod_installer goes on past a tp2 WeiDU cannot read,
   and ends with 0 (measured).
 - **The files in `install-plan/` are not cleaned of the player's name and folders**: they
   are the player's own. The zip's copies are. The zip is what to attach, not the files.
