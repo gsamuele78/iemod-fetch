@@ -5,11 +5,19 @@ A player's HPS Portraits Project, whose readme says to install it after
 EET_end, was planned first of all, before the EET core: nothing placed it, so
 it took the place of its line in the selection.
 """
+import io
 import json
 
 import pytest
 
-from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG, OrderIndex, plan_order
+from iemod_fetch.kinds import KindHint
+from iemod_fetch.ordering import (
+    EET_LOG,
+    PRE_EET_LOG,
+    OrderIndex,
+    plan_order,
+    render_plan_summary,
+)
 from iemod_fetch.rules import ORDER, ModSpec, Rule, RuleSet
 
 CATEGORIES = ("PRE EET BGEE MODS", "EET STARTS HERE", "QUEST MODS BG2", "NEW NPC MODS",
@@ -346,7 +354,6 @@ def test_a_part_that_keeps_its_place_keeps_its_row(tmp_path, index):
 
 
 def test_placed_by_kind_and_moved_before_the_core_it_leaves_that_list(tmp_path, index):
-    from iemod_fetch.kinds import KindHint
     log = tmp_path / EET_LOG
     log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in
                            ("mystery", "eet", "eetend")))
@@ -410,10 +417,14 @@ def test_an_alternative_that_stayed_after_the_core_keeps_its_place(tmp_path, ind
 
 
 def test_a_mod_a_rule_wants_before_the_core_is_placed_by_it(tmp_path, index):
-    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"],
-                          authored("mystery", before=("eet",)))
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery"), (ModSpec("eet", "eet"),),
+                              direction="before", severity="error"))
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"], ruleset)
     assert order.index("mystery") < order.index("eet")
     assert "position not known" not in reason(plan, "mystery")
+    # where it was chosen, and said so: without that clause it left every list
+    assert plan.unranked == ["mystery"]
 
 
 def test_the_players_own_order_is_not_called_unknown(tmp_path, index):
@@ -440,6 +451,118 @@ def test_a_choice_another_rule_already_meets_adds_nothing(tmp_path, index):
     assert plan.residual == [] and order == ["mystery", "eet", "scs", "third"]
 
 
+def test_what_the_core_waits_for_in_a_contradiction_is_still_taken_first(tmp_path, index):
+    """karatur, cdtweaks and the core each before the next: the cycle is broken
+    by what belongs before EET, never by a quest that came ready meanwhile."""
+    ruleset = RuleSet()
+    for first, then in (("cdtweaks", "eet"), ("karatur", "cdtweaks"), ("eet", "karatur")):
+        ruleset.rules.append(Rule(ORDER, ModSpec(first, first), (ModSpec(then, then),),
+                                  direction="before", severity="error"))
+    plan, order = planned(tmp_path, index, ["karatur", "eet", "quest", "cdtweaks"], ruleset)
+    assert order == ["karatur", "cdtweaks", "eet", "quest"] and plan.cycles
+
+
+def test_a_mod_a_rule_moved_is_not_said_to_be_left_where_it_was(tmp_path, index):
+    plan, order = planned(tmp_path, index,
+                          ["mystery", "eet", "quest", "quest2", "npcmod", "cdtweaks",
+                           "scs", "eetend"], authored("mystery", after=("scs",)))
+    assert order.index("mystery") > order.index("scs")
+    assert plan.unranked == ["mystery"] and plan.stayed == []
+
+
+def test_a_choice_met_through_a_chain_adds_nothing(tmp_path, index):
+    ruleset = RuleSet()
+    for left, direction, rights in (
+            ("scs", "before", ("third",)), ("mystery", "before", ("npcmod",)),
+            ("npcmod", "before", ("eet",)), ("eet", "after", ("mystery", "third")),
+            ("scs", "after", ("eet", "third"))):
+        ruleset.rules.append(Rule(ORDER, ModSpec(left, left),
+                                  tuple(ModSpec(r, r) for r in rights), direction=direction,
+                                  severity="error", any_of=len(rights) > 1))
+    plan, order = planned(tmp_path, index, ["mystery", "npcmod", "scs", "eet", "third"], ruleset)
+    assert plan.residual == [] and order == ["mystery", "npcmod", "eet", "scs", "third"]
+
+
+def test_a_row_is_not_marked_for_an_alternative_the_players_order_did_not_use(
+        tmp_path, index):
+    """"npcmod after quest or scs", and the player put scs first: the plan is
+    right, and no row is to be red for the tie to quest."""
+    from iemod_fetch import api
+    from iemod_fetch.rules import SORTING_ORDER
+    ruleset = either("npcmod", "quest", "scs")
+    wanted = ["eet", "scs", "npcmod", "quest"]
+    for first, then in zip(wanted, wanted[1:], strict=False):
+        ruleset.rules.append(Rule(ORDER, ModSpec(first, first), (ModSpec(then, then),),
+                                  direction="before", severity="error", origin=SORTING_ORDER))
+    plan, order = planned(tmp_path, index, ["eet", "quest", "scs", "npcmod"], ruleset)
+    assert order == wanted and plan.residual == []
+    units = plan.logs[EET_LOG]
+    before = {u.node: sorted(plan.rule_edges.get(u.node, ())) for u in units}
+    assert api.order_breaks([u.node for u in units], before) == set()
+
+
+def test_a_moved_mod_is_still_to_be_verified_and_keeps_its_reason(tmp_path, index):
+    """Dropped from the list once moved, it lost "verify by hand" and why
+    nothing places it (review of the follow-ups of #205)."""
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in
+                           ("eet", "mystery", "quest", "npcmod", "scs", "eetend")))
+    plan = plan_order([(str(log), EET_LOG)], index, authored("mystery", after=("scs",)),
+                      kinds={"mystery": KindHint(("gameplay",), ("EET",), ("lcc-docs",))})
+    order = [u.key for u in plan.logs[EET_LOG]]
+    assert order.index("mystery") > order.index("scs")
+    said = io.StringIO()
+    render_plan_summary(plan, str(tmp_path), said)
+    text = said.getvalue()
+    assert "not in the catalogue (1) — verify by hand: mystery" in text
+    assert "no place: its kind does not decide one (gameplay)" in text
+    assert "left where you put them" not in text
+
+
+def test_a_mod_moved_in_one_log_only_stayed_in_the_other(tmp_path, index):
+    logs = []
+    for role, mods in ((PRE_EET_LOG, ["mystery", "quest"]),
+                       (EET_LOG, ["eet", "mystery", "scs", "eetend"])):
+        log = tmp_path / role
+        log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #0 // {m}\n" for m in mods))
+        logs.append((str(log), role))
+    plan = plan_order(logs, index, authored("mystery", after=("scs",)))
+    assert [m.reason for m in plan.moved if m.display == "mystery"] == [EET_LOG]
+    assert plan.unranked == ["mystery", "mystery"] and plan.stayed == ["mystery"]
+
+
+def test_the_report_counts_those_that_stayed_and_names_eight(tmp_path, index):
+    mods = [f"mystery{n}" for n in range(1, 10)]
+    plan, order = planned(tmp_path, index, ["eet", "scs", *mods, "eetend"])
+    assert order == ["eet", "scs", *mods, "eetend"]
+    said = io.StringIO()
+    render_plan_summary(plan, str(tmp_path), said)
+    eight = ", ".join(mods[:8]) + " (+1 more)"
+    assert f"not in the catalogue (9) — verify by hand: {eight}\n" in said.getvalue()
+    assert f"    left where you put them (9): {eight}\n" in said.getvalue()
+
+
+def test_a_mod_nobody_knows_with_one_part_moved_did_not_stay(tmp_path, index):
+    log = tmp_path / EET_LOG
+    log.write_text("".join(f"~{m}\\{m}.tp2~ #0 #{n} // {m}\n" for m, n in
+                           (("eet", 0), ("mystery", 0), ("mystery", 1), ("scs", 0),
+                            ("eetend", 0))))
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery", frozenset({0})),
+                              (ModSpec("scs", "scs", None),), direction="after"))
+    plan = plan_order([(str(log), EET_LOG)], index, ruleset)
+    assert [u.key for u in plan.logs[EET_LOG]] == ["eet", "mystery", "scs", "mystery",
+                                                   "eetend"]
+    assert plan.unranked == ["mystery"] and plan.stayed == []
+
+
+def test_one_of_unknown_position_is_in_neither_list(tmp_path, index):
+    plan, _order = planned(tmp_path, index, ["mystery", "eet", "quest", "cdtweaks",
+                                             "scs", "eetend"])
+    assert reason(plan, "mystery").startswith("position not known")
+    assert plan.unranked == [] and plan.stayed == []
+
+
 def test_why_txt_names_each_mod_no_rule_placed_though_it_did_not_move(tmp_path, index):
     """ADR-0086: by its readme, by its ini, nobody knowing, or left where it was."""
     from iemod_fetch import why
@@ -455,11 +578,13 @@ def test_why_txt_names_each_mod_no_rule_placed_though_it_did_not_move(tmp_path, 
     split = RuleSet()                              # planned in two parts, said once
     split.rules.append(Rule(ORDER, ModSpec(hps, hps, frozenset({1})),
                             (ModSpec("scs", "scs", None),), direction="after"))
-    assert said(core, ("scs", 0), end, (hps, 0), (hps, 1), ruleset=split).count(
+    assert said(core, (hps, 0), ("scs", 0), end, (hps, 1), ruleset=split).count(
         f"  {hps}: its readme (v1.3.2)") == 1
     assert "  mystery: its own ini: Type = Portraits\n" in said(
         core, ("mystery", 0), end, ruleset=authored("mystery", "Portraits"))
     assert "  mystery: position not known (" in said(("mystery", 0), core, end)
     left = said(core, ("scs", 0), ("mystery", 0), end)
-    assert left.count("  mystery: no source places it: where the rules on it allow, near where it was\n") == 1
+    assert left.count("  mystery: no source places it: left where you put it\n") == 1
     assert "scs" not in left
+    after = said(core, ("mystery", 0), ("scs", 0), end, ruleset=authored("mystery", after=("scs",)))
+    assert "  mystery: no source places it: moved, see above\n" in after
