@@ -808,7 +808,7 @@ tried all the same, and may fail or spoil something (ADR-0092).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
-accepted, when nothing else breaks there; removes it when no place would do; else leaves
+accepted, when nothing else breaks there; removes it when no order would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known
 here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
 there*, each with what it asks for.
@@ -825,7 +825,7 @@ component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
 already in. With `--resolve-conflicts` those components are moved, or removed from the
-plan where no place would do, each with WeiDU's reason; one that might have a place if
+plan where no order would do, each with WeiDU's reason; one that might have a place if
 others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 

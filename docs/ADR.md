@@ -6876,9 +6876,13 @@ Alora was said to install.
   only when no place on its side does, never past EET_end unless what it needs is there.
   One refused itself does not hold another back: it follows in its turn, and if it cannot,
   all is done again without passing any.
-- **It removes only what no place would accept and nothing in the plan could meet.**
-  Another refused one may have a place if others moved too, which is not looked for: it
-  stays in the plan and is listed for the player. A warning is better than a loss.
+- **It removes only what WeiDU would take in no order of what the plan has**: of the
+  components it names, all those that may come before it are tried, in every combination,
+  on the game it is for and on EET when the core comes later. Another refused one may
+  have a place if others moved too, which is not looked for: it stays in the plan and is
+  listed for the player. A warning is better than a loss. With more than ten names it is
+  kept untried. (Until the review of the first version it was judged alone in the log: one
+  that needs A and refuses C was removed, which 20 real components of 1,113 do.)
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -6904,7 +6908,7 @@ component. Community rules alone - they restate these by hand, for some mods.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
   `REQUIRE_FILE` is still not read.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
-  reads it: a component that asks it may be refused in the game and not here.
+  reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
   (ADR-0025's identity, unchanged).
@@ -6914,7 +6918,9 @@ component. Community rules alone - they restate these by hand, for some mods.
 `tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
 and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
 could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
-in 100 found a place, the rest was listed.
+in 100 found a place, the rest was listed. Those plans had components with one predicate;
+on 1,990 more, with some that need one thing and refuse another, 213 lost a component some
+order would have accepted. With the rule above none did.
 A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
 ones WeiDU 251 passes over; before, none was said.
 `tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on

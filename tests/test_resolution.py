@@ -773,3 +773,140 @@ def test_no_random_eet_plan_loses_what_may_have_a_place(tmp_path, index):
         assert result.removed == [] and newly <= wrong and now <= told, (order, tp2s)
         placed, said = placed + (not now), said + bool(now)
     assert judged > 150 and placed > said > 10, (judged, placed, said)
+
+
+# ------------------------------------------------- the third review of #195
+def left_out(result):
+    return [r.mod for r in result.removed], {u.finding.split(" #")[0]: u.why
+                                             for u in result.left_for_operator}
+
+
+@pytest.mark.parametrize("order, xmod, pairs, eet", [
+    # what it needs comes after what it refuses, by a community rule
+    (["cmod", "amod", "xmod"], "REQUIRE_COMPONENT ~amod.tp2~ 0 @1\nFORBID_COMPONENT ~cmod.tp2~ 0 @1",
+     [("cmod", "amod")], False),
+    # ... and by where they are: a, x, c would do
+    (["cmod", "amod", "xmod"], ("REQUIRE_COMPONENT ~amod.tp2~ 0 @1\nREQUIRE_PREDICATE GAME_IS "
+     "~bgee~ OR NOT MOD_IS_INSTALLED ~cmod.tp2~ 0 @1"), [], False),
+    # it needs EET, which comes later, and refuses what comes first
+    (["mmod", "xmod", "eet"], ("REQUIRE_PREDICATE GAME_IS ~eet~ @1\n"
+     "FORBID_COMPONENT ~mmod.tp2~ 0 @1"), [], True)])
+def test_one_some_order_would_accept_is_never_removed(tmp_path, index, order, xmod, pairs, eet):
+    plan, constraints = in_order(tmp_path, index, order, xmod=f"BEGIN ~x~\n{xmod}\n",
+                                 **({"eet": CORE} if eet else {}))
+    removed, said = left_out(resolve_refusals(plan, constraints,
+                                              ruleset=order_rules(tmp_path, *pairs)))
+    assert removed == [] and set(order_of(plan)) == set(order)
+    # what it needs is there and is not refused: not said to be
+    assert "refused too" not in said.get("xmod", "")
+
+
+@pytest.mark.parametrize("asked", [
+    "REQUIRE_COMPONENT ~amod.tp2~ 0 @1\nREQUIRE_COMPONENT ~gone.tp2~ 0 @1",
+    "REQUIRE_COMPONENT ~amod.tp2~ 0 @1\nFORBID_COMPONENT ~amod.tp2~ 0 @1",
+    "REQUIRE_PREDICATE GAME_IS ~pstee~ @1\nREQUIRE_COMPONENT ~amod.tp2~ 0 @1"])
+def test_one_no_order_would_accept_is_removed(tmp_path, index, asked):
+    plan, constraints = in_order(tmp_path, index, ["xmod", "amod"], xmod=f"BEGIN ~x~\n{asked}\n")
+    removed, _said = left_out(resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path)))
+    assert removed == ["xmod"] and order_of(plan) == ["amod"]
+
+
+def test_one_that_names_too_many_to_try_is_kept(tmp_path, index):
+    names = [f"m{chr(97 + i)}{chr(97 + i)}" for i in range(12)]
+    asked = " AND ".join(f"MOD_IS_INSTALLED ~{n}.tp2~ 0" for n in names) + " AND GAME_IS ~pstee~"
+    plan, constraints = in_order(tmp_path, index, ["xmod", *names],
+                                 xmod=f"BEGIN ~x~\nREQUIRE_PREDICATE ({asked}) OR 0 @1\n")
+    removed, _said = left_out(resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path)))
+    assert removed == []
+
+
+def test_a_or_b_is_after_one_of_them_not_after_all(tmp_path, index):
+    """Planned: a rule wants it before the second, which "after both" breaks."""
+    constraints = ModConstraints(by_mod={"needy": {0: parse_components(EITHER)[0]}})
+    rules = order_rules(tmp_path, ("needy", "beta"))
+    rules.rules.extend(tp2_rules(constraints))
+    plan = plan_order([(write_log(tmp_path, "WeiDU.log", [
+        rf"~{n}\{n}.tp2~ #0 #0 // {n}" for n in ("needy", "beta", "alpha")]), EET_LOG)], index, rules)
+    assert plan.residual == [] and plan.cycles == []
+    assert order_of(plan) == ["alpha", "needy", "beta"]
+    # behind another: beta follows needy only through mid
+    rules = order_rules(tmp_path, ("needy", "mid"), ("mid", "alpha"))
+    rules.rules.extend(tp2_rules(constraints))
+    plan = plan_order([(write_log(tmp_path, "WeiDU.log", [
+        rf"~{n}\{n}.tp2~ #0 #0 // {n}" for n in ("needy", "alpha", "mid", "beta")]), EET_LOG)],
+        index, rules)
+    assert plan.residual == [] and plan.cycles == [] and order_of(plan)[:2] == ["beta", "needy"]
+
+
+def test_a_place_at_the_very_beginning_is_found(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["beta", "mid", "needy"],
+                                 needy="BEGIN ~x~\nFORBID_COMPONENT ~beta.tp2~ 0 @1\n")
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert order_of(plan) == ["needy", "beta", "mid"]
+    assert result.moved[0].where == "to the beginning"
+
+
+def test_a_rule_met_by_another_alternative_does_not_hold_it_back(tmp_path, index):
+    """user goes after needy or aux; aux is there already, so needy may pass it."""
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    plan, constraints = in_order(tmp_path, index, ["aux", "needy", "user", "beta"], needy=EITHER)
+    rules = RuleSet()
+    rules.rules.append(Rule(ORDER, ModSpec("user", "user"),
+                            (ModSpec("needy", "needy"), ModSpec("aux", "aux")),
+                            direction="after", severity="error", any_of=True))
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert order_of(plan) == ["aux", "user", "beta", "needy"] and result.left_for_operator == []
+
+
+def test_a_place_not_tried_is_said(tmp_path, index, monkeypatch):
+    from iemod_fetch import resolution
+    monkeypatch.setattr(resolution, "_MAX_TRIES", 4)
+    names = [f"f{chr(97 + i)}{chr(97 + i)}" for i in range(12)]
+    # wherever it goes before guard, wmod is taken too, and refuses last
+    plan, constraints = in_order(
+        tmp_path, index, ["needy", "beta", *names, "guard", "wmod", "last"], needy=EITHER,
+        wmod="BEGIN ~x~\nREQUIRE_COMPONENT ~needy.tp2~ 0 @1\n",
+        last="BEGIN ~x~\nFORBID_COMPONENT ~wmod.tp2~ 0 @1\n")
+    rules = order_rules(tmp_path, ("needy", "guard"))
+    removed, said = left_out(resolve_refusals(plan, constraints, ruleset=rules))
+    assert removed == [] and "(not every place was tried)" in said["needy"]
+    assert "What it needs is refused too" in said["wmod"]
+    monkeypatch.setattr(resolution, "_MAX_TRIES", 40)
+    _removed, said = left_out(resolve_refusals(plan, constraints, ruleset=rules))
+    assert "would not be refused after" in said["needy"] and "every place" not in said["needy"]
+
+
+def test_an_a_or_b_rule_does_not_forbid_keeping_both():
+    """conflicts.py: only a rule the forbidding side breaks alone does."""
+    from iemod_fetch.conflicts import INCOMPATIBLE, Finding, Side, _block_keep_both
+    from iemod_fetch.rules import ORDER, ModSpec, Rule
+    for any_of, more, blocked in ((True, (ModSpec("cc", "cc"),), ()), (False, (), ("bb",))):
+        soft = Finding(kind=INCOMPATIBLE, severity="warning", log=EET_LOG,
+                       left=Side("aa", "aa", ((0, "x"),), 1), right=Side("bb", "bb", ((0, "y"),), 1))
+        rules = RuleSet()
+        rules.rules.append(Rule(ORDER, ModSpec("bb", "bb"), (ModSpec("aa", "aa"), *more),
+                                direction="before" if not any_of else "after", severity="error", any_of=any_of))
+        _block_keep_both([soft], rules)
+        assert soft.last_blocked == blocked, any_of
+
+
+def test_a_component_is_moved_once_whatever_a_move_says(tmp_path, index, monkeypatch):
+    """What makes the rounds end."""
+    from iemod_fetch import resolution
+    asked = []
+
+    def move(_self, refusal, _simulation):
+        asked.append(refusal.mod)
+        assert len(asked) < 10
+        return "x", "y"
+    monkeypatch.setattr(resolution._Moving, "move", move)
+    plan, constraints = in_order(tmp_path, index, ["needy", "beta"], needy=EITHER)
+    resolve_refusals(plan, constraints, ruleset=RuleSet())
+    assert asked == ["needy"]
+
+
+def test_a_rule_on_eeex_holds_for_iex_when_a_component_is_moved(tmp_path, index):
+    plan, constraints = in_order(tmp_path, index, ["needy", "iex", "beta"], needy=EITHER)
+    rules = order_rules(tmp_path, ("needy", "eeex"))
+    result = resolve_refusals(plan, constraints, ruleset=rules)
+    assert result.moved == [] and order_of(plan) == ["needy", "iex", "beta"]

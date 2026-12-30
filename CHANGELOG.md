@@ -19,7 +19,7 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no place would do; when others would have to move too, it stays in
+  removed only when no order would do; when others would have to move too, it stays in
   the plan and is listed for you.
 - **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
   installation page and the *Conflicts* tab name each component and the reason, with a

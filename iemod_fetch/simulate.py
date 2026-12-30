@@ -26,6 +26,7 @@ point is to say it before the first file is copied.
 import re
 from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import combinations
 
 from .naming import normalize_key
 from .predicates import Node, State, evaluate, leaves, named, reduce
@@ -177,7 +178,7 @@ def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
                 f"(REQUIRE_PREDICATE)"), ()
     wanted = tuple(leaf.args for leaf in leaves(asked) if leaf.op == "has")
     on = f" and the game is {state.game}" if asked != reduce(node, anywhere) else ""
-    if asked.op == "has" or all(part.op == "has" for part in asked.args if asked.op == "any"):
+    if asked.op == "has" or asked.op == "any" and all(part.op == "has" for part in asked.args):
         none = "none of which is" if asked.op == "any" else "which is not"
         return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)", wanted
     return f"needs {asks(asked)}, which is not so by then{on} (REQUIRE_PREDICATE)", wanted
@@ -323,6 +324,35 @@ def places_for(step: Step, role: str, order: Sequence[Step], constraints: Constr
         if _check(mine, game, installed, labels) is None:
             places.append(i)
     return places, first
+
+
+_MAX_NAMED = 10                  # every subset of more would be too many to try
+
+
+def could_be_accepted(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
+                      game: str) -> bool:
+    """
+    Whether WeiDU would take a component of `order` in some other order: with
+    some of what it names in before it and the rest after, or not yet. Only
+    what the component itself asks is looked at - whether the others would then
+    be taken, and the order rules kept, is not. True when it names too many.
+    """
+    labels = {(mod, component.label.lower()): number for mod, components in constraints.items()
+              for number, component in components.items() if component.label}
+    mine = constraints[step[0]][step[1]]
+    there = {found for one in order if one != step for found in _as_installed(one)}
+    names = set(mine.requires)
+    for condition in mine.conditions:
+        names.update(named(condition, State(game, labels=labels, identity=tp2_identity)))
+    may = sorted((names & there) - set(mine.forbids))
+    if len(may) > _MAX_NAMED:
+        return True
+    # the EET core turns the game; what comes after it is not moved before it
+    games = [game]
+    if role == EET_LOG and EET_CORE in order:
+        games = ["EET"] if order.index(EET_CORE) < order.index(step) else [game, "EET"]
+    return any(_check(mine, on, set(before), labels) is None for on in games
+               for size in range(len(may) + 1) for before in combinations(may, size))
 
 
 _NOT_OFFERED = ("its author does not offer it {}; WeiDU tries it all the same, and it may fail or "

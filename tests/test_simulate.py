@@ -171,3 +171,11 @@ def test_an_authors_word_is_judged_on_the_game_the_component_met():
     constraints = dict(CONSTRAINTS, early={0: offered}, late={0: offered})
     result = run([("early", 0), ("eet", 0), ("late", 0)], constraints=constraints)
     assert [r.mod for r in result.advised] == ["late"]
+
+
+def test_what_must_not_be_there_is_not_said_to_be_missing():
+    asked = parse_components("BEGIN ~x~\nREQUIRE_PREDICATE GAME_IS ~bgee~ OR "
+                             "NOT MOD_IS_INSTALLED ~cdtweaks.tp2~ ~2100~ @1\n")[0]
+    result = run([("cdtweaks", 2100), ("xmod", 0)], constraints=dict(CONSTRAINTS, xmod={0: asked}))
+    assert refused(result)["xmod", 0].startswith("needs no cdtweaks #2100, which is not so by then")
+    assert "WeiDU leaves these out, and the install goes on without them" in result.render()
