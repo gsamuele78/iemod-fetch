@@ -75,6 +75,15 @@ RUN
 # both buses' sockets in the folder the container sees
 sed "s#<listen>.*</listen>#<listen>unix:dir=$session/bus</listen>#" \
   /usr/share/dbus-1/session.conf > "$session/session.conf"
+told() {      # what the program itself left: a crash says nothing on the terminal
+  local logs="$world/home/.local/state/iemod-fetch/logs"
+  echo "--- the trace of a crash ($logs)"
+  cat "$logs/iemod-fetch-gui-crash.log" 2> /dev/null || echo "(no file)"
+  echo "--- the last lines of the program's log"
+  tail -n 60 "$logs/iemod-fetch.log" 2> /dev/null || echo "(no file)"
+  mkdir -p "$out/logs"; cp "$logs"/* "$out/logs/" 2> /dev/null || true
+}
 timeout 600 dbus-run-session --config-file="$session/session.conf" -- sh "$session/run.sh" 2>&1 \
-  | grep --line-buffered -v '^dbus-daemon\|qt.accessibility.atspi' | tee "$out/driven.txt"
+  | grep --line-buffered -v '^dbus-daemon\|qt.accessibility.atspi' | tee "$out/driven.txt" \
+  || { told; exit 1; }
 "$python" "$here/world.py" verify "$world" | tee "$out/verified.txt"

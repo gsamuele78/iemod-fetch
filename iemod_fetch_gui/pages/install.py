@@ -33,10 +33,11 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
 from .conflicts import refused_text
 from .mods import _in_thread
@@ -287,8 +288,7 @@ class InstallPage(QWidget):
         layout.addWidget(programs)
         layout.addWidget(backups)
         layout.addWidget(installing, 1)
-        self.view = QScrollArea()
-        self.view.setWidgetResizable(True)
+        self.view = SteadyScrollArea()
         self.view.setFrameShape(QFrame.Shape.NoFrame)
         self.view.setWidget(inside)
         whole = QVBoxLayout(self)
@@ -918,7 +918,7 @@ class InstallPage(QWidget):
         self._judging = None
         self._show_refusals(refusals)
         self._say(f"Not installed: {why}.")
-        self.view.verticalScrollBar().setValue(0)
+        self.view.to_top()
 
     def _lowercased(self, plan: dict) -> bool | None:
         """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
@@ -1431,8 +1431,7 @@ class _Questionnaire(QDialog):
                 self.fields.append((name, question["key"], edit))
         inner = QWidget()
         inner.setLayout(form)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = SteadyScrollArea()
         scroll.setWidget(inner)
         self.problem = _plain("")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok

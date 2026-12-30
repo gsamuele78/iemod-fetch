@@ -77,6 +77,9 @@ Python API, which is internal.
   and a component number the mod's files do not have, or offer no more. The simulation
   called the first a refusal of the EET core and of all that needs it. Taking components
   out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
 - **An install that left components out says so** at the end, by name, with each and why.
 - **What an install did and when, in a file of its own** (ADR-0086):
   `install-plan/timeline.log` has each component's start, end, duration and outcome, the
@@ -96,6 +99,9 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not

@@ -7,6 +7,7 @@ before it is written. Nothing is sent anywhere. Modules log with
 A log that cannot be written never stops the program.
 """
 import contextlib
+import faulthandler
 import logging
 import logging.handlers
 import os
@@ -16,10 +17,13 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from . import atomic, diagnostics, redact
 
 NAME = "iemod-fetch.log"
+CRASH = "iemod-fetch-gui-crash.log"     # what a crash of the interpreter or Qt leaves
+CRASH_READ = 256 * 1024
 MAX_BYTES, BACKUPS = 2 * 1024 * 1024, 3
 ROOT = logging.getLogger("iemod_fetch")
 
@@ -42,10 +46,15 @@ def folder() -> str:
 
 
 def files() -> list[str]:
-    """The log files there are, the newest first."""
-    base = os.path.join(folder(), NAME)
-    return [p for p in (base, *(f"{base}.{n}" for n in range(1, BACKUPS + 1)))
-            if os.path.isfile(p)]
+    """The log files there are, the newest first, then a crash's trace not
+    yet in them."""
+    base, crash = (os.path.join(folder(), name) for name in (NAME, CRASH))
+    found = [p for p in (base, *(f"{base}.{n}" for n in range(1, BACKUPS + 1)))
+             if os.path.isfile(p)]
+    with contextlib.suppress(OSError):
+        if os.path.getsize(crash):
+            found.append(crash)
+    return found
 
 
 class _Redacted(logging.Formatter):
@@ -144,6 +153,41 @@ def start(program: str, argv: Sequence[str] = ()) -> str:
               list(argv))
     _hook()
     return where
+
+
+_crash: list[Any] = []                    # the crash file: faulthandler has only its number
+
+
+def catch_crashes() -> None:
+    """From here on a crash (a segfault in Qt, say), which ends the program
+    before it can log anything, leaves every thread's stack in CRASH. Its
+    writer cannot remove names: what an earlier run left goes through the log,
+    which does, and the file is emptied. Where it cannot be written, standard
+    error; never an error of its own."""
+    path = os.path.join(folder(), CRASH)
+    try:
+        if _handlers:
+            _tell_crash(path)
+        file = open(path, "ab")      # noqa: SIM115 - kept open to the end
+    except OSError:
+        with contextlib.suppress(Exception):         # no stderr in a windowed build
+            faulthandler.enable(all_threads=True)
+        return
+    faulthandler.enable(file=file, all_threads=True)
+    _crash[:] = [file]
+
+
+def _tell_crash(path: str) -> None:
+    try:
+        with open(path, "rb") as fh:
+            left = fh.read(CRASH_READ).decode("utf-8", "replace").strip()
+            when = os.fstat(fh.fileno()).st_mtime
+    except FileNotFoundError:
+        return
+    if left:
+        ROOT.critical("an earlier run left the trace of a crash, %s:\n%s",
+                      time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when)), left)
+        os.truncate(path, 0)
 
 
 def stop() -> None:
