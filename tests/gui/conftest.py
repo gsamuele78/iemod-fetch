@@ -18,12 +18,21 @@ if os.environ.get("IEMOD_REQUIRE_GUI"):
 
 try:
     import pytest
+    from iemod_fetch_gui.collector import Collector
     from iemod_fetch_gui.pages.mods import wait_for_loaders
 except ImportError:                     # no Qt here: the GUI tests skip themselves
     wait_for_loaders = None
 
 
 if wait_for_loaders is not None:
+    @pytest.fixture(autouse=True, scope="session")
+    def _collected_as_in_the_program(qapp):
+        """Never in a worker's thread: it destroyed a closed dialog there, and a
+        later test ended in a segmentation fault (ADR-0097)."""
+        collector = Collector()
+        yield
+        collector.stop()
+
     @pytest.fixture(autouse=True)
     def _threads_end_with_their_test():
         """A loader or a conflict check a test left running must not outlive it:

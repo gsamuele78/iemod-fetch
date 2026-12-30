@@ -77,6 +77,11 @@ Python API, which is internal.
   (ADR-0035, amendment). krion64 names a needed component by its position in a
   list that had grown. What krion64 says is now shown as "may need" and not
   ticked; what the downloaded mod's own files declare is ticked.
+- **The wizard no longer ends at once with a segmentation fault** (ADR-0097) when a
+  plan, a download or an install works in the background after a dialog was closed.
+  Python freed what the dialog had left from the background thread, while the window
+  was using it. It now does so in the window's own thread. Rare, already in 4.4.0,
+  and nothing about it reached the log.
 - **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
   looks like EEex; it was taken for another install, counted as EEex among the
   engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
