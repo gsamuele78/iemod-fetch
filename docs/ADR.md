@@ -6757,15 +6757,15 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0090 — Proposal: snapshots, installations side by side, a mod taken out by rebuilding, a window that can be rearranged
+## ADR-0090 — Snapshots, installations side by side, a mod taken out by rebuilding, a mod added with one click
 
-**Status:** proposed; no code is written, and nothing here is decided until the owner says so
+**Status:** accepted by the owner, in the order below and with two changes (C, D); no code is written yet
 **Date:** 2026-12-30
 
 ### Context
 
 The owner asks for mods that are simpler to manage, put in and taken out with a click,
-and for a window the player can rearrange. Two of sad0's projects were read for ideas,
+and for a screen the player can rearrange. Two of sad0's projects were read for ideas,
 in their public documents only:
 
 - **Sado Engine** (releases repository read at 8888dad; **no licence file**, so nothing
@@ -6811,7 +6811,7 @@ files, and each component starts from what those before it left.
   be kept in pieces, if real sizes say it is worth it. The times are of a store with no
   checks after writing, so not to be compared as they are.
 
-### Proposal
+### Decision
 
 **A. Installations side by side ("profiles").** One clean copy of each game, which this
 program never installs into, and one or more installations made from it, each with a name,
@@ -6841,11 +6841,15 @@ proposed with it, what it conflicts with is shown. One confirmation; nothing is
 downloaded or installed by the click. On a finished installation it says whether the mod
 goes at the end or needs a rebuild (B).
 
-**D. A window that can be rearranged.** With what Qt has: panels that move, float and hide
-(`QDockWidget`), columns that move and hide, the text's size; all remembered, and one
-command that puts everything back. The five steps and their order stay. Everything
-that can be dragged has a menu entry that does the same from the keyboard, and each panel
-has a name a screen reader says.
+- **The player can take out any of what is proposed before confirming**, the mods it needs
+  too: the owner's condition for this part. An advanced view shows every component, the
+  ones not proposed as well.
+- Taking out something another choice needs is said at once, with what needs it. It is
+  not put back by itself.
+
+**D. The text's size, and a window that remembers.** The text's size can be chosen; the
+window's size, the columns' widths and the divider are remembered, and one command puts
+everything back. Every action has a way from the keyboard.
 
 Two defects of the page where mods are chosen, found in a screenshot at 1000x600 and
 measured offscreen on Linux (widths in pixels; they change with the font):
@@ -6857,8 +6861,8 @@ measured offscreen on Linux (widths in pixels; they change with the font):
 | 1280x720 | 157 | 193 | 663 shown |
 
 The search box shares its row with a filter and three buttons and takes what is left; the
-last columns are past the edge. These are defects, not wishes: they can be corrected before,
-and without, panels that move. A test at 960x640 would hold the search box to its prompt.
+last columns are past the edge. These are defects, not wishes: they are corrected in a pull
+request of their own, without waiting for this.
 
 **E. Snapshots of the game, easier than today's backups**, with their guarantees intact
 (ADR-0042, 0078: every copy checked by its sha256, the plan shown first, a restore deletes
@@ -6888,8 +6892,7 @@ nothing).
 | E | high: today's installs too, and starting again from "after EET" | M | middle: a shared content that is damaged; freeing room | whole backups, their manifest with a sha256 for each file, the restore's window |
 | B | high: what "take out" means to a player | M after E and A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
 | C | middle | S-M | low | groups' first choice ticked, needs and conflicts found (ADR-0033) |
-| D, text size and what is remembered | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
-| D, panels | low-middle | M | middle: a layout nobody can find the way out of | the same |
+| D | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
 
 ### Plan
 
@@ -6898,8 +6901,8 @@ nothing).
    reflink copy on Btrfs or XFS; a new name in `engine.lua`, on Windows and Linux, started
    and saved with. **If the last fails, A has to find another way to keep saves apart
    before it is begun.**
-2. **Development**, in this order, each its own pull request: D's text size and memory;
-   E; A with full copies; B; C; A's reflinks; D's panels, if still wanted. **E comes
+2. **Development**, in this order, each its own pull request: D; E; A with full copies; B;
+   C; A's reflinks. **E comes
    before A**: it does not wait for the answer on `engine.lua`, and B starts from its
    snapshots. B rests on both.
 3. **Validation.**
@@ -6910,9 +6913,23 @@ nothing).
    - E: a snapshot restored gives every file its sha256; removing one leaves the others
      whole, also when it is cut short; a content changed on the disk is found; a full disk
      leaves no half snapshot.
-   - C: no click writes or downloads before the confirmation.
+   - C: no click writes or downloads before the confirmation; each thing proposed can be
+     taken out, and what then lacks something is named.
    - D: every action by keyboard; the reset from any state; 200% text at 1280x720.
    - On a real game, by a person, before any of it is called done.
+
+**Left out: panels of this program that move, float and hide.** They were in the
+proposal by a misreading: the screen the owner wants to rearrange is the game's. For this
+program they cost more than they give, and a layout can be lost.
+
+**The game's own screen** is not this program's to change; what there is:
+
+- Sado Engine's is of its own program, which reads the two games without EET: no mod
+  brings it into EET.
+- In the original engine, Hidden Gameplay Options (Argent77, read at 199e52d) has component
+  11, "Enable UI Edit Mode": F11 turns it on, the parts of the screen are dragged, F5 shows
+  the change. **Whether what was moved is still there after the game is started again was
+  not verified**: to be tried in a game before it is suggested to anyone.
 
 **Alternatives**: WeiDU's own uninstall, for the last mods of a list only - quick there, and
 worth keeping as an answer to "undo what I just added"; hard links - measured, refused;

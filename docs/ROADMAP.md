@@ -39,7 +39,7 @@ Checked against primary sources, not memory:
 | F9 | **Mod bodies** can still fail for reasons no flag states (a missing resource, a `FAIL` deep in a function). | only real game data finds these (F5) |
 | F10 | **The EET merge check** (`compatibility.tbl`) is simulated, not run by WeiDU in the test: it reads the BG:EE `WeiDU.log` through EET's interactive path. | the excerpt EET drives that path non-interactively in the real-WeiDU test |
 | F11 | **A plan moved to another machine** keeps working only through env vars; the verified folders are not recorded with it. | `RESOLUTION.json` records the verified folders and the installer warns when run against different ones |
-| F13 | **Installations side by side, and taking a mod out** (ADR-0090, proposed). | the owner accepts it, and a game with another name in `engine.lua` is seen to start and save |
+| F13 | **Snapshots, installations side by side, taking a mod out, adding one with a click** (ADR-0090, accepted). | each part is in, in the ADR's order; for the installations side by side, a game with another name in `engine.lua` is seen to start and save |
 
 Unchanged from 2.1.0: F1–F4, F6 (now partly done: CI pins mod_installer by
 commit; the emitted script does not yet verify the binary), E1–E6.

@@ -12,8 +12,8 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
-- **Proposal: snapshots of the game, installations side by side, a mod taken out by
-  rebuilding, a window that can be rearranged** (ADR-0090). Nothing of it is in the program yet.
+- **Decided: snapshots of the game, installations side by side, a mod taken out by
+  rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
 
 ## [4.4.0] - 2026-12-30
 
