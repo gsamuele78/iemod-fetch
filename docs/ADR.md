@@ -7177,8 +7177,13 @@ only before the merge. It is the only mod krion64 asks for on both games.
 ### Consequences
 
 - Only the Fixpack: no general "both games" rule.
-- A choice of the copy alone, with nothing else for BG:EE, is saved as one
-  install and read back as an ordinary tick.
+- An EET choice with a copy is always two installs, the BG:EE one empty when
+  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
+  Without krion64's data the Fixpack alone is split between the two.
+- A copy unlike the ticks (from a preset) is written beside the box. It is
+  dropped, and follows the ticks again, when the player changes a tick of the
+  Fixpack or the box itself; a conflict or order fix that names one game's
+  Fixpack changes only that game's. A list that fails to load forgets it.
 
 ### Validation
 

@@ -96,3 +96,16 @@ def test_a_preset_of_both_resaved_untouched_keeps_the_bg2ee_copy(tmp_path):
     saved = api.save_selection(str(tmp_path / "p"), "EET",
                                [tuple(pair) for pair in got["chosen"]], order_catalogue=order)
     assert installs(saved) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_a_copy_with_nothing_for_bgee_stays_two_installs(tmp_path):
+    order = data(tmp_path)["order_catalogue"]
+    path = api.save_selection(str(tmp_path), "EET", [(on_bg2ee(FIX), 0), (EET, 0)],
+                              order_catalogue=order)
+    assert installs(path) == {"BGEE": [], "EET": [(FIX, 0), (EET, 0)]}
+
+
+def test_without_krion64s_data_the_two_copies_are_still_two(tmp_path):
+    path = api.save_selection(str(tmp_path), "EET", MARKED,
+                              data_dir=str(tmp_path / "nothing"))
+    assert installs(path) == {"BGEE": [(FIX, 0)], "EET": [(FIX, 0), (EET, 0)]}

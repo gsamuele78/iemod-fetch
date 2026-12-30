@@ -1068,12 +1068,16 @@ def _wizard_selection(game: str, chosen: Sequence[tuple[str, int]],
     for given, number in dict.fromkeys(chosen):
         tp2, copy = choices.split_bg2ee(given)
         (copies if copy else pairs).append((tp2, number))
-    if game.upper() == "EET" and index is not None:
+    if game.upper() == "EET":
         def pre_eet(tp2: str, number: int) -> bool:
+            if index is None:     # no krion64 data: split only what has two copies
+                return bool(copies) and tp2_key(tp2) == choices.FIXPACK
             slot = index.component(tp2_key(tp2), number) or index.get(tp2_key(tp2))
             return bool(slot and slot.pre_eet)
         before = [pair for pair in pairs if pre_eet(*pair)]
-        if before:
+        # a copy makes it two installs even with nothing for BG:EE: saved as
+        # one, the Fixpack moved to BG:EE the next time (review of ADR-0091)
+        if before or copies:
             rest = [pair for pair in pairs if not pre_eet(*pair)]
             return Selection([SelectionInstall("BGEE", _choices(before)),
                               SelectionInstall("EET", _choices([*copies, *rest]))])

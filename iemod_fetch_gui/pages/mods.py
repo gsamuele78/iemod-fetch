@@ -78,6 +78,8 @@ KRION_NOTE = ("Components from krion64's records: the mod is not downloaded yet.
 
 _LOG = logging.getLogger("iemod_fetch.page")
 
+FIXPACK_BOX = "EE Fixpack on BG2:EE too, before EET"
+
 
 def _text(value) -> str:
     """A third party's text (release notes, krion64's notes) for the details:
@@ -450,7 +452,7 @@ class ModsPage(QWidget):
         language_bar.addWidget(self.show_all_languages)
         middle_layout.addLayout(language_bar)
         middle_layout.addWidget(self.tree, 1)
-        self.both = QCheckBox("EE Fixpack on BG2:EE too, before EET")
+        self.both = QCheckBox(FIXPACK_BOX)
         self.both.setToolTip(qtext.plain_tip(
             "EET's readme allows the Fixpack on both games before the merge: on the clean "
             "BG2:EE, before EET, and on BG:EE with Siege of Dragonspear. The components "
@@ -526,6 +528,10 @@ class ModsPage(QWidget):
         # review of #183: Back raised "already deleted", Next stayed on)
         self.items.clear()
         self.exclusive.clear()
+        # and the BG2:EE copy: kept, it was all a Next then saved (ADR-0091)
+        self._fixpack = set()
+        self._set_copy([])
+        self.both.setVisible(False)
         self.completeChanged.emit(False)
         self.languages_note.setText("")
         self.languages_note.setToolTip("")
@@ -568,7 +574,7 @@ class ModsPage(QWidget):
         self.categories.setCurrentRow(0)
         self.both.setVisible(bool(self._fixpack))
         self._set_copy([(api.split_bg2ee(tp2)[0], number) for tp2, number in chosen
-                        if api.split_bg2ee(tp2)[1]])
+                        if api.split_bg2ee(tp2)[1]])      # one the list lost: not there
         self._updating = False
         self.apply_filter()
         self._count()
@@ -678,6 +684,8 @@ class ModsPage(QWidget):
                 self._settle(item, self._burst_before)
             self._count()
             return
+        if data[1][0] in self._fixpack:
+            self._copy = None           # the copy follows what the player ticks now
         if item.checkState(0) == Qt.CheckState.Checked:
             if not self._burst:
                 self._burst_before = self._checked() - {data[1]}
@@ -868,6 +876,9 @@ class ModsPage(QWidget):
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 
     def _name(self, key: Key) -> str:
+        tp2, copy = api.split_bg2ee(key[0])
+        if copy:
+            return f"{self._name((tp2, key[1]))} on BG2:EE"
         item = self.items.get(key)
         mod = item.parent() if item is not None else None
         while mod is not None and mod.parent() is not None:
@@ -930,15 +941,7 @@ class ModsPage(QWidget):
             return
         for key, numbers in add:
             self._choose_in(key, numbers)
-        self._updating = True                 # the player asked for exactly this
-        try:
-            for tp2, number in remove:
-                target = self.items.get((tp2, number))
-                if target is not None:
-                    target.setCheckState(0, Qt.CheckState.Unchecked)
-        finally:
-            self._updating = False
-        self._count()
+        self.deselect(remove)
 
     def confirm_resolve(self, text: str) -> bool:
         answer = qtext.question(self, "Resolve for this component", text)
@@ -1005,7 +1008,7 @@ class ModsPage(QWidget):
                     skipped.append(key)
                     continue
                 self._choose(item, seen)
-            self._set_copy(copy)
+            skipped += self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1043,31 +1046,45 @@ class ModsPage(QWidget):
     def chosen(self) -> list[Key]:
         """(tp2, number) of every chosen component, in catalogue order; then
         the BG2:EE copy of the Fixpack's, when asked for (api.on_bg2ee)."""
-        ticked = [key for key, item in self.items.items()
-                  if item.checkState(0) == Qt.CheckState.Checked]
-        if not self._fixpack or not self.both.isChecked():
-            return ticked
-        copy = (sorted(self._copy) if self._copy is not None
-                else [key for key in ticked if key[0] in self._fixpack])
-        return ticked + [(api.on_bg2ee(tp2), number) for tp2, number in copy]
+        return self._checked_in_order() + [(api.on_bg2ee(tp2), number)
+                                           for tp2, number in self._copied()]
 
-    def _set_copy(self, copy: list[Key]) -> None:
+    def _copied(self) -> list[Key]:
+        """The components the BG2:EE copy has, unmarked; none with the box off."""
+        if not self._fixpack or not self.both.isChecked():
+            return []
+        if self._copy is not None:
+            return sorted(self._copy)
+        return [key for key in self._checked_in_order() if key[0] in self._fixpack]
+
+    def _checked_in_order(self) -> list[Key]:
+        return [key for key, item in self.items.items()
+                if item.checkState(0) == Qt.CheckState.Checked]
+
+    def _set_copy(self, copy: list[Key]) -> list[Key]:
         """Tick the box for a BG2:EE copy of `copy`; its own components are
-        kept only where they differ from the ones ticked."""
+        kept only where they differ from the ones ticked. Returns, marked,
+        what the list does not have."""
         by_lower = {(tp2.lower(), number): (tp2, number) for tp2, number in self.items}
         wanted = {by_lower[tp2.lower(), number] for tp2, number in copy
                   if (tp2.lower(), number) in by_lower}
+        lacking = [(api.on_bg2ee(tp2), number) for tp2, number in copy
+                   if (tp2.lower(), number) not in by_lower]
         ticked = {key for key in self._checked() if key[0] in self._fixpack}
         self.both.blockSignals(True)
         self.both.setChecked(bool(wanted))
         self.both.blockSignals(False)
         self._copy = wanted if wanted and wanted != ticked else None
+        return lacking
 
     def _both_toggled(self, _on: bool) -> None:
         self._copy = None
         self._count()
 
     def _count(self) -> None:
+        # a copy unlike the ticks is shown: nothing else in the tree says it
+        theirs = ", ".join(f"#{number}" for _tp2, number in sorted(self._copy or ()))
+        self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
@@ -1085,7 +1102,6 @@ class ModsPage(QWidget):
 
     def labels(self) -> dict[Key, str]:
         return {key: item.data(0, ROLE)[2]["name"] for key, item in self.items.items()}
-
 
     def save(self) -> str:
         return api.save_selection(self.project_dir, self.game, self.chosen(), self.labels())
@@ -1161,12 +1177,17 @@ class ModsPage(QWidget):
         """Untick the chosen (tp2, number) `pairs` (a conflict option, a fix
         on the order page): asked for by the player, so not asked about again;
         a dependency it breaks is the next check's finding."""
+        # the copy as it is: unticking BG:EE's alone must not take BG2:EE's
+        gone = {(api.split_bg2ee(tp2)[0], number) for tp2, number in pairs
+                if api.split_bg2ee(tp2)[1]}
+        copy = [key for key in self._copied() if key not in gone]
         self._updating = True
         try:
             for tp2, number in pairs:
                 item = self.items.get((tp2, number))
                 if item is not None:
                     item.setCheckState(0, Qt.CheckState.Unchecked)
+            self._set_copy(copy)
         finally:
             self._updating = False
         self._count()
@@ -1195,7 +1216,13 @@ class ModsPage(QWidget):
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
 
     def _choose_in(self, key: str, numbers: list) -> None:
-        for item in self._mod_items(key, numbers).values():
+        items = self._mod_items(key, numbers).values()
+        # "install eefixpack" with BG:EE's already ticked asks for BG2:EE's
+        if items and not self.both.isChecked() and all(
+                item.checkState(0) == Qt.CheckState.Checked
+                and item.data(0, ROLE)[1][0] in self._fixpack for item in items):
+            self.both.setChecked(True)
+        for item in items:
             item.setCheckState(0, Qt.CheckState.Checked)
 
     def _decide(self, finding: str, option: str, why: str) -> None:
@@ -1242,7 +1269,7 @@ class ModsPage(QWidget):
 
     def _in_conflict(self) -> set[str]:
         """Keys of the mods in a conflict still to decide."""
-        tp2s = {tp2 for finding in open_findings(self.conflicts)
+        tp2s = {api.split_bg2ee(tp2)[0] for finding in open_findings(self.conflicts)
                 for side in (finding["left"], finding.get("right")) if side
                 for tp2, _number in side.get("chosen") or []}
         return {mod["key"] for mod in self.mods
@@ -1269,7 +1296,10 @@ class ModsPage(QWidget):
             visible = not category or category in kinds_of(mod)
             visible = visible and all(word in text for word in words)
             if mode == "Chosen only":
-                visible = visible and item.checkState(0) != Qt.CheckState.Unchecked
+                # ticked here, or asked for BG2:EE alone (ADR-0091)
+                visible = visible and (item.checkState(0) != Qt.CheckState.Unchecked or any(
+                    key[0] in {t["tp2"] for t in mod.get("tp2s") or ()}
+                    for key in self._copied()))
             elif mode == "Conflicts only":
                 visible = visible and mod.get("key") in in_conflict
             elif mode == "Updates available":
