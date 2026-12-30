@@ -9,6 +9,20 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **A copy from GitHub is offered a newer release too** (ADR-0079). Measured
+  before: EndlessBG1 v1.0 from GitHub, krion64's scan at v2.0 - the next run
+  said "skipped", offered nothing, and `--take-newer` could not take it. A
+  copy from a GitHub release is now compared by the tag it came as (a tp2 may
+  lag it), and only with a release of the repository it came from; a branch's
+  snapshot and a manifest entry pinned to a file are never offered. Versions
+  that cannot be ranked are said in one line instead of nothing. Nothing is
+  replaced unasked. In the wizard, *Updates available* on the mods page lists
+  the copies downloaded into the project that have a newer release - it was
+  always empty, as the wizard reads no WeiDU.log - and the download page has
+  *Tick every newer release* and asks before installing them, saying that a
+  game that has the mod installed keeps the old version until it is
+  installed there again, and that each take is one GitHub API request (60 an
+  hour without a token; 200 mods made 203).
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,

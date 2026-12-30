@@ -146,6 +146,18 @@ def repo_of(url: str | None) -> str | None:
     return github_repo(url)
 
 
+_ASSET = re.compile(r"^/[^/]+/[^/]+/releases/download/([^/]+)/", re.IGNORECASE)
+
+
+def _asset_tag(url: str | None) -> str | None:
+    """The tag of a github.com release asset's URL, or None."""
+    parts = urllib.parse.urlsplit(url or "")
+    if (parts.hostname or "").lower() not in ("github.com", "www.github.com"):
+        return None
+    match = _ASSET.match(parts.path)
+    return urllib.parse.unquote(match.group(1)) if match else None
+
+
 def release_offer(repo: str, tag: str, date: str | None, url: str | None, *,
                   copy_url: str | None = None, origin: str | None = None,
                   copy_tag: str | None = None, version: str | None = None,
@@ -168,8 +180,13 @@ def release_offer(repo: str, tag: str, date: str | None, url: str | None, *,
         return None, None
     if from_github(copy_url, origin):
         came = repo_of(copy_url)
-        if origin not in _RELEASE_ORIGINS and origin is not None:
+        if origin in _GITHUB_ORIGINS - _RELEASE_ORIGINS:
             return None, None                     # a branch: no release to compare
+        if origin not in _RELEASE_ORIGINS:
+            # a link of the catalogue's own, to a release's asset: the tag is
+            # in the URL; to anything else on GitHub (a branch's archive), none
+            copy_tag = _asset_tag(copy_url) if origin is not None else (
+                copy_tag or _asset_tag(copy_url))
         if not copy_tag or not came or came != repo.lower():
             return None, None
         installed, kind = copy_tag, "release"

@@ -426,6 +426,9 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 | `the mod now ships as 'X' (your log says 'Y')` | Not an error. The mod renamed its folder; it was installed under the new name because that is what WeiDU needs. |
 | `could not be used; installed from … instead` | A link failed (404, no answer, a page, a broken archive) and the catalogue's next one was used (ADR-0076). Nothing to do; after `; ` is each link's own reason. |
 | `…; tried before it: <url>: <reason>` | Every link of the mod failed. Download it by hand and give it with the wizard's *Choose the saved file...*. |
+| `GitHub has a newer release: … To install it instead: --take-newer X` | Not an error. krion64's scan names a newer release than the copy in the mods folder (ADR-0079). Add `--take-newer X` (or `all`) to install it; the old copy goes to `.backup/`. A game that has the mod installed keeps the old version until the mod is installed there again. |
+| `… cannot be compared, so no newer release is offered` | The release's tag and the copy's version are spelled so that neither can be ranked (`v1_Beta260923` against `EAOB.9`). Compare them yourself on the mod's page; nothing is replaced. |
+| `--take-newer: … could not be had (…); the copy on disk is kept` | GitHub did not give the release - often its limit of 60 API requests an hour without a token (one per mod taken). Run again later, or give a token. |
 | `did not contain this mod; installed from … instead` | The manifest's download was wrong and the catalogue's URL was used. Promote that URL into your manifest. A `; <url>: <reason>` after it names a source refused for another reason, such as a path escaping the target folder. |
 
 ---

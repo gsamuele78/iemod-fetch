@@ -272,3 +272,12 @@ def test_the_repository_a_copy_came_from(url, repo):
 def test_from_github_reads_the_host_or_the_origin():
     assert from_github("https://example.org/m.zip", "release-asset")
     assert not from_github("https://example.org/m.zip", "url")
+
+
+def test_a_direct_link_to_a_release_asset_is_compared_by_the_tag_in_its_url():
+    """A catalogue's own link to github.com/O/R/releases/download/TAG/x.zip
+    comes as "direct": the tag is in the URL."""
+    newer, _ = offer(origin="direct", copy_tag=None)
+    assert newer["installed"] == "v1.0" and newer["installed_from"] == "release"
+    archive = "https://github.com/Gibberlings3/EndlessBG1/archive/refs/heads/master.zip"
+    assert offer(copy_url=archive, origin="direct", copy_tag=None) == (None, None)

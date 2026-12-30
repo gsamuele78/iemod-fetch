@@ -465,6 +465,7 @@ def test_newer_releases_are_installed_only_once_confirmed(qtbot, tmp_path):
     widget.newer_button.click()                       # refused: nothing starts
     assert fake.taken == [[]] and not widget.running()
     assert "ascension" in asked[0] and "2.1.0" in asked[0] and "WeiDU.log" in asked[0]
+    assert "60 an hour" in asked[0]                   # 200 mods: 200 requests (ADR-0079)
     answer[0] = True
     with qtbot.waitSignal(widget.finished, timeout=5000):
         widget.newer_button.click()

@@ -962,12 +962,15 @@ The formats are `schemas/mods-v1.schema.json` and
 `schemas/components-v1.schema.json`; the GUI reads the same through
 `iemod_fetch.api` (`list_mods`, `describe_mods`).
 
-### A copy from elsewhere, a newer release on GitHub
+### A newer release on GitHub
 
-When a mod comes from somewhere other than GitHub - an author's site, a forum
-post - and krion64's release scan names a newer release of the repository
-called like the mod, the run says so beside the mod and in its JSON record
-(`newer`), and takes nothing unasked:
+When krion64's release scan names a newer release of the repository called
+like the mod than the copy in the mods folder, the run says so beside the mod
+and in its JSON record (`newer`), and takes nothing unasked. A copy from
+somewhere other than GitHub - an author's site, a forum post - is compared by
+the VERSION its tp2 declares; a copy from a GitHub release by the tag it came
+as (a tp2 may lag its tag: EET's v14.1 says v14.0), and only with a release of
+the repository it came from (ADR-0079):
 
 ```
 [+] ascension: installed Setup-Ascension.tp2 (4,128,497 bytes, v1.5 BETA)
@@ -982,12 +985,25 @@ it is. Only when one is offered: naming a mod whose copy is as new or newer
 does nothing, so `take_newer` can stay in the ini without replacing the mod
 on every run. It passes the
 same tp2 check as any download. No offer is made when the versions cannot be
-ranked, or from a repository named otherwise than the mod - a fork, or a
-maintainer's copy the tool cannot tell from one.
+ranked - that is said in one line - or from a repository named otherwise than
+the mod - a fork, or a maintainer's copy the tool cannot tell from one - nor
+for a branch's snapshot, nor ever for a manifest entry pinned to a file
+(`sha256`, `release_tag`, `asset`). Replacing the copy in the mods folder does
+not change a game that already has the mod installed (its WeiDU.log lists it):
+the new version is there only once the mod is installed again.
 
-In the wizard, the download page shows each offer under *Newer release* with
-a box to tick; *Install the ticked newer releases* runs the same take for the
-ticked mods only.
+Finding the offers asks GitHub nothing: the scan is part of the community
+data. Taking one asks GitHub's API once per mod, for the release's tag:
+measured on 200 mods, `--take-newer all` made 203 requests (200 plus the 3
+community-data checks). Without a token GitHub allows 60 an hour; a mod it
+refuses keeps its copy, and the next run can take it.
+
+In the wizard, the mods page marks a copy downloaded into the project that has
+a newer release (`v17 -> v18`), and *Updates available* lists them. The
+download page shows each offer under *Newer release* with a box to tick, or
+*Tick every newer release*; *Install the ticked newer releases* lists them,
+old version and new, and asks before running the same take for those mods
+only.
 
 ## Planning the install order
 

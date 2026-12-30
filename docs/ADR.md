@@ -6349,3 +6349,82 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
+
+
+---
+
+## ADR-0079 — A newer release offered for a copy from GitHub too
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0039's amendment offers a newer GitHub release for a copy that came from
+elsewhere - a forum, an author's site - and never for a copy from GitHub. That
+rule came from a measurement: EET came as GitHub's source snapshot of v14.1,
+whose tp2 still says v14.0, and was offered its own release. It also meant
+that a copy from GitHub was never offered anything. Measured: EndlessBG1 v1.0
+from GitHub, krion64's scan at v2.0 - the next run said "skipped" with
+`newer` empty, and `--take-newer EndlessBG1` could not take it (it takes only
+what was offered). In the wizard, `mod_choices` is given no WeiDU.log, so
+`update_available` was always None and the mods page's *Updates available*
+filter always empty. Where two versions could not be ranked the run said
+nothing at all.
+
+### Decision
+
+- One rule decides an offer, for the run and the wizard alike:
+  `freshness.release_offer`, pure, in the core.
+- A copy from a GitHub release (asset or source snapshot) is compared by the
+  tag it came as, kept in the fetch state - not by its tp2's VERSION, which may
+  lag the tag (the EET case: v14.1 against v14.1, nothing offered). Only with a
+  release of the repository it came from, read from its URL (the API's
+  `/repos/O/R/...` included): a fork's release is not its newer version. A
+  branch's snapshot or head is no release and is compared with none. A
+  catalogue's own link to a release's asset (`github.com/O/R/releases/download/
+  TAG/...`, fetched as "direct") is compared by the tag in its URL.
+- A copy from elsewhere is compared by its tp2's VERSION, as before.
+- A source pinned to a file - `sha256`, `release_tag`, `asset` - is that
+  file: never offered, and `--take-newer` does not take it.
+- Two versions that cannot be ranked are said in one line ("... cannot be
+  compared, so no newer release is offered"), never offered.
+- Nothing is replaced unasked: `--take-newer`, or in the wizard the boxes
+  under *Newer release* (each, or *Tick every newer release*) and a
+  confirmation that lists each mod, old version and new. The offer and the
+  confirmation say that replacing the copy in the mods folder does not change
+  a game that already has the mod installed (its WeiDU.log lists it): the new
+  version is there once the mod is installed again.
+- The wizard judges each copy this tool fetched into the project and that is
+  still there as recorded (ADR-0044's check: a copy unpacked over it by hand
+  is not judged): `newer`, `newer_note`, and `update_available` where no
+  WeiDU.log said it. A copy put there by hand is not judged: nothing says
+  where it came from.
+
+### Measured
+
+GitHub API requests, with the test suite's GitHub stub, for 200 mods fetched
+from GitHub releases at v1.0 and a scan at v2.0, no token:
+
+| run | API requests | offers |
+|---|---|---|
+| first download | 203 | - |
+| the next run (offers) | 3 | 200 |
+| `--take-newer all` | 203 | - |
+
+The 3 are the community data's checks (`commits/HEAD` of lcc-docs, BWS-NG and
+krion64), the same whatever the number of mods. Finding the offers costs no request per mod: the scan is part
+of the community data. Taking one costs one (`/releases/tags/TAG`, asked by
+the tag offered, ADR-0039's review of #52). The stub does not model the ETag
+store; a take asks a URL no earlier run asked (the first download asked
+`/releases/latest`), so the store does not lower it.
+
+### Consequences
+
+- Without a token GitHub allows 60 requests an hour: an "update all" of 200
+  mods cannot be done in one run. A mod GitHub refuses keeps its copy, and
+  the next run can take it; the confirmation says so. With a token (5,000 an
+  hour) it fits.
+- The wizard's filter reads only copies downloaded into the project: a mod
+  not downloaded yet has no version to compare and is not listed.
+
