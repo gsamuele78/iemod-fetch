@@ -6754,3 +6754,118 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0090 — Proposal: installations side by side, a mod taken out by rebuilding, a window that can be rearranged
+
+**Status:** proposed; no code is written, and nothing here is decided until the owner says so
+**Date:** 2026-12-30
+
+### Context
+
+The owner asks for mods that are simpler to manage, put in and taken out with a click,
+and for a window the player can rearrange. Two of sad0's projects were read for ideas,
+in their public documents only:
+
+- **Sado Engine** (releases repository read at 8888dad; **no licence file**, so nothing
+  of it may be copied): its own engine, in alpha. A switch for each mod, because its
+  engine reads mods beside the game instead of changing it; a screen the player unlocks
+  and rearranges; WeiDU mods converted in a throwaway copy of the game.
+- **Candlekeep** (a46513f, PolyForm Noncommercial): the game folder is kept as it was
+  before each install, and going back takes the place of uninstalling.
+
+**A real switch is not possible on the original engine.** WeiDU writes into the game's
+files, and each component starts from what those before it left.
+
+### Measured, with WeiDU 251 on a made-up game (Linux, ext4)
+
+- **Taking one mod out of the middle runs again all that follow.** Of five mods, A to E,
+  uninstalling B removed it and installed C, D and E again. In a long list this takes
+  as long as reinstalling them, inside a game that is already changed.
+- **A copy made of hard links is not a copy.** A component installed in it changed the
+  original's `chitin.key`, `dialog.tlk`, `WeiDU.log`, a root file and five files of
+  `override/`: WeiDU opens an existing file and writes over it (`src/util.ml`,
+  `open_for_writing_internal`). A shell command of a mod changed a film in `data/` the
+  same way, so sharing `data/` alone is not safe either. Making the files read-only does
+  not help: WeiDU first makes the file writable.
+- **A reflink is safe**, being a copy to whoever writes. This disk (ext4) has none. On
+  Linux, Python 3.14's own `pathlib` copy asks for one. Btrfs, XFS and APFS have them; ext4
+  and NTFS do not. Not measured here.
+- **Where the saves go is a name in the game's `engine.lua`**: EET sets its own there
+  (EET.tp2 L1096-1097). Two installations with the same name share saves and settings.
+  Whether any other name works in the game was not tried.
+
+### Proposal
+
+**A. Installations side by side ("profiles").** One clean copy of each game, which this
+program never installs into, and one or more installations made from it, each with a name,
+its own list and its own play button.
+
+- Made with a reflink where the disk has one, else a full copy; the space needed is said
+  first, and nothing starts without it. **Never hard links.**
+- Saves apart, by a name of its own in `engine.lua`, written after the last component:
+  EET writes that line itself.
+- An installation is removed by moving it aside, as everything else here (ADR-0007).
+
+**B. "Take this mod out."** The installation is **made again from the clean copy without
+that mod**, beside the one in use, which stays playable until the new one is finished and
+the player changes over.
+
+- Said first: what else must go because it needs that mod; how many components will be
+  installed; about how long, from the times this player's own runs recorded, or "not
+  known" when there are none.
+- Optional stopping points, for example after EET_end, from which a rebuild starts when
+  what is before them has not changed. Each costs the space of a copy.
+- **Saves**: a save made with a mod may not load without it. Said every time; the old
+  installation and its saves are kept.
+
+**C. "Add" with one click.** The mod's default choices are ticked, what it needs is
+proposed with it, what it conflicts with is shown. One confirmation; nothing is
+downloaded or installed by the click. On a finished installation it says whether the mod
+goes at the end or needs a rebuild (B).
+
+**D. A window that can be rearranged.** With what Qt has: panels that move, float and hide
+(`QDockWidget`), columns that move and hide, the text's size; all remembered, and one
+command that puts everything back. The five steps and their order stay. Everything
+that can be dragged has a menu entry that does the same from the keyboard, and each panel
+has a name a screen reader says.
+
+### What there is, what it is worth
+
+| | Value | Cost | Risk | Already there |
+|---|---|---|---|---|
+| A | high: try a list without losing the one in use | L | high: space, saves, a store that updates the clean copy | backups and their space check (ADR-0042, 0055), the restore (ADR-0078) |
+| B | high: what "take out" means to a player | M after A | middle: hours of work, old saves | the plan, the resume, each batch's time in `run.json` |
+| C | middle | S-M | low | groups' first choice ticked, needs and conflicts found (ADR-0033) |
+| D, text size and what is remembered | middle, and needed by some | S | low | nothing remembered; one divider that moves, on the mods page |
+| D, panels | low-middle | M | middle: a layout nobody can find the way out of | the same |
+
+### Plan
+
+1. **Assessment.** On the owner's games: the size of each folder and how much of it an EET
+   install changes; the time of a full copy; a reflink copy on Btrfs or XFS; a new name in
+   `engine.lua`, on Windows and Linux, started and saved with. **If the last fails, A has
+   to find another way to keep saves apart before it is begun.**
+2. **Development**, in this order, each its own pull request: D's text size and memory; A
+   with full copies; B; C; A's reflinks; B's stopping points; D's panels, if still wanted.
+   D's first part goes first because it is small and alone; A before B, which rests on it.
+3. **Validation.**
+   - A: after an install in a copy, every file of the clean game has the sha256 it had
+     (real WeiDU, in CI); a full disk leaves nothing half made.
+   - B: the list without the mod gives the same files as the same list installed new.
+   - C: no click writes or downloads before the confirmation.
+   - D: every action by keyboard; the reset from any state; 200% text at 1280x720.
+   - On a real game, by a person, before any of it is called done.
+
+**Alternatives**: WeiDU's own uninstall, for the last mods of a list only - quick there, and
+worth keeping as an answer to "undo what I just added"; hard links - measured, refused;
+a file system laid over the game (overlayfs) - Linux only, asks for rights a player may
+not have, and stops when the computer does; an engine of our own - not this project.
+
+### How this stays clean
+
+This text is a description of what the program should do, in our own words, written by
+someone who read those documents. **Whoever writes the code reads this and not their
+sources**, and no name, text, picture or arrangement of theirs is asked for here. Both
+projects are thanked in docs/CREDITS.md.
