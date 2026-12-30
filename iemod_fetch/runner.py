@@ -984,19 +984,24 @@ class Runner:
 
         workers = max(1, min(self.options.workers, len(targets) or 1))
         self._emit("run_started", mods=len(targets))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = {pool.submit(self.process, item): item for item in targets}
-            try:
-                for future in as_completed(futures):
-                    self._collect(report, futures[future], future)
-            except KeyboardInterrupt:
-                # Stop the downloads in flight at their next chunk instead of
-                # waiting for each to finish; what completed is still recorded.
-                self.cancel.set()
-                for future in futures:
-                    future.cancel()
-                report.cancelled = True
-                raise
+        staging = os.path.join(self.options.target_dir, ".staging")
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(self.process, item): item for item in targets}
+                try:
+                    for future in as_completed(futures):
+                        self._collect(report, futures[future], future)
+                except KeyboardInterrupt:
+                    # Stop the downloads in flight at their next chunk instead of
+                    # waiting for each to finish; what completed is still recorded.
+                    self.cancel.set()
+                    for future in futures:
+                        future.cancel()
+                    report.cancelled = True
+                    raise
+        finally:
+            # also when the run is broken off: a shared archive is EET's 205 MB
+            shutil.rmtree(os.path.join(staging, "shared"), ignore_errors=True)
         report.cancelled = self.cancel.is_set()
         self._emit("run_finished", cancelled=report.cancelled, counts=report.counts())
 
@@ -1004,8 +1009,6 @@ class Runner:
             self.state.save()
         except OSError as exc:
             report.warnings.append(f"could not write state file: {exc}")
-        staging = os.path.join(self.options.target_dir, ".staging")
-        shutil.rmtree(os.path.join(staging, "shared"), ignore_errors=True)
         if os.path.isdir(staging) and not os.listdir(staging):
             os.rmdir(staging)
         report.records.sort(key=lambda r: (r.status.value, r.folder.lower()))

@@ -2,6 +2,7 @@
 One archive for the mods that share it, and another system's direct link last
 (ADR-0084): a player's run fetched EET's 205 MB twice, for EET and EET_end.
 """
+import contextlib
 import io
 import json
 import sys
@@ -9,6 +10,7 @@ import zipfile
 
 import pytest
 
+from iemod_fetch import runner
 from test_discovery_end_to_end import DiscoveryStub, make, run
 
 ASSET = "https://github.com/o/EET/releases/download/v1/EET.zip"
@@ -77,3 +79,43 @@ def test_with_no_other_link_it_is_still_taken(tmp_path, monkeypatch):
     code, out = run(ARGS)
     assert code == 0, out
     assert stub.downloaded == [windows]
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_nothing_is_kept_when_the_run_is_broken_off(tmp_path, monkeypatch, stop):
+    """Ctrl-C (or anything that ends the run) after the shared download: the
+    205 MB must not stay in the mods folder."""
+    stub = DiscoveryStub({}, {"o/EET": RELEASE}, {ASSET: zip_of("EET", "EET_end")})
+    make(tmp_path, monkeypatch, stub,
+         "~EET\\EET.tp2~ #0 #0 // x\n~EET_end\\EET_end.tp2~ #0 #0 // y\n",
+         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
+    catalogue(tmp_path, ("EET", ["https://github.com/o/EET"]),
+              ("EET_end", ["https://github.com/o/EET"]))
+
+    def broken(*args, **kwargs):
+        raise stop
+
+    monkeypatch.setattr(runner, "install_from_archive", broken)
+    with contextlib.suppress(stop):
+        run(ARGS)
+    assert stub.downloaded == [ASSET]
+    assert not (tmp_path / "Mods" / ".staging" / "shared").exists()
+
+
+def test_nothing_is_kept_after_a_cancel(tmp_path, monkeypatch):
+    stub = DiscoveryStub({}, {"o/EET": RELEASE}, {ASSET: zip_of("EET", "EET_end")})
+    make(tmp_path, monkeypatch, stub,
+         "~EET\\EET.tp2~ #0 #0 // x\n~EET_end\\EET_end.tp2~ #0 #0 // y\n",
+         {"mods": [{"tp2": "other", "name": "other", "url": "https://x.example/o.zip"}]})
+    catalogue(tmp_path, ("EET", ["https://github.com/o/EET"]),
+              ("EET_end", ["https://github.com/o/EET"]))
+    real = runner.Runner._shared
+
+    def then_cancel(self, *args, **kwargs):
+        kept = real(self, *args, **kwargs)
+        self.cancel.set()
+        return kept
+
+    monkeypatch.setattr(runner.Runner, "_shared", then_cancel)
+    run(ARGS)
+    assert not (tmp_path / "Mods" / ".staging" / "shared").exists()
