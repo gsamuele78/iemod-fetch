@@ -20,7 +20,8 @@ FAKE_ECHO_ENV: the name of a variable whose value is logged at the start.
 FAKE_AFTER_FAIL: "tp2.tp2#n" - that component fails and only then, as the
   real one does (measured), a "question" is raised: the last lines of output.
 FAKE_BEFORE_FAIL: "tp2.tp2#n" - the "question" is raised while it works, and
-  its failure is printed FAKE_PAUSE seconds later (default 1), no answer read.
+  its failure is printed FAKE_PAUSE seconds later (default 1), no answer read;
+  with FAKE_FAIL_WHEN, once that file exists.
 FAKE_CONTINUE: "tp2.tp2#n" - that component fails and WeiDU goes on with the
   batch, as 251/252 do; FAKE_QUIETLY: without the next "Installing" line.
 FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
@@ -130,7 +131,11 @@ def install(game, log_file, questions, transcript, fail, slow):
                 log("INFO", "runner", "Question is")
                 log("INFO", "runner", "\n".join(weidu[-LOOKBACK:] + failing[:1]))
                 if early:
-                    time.sleep(float(os.environ.get("FAKE_PAUSE", "1")))
+                    gate = os.environ.get("FAKE_FAIL_WHEN")
+                    end = time.monotonic() + 30
+                    while gate and not os.path.exists(gate) and time.monotonic() < end:
+                        time.sleep(0.02)
+                    time.sleep(0 if gate else float(os.environ.get("FAKE_PAUSE", "1")))
                     for text in failing:
                         log("INFO", "parser", text)
                 answer = sys.stdin.readline()          # it waits, like the real one
