@@ -665,3 +665,17 @@ def test_what_was_taken_out_is_put_back_from_the_tab(qtbot, tmp_path, monkeypatc
     click(qtbot, widget, "back:cdtweaks/setup-cdtweaks.tp2#100" if "back:cdtweaks/setup-cdtweaks.tp2#100"
           in widget.panel.buttons else next(k for k in widget.panel.buttons if k.startswith("back:")))
     assert (TW, 100) in widget.chosen() and back[0][0] == str(tmp_path)
+
+
+def test_no_newer_version_is_proposed_where_none_works(qtbot, tmp_path):
+    """The native Linux game: EEex cannot start there."""
+    class Native(Unfit):
+        def __call__(self, *args):
+            result = super().__call__(*args)
+            for item in result["refusals"]["unfit"]:
+                item["note"] = "the native Linux game cannot start it."
+            return result
+    widget, _checker = page(qtbot, tmp_path, Native())
+    choose(qtbot, widget, (TW, 100))
+    assert "taken out there by the program" in said(widget)
+    assert "Take a newer version first" not in said(widget)

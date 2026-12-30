@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -1430,33 +1431,47 @@ _MAX_SOURCE_BYTES = 8 * 1024 * 1024        # as a tp2's: a menu is 1-2 MB
 _MAX_SCRIPT_BYTES = 32 * 1024 * 1024       # of all a mod's scripts: the real ones have under 1
 
 
-def _sources(folder: str, look: str | None,
-             kinds: tuple[str, ...] = patchbreaks.SOURCES, most: int | None = None) -> list[str]:
+def _sources(folder: str, look: str | None) -> list[str]:
     """The texts to count in: the file `look`, or every source in `folder`.
     Only files that are files (a pipe would never end), of the mod's own
-    folder wherever a link leads, and of a size a source has. OSError when
-    they are more than `most` bytes in all."""
+    folder wherever a link leads, and of a size a source has."""
     if look is not None:
         path = _in_folder(folder, look)
         paths = [path] if path and os.path.isfile(path) else []
     else:
         paths = [os.path.join(here, name) for here, _dirs, names in os.walk(folder)
-                 for name in names if name.lower().endswith(kinds)]
-    texts, root, left = [], os.path.realpath(folder), most
+                 for name in names if name.lower().endswith(patchbreaks.SOURCES)]
+    texts, root = [], os.path.realpath(folder)
     for path in paths:
         with contextlib.suppress(OSError, ValueError):       # ValueError: another drive
-            size = os.path.getsize(path)
-            if (os.path.isfile(path) and size <= _MAX_SOURCE_BYTES
+            if (os.path.isfile(path) and os.path.getsize(path) <= _MAX_SOURCE_BYTES
                     and os.path.commonpath([root, os.path.realpath(path)]) == root):
-                if left is not None:
-                    left -= size
-                    if left < 0:
-                        break
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     texts.append(fh.read())
-    if left is not None and left < 0:
-        raise OSError(f"{folder}: more to read than {most} bytes")
     return texts
+
+
+def _every_script(folder: str) -> tuple[str, ...]:
+    """Every Lua file of a mod's folder, or OSError: one passed over could be
+    the one that says the mod is good. A link is not followed, so it is one."""
+    def stop(error: OSError) -> None:
+        raise error
+    texts, left = [], _MAX_SCRIPT_BYTES
+    for here, dirs, names in os.walk(folder, onerror=stop):
+        for name in dirs:
+            if os.path.islink(sub := os.path.join(here, name)) or os.path.isjunction(sub):
+                raise OSError(f"{name}: a link to another folder")
+        for name in names:
+            if not name.lower().endswith(".lua"):
+                continue
+            path = os.path.join(here, name)
+            found = os.lstat(path)
+            left -= found.st_size
+            if not stat.S_ISREG(found.st_mode) or found.st_size > _MAX_SOURCE_BYTES or left < 0:
+                raise OSError(f"{name}: a link, no file, or too much to read")
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                texts.append(fh.read())
+    return tuple(texts)
 
 
 def unfit_copy(game: str, mods_dir: str, tp2: str) -> unfit.Copy | None:
@@ -1477,10 +1492,17 @@ def unfit_copy(game: str, mods_dir: str, tp2: str) -> unfit.Copy | None:
             return unfit.Copy(
                 key, dict(component_texts(texts[0])),
                 tuple(os.listdir(loader)) if loader and os.path.isdir(loader) else (),
-                () if key == unfit.EEEX else
-                tuple(_sources(copy, None, (".lua",), most=_MAX_SCRIPT_BYTES)),
+                () if key == unfit.EEEX else _every_script(copy),
                 _tp2_version(copy))
     return None
+
+
+def cannot_start(game: str) -> str:
+    """Why the mods of unfit.py run on no patch in this game folder, or ""."""
+    try:
+        return launch.eeex_never(os.listdir(game)) if game else ""
+    except OSError:
+        return ""
 
 
 def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,

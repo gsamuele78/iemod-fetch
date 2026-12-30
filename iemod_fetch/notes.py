@@ -83,7 +83,9 @@ def _entry(raw: object) -> TakenOut | None:
             or not _is_tp2(texts["tp2"])):
         return None
     return TakenOut(component=number, put_back=raw.get("put_back") is True,
-                    **{name: " ".join(value.split())[:_LONGEST] for name, value in texts.items()})
+                    # a path is compared, letter by letter; the rest is only shown
+                    **{name: value if name == "tp2" else " ".join(value.split())[:_LONGEST]
+                       for name, value in texts.items()})
 
 
 def _is_tp2(path: str) -> bool:
@@ -107,13 +109,6 @@ def put_back(data: dict, keys: Collection[tuple[str, int, str]]) -> dict:
     return {**data, "taken_out": [
         {**raw, "put_back": True} if (entry := _entry(raw)) and entry.key in keys else raw
         for raw in data.get("taken_out", [])]}
-
-
-def chosen_again(data: dict, chosen: Collection[tuple[str, int]]) -> dict:
-    """`data` with those of `chosen` (tp2 in lower case, number) put back:
-    ticked by the player's own hand, it is the same word."""
-    return put_back(data, {entry.key for entry in taken_out(data)
-                           if (entry.tp2.lower(), entry.component) in chosen})
 
 
 def forget(data: dict, keys: Collection[tuple[str, int, str]]) -> dict:

@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import pytest
 
@@ -1610,6 +1611,7 @@ def test_one_the_game_has_already_is_not_taken_out(qtbot, world):
     page._judge()
     qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
     assert got == [] and "in the game already" in page.unfit_text.text()
+    assert "because the game has them already" in page.unfit_text.text()
 
 
 def test_what_was_taken_out_is_listed_with_a_way_back(qtbot, world):
@@ -1672,3 +1674,59 @@ def test_after_a_no_to_the_question_what_cannot_run_is_taken_out(qtbot, world):
     run_to_end(qtbot, page)
     qtbot.waitUntil(lambda: bool(got), timeout=5000)
     assert page.outcome is None and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_after_a_yes_nothing_is_taken_out_though_the_install_fails(qtbot, world, late):
+    """Second review of ADR-0093. `late`: the page's check ends after the yes."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got, release = handed(page), threading.Event()
+    refusing(world, unfit())
+    answer = page.services.refusals
+    page.services.refusals = lambda *args: release.wait(20) and answer(*args)
+
+    def fails(*_args, **_more):
+        release.set()
+        time.sleep(0.3)
+        raise OSError("it does not start")
+    page.services.start = fails
+    page._judge()
+    if not late:
+        ask = page.confirm
+
+        def confirm(*args):
+            release.set()
+            qtbot.wait(300)                          # the check ends before the answer
+            return ask(*args)
+        page.confirm = confirm
+    run_to_end(qtbot, page)
+    qtbot.wait(300)
+    assert any("despite a known issue" in title for title, _text in page.confirmed)
+    assert got == [] and page._judging is None and not page.running()
+
+
+def test_after_a_no_one_that_is_kept_is_not_said_to_wait(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    refusing(world, {**refusals(1060), "unfit": unfit(kept=True)["unfit"]})
+    run_to_end(qtbot, page)
+    said = page.unfit_text.text()
+    assert "you put them back" in said and "taken out when it ends" not in said
+
+
+def test_on_the_native_linux_game_no_release_is_promised(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "note": "It cannot start here."}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "It cannot start here." in said and "or later works" not in said

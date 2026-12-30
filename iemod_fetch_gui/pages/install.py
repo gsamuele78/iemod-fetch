@@ -178,6 +178,7 @@ class InstallPage(QWidget):
         # 0. what WeiDU will leave out, above all the rest
         self._judging: QThread | None = None
         self._hand_later = False                    # what cannot run, found while busy
+        self._asking_first = False                  # the questions before an install are open
         self._judge_round = 0
         self._heads: dict[str, QLabel] = {}
         self.refusals: dict = {}
@@ -372,7 +373,8 @@ class InstallPage(QWidget):
         new = [item for item in found.get("unfit") or [] if not item.get("kept")]
         held = self._in_the_games(new)
         new = [item for item in new if item not in held and item["chosen"]]
-        self._hand_later = bool(new) and not found.get("notes_problem") and self.running()
+        self._hand_later = (bool(new) and not found.get("notes_problem")
+                            and (self.running() or self._asking_first))
         if self._hand_later:
             self._show_refusals(found)              # said so; _finished comes back here
         elif new and not found.get("notes_problem"):
@@ -464,7 +466,8 @@ class InstallPage(QWidget):
             why.append("the game has them already")
         if problem:
             why.append(f"it could not write down that it takes them out ({problem})")
-        elif self._hand_later:
+        elif self._hand_later and any(not item.get("kept") and item not in held
+                                      for item in items):
             why.append("something is running: they are taken out when it ends")
         return ("This program takes such components out by itself"
                 + (f". These stay because {'; or '.join(why)}:" if why else ":"))
@@ -934,6 +937,13 @@ class InstallPage(QWidget):
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return
+        # yes, with what cannot run named in the question: none of it is taken
+        # out behind that answer, though the install may not start
+        self._hand_later = False
+        if self._judging is not None:
+            self._judge_round += 1
+            self._judging = None
+            self._show_refusals(refusals)
         services, folder, games = self.services, self.project_dir, dict(self.games)
         tools = {tool: self.found[tool].path for tool, _name in TOOLS}
         cancel, bridge = self._cancel, self._bridge
@@ -1335,7 +1345,11 @@ class InstallPage(QWidget):
         if plan is not None and not self._cancel.is_set():
             # asked on what was checked before the plan was written: looking
             # again first would empty the backups until their check ends
-            self._confirm_and_run(plan)         # its own run, or nothing if refused
+            self._asking_first = True
+            try:
+                self._confirm_and_run(plan)     # its own run, or nothing if refused
+            finally:
+                self._asking_first = False
             if self.running():
                 return
         self.refresh()

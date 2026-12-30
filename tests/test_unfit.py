@@ -89,6 +89,9 @@ def project(tmp_path):
     folder = tmp_path / "project"
     folder.mkdir()
     api.save_project(str(folder), "BG2EE", bg2ee_dir=str(game))
+    ini = folder / api.PROJECT_FILE
+    ini.write_text(ini.read_text(encoding="utf-8").replace(
+        "[iemod-fetch]\n", f"[iemod-fetch]\ntarget = {tmp_path / 'Mods'}\n"), encoding="utf-8")
 
     def put(relative, text, base="Mods"):
         path = tmp_path / base / relative
@@ -286,8 +289,8 @@ def test_an_old_main_component_comes_back_as_the_new_one(project):
     assert out["back"] == 1
     assert project([(EEEX, 1)])["taken_out"] == []
     api.put_back(project.folder, [out])
-    said = {(e.component, e.put_back) for e in notes.taken_out(api._load_notes(project.folder))}
-    assert said == {(0, True), (1, True)}
+    entry, = notes.taken_out(api._load_notes(project.folder))
+    assert (entry.component, entry.put_back) == (0, True)
 
 
 def test_put_back_is_known_in_a_lower_cased_folder(project, tmp_path):
@@ -382,3 +385,115 @@ def test_scripts_too_many_to_read_prove_nothing(project, tmp_path, monkeypatch):
     assert unfit.components(look()) == {0}
     monkeypatch.setattr(api.install_run, "_MAX_SCRIPT_BYTES", 10)
     assert look() is None
+
+
+# ------------------------------------------------ second review of ADR-0093
+@pytest.fixture
+def stick(project, tmp_path):
+    """StickLuaFunctions with 2.6's addresses in a.lua and 2.7's in b.lua: a good copy."""
+    project.put(STICK, "BEGIN ~x~\n")
+    project.put("StickLuaFunctions/a.lua", OLD_LUA)
+    project.put("StickLuaFunctions/b.lua", NEW_LUA)
+    folder = tmp_path / "Mods/StickLuaFunctions"
+    return folder, lambda: api.install_run.unfit_copy("", str(tmp_path / "Mods"), STICK)
+
+
+def test_a_script_too_large_to_read_makes_the_copy_not_read(stick, monkeypatch):
+    folder, look = stick
+    assert unfit.components(look()) == set()
+    monkeypatch.setattr(api.install_run, "_MAX_SOURCE_BYTES", 60)
+    assert look() is None
+
+
+def test_a_script_that_cannot_be_opened_makes_the_copy_not_read(stick, monkeypatch):
+    _folder, look = stick
+    real = open
+
+    def refused(path, *args, **more):
+        if str(path).endswith("b.lua"):
+            raise PermissionError(path)
+        return real(path, *args, **more)
+    monkeypatch.setattr("builtins.open", refused)
+    assert look() is None
+
+
+@pytest.mark.parametrize("folder_too", [False, True])
+def test_a_script_behind_a_link_makes_the_copy_not_read(stick, tmp_path, folder_too):
+    folder, look = stick
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    os.replace(folder / "b.lua", elsewhere / "b.lua")
+    try:
+        if folder_too:
+            os.symlink(elsewhere, folder / "more", target_is_directory=True)
+        else:
+            os.symlink(elsewhere / "b.lua", folder / "b.lua")
+    except OSError:
+        pytest.skip("no links here")
+    assert look() is None
+
+
+def renumbered(project):
+    """EEex v0.11's Main, 0, taken out; then the copy is v1.0.0's, where it is 1."""
+    project.put(EEEX, "VERSION ~v0.11~\nBEGIN ~Main~\nCOPY ~EEex/loader~ ~.~\n")
+    api.take_out(project.folder, project([(EEEX, 0)])["unfit"])
+    out, = project([])["taken_out"]
+    return out, lambda: project.put(EEEX, EEEX_TP2)
+
+
+def test_put_back_holds_when_the_number_changes_after(project):
+    out, newer = renumbered(project)
+    api.put_back(project.folder, [out])
+    newer()
+    found = project([(EEEX, 1)])
+    assert [(i["component"], i["kept"]) for i in found["unfit"]] == [(1, True)]
+
+
+def test_chosen_by_hand_under_its_new_number_is_put_back(project):
+    _out, newer = renumbered(project)
+    newer()
+    assert project([(EEEX, 1)])["unfit"][0]["kept"]
+    api.note_chosen_again(project.folder, [(EEEX, 0)])            # the menu: another component
+    assert project([(EEEX, 0)])["taken_out"][0]["back"] == 1
+    api.note_chosen_again(project.folder, [(EEEX, 1)])
+    api.forget_taken_out(project.folder, [(EEEX, 1)])
+    assert project([(EEEX, 1)])["unfit"][0]["kept"]
+
+
+def test_a_list_with_its_new_number_is_judged_anew(project):
+    _out, newer = renumbered(project)
+    newer()
+    api.forget_taken_out(project.folder, [(EEEX, 1)])
+    assert not project([(EEEX, 1)])["unfit"][0]["kept"]
+
+
+def test_two_components_that_copy_the_loader_are_not_told_apart():
+    parts = dict.fromkeys((1, 2), "BEGIN ~x~\nCOPY ~EEex/loader~ ~.~")
+    assert unfit.number_now(unfit.Copy(unfit.EEEX, parts), 0) is None
+
+
+@pytest.mark.parametrize("programs, native", [
+    (["BaldursGateII"], True), (["BaldursGate"], True), (["BaldursGateII64"], True), ([], False),
+    (["Baldur.exe"], False), (["BaldursGateII", "Baldur.exe"], False)])
+def test_no_promise_for_the_native_linux_game(project, tmp_path, programs, native):
+    """The game's own Linux program cannot start EEex, whatever its version."""
+    for name in programs:
+        project.put(name, "", base="BG2EE")
+    item, = project(CHOSEN)["unfit"]
+    assert ("the native Linux game cannot start it" in item["reason"]) is native
+    assert ("or later works" in item["reason"]) is not native
+    api.take_out(project.folder, [item])
+    project.put("EEex/loader/v2.7.3.0/x.dll", "")
+    out, = project([(EEEX, 0)])["taken_out"]
+    assert out["fits_now"] is not native and bool(out["note"]) is native
+
+
+def test_two_spaces_in_a_path_stay_two(project, tmp_path):
+    odd = "EEex  old/EEex.tp2"
+    os.rename(tmp_path / "Mods/EEex", tmp_path / "Mods/EEex  old")
+    chosen = [(odd, 1)]
+    # selection.json takes such a path: so must this
+    api.save_selection(project.folder, "BG2EE", chosen, {})
+    api.take_out(project.folder, project(chosen)["unfit"])
+    assert project([])["taken_out"][0]["tp2"] == odd
+    assert project(chosen)["unfit"][0]["kept"]

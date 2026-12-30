@@ -95,13 +95,14 @@ def taken_out_text(item: dict) -> str:
     """A component the program took out: why, by which copy, and what works."""
     version = f", {item['version']}" if item.get("version") else ""
     number = back_number(item)
+    works = item.get("note") or f"{item['works_from']} or later works."
     now = (" The copy here has no such component: choose what you want of it on the mods page."
            if number is None else f" In the copy here it is #{number}."
            if number != item["component"] else "")
     if item.get("fits_now"):
         now += " It would work now: the game or the mod's copy has changed."
     return (f"{item['mod']}: #{item['component']}{version} - will not work on patch {item['patch']}: "
-            f"{item['why']}. {item['works_from']} or later works.{now} Source: {item['source']}")
+            f"{item['why']}. {works}{now} Source: {item['source']}")
 
 
 def only_said(finding: dict) -> bool:
@@ -223,11 +224,12 @@ class ConflictsPanel(QWidget):
                 "Their author does not offer them with what you chose. WeiDU tries them all "
                 "the same: they may fail, and stop the install, or spoil something."))
         patch = (result.get("refusals") or {}).get("patch")
+        newer = ("" if all(item.get("note") for item in unfit) else
+                 "Take a newer version first: on the download page when it is offered there, "
+                 "else from the mod's own page. ")
         for kept, title, what in (
-                (False, "", ("Take a newer version first: on the download page when it is offered "
-                             "there, else from the mod's own page. Those still chosen at the "
-                             "installation page are taken out there by the program, and you can "
-                             "put them back.")),
+                (False, "", (newer + "Those still chosen at the installation page are taken out "
+                             "there by the program, and you can put them back.")),
                 (True, ", and you keep them", "The program does not take them out again.")):
             these = [item for item in unfit if bool(item.get("kept")) is kept]
             if these:

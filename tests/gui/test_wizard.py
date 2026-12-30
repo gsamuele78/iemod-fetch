@@ -261,3 +261,12 @@ def test_one_that_is_not_on_the_page_is_not_put_back_in_silence(qtbot, tmp_path,
         {"tp2": key[0], "component": 100, "back": 9999, "game": "EET", "mod": "TW"}])
     assert "TW #100" in said[0] and len(seen) == 2
     assert (tmp_path / api.NOTES_FILE).read_bytes() == before
+
+
+def test_nothing_is_taken_out_while_something_runs(qtbot, tmp_path, monkeypatch):
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch, there=False)
+    qtbot.waitUntil(lambda: len(seen) == 1 and main.install._judging is None, timeout=5000)
+    main.stack.setCurrentIndex(main.pages.index(main.install))
+    monkeypatch.setattr(main.download, "running", lambda: True)
+    main._take_out(main.install.refusals["unfit"])
+    assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()

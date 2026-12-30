@@ -1411,3 +1411,13 @@ def test_with_no_list_there_is_no_filter_and_no_word_of_it(qtbot, tmp_path):
     assert widget.filter.findText("In the EET list") < 0
     widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
     assert "EET list" not in widget.details.toPlainText()
+
+
+def test_one_that_cannot_be_chosen_is_not_put_back(qtbot, tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, _t, text: said.append(text))
+    widget = page(qtbot, tmp_path)
+    item = widget.items[(TP2, 0)]
+    item.setDisabled(True)
+    assert not widget.put_back([{"tp2": TP2, "component": 0, "game": "BG2EE", "mod": "x"}])
+    assert said and item.checkState(0) == Qt.CheckState.Unchecked
