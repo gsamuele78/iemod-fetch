@@ -16,7 +16,7 @@ DLC archive that DlcMerger must merge before any other mod. DlcMerger looks for
 `sod-dlc.zip` in the game folder, `dlc/` and `workshop/` (as `.mod`) - and in
 the user's documents folder, which is not looked at here.
 
-Not checked, and said so: the patch level (EET asks for v2.6.6.0), and whether
+Not checked, and said so: the patch level (EET v15 asks for v2.7.3.0), and whether
 the game data is intact.
 """
 import contextlib
@@ -260,7 +260,7 @@ def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport
             report.problems.append(f"no Siege of Dragonspear in {bgee_dir} "
                                    f"({SOD_MOVIE} missing, no sod-dlc archive): EET "
                                    f"needs BG:EE with SoD")
-    report.notes.append("the patch level (EET asks for v2.6.6.0 of both games)")
+    report.notes.append("the patch level (EET v15 asks for v2.7.3.0 of both games, v14.1 for v2.6.6.0)")
     report.notes.append("whether the game data itself is intact")
     return report
 

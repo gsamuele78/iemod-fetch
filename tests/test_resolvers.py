@@ -110,7 +110,7 @@ def test_only_another_platforms_package_is_used_and_said_so():
     client = StubClient({"releases/latest": release(["lin-mod.zip"])})
     res = GitHubResolver(client, platform="win32").resolve(src(github="o/r"))
     assert res.candidate.filename == "lin-mod.zip"
-    assert any("packaged for another platform" in w for w in res.warnings)
+    assert any("is for another platform" in w for w in res.warnings)
 
 
 def test_a_pinned_asset_wins():
@@ -462,3 +462,35 @@ def test_a_landing_page_and_what_it_led_to_are_logged(caplog):
     finally:
         logger.removeHandler(caplog.handler)
     assert "https://x.test/download" in caplog.text and "https://cdn.test/mod.zip" in caplog.text
+
+
+@pytest.mark.parametrize("names, linux, windows", [
+    # real releases, as BWS-NG lists them (2026-12-27): on Linux 14 of 201 mods
+    # with a Linux package were given the Windows or the Mac one
+    (["AutoLoot_linux.zip", "AutoLoot_win.zip"], "AutoLoot_linux.zip", "AutoLoot_win.zip"),
+    (["randomrolls-linux.zip", "randomrolls-win.zip"],
+     "randomrolls-linux.zip", "randomrolls-win.zip"),
+    (["lin-x86_64-drunkshaders-0.3.5.tar.gz", "mac-drunkshaders-0.3.5.zip",
+      "win-drunkshaders-0.3.5.zip"],
+     "lin-x86_64-drunkshaders-0.3.5.tar.gz", "win-drunkshaders-0.3.5.zip"),
+    (["lin-spell_rev-v4-21.tar.gz", "osx-spell_rev-v4-21.tar.gz", "spell_rev-v4-21.zip"],
+     "lin-spell_rev-v4-21.tar.gz", "spell_rev-v4-21.zip"),
+    (["WeiDU-Linux-251.zip", "WeiDU-Mac-249.zip", "WeiDU-Windows-249-amd64.zip"],
+     "WeiDU-Linux-251.zip", "WeiDU-Windows-249-amd64.zip"),
+    # the mod alone, for every platform, stays first
+    (["mod-v1.iemod", "lin-mod-v1.zip", "win-mod-v1.exe"], "mod-v1.iemod", "mod-v1.iemod"),
+])
+def test_the_package_for_this_platform_is_taken_however_it_is_named(names, linux, windows):
+    from iemod_fetch.resolvers import GitHubResolver
+    assets = [{"name": n, "browser_download_url": f"https://x.example/{n}"} for n in names]
+    for platform, expected in (("linux", linux), ("win32", windows)):
+        got = GitHubResolver(None, platform=platform)._pick_asset(
+            ModSource(key="k", name="k"), assets, "v1")
+        assert got.candidate.filename == expected
+        assert not any("another platform" in w for w in got.warnings)
+
+
+def test_windows_in_a_mods_own_name_is_not_its_platform():
+    from iemod_fetch.resolvers import _asset_platforms
+    name = "Classic-gameplay-windows-for-BGEE-v1.0.7z"
+    assert _asset_platforms([name]) == {name: None}

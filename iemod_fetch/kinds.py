@@ -44,7 +44,9 @@ LCC_DOCS = {
 BWS_NG = {
     "ui": "interface", "cosm": "cosmetic", "portrait": "portraits and sound",
     "quest": "quest", "npc": "recruitable NPC", "npc1d": "one-day NPC",
-    "npcx": "NPC (other)", "kit": "kit", "spell": "spells and items", "smith": "smith and merchant",
+    "npcx": "NPC (other)", "kit": "kit", "spell": "spells and items",
+    "item": "spells and items",         # beside `spell` since late 2026
+    "smith": "smith and merchant",
     "gameplay": "gameplay", "tactic": "tactics and scripts", "patch": "unofficial patch",
     "util": "utility", "conv": "conversion", "party": "party customisation",
 }

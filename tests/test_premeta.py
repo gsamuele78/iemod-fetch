@@ -221,7 +221,7 @@ def test_the_planned_tp2s_are_listed_one_by_one(tmp_path):
                    "~ub\\setup-ub.tp2~ #0 #1 // UB 1\n")
     installed = parse_weidu_files([(str(log), "EET")])
     pairs = api._not_staged(api.Settings(target=str(tmp_path / "none")), installed)
-    assert sorted(pairs) == [("eet", "eet/EET.tp2"), ("eet", "eet/EET_end/EET_end.tp2"),
+    assert sorted(pairs) == [("EET_end", "EET_end/EET_end.tp2"), ("eet", "eet/EET.tp2"),
                              ("ub", "ub/setup-ub.tp2")]
 
 

@@ -679,3 +679,51 @@ def test_a_scan_with_no_day_of_its_own_says_so(qtbot, tmp_path):
     widget._show(widget.tree.topLevelItem(0))
     assert ("Last push to a/b (krion64, data of 2026-10-22, day of its scan not known)"
             in widget.details.toPlainText())
+
+
+# --------------------------------------------- EET and its end (ADR-0075)
+CORE, END = "eet/EET.tp2", "EET_end/EET_end.tp2"
+EET_MODS = [
+    {"key": "eet", "name": "EET", "games": ["EET"], "categories": [], "status": [],
+     "advisories": [], "tp2s": [{"tp2": CORE, "key": "eet", "origin": "tp2", "components": [
+         dict(component(0, "EET core"), finished_by="eetend"), component(1, "Shortcut")]}]},
+    {"key": "eetend", "name": "EET end", "games": ["EET"], "categories": [], "status": [],
+     "advisories": [], "tp2s": [{"tp2": END, "key": "eetend", "origin": "tp2", "components": [
+         component(0, "Standard installation", "sub:x"),
+         component(1, "And update saves", "sub:x")]}]},
+]
+
+
+def test_choosing_eets_core_chooses_eet_end_and_says_so(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, EET_MODS)
+    check(widget, (CORE, 0))
+    assert widget.chosen() == [(CORE, 0), (END, 0)]
+    assert "EET needs it, after every other mod" in widget.status.text()
+    check(widget, (END, 0), False)                         # the player may still say no
+    assert widget.chosen() == [(CORE, 0)]
+
+
+def test_eets_other_components_and_a_chosen_end_change_nothing(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, EET_MODS)
+    check(widget, (CORE, 1))
+    assert widget.chosen() == [(CORE, 1)]
+    check(widget, (END, 1))
+    check(widget, (CORE, 0))
+    assert sorted(widget.chosen()) == [(END, 1), (CORE, 0), (CORE, 1)]
+
+
+def test_without_the_core_eet_end_is_not_said_to_be_needed(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, EET_MODS)
+    check(widget, (CORE, 0))
+    widget.ask_dependents = lambda removed, needing: "only"
+    check(widget, (CORE, 0), False)
+    assert "EET needs it" not in widget.status.text()
+
+
+def test_a_choice_saved_before_the_mods_were_lower_cased_is_kept(qtbot, tmp_path):
+    """Review of #182: EET_end was unticked, silently, at the next start."""
+    api.save_selection(str(tmp_path), "EET", [(CORE, 0), (END, 0)])
+    lowered = json.loads(json.dumps(EET_MODS).replace(CORE, CORE.lower())
+                         .replace(END, END.lower()))
+    widget = page(qtbot, tmp_path, lowered)
+    assert widget.chosen() == [(CORE.lower(), 0), (END.lower(), 0)]

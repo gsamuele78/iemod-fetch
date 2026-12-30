@@ -26,10 +26,12 @@ from .urls import (ARCHIVE_EXT, has_archive_ext as _has_archive_ext,  # noqa: F4
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _ASSET_TIERS = ((".iemod",), (".zip",), (".tar.gz", ".tgz", ".tar.bz2", ".tar.xz"),
                 (".7z", ".rar"))
-# WeiDU's release convention: an asset prefixed with the platform its bundled
-# setup binary targets. A published convention, so it may decide; anything
-# unprefixed is platform-neutral.
-_PLATFORM_PREFIXES = {"win": ("win-", "wzp-"), "lin": ("lin-",), "mac": ("osx-", "mac-")}
+# The words an asset's name says its platform with: WeiDU's own convention puts
+# one first (`lin-mod-v1.tar.gz`), others last (`Mod_linux.zip`) or between
+# (`WeiDU-Linux-251.zip`). A name with none is platform-neutral.
+_PLATFORM_WORDS = {"win": {"win", "win32", "win64", "windows", "wzp"},
+                   "lin": {"lin", "linux", "linux32", "linux64"},
+                   "mac": {"osx", "mac", "macos", "darwin"}}
 
 _LOG = logging.getLogger("iemod_fetch.resolve")
 
@@ -42,12 +44,24 @@ def _platform_family(platform: str) -> str:
     return "lin"
 
 
-def _asset_platform(name: str) -> str | None:
-    lowered = name.lower()
-    for family, prefixes in _PLATFORM_PREFIXES.items():
-        if lowered.startswith(prefixes):
-            return family
-    return None
+def _asset_platforms(names) -> dict[str, str | None]:
+    """
+    Each asset name -> the platform family it says it is for, or None.
+
+    A word at either end of the name decides. One in the middle does only when
+    the release has packages for more than one platform: alone it may be the
+    mod's own name (`Classic-gameplay-windows-for-BGEE.7z`).
+    """
+    def said(words):
+        return next((family for word in words
+                     for family, known in _PLATFORM_WORDS.items() if word in known), None)
+
+    words = {name: re.split(r"[-_. +]+", re.sub(r"(\.tar)?\.\w+$", "", name.lower()))
+             for name in names}
+    anywhere = {name: said(w) for name, w in words.items()}
+    several = len({family for family in anywhere.values() if family}) > 1
+    return {name: anywhere[name] if several else said((w[0], w[-1]))
+            for name, w in words.items()}
 
 
 _ARCHIVE_CT = ("application/zip", "application/x-zip", "application/octet-stream",
@@ -274,24 +288,32 @@ class GitHubResolver:
             chosen = matched[0]
             return Resolution(candidate=self._to_candidate(chosen, version, source))
 
-        tiers = list(_ASSET_TIERS) + ([(".exe",)] if self.allow_exe else [])
-        for tier in tiers:
+        # A .iemod is the mod alone, for every platform. Then what is built for
+        # this one, whatever its archive format - some mods bring a
+        # native library or program (randomrolls, drunkshaders) - then a neutral
+        # package, and another platform's only when there is nothing else.
+        platforms = _asset_platforms(names)
+        archives = _ASSET_TIERS[1:]
+        here: set[str | None] = {self.platform}
+        elsewhere: set[str | None] = {f for f in _PLATFORM_WORDS if f != self.platform}
+        order: list[tuple[tuple[tuple[str, ...], ...], set[str | None]]] = [
+            ((_ASSET_TIERS[0],), {None, self.platform}), (archives, here),
+            (archives, {None}), (_ASSET_TIERS, elsewhere)]
+        if self.allow_exe:
+            exe = ((".exe",),)
+            order += [(exe, here), (exe, {None}), (exe, elsewhere)]
+        for tier, families in ((tier, f) for tiers, f in order for tier in tiers):
             tier_hits = sorted((a for a in assets
-                                if a["name"].lower().endswith(tuple(tier))),
+                                if a["name"].lower().endswith(tuple(tier))
+                                and platforms[a["name"]] in families),
                                key=lambda a: (len(a["name"]), a["name"]))
             if not tier_hits:
                 continue
-            # A package built for this platform is exactly what was asked for;
-            # a neutral one is next best; another platform's is the last resort.
-            exact = [a for a in tier_hits if _asset_platform(a["name"]) == self.platform]
-            neutral = [a for a in tier_hits if _asset_platform(a["name"]) is None]
-            if exact or neutral:
-                tier_hits = exact or neutral
-            else:
+            if platforms[tier_hits[0]["name"]] not in (None, self.platform):
                 res.warnings.append(
-                    f"{source.key}: every {tier[0]} asset is packaged for another "
-                    f"platform ({[a['name'] for a in tier_hits]}); the mod data is the "
-                    f"same, only the bundled setup binary differs")
+                    f"{source.key}: every package of this release is for another "
+                    f"platform ({[a['name'] for a in tier_hits]}); the mod's data is "
+                    f"usually the same, but a program or library it brings will not run here")
             if len(tier_hits) > 1:
                 res.warnings.append(
                     f"{source.key}: release has {len(tier_hits)} {tier[0]} assets "

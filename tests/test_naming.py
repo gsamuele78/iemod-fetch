@@ -73,7 +73,7 @@ def test_strict_matcher_accepts_every_pair_in_the_real_weidu_logs():
     from iemod_fetch.weidu import parse_weidu_files
     parsed = parse_weidu_files([os.path.join(DATA, "WeiDU.log"),
                                 os.path.join(DATA, "WeiDUBGEE.log")])
-    assert len(parsed.mods) == 148
+    assert len(parsed.mods) == 149       # EET_end is one of its own
     unmatched = [(m.folder, m.tp2_file) for m in parsed.mods.values()
                  if not matches_tp2(m.tp2_file, m.folder)]
     assert unmatched == []
