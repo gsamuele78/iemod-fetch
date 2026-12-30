@@ -31,7 +31,8 @@ one alternative of an "any one of", never every one - then keeps it against
 the error incompatibilities that name it, deselecting their other side; a
 warning stays the player's. What it would do is shown first.
 
-A mod ticked whole takes one option of each SUBCOMPONENT group - the one
+A mod ticked whole by its box is unticked by the next click on it (_Ticks). It
+takes one option of each SUBCOMPONENT group - the one
 already chosen, else the group's first - rather than Qt's last (M5b item 35);
 unticking the only option of a FORCED_SUBCOMPONENT group while the mod keeps
 other components puts it back, as WeiDU would ask for one. A check is not run
@@ -44,12 +45,14 @@ import time
 from typing import Any
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
+                            Slot)
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-                               QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
+                               QPushButton, QSplitter, QStyledItemDelegate, QTabWidget,
+                               QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from iemod_fetch import api
 
@@ -216,6 +219,29 @@ def _under(item: QTreeWidgetItem, row: QTreeWidgetItem) -> bool:
             return True
         current = current.parent()
     return False
+
+
+class _Ticks(QStyledItemDelegate):
+    """
+    Says when the player ticks a row that has rows under it, by mouse or key.
+    Qt's own signals do not: a row it has already ticked once gives none the
+    second time, so a mod's components came ticked one by one, every option of
+    each group with them, and the mod could not be unticked again.
+    """
+    started = Signal(QModelIndex)
+    ended = Signal(QModelIndex, bool)       # whether its box was ticked or unticked
+
+    def editorEvent(self, event, model, option, index):  # noqa: N802 (Qt's name)
+        if (event.type() not in (QEvent.Type.MouseButtonRelease, QEvent.Type.KeyPress)
+                or index.column() != 0 or not model.hasChildren(index)):
+            return super().editorEvent(event, model, option, index)
+        self.started.emit(index)
+        done = False
+        try:
+            done = super().editorEvent(event, model, option, index)
+        finally:
+            self.ended.emit(index, done)
+        return done
 
 
 def selection_digest(game: str, chosen: list[Key], labels: dict, project_dir: str) -> str:
@@ -431,6 +457,13 @@ class ModsPage(QWidget):
         self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind",
                                    "Languages"])
         self.tree.itemChanged.connect(self._changed)
+        ticks = _Ticks(self.tree)
+        ticks.started.connect(self._row_started)
+        ticks.ended.connect(self._row_ended)
+        self.tree.setItemDelegate(ticks)
+        # what was ticked, and the Fixpack's copy, before the row being ticked
+        self._row_before: tuple[set[Key], set[Key] | None] | None = None
+        self._counting = True
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
         self.details = QTextBrowser()
@@ -442,6 +475,8 @@ class ModsPage(QWidget):
         self.panel.deselect.connect(self.deselect)
         self.panel.put_back.connect(self.put_back)
         self.panel.choose.connect(self._choose_in)
+        self.panel.whole = self._whole
+        self.panel.find.connect(self._find)
         self.panel.decide.connect(self._decide)
         self.panel.undo.connect(self._undo)
         self.panel.forget.connect(self._forget)
@@ -534,8 +569,25 @@ class ModsPage(QWidget):
         self.tree.header().sectionResized.connect(self._column_sized)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>2. Mod selection</h2>"))
+        # over the empty list, where the player looks: the line at the bottom
+        # alone left the program looking stuck
+        self.waiting = QLabel()
+        self.waiting.setTextFormat(Qt.TextFormat.PlainText)
+        self.waiting.setWordWrap(True)
+        self.busy = QProgressBar()              # how long is not known
+        self.busy.setRange(0, 0)
+        self.busy.setAccessibleName("Loading the mod list")
+        self._wait("")
+        layout.addWidget(self.waiting)
+        layout.addWidget(self.busy)
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
+
+    def _wait(self, what: str) -> None:
+        """Say that a list is on its way, with a bar that moves; "" when it is not."""
+        self.waiting.setText(what)
+        self.waiting.setVisible(bool(what))
+        self.busy.setVisible(bool(what))
 
     # --------------------------------------------------------------- room
     def _column_sized(self, column: int, _old: int, _new: int) -> None:
@@ -644,6 +696,9 @@ class ModsPage(QWidget):
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
+        self._wait(f"Loading the mods for {game}. The program is working: it looks for news "
+                   "in the community's lists, then reads the mods you already have. The "
+                   "first time, when it downloads the lists, takes longest.")
         self.preference = preference
         load = self.load
         self._thread = _in_thread(lambda: load(game, project), self._fill, self._failed,
@@ -663,6 +718,7 @@ class ModsPage(QWidget):
 
     def _failed(self, message: str) -> None:
         self._loading = False
+        self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
@@ -694,6 +750,7 @@ class ModsPage(QWidget):
 
     def _fill(self, mods: list) -> None:
         self._loading = False
+        self._wait("")
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
         self._updating = True
@@ -843,8 +900,8 @@ class ModsPage(QWidget):
 
     # ---------------------------------------------------------- choosing
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if self._updating or column != 0:
-            return
+        if self._updating or column != 0 or self._row_before is not None:
+            return                      # a row's components: settled when it is done
         data = item.data(0, ROLE)
         if not data or data[0] != "component":
             # A mod's (or an EET tp2's) row: Qt ticks its components first and
@@ -878,6 +935,48 @@ class ModsPage(QWidget):
                 QTimer.singleShot(0, self._guard_untick)
             self._unticked.add(data[1])
         self._count()
+
+    def _row_started(self, _index: QModelIndex) -> None:
+        self._row_before = (self._checked(), self._copy)
+
+    def _row_ended(self, index: QModelIndex, done: bool) -> None:
+        """The player ticked a mod's row: all of it is chosen, one option per
+        group (item 35); when it already was, all of it is unticked."""
+        if self._row_before is None:
+            return
+        (before, copy), self._row_before = self._row_before, None
+        row = self.tree.itemFromIndex(index)
+        if not done or row is None:
+            return
+        mine = {key for key, item in self.items.items()
+                if _under(item, row) and not item.isDisabled()}
+        brought = self.brought
+        self._tick_only(self._checked() | mine)
+        self._settle(row, before)
+        if self._checked() & mine != before & mine:
+            if any(key[0] in self._fixpack for key in mine):
+                self._copy = self._dropped = None       # it follows what is ticked now
+                self._count()
+            return
+        self._tick_only(before)
+        self._copy, self.brought = copy, brought
+        self._counting = False          # each count reads the whole list: 8 s for 279 of them
+        try:
+            for key in self._checked_in_order():
+                if key in mine:         # as the player would, one by one: asked about once
+                    self.items[key].setCheckState(0, Qt.CheckState.Unchecked)
+        finally:
+            self._counting = True
+        self._count()
+
+    def _tick_only(self, wanted: set[Key]) -> None:
+        self._updating = True
+        try:
+            for key in self._checked() ^ wanted:
+                self.items[key].setCheckState(0, Qt.CheckState.Checked if key in wanted
+                                              else Qt.CheckState.Unchecked)
+        finally:
+            self._updating = False
 
     def _choose(self, item: QTreeWidgetItem, seen: set[Key]) -> None:
         """Choose `item`: clear the rest of its SUBCOMPONENT, then choose - the
@@ -1267,6 +1366,8 @@ class ModsPage(QWidget):
         self._count()
 
     def _count(self) -> None:
+        if not self._counting:
+            return
         # a copy unlike the ticks is shown: nothing else in the tree says it
         theirs = ", ".join(f"#{number}" for _tp2, number in sorted(self._copy or ()))
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
@@ -1407,10 +1508,10 @@ class ModsPage(QWidget):
         self._count()
         return True
 
-    def _mod_items(self, key: str, numbers: list[int]) -> dict[int, QTreeWidgetItem]:
+    def _mod_items(self, key: str, numbers: list[int] | None) -> dict[int, QTreeWidgetItem]:
         """
-        The choosable components `numbers` of the tp2 an option's key names,
-        as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
+        The choosable components `numbers` (None: all) of the tp2 an option's key
+        names, as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
         folder; a mod's own key only when no tp2 has that key.
         """
         tp2s = [t for m in self.mods for t in m.get("tp2s") or [] if t.get("key") == key]
@@ -1421,7 +1522,8 @@ class ModsPage(QWidget):
                 return {}               # which of its tp2s is meant is not known
         found: dict[int, QTreeWidgetItem] = {}
         for tp2 in tp2s:
-            for number in numbers:
+            for number in (sorted(n for name, n in self.items if name == tp2["tp2"])
+                           if numbers is None else numbers):
                 item = self.items.get((tp2["tp2"], number))
                 if item is not None and not item.isDisabled():
                     found.setdefault(number, item)
@@ -1429,6 +1531,37 @@ class ModsPage(QWidget):
 
     def _can_choose(self, key: str, numbers: list[int]) -> bool:
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
+
+    def _whole(self, key: str) -> list[int] | None:
+        """What to choose where a rule asks for a mod and names no component:
+        its only one, or the first of the mod that finishes another (EET_end,
+        ADR-0075); [] when which is the player's to say, None when the list
+        does not have it."""
+        numbers = sorted(self._mod_items(key, None))
+        if not numbers:
+            return None
+        finishes = any(item.data(0, ROLE)[2].get("finished_by") == key
+                       for item in self.items.values())
+        return numbers[:1] if finishes or len(numbers) == 1 else []
+
+    def _find(self, key: str) -> None:
+        """Show the mod a rule names in the list, whatever hides it now."""
+        item = next(iter(self._mod_items(key, None).values()), None)
+        if item is None:
+            return
+        self.search.clear()
+        self.filter.setCurrentIndex(0)
+        self.categories.setCurrentRow(0)
+        self.apply_filter()
+        row = item.parent()
+        while row.parent() is not None:
+            row = row.parent()
+        self._kept_once.add(str(row.data(0, ROLE)[1]))      # its language does not hide it
+        row.setHidden(False)
+        item.parent().setExpanded(True)
+        self.tree.setCurrentItem(item.parent())
+        self.tree.scrollToItem(item.parent(), QTreeWidget.ScrollHint.PositionAtTop)
+        self.tree.setFocus()
 
     def _component_name(self, key: str, number: int) -> str:
         item = self._mod_items(key, [number]).get(number)

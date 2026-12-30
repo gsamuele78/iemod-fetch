@@ -7,7 +7,9 @@ child inherits it: `git`, `gh`, 7-Zip or unrar would load the bundle's
 OpenSSL, zlib or liblzma instead of the system's, and fail on a system whose
 tools want newer ones - `git credential fill` failing that way leaves the run
 anonymous without a word. PyInstaller keeps the value from before it started
-in `<NAME>_ORIG`; a child gets that back, or nothing. Outside a bundle the
+in `<NAME>_ORIG`; a child gets that back, or nothing. Its Qt hook also points
+QT_PLUGIN_PATH into the bundle, where a Qt program of the system finds plugins
+of another Qt: a child does not get what lies in there. Outside a bundle the
 environment is inherited unchanged.
 
 On Windows the bootloader instead calls SetDllDirectoryW with the bundle's
@@ -26,6 +28,7 @@ import threading
 from collections.abc import Callable, Iterator, Mapping
 
 _PATHS = ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
+_QT_PATHS = ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH")
 _LOG = logging.getLogger("iemod_fetch.command")
 
 
@@ -40,8 +43,21 @@ def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str] | None:
             env[name] = original
         else:
             env.pop(name, None)
+    for name in _QT_PATHS:
+        if name in env:
+            kept = [path for path in env[name].split(os.pathsep) if not _in_bundle(path)]
+            if any(kept):
+                env[name] = os.pathsep.join(kept)
+            else:
+                del env[name]
     env.update(extra or {})
     return env
+
+
+def _in_bundle(path: str) -> bool:
+    bundle = getattr(sys, "_MEIPASS", "")
+    return bool(bundle and path) and (
+        os.path.realpath(path) + os.sep).startswith(os.path.realpath(bundle) + os.sep)
 
 
 _SPAWN = threading.RLock()          # the DLL directory is the process's, not a thread's
@@ -100,6 +116,13 @@ def popen(args, **kwargs) -> subprocess.Popen:
     _LOG.info("start %s (in %s)", args, kwargs.get("cwd") or ".")
     with spawning():
         return subprocess.Popen(args, **kwargs)  # noqa: S603 (the caller's program)
+
+
+def start_apart(args: list[str]) -> subprocess.Popen:
+    """A program of the player's desktop, in its own environment and session:
+    it goes on when this one ends."""
+    return popen(args, env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def run(args, *, input=None, timeout=None, check=False,  # noqa: A002 (subprocess.run's name)

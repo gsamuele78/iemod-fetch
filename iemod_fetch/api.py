@@ -40,6 +40,7 @@ from .available import (AvailableMod, available_mods, mark_fetched, mods_documen
 from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
+from .childenv import start_apart  # noqa: F401
 from . import casing
 from . import datasync
 from . import diagnostics

@@ -35,7 +35,9 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
-ACTIONS = {"deselect": "Deselect", "install": "Choose", "reorder": "Install order:"}
+VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
+         "keep-both": "Keep both"}
+SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
 def plain(text: str) -> QLabel:
@@ -112,6 +114,7 @@ class ConflictsPanel(QWidget):
     deselect = Signal(list)          # [[tp2, number], ...] to unchoose
     put_back = Signal(list)          # what the program took out, chosen again
     choose = Signal(str, list)       # mod key, component numbers to choose
+    find = Signal(str)               # mod key to show in the list
     decide = Signal(str, str, str)   # finding id, option id or "", why or ""
     undo = Signal(str)               # finding id
     forget = Signal(list)            # decided finding ids no finding has any more
@@ -122,6 +125,9 @@ class ConflictsPanel(QWidget):
         self.result: dict = {}
         # Set by the page: whether the list can choose these components of a mod.
         self.can_choose: Callable[[str, list[int]], bool] = lambda _key, _numbers: False
+        # ... what to choose for a mod asked for whole: [] when that is the
+        # player's to say, None when it is not in the list
+        self.whole: Callable[[str], list[int] | None] = lambda _key: None
         # ... and what it calls one; "" when it is not in the list
         self.name_of: Callable[[str, int], str] = lambda _key, _number: ""
         self.mod_name: Callable[[str], str] = lambda _key: ""
@@ -203,17 +209,17 @@ class ConflictsPanel(QWidget):
             self.rows.insertWidget(self.rows.count() - 1, self._stale(list(result["stale"])))
         if stops:
             self.rows.insertWidget(self.rows.count() - 1, self._left_out(
-                stops, f"Error: the install will stop because of {len(stops)} component(s)",
+                "stops", stops, f"Error: the install will stop because of {len(stops)} component(s)",
                 "mod_installer ends with an error when it gets to these, and installs nothing "
                 "after that."))
         if left_out:
             self.rows.insertWidget(self.rows.count() - 1, self._left_out(
-                left_out, f"Error: WeiDU will leave out {len(left_out)} component(s)",
+                "refused", left_out, f"Error: WeiDU will leave out {len(left_out)} component(s)",
                 "The install goes on without them and does not stop for it. What needs "
                 "them is left out too, and is listed here."))
         if advised:
             self.rows.insertWidget(self.rows.count() - 1, self._left_out(
-                advised, f"Warning: {len(advised)} component(s) not meant for this install",
+                "advised", advised, f"Warning: {len(advised)} component(s) not meant for this install",
                 "Their author does not offer them with what you chose. WeiDU tries them all "
                 "the same: they may fail, and stop the install, or spoil something."))
         patch = (result.get("refusals") or {}).get("patch")
@@ -225,9 +231,10 @@ class ConflictsPanel(QWidget):
                 (True, ", and you keep them", "The program does not take them out again.")):
             these = [item for item in unfit if bool(item.get("kept")) is kept]
             if these:
+                heading = (f"Warning: {len(these)} component(s) will not work on patch "
+                           f"{patch}{title}")
                 self.rows.insertWidget(self.rows.count() - 1, self._left_out(
-                    these, f"Warning: {len(these)} component(s) will not work on patch "
-                           f"{patch}{title}", what))
+                    "kept" if kept else "unfit", these, heading, what))
         if out:
             self.rows.insertWidget(self.rows.count() - 1, self._taken_out(out))
         if patch:
@@ -239,7 +246,7 @@ class ConflictsPanel(QWidget):
         for finding in order + notes + decided:
             self.rows.insertWidget(self.rows.count() - 1, self._row(finding))
 
-    def _left_out(self, items: list[dict], title: str, what: str) -> QGroupBox:
+    def _left_out(self, which: str, items: list[dict], title: str, what: str) -> QGroupBox:
         """Components the mods' own files are against, above the conflicts:
         nothing to decide, but to untick."""
         box = QGroupBox(title)
@@ -258,6 +265,17 @@ class ConflictsPanel(QWidget):
                          + (f"@{where}" if where else "")] = button
             row.addWidget(button)
             layout.addLayout(row)
+        ticked = [item for item in items if item["chosen"]]
+        pairs = [pair for item in ticked for pair in item["chosen"]]
+        if len(ticked) > 1:
+            every = QPushButton(f"Deselect all {len(ticked)}")
+            every.setAccessibleName(f"{every.text()}: {title}")
+            every.clicked.connect(lambda _c=False: self.deselect.emit(pairs))
+            self.buttons[f"every:{which}"] = every
+            line = QHBoxLayout()
+            line.addWidget(every)
+            line.addStretch(1)
+            layout.insertLayout(1, line)
         return box
 
     def _taken_out(self, items: list[dict]) -> QGroupBox:
@@ -329,8 +347,22 @@ class ConflictsPanel(QWidget):
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
             buttons.addWidget(undo)
         else:
+            room = SHORT
             for option in finding["options"]:
-                buttons.addWidget(self._option(option, finding["id"]))
+                button = self._option(option, finding["id"])
+                said = button.text()
+                if len(said) <= room:
+                    room -= len(said)
+                    buttons.addWidget(button)
+                    continue
+                # a button does not wrap: one per component name made the panel
+                # three times its width, and hid every other button
+                button.setText(VERBS.get(option["action"], "Do this"))
+                button.setAccessibleName(said)
+                line = QHBoxLayout()
+                line.addWidget(button)
+                line.addWidget(plain(said[:1].upper() + said[1:]), 1)
+                layout.addLayout(line)
             accept = QPushButton("Accept...")
             accept.setToolTip("Keep both sides; you give the reason, and the report "
                               "keeps it visible as accepted.")
@@ -352,10 +384,17 @@ class ConflictsPanel(QWidget):
 
     def _option(self, option: dict, finding: str) -> QPushButton:
         label = option["description"]
-        if option["action"] == "install" and len(option["components"]) == 1:
-            name = self.name_of(option.get("key", ""), option["components"][0])
+        key, numbers = option.get("key", ""), list(option["components"])
+        whole = self.whole(key) if option["action"] == "install" and not numbers else None
+        if whole:
+            numbers = whole
+            label = f"Choose {option['mod']}: {self.name_of(key, whole[0])}"
+        elif whole is not None:
+            label = f"Show {option['mod']} in the list"
+        elif option["action"] == "install" and len(numbers) == 1:
+            name = self.name_of(key, numbers[0])
             if name:
-                mod = self.mod_name(option["key"]) or option["mod"]
+                mod = self.mod_name(key) or option["mod"]
                 label = f"Choose {mod}: {name}"
         if option.get("recommended"):
             label += "  (recommended)"
@@ -374,9 +413,10 @@ class ConflictsPanel(QWidget):
             button.clicked.connect(lambda _c=False, f=finding, o=option["id"]:
                                    self.decide.emit(f, o, ""))
         elif action == "install":
-            key = option.get("key", "")
-            numbers = list(option["components"])
-            if self.can_choose(key, numbers):
+            if whole == []:
+                button.setToolTip("Which of its components, is yours to say.")
+                button.clicked.connect(lambda _c=False, k=key: self.find.emit(k))
+            elif self.can_choose(key, numbers):
                 button.clicked.connect(lambda _c=False, k=key, n=numbers: self.choose.emit(k, n))
             else:
                 button.setEnabled(False)
