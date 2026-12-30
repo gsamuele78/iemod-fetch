@@ -88,6 +88,7 @@ class Services:
     start: Callable[..., Any] = api.start_install
     # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
     refusals: Callable[..., dict] = api.selection_refusals
+    keep_unfit: Callable[[str, list], None] = api.keep_unfit        # ADR-0093
     # the phase-5 questionnaire (ADR-0049)
     questions: Callable[[str, str], dict] = api.install_questions
     load_answers: Callable[[str], dict] = api.load_install_answers
@@ -461,7 +462,7 @@ class InstallPage(QWidget):
         held = self._in_the_games(items)
         why = []
         if any(item.get("kept") for item in items):
-            why.append("you put them back or chose them again")
+            why.append("you put them back, chose them again or installed with them")
         if held:
             why.append("the game has them already")
         if problem:
@@ -937,13 +938,7 @@ class InstallPage(QWidget):
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return
-        # yes, with what cannot run named in the question: none of it is taken
-        # out behind that answer, though the install may not start
-        self._hand_later = False
-        if self._judging is not None:
-            self._judge_round += 1
-            self._judging = None
-            self._show_refusals(refusals)
+        self._said_yes(refusals)
         services, folder, games = self.services, self.project_dir, dict(self.games)
         tools = {tool: self.found[tool].path for tool, _name in TOOLS}
         cancel, bridge = self._cancel, self._bridge
@@ -995,6 +990,23 @@ class InstallPage(QWidget):
         self.view.ensureWidgetVisible(self.cancel_button)
         self.view.ensureWidgetVisible(self.output)
         self._run(run, self._installed)
+
+    def _said_yes(self, refusals: dict) -> None:
+        """Yes, with what cannot run named in the question: none of it is taken
+        out behind that answer, now or when the page is entered again, though
+        the install may not start."""
+        self._hand_later = False
+        self._judge_round += 1                 # an answer still to come is the older one
+        self._judging = None
+        unfit = refusals.get("unfit") or []
+        new = [item for item in unfit if not item.get("kept") and item["chosen"]]
+        if new:
+            try:
+                self.services.keep_unfit(self.project_dir, new)
+            except Exception:                  # then nothing can be taken out either
+                _LOG.exception("the yes to what cannot run could not be written down")
+        if refusals:
+            self._show_refusals({**refusals, "unfit": [{**item, "kept": True} for item in unfit]})
 
     def _not_installed(self, refusals: dict, why: str) -> None:
         """The player said no to what the plan just written would meet: shown."""

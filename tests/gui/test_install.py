@@ -1685,12 +1685,13 @@ def test_after_a_yes_nothing_is_taken_out_though_the_install_fails(qtbot, world,
     backed_up(world)
     page.refresh()
     settled(qtbot, page)
-    got, release = handed(page), threading.Event()
+    got, release, during = handed(page), threading.Event(), []
     refusing(world, unfit())
     answer = page.services.refusals
     page.services.refusals = lambda *args: release.wait(20) and answer(*args)
 
     def fails(*_args, **_more):
+        during.append(page.unfit_text.text())
         release.set()
         time.sleep(0.3)
         raise OSError("it does not start")
@@ -1708,6 +1709,10 @@ def test_after_a_yes_nothing_is_taken_out_though_the_install_fails(qtbot, world,
     qtbot.wait(300)
     assert any("despite a known issue" in title for title, _text in page.confirmed)
     assert got == [] and page._judging is None and not page.running()
+    assert "taken out when it ends" not in during[0] and "installed with them" in during[0]
+    # the yes is remembered: the page entered again takes nothing out
+    entry, = api.notes.taken_out(api._load_notes(page.project_dir))
+    assert (entry.tp2, entry.component, entry.put_back) == (EEEX, 1, True)
 
 
 def test_after_a_no_one_that_is_kept_is_not_said_to_wait(qtbot, world):

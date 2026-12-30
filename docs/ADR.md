@@ -8074,11 +8074,12 @@ known. Measured on 2026-12-30, reading files and running none:
   component, whatever its number: put back as 0, it is kept as 1.
 - **"It would work now" needs a proof too**: a patch that is known, and files for it.
 - **On the native Linux game no release is promised**: the game's folder has `BaldursGate` or
-  `BaldursGateII` and no Windows program, and EEex starts only with the latter. The three mods need
-  EEex. The page says that in place of "v1.1.0 or later works". The native macOS game is not
-  recognised from its folder: there the promise stays.
+  `BaldursGateII` and no Windows program, and EEex starts only with the latter. The page says that in
+  place of "v1.1.0 or later works". The other two ask for EEex: whether they run there with what
+  IEX puts in its place is not known, so no release is promised for them either. The native
+  macOS game is not recognised from its folder: there the promise stays.
 - **A yes to "Install despite a known issue" is kept**: nothing is taken out behind it, though the
-  install may not start; nor while the question is open.
+  install may not start, nor while the question is open. It is written down as *Put back* is.
 - **What needed it is judged again without it**, and shown as in ADR-0092: said, not taken
   out. What the game has already is not taken out either.
 - **A list loaded** (a preset) forgets what was taken out of the one before and is judged anew;

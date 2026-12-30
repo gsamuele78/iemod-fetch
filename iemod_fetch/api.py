@@ -108,7 +108,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
            "start_log", "catch_crashes", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
-           "NOTES_FILE", "take_out", "put_back", "forget_taken_out",
+           "NOTES_FILE", "take_out", "put_back", "keep_unfit", "forget_taken_out",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
            "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
@@ -1235,9 +1235,19 @@ def take_out(folder: str, items: Sequence[dict]) -> None:
     nothing may be taken out - it would be again, each time, whatever the player
     said.
     """
+    _note_unfit(folder, items, put_back=False)
+
+
+def keep_unfit(folder: str, items: Sequence[dict]) -> None:
+    """The player said yes to installing these, selection_refusals' "unfit"
+    ones, though they cannot run: as put back, and not taken out after."""
+    _note_unfit(folder, items, put_back=True)
+
+
+def _note_unfit(folder: str, items: Sequence[dict], put_back: bool) -> None:
     _write_whole(folder, NOTES_FILE, notes.render(notes.take_out(_load_notes(folder), [
         notes.TakenOut(tp2, number, item["game"], notes.PATCH, item["patch"],
-                       item["version"] or "", item["source"])
+                       item["version"] or "", item["source"], put_back)
         for item in items for tp2, number in item["chosen"]])))
 
 
@@ -2371,7 +2381,7 @@ def _unfit(plan, games: dict[str, tuple[str, str]], target: str) -> list[tuple[R
                 if copy is not None and number in patch_unfit.components(copy):
                     out.append((Refusal(role, unit.key, number, (
                         f"will not work on patch {patch_unfit.NEW}: {row.why}. "
-                        + (never or f"{row.works_from} or later works"))), {"game": name, "patch": patch_unfit.NEW,
+                        + (never.rstrip(".") or f"{row.works_from} or later works"))), {"game": name, "patch": patch_unfit.NEW,
                                            "version": copy.version, "source": row.source,
                                            "works_from": row.works_from, "note": never}))
     return out

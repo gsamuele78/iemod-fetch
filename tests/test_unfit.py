@@ -230,8 +230,11 @@ def test_the_command_line_says_it_and_takes_nothing_out(project, tmp_path, monke
         assert "#0 #1" in (tmp_path / "plan" / "WeiDU-BGEE.log").read_text(encoding="utf-8")
         return [line for line in out.getvalue().splitlines() if "will not work on patch 2.7" in line]
     line, *_ = warned(project.folder)
-    assert line.startswith("warning: ") and "v1.1.0 or later works" in line
+    assert line.startswith("warning: ") and "v1.1.0 or later works. Source: " in line
     assert warned(tmp_path) == []                         # no game named: nothing to say
+    project.put("BaldursGateII", "", base="BG2EE")
+    line, *_ = warned(project.folder)
+    assert "the native Linux game cannot start it. Source: " in line
 
 
 def test_a_tp2_with_no_component_has_none():
@@ -497,3 +500,12 @@ def test_two_spaces_in_a_path_stay_two(project, tmp_path):
     api.take_out(project.folder, project(chosen)["unfit"])
     assert project([])["taken_out"][0]["tp2"] == odd
     assert project(chosen)["unfit"][0]["kept"]
+
+
+def test_a_yes_to_the_install_is_written_down_as_put_back(project):
+    items = project(CHOSEN)["unfit"]
+    api.keep_unfit(project.folder, items)
+    entry, = notes.taken_out(api._load_notes(project.folder))
+    assert entry.key == (EEEX.lower(), 1, "BG2EE") and entry.put_back
+    api.forget_taken_out(project.folder, CHOSEN)
+    assert project(CHOSEN)["unfit"][0]["kept"]

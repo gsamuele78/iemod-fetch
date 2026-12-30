@@ -476,8 +476,9 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   component has another number there. *Put back* works without it too: the program does not
   take it out again, and asks before installing. It is written in the project's
   `selection-notes.json`; if that cannot be read or written, nothing is taken out and the page
-  only warns (ADR-0093). On the native Linux game none of the three works, whatever its
-  version: they need the Windows game, through Proton or Wine.
+  only warns (ADR-0093). On the native Linux game no version of EEex works: it needs the
+  Windows game, through Proton or Wine. For the other two, which ask for EEex, the page
+  promises none there.
 - **A component its author does not offer with what you chose** is tried, and may do either.
   Better to take it out before installing: if it fails, it stops all the rest.
 
