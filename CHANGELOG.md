@@ -17,6 +17,11 @@ Python API, which is internal.
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
 
+### Fixed
+- **The order page no longer takes you back to the selected row after each move** when
+  you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
+  for an instant and then lost.
+
 ## [4.5.0] - 2026-12-30
 
 A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
