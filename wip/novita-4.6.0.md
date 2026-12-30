@@ -1,11 +1,15 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a ae00f7a. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a c786051. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218 e #219 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219 e #220 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
+
+**Con la patch 2.7, niente EEex sbagliato.** Se la copia di EEex, StickLuaFunctions o StickMultiKit è
+fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
+sempre rimetterla: la tua parola resta. Le altre mod non le tocca.
 
 **Più mod si scaricano da sole.** Il programma ora prende anche le mod pubblicate su gitlab.com,
 senza bisogno di un account: sette mod che prima non avevano un download adesso ce l'hanno. Se
@@ -47,6 +51,10 @@ anche come avviare il programma su ogni sistema e come fare il backup.
 *Nessuna installazione completa di EET è ancora confermata su un gioco vero.*
 
 ## English
+
+**On patch 2.7, no wrong EEex.** If your copy of EEex, StickLuaFunctions or StickMultiKit is made for
+2.6 alone, the program takes it out of your choice and says which release works. You can always put it
+back, and it stays. It touches no other mod.
 
 **More mods download by themselves.** Mods published on gitlab.com are now fetched too, with no
 account: seven mods that had no download now have one. If GitLab asks to wait, that mod is left to
@@ -90,4 +98,5 @@ to start the program on each system, and how to make the backup.
 
 - ADR-0090 (istantanee, installazioni affiancate): è deciso, non è nel programma. Annunciarlo
   farebbe cercare una cosa che non c'è.
-- ADR-0093 (deselezione per la 2.7) e le altre PR: non ancora unite.
+- ADR-0097 (scaricare un mod per vederne i componenti), ADR-0098 (la domanda all'avvio) e le altre
+  PR: non ancora unite.
