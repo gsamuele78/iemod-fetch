@@ -247,6 +247,60 @@ Da mandare:
 **Criterio.** Il profilo A passa se non ci sono crash e nessun difetto assente
 nella copia senza BGGO. Solo allora ha senso pubblicare un preset.
 
+## Una selezione con Infinity UI++, poche missioni e l'IA di SCS
+
+Richiesta dal proprietario: EET, 2.7, Linux nativo, GOG o Steam. **Nessuna parte è
+stata provata in un gioco vero**: aspetto, avvio e partita non sono noti.
+
+**Che cosa contiene**, in ordine di installazione:
+
+| Mod | Componenti | 2.7 | Italiano |
+|---|---|---|---|
+| DlcMerger 2.1 (su BG:EE) | 1 | citata nel readme | sì |
+| EE Fixpack `6616176` (BG:EE e BG2:EE, prima di EET) | 0 | sì | no |
+| EET 15.0 | 0 | sì | sì |
+| Infinity UI++ 1.42 | 0 | sì | sì |
+| Hidden Gameplay Options 5.3 | 11 | sì | sì |
+| Remastered Spell Icons 1.0 | 0 | non dichiarato | no |
+| BG Quests and Encounters 31 | 1, 3, 4, 5, 7, 14, 15 | non dichiarato | sì |
+| Adalon's Blood 17.3 | 0 | non dichiarato | sì |
+| Tower of Deception 4.1.0 | 0 | non dichiarato | sì |
+| Sword Coast Stratagems 35.21 | 5900, 6000, 6010, 6030, 6040, 6100, 6300, 6310, 6320, 6520, 6540, 6550, 6560, 6570 | non dichiarato | in parte (testi fermi alla 34.10) |
+| EET_end 15.0 | 0 | sì | sì |
+| HPS Portraits 1.3.2 | 0, 1, 2, 3, 9 | "2.6.6 come minimo" | no |
+
+Di SCS c'è solo l'IA. I componenti che modificano l'interfaccia sono esclusi. Il
+4100 in particolare: con Infinity UI++ apre una finestra di errore bloccante a ogni
+avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
+
+**Che cosa è stato controllato:**
+
+- Simulazione con i tp2 veri: 36 componenti su 36 si installerebbero, 0 rifiutati,
+  0 non controllati, ordine confermato.
+- WeiDU 251 su un gioco finto: Infinity UI++, Hidden Gameplay Options 11 e
+  Remastered Spell Icons si installano. Le missioni e SCS non si possono provare
+  così: servono i file del gioco vero.
+- Conflitti: BWS-NG segna Infinity UI++ contro Hidden Gameplay Options, ma la
+  regola è per la versione precedente e l'11 si installa. Due missioni rifiutano
+  EET_end: è solo un vincolo d'ordine, rispettato.
+
+**Tre cose da sapere prima di usarla:**
+
+1. In `Mods/stratagems/stratagems.ini` va messo `Force_Difficulty_Widget = 1` prima
+   di installare. Altrimenti SCS modifica l'interfaccia, e con Infinity UI++ è
+   segnalato un errore Lua all'avvio (`M_DW_OOD.lua`). Che il valore 1 basti è letto
+   nel codice di SCS e suggerito da krion64, non provato.
+2. Il preset va caricato dopo il download dei mod. Prima, la pagina dei mod aggiunge
+   da sola il componente 4217 di SCS e lascia fuori HPS, che non è nei cataloghi.
+3. La pagina dei mod salva EE Fixpack solo per BG:EE. Per averlo anche su BG2:EE
+   serve la riga di comando, con `--selection`.
+
+**BGGO** resta il miglioramento più ampio delle mappe, ma non è in questa selezione:
+i suoi numeri di componente non sono stati letti nel suo tp2.
+
+**SadoEE 1.0.26** (MIT, italiano, 2.6.6 e 2.7.3 dichiarate) non migliora la grafica e
+richiede EEex. Su Linux nativo servirebbe IEX, ancora sperimentale: fuori.
+
 ## Fonti
 
 - BGGO: README di `Spellhold-Studios/Baldurs-Gate-Graphical-Overhaul`
