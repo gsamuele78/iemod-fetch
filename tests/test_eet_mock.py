@@ -3,8 +3,9 @@ A realistic mock EET installation (tests/data/eetmock, ADR-0025).
 
 BG:EE first - DlcMerger merges SoD, EEFixPack, BG1 mods - then EET imports it
 into BG2:EE and the BG2/EET mods follow, EET_end last. The mods' constraints are
-their REAL ones (verbatim excerpts, see the fixture README); the logs carry the
-mistakes operators actually make. Each test pins one of them: found, explained,
+theirs: some in excerpts of their tp2s, some in tp2s written for these tests, with
+fewer conditions (see the fixture README). The logs carry the mistakes operators
+actually make. Each test pins one of them: found, explained,
 and resolved into a plan WeiDU would finish.
 """
 import io
@@ -16,6 +17,7 @@ import sys
 import pytest
 
 from iemod_fetch import cli
+from iemod_fetch.tp2 import parse_components
 
 HERE = os.path.dirname(__file__)
 MOCK = os.path.join(HERE, "data", "eetmock")
@@ -196,3 +198,10 @@ def test_one_game_folder_without_the_other_is_refused(tmp_path, capsys):
     bgee, _bg2ee = _games(tmp_path, "movies/sodcin05.wbm")
     code, _text = run(tmp_path, "--bgee-dir", bgee)
     assert code == 2 and "--bg2ee-dir" in capsys.readouterr().err
+
+
+def test_a_condition_not_evaluated_is_counted():
+    """Each made-up tp2 of the two has one, as the mods do."""
+    for path in ("stratagems/setup-stratagems.tp2", "cdtweaks/setup-cdtweaks.tp2"):
+        with open(os.path.join(MOCK, "Mods", path), encoding="utf-8") as fh:
+            assert sum(c.unread for c in parse_components(fh.read())) == 1

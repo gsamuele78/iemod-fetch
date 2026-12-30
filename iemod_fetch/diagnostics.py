@@ -318,7 +318,7 @@ def _report(run: dict, components: list[dict], source: str, error: str | None) -
             tally[str(item.get("status"))] = tally.get(str(item.get("status")), 0) + 1
         lines.append(", ".join(f"{count} {status}" for status, count in sorted(tally.items())))
         lines += ["", "| Component | Outcome |", "|---|---|"]
-        lines += [f"| {item.get('tp2')} #{item.get('component')} {item.get('name', '')} "
+        lines += [f"| {item.get('tp2')} #{item.get('number')} {item.get('name', '')} "
                   f"| {item.get('status')} |" for item in components]
     else:
         lines.append("None recorded.")

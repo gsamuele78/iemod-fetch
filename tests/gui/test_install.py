@@ -997,6 +997,58 @@ def test_an_unrecognised_question_shows_the_output_open(qtbot):
     assert not dialog.details.isHidden() and dialog.toggle.isChecked()
 
 
+TWO_LANGUAGES = ("BACKUP ~ub/backup~\nLANGUAGE ~English~ ~english~ ~ub/en.tra~\n"
+                 "BEGIN ~Portraits~ DESIGNATED 0\n  PRINT @1\n  ACTION_READLN portraits\n")
+
+
+def test_an_answer_given_to_the_question_in_another_language_is_asked_again(
+        qtbot, world, monkeypatch):
+    """`s` for an Italian [s]i/[n]o is no answer to [y]es or [n]o."""
+    from iemod_fetch_gui.pages.install import _Questionnaire
+    backed_up(world)
+    text = "Do you want portraits? yes or no?"
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text(f"@1 = ~{text}~\n")
+    monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"setup-ub.tp2#0": [text]}))
+    monkeypatch.setenv("FAKE_TRANSCRIPT", str(world["tmp"] / "answers.txt"))
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "s"}}, [
+        {"tp2": "UB/SETUP-UB.TP2", "number": 0,
+         "questions": [{"key": "@1", "text": "Vuoi i ritratti?", "context": ""}]}])
+    page = page_of(qtbot, world)
+    shown = []
+
+    def answer(components, kept):
+        dialog = _Questionnaire(page, components, kept)
+        qtbot.addWidget(dialog)
+        shown.append((dialog.fields[0][2].text(), dialog.fields[0][2].accessibleName()))
+        dialog.fields[0][2].setText("y")
+        return dialog.answers()
+    page.answer_questions = answer
+    run_to_end(qtbot, page)
+    (field, label), = shown
+    assert field == "" and "\"s\"" in label and "Vuoi i ritratti?" in label
+    assert (world["tmp"] / "answers.txt").read_text().split() == ["y"]
+    (world["game"] / "WeiDU.log").unlink()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(shown) == 1                                     # answered to this one now
+
+
+def test_an_answer_of_an_earlier_version_is_shown_once_to_confirm(qtbot, world, monkeypatch):
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(TWO_LANGUAGES)
+    (folder / "en.tra").write_text("@1 = ~Which portraits do you want?~\n")
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#0": {"@1": "2"}})
+    page = page_of(qtbot, world, answers=(False, False))
+    shown = []
+    page.answer_questions = lambda components, kept: shown.append(kept) or kept
+    run_to_end(qtbot, page)
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert shown == [{"setup-ub.tp2#0": {"@1": "2"}}]
+
 
 @pytest.mark.parametrize("count", [1, 10, 200])
 def test_the_game_already_has_is_one_warning_and_the_box_fits(qtbot, world, count):
@@ -1039,3 +1091,54 @@ def test_two_hundred_known_issues_fit_the_confirmation(qtbot, world):
     assert text.count("already has") <= 10 and "and 190 more" in text
     assert all(f"mod{n:03}" in page.details[-1] for n in range(200))
     assert plans[-1]                              # the plan's own folder: its mods only
+
+
+# ---------------------------------------------------- the review of #194
+SAME_TWICE = ("BACKUP ~ub/backup~\nLANGUAGE ~English~ ~english~ ~ub/en.tra~\n"
+              "BEGIN ~A~ DESIGNATED 0\n  PRINT @1\n  ACTION_READLN a\n"
+              "BEGIN ~B~ DESIGNATED 10\n  ACTION_IF FILE_EXISTS ~x~ BEGIN\n    PRINT @1\n"
+              "    ACTION_READLN b\n  END\n")
+
+
+def test_an_answer_never_shown_does_not_pass_for_one_to_todays_question(
+        qtbot, world, monkeypatch):
+    """#0 and #10 ask the same; only #0's can be offered. Answering it says
+    nothing of #10's `s`, given to it in Italian."""
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(SAME_TWICE)
+    (folder / "en.tra").write_text("@1 = ~Do you want portraits? yes or no?~\n")
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // A", "~UB/SETUP-UB.TP2~ #0 #10 // B"]
+    kept = {"setup-ub.tp2#0": {"@1": "s"}, "setup-ub.tp2#10": {"@1": "s"}}
+    api.save_install_answers(str(world["tmp"]), kept)                # as 4.4.0 wrote it
+    page = page_of(qtbot, world, answers=(False,))
+    page.answer_questions = lambda components, kept: {
+        **kept, "setup-ub.tp2#0": {"@1": "y"}}
+    run_to_end(qtbot, page)
+    components = api.install_questions(str(world["tmp"] / "install-plan"),
+                                       str(world["tmp"] / "mods"))["components"]
+    left = api.outdated_answers(str(world["tmp"]), components)
+    assert "setup-ub.tp2#0" not in left
+    assert left["setup-ub.tp2#10"]["@1"] == {"answer": "s", "text": None}
+
+
+def test_an_outdated_answer_that_cannot_be_offered_is_not_used_and_not_lost(
+        qtbot, world, monkeypatch):
+    backed_up(world)
+    folder = world["tmp"] / "mods" / "ub"
+    (folder / "setup-ub.tp2").write_text(SAME_TWICE)
+    (folder / "en.tra").write_text("@1 = ~Do you want portraits? yes or no?~\n")
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // A", "~UB/SETUP-UB.TP2~ #0 #10 // B"]
+    api.save_install_answers(str(world["tmp"]), {"setup-ub.tp2#10": {"@1": "s"}}, [
+        {"tp2": "UB/SETUP-UB.TP2", "number": 10,
+         "questions": [{"key": "@1", "text": "Vuoi i ritratti?", "context": ""}]}])
+    page = page_of(qtbot, world, answers=(False,))
+    page.answer_questions = lambda components, kept: {**kept, "setup-ub.tp2#0": {"@1": "y"}}
+    run_to_end(qtbot, page)
+    assert "setup-ub.tp2#10" not in {k for k, v in page._kept.items() if v}        # not used
+    assert api.load_install_answers(str(world["tmp"])) == {
+        "setup-ub.tp2#0": {"@1": "y"}, "setup-ub.tp2#10": {"@1": "s"}}
+    components = api.install_questions(str(world["tmp"] / "install-plan"),
+                                       str(world["tmp"] / "mods"))["components"]
+    assert api.outdated_answers(str(world["tmp"]), components) == {
+        "setup-ub.tp2#10": {"@1": {"answer": "s", "text": "Vuoi i ritratti?"}}}

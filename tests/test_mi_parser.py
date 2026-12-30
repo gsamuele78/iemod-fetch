@@ -67,8 +67,8 @@ def test_a_choice_word_on_any_line_is_asked_already():
     # any line starts the question: the last line that says enough
     assert mi_parser.phrase("Should the tool convert the BG1 unique items?\n 1. No\n 2. Yes") \
         == "should the tool convert the bg1 unique items?"
-    assert mi_parser.phrase("Convert the BG1 items?\n 1. No (skips usually unneeded changes)\n"
-                            " 2. Yes") == "1. no (skips usually unneeded changes)"
+    assert mi_parser.phrase("Convert the BG1 items?\n 1. No (leaves the items as they are)\n"
+                            " 2. Yes") == "1. no (leaves the items as they are)"
     assert not mi_parser.asked("How many extra kits should be installed?", [])
     assert mi_parser.asked("How many extra kits should be installed?")
 

@@ -1346,6 +1346,25 @@ allowed on the BG:EE side.
   bodies fail on content). That needs a self-hosted runner with owned copies
   (ROADMAP F5).
 
+### Amendment (2026-12-30): the patch level is read, and two different ones are warned of
+
+`gamedir.patch_level`: the highest `nn` of the `data/PATCHnn.bif` chitin.key lists, 26
+for 2.6 and 27 for 2.7; anything else is unknown, not guessed. The rule is Infinity
+Orchestrator's (the idea; no code of it was taken).
+
+- The two games of an EET at different levels are **warned of, not refused**. The rule is
+  **confirmed on the file names** of two real 2.7 games, on Linux: 27 is the highest in
+  both `data` folders, which also hold 20, 25, 26 (BG:EE) and 2, 13, 24, 25, 26 (BG2:EE),
+  in mixed case. **Not confirmed yet: that their `chitin.key` lists them** - the folder was
+  looked at, not the file this reads. A wrong refusal would stop a good install.
+- It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
+  and is said with what is known.
+- A level is said of BG:EE or BG2:EE only when the folder is that game: with the two
+  folders swapped, the swap is what is said.
+- A name longer than 260 characters in `chitin.key` is not read: a key made badly, 16 MB
+  with 20,000 entries on the same 64 KB, took 1.3 GB.
+- `check_game_folders` gains `patches` and `warnings`.
+
 ---
 
 ## ADR-0027 — Releases are tagged and published by the merge, not by a person
@@ -3940,6 +3959,26 @@ Warlock 0's two game-specific ones), one stored answer would serve both: such
 a key is neither offered nor answered from stored answers, and the question is
 asked during the install.
 
+### Amendment (2026-12-30): an answer belongs to the question as it read
+
+A question's key, its .tra reference, is the same in every language and version of a
+mod; what may be answered is not. Measured: `s`, given to an Italian `[s]ì o [n]o`, was
+written into the log of the same component installed in English, `[y]es or [n]o`, and
+was not asked again. This also closes "the mod's version beside the answers" above.
+
+- `install-answers.json` keeps, beside each answer, the question as it read (with what
+  led to it): `questions`, {component: {key: text}}. Not the language or the version:
+  a mod updated with the same question keeps its answer.
+- Only the questions the window shows get today's text with their answer. Two components
+  may ask the same, and then only one's can be offered: the other's answer was given to
+  whatever it read then.
+- When it reads otherwise now, the answer is not used and the question is asked again,
+  with the old answer and the old text shown. If it cannot be offered before the install,
+  the answer is still not used and stays in the file, to be shown when it can.
+- An answer kept by an earlier version has no text: it is filled in and shown once, to
+  confirm. A question keyed by its own text is outdated only by the line that led to it.
+- A corrected typo in a mod's question asks it again too: the safe side.
+
 ---
 
 ## ADR-0050 — A rename waits out a file Windows holds for a moment
@@ -4324,7 +4363,7 @@ Once EEex is installed, the game must be started through its loader. The
 game's own program crashes. A player who starts the game as before blames
 the install. The wizard does not say so today.
 
-Read in Bubb13/EEex at a6d21ab (v1.3.1, MIT):
+Read in Bubb13/EEex at a6d21ab (v1.3.1; no licence file: facts only):
 - the main component, `BEGIN @1 LABEL ~B3-EEex-Main~` (number 1), copies
   the loader into the game folder (`COPY ~EEex/loader~ ~.~`);
 - the quick-menu core, #0, copies no loader;
@@ -5802,10 +5841,24 @@ December, none had both jobs run and 3 had one. Measured with GitHub's API on th
    - `nightly.yml` starts 7.5 hours after its time (median).
 
    This one first asked for 4 a day, and its first, at 07:23 UTC on 2026-12-23, had
-   not started by 08:11. Whether asking for 12 gets more than 2 is not known. **To
-   be measured after a week (from 2026-12-30): how many scheduled runs of `macos.yml`
-   really start in a day.** If still about 2, asking for more is no use: back to
-   4, and the other sources below are weighed again. A run with nothing left to do
+   not started by 08:11. 
+   **Measured from 24 to 29 December 2026** (it was to be, after a week):
+   - `macos.yml`, 12 a day asked: 20 runs, **3.3 a day** (3 or 4 each day), 7.2 hours
+     between one and the next (median), 12.2 at most. In the same days
+     `release-macos.yml`, 4 asked, had 15: 2.5 a day. Three times the asking gave a
+     third more.
+   - How late one is cannot be told: GitHub does not say which time a run is for.
+   - Of the 20, 9 had nothing left to do; 4 brought at least one job to its end; 7
+     found no arm64 runner.
+   - Of main's 8 commits, 4 were left without at least one of the jobs asked for: 3
+     with no macOS test at all, from before Intel, and 1 without arm64's two. The
+     next commit took the place of each within 75 minutes, and the schedule looks at
+     the newest alone. Intel's job, asked for on the last 4, answered on all 4.
+
+   **It stays at 12**: the test set for going back to 4 was "still about 2". The
+   bottleneck is the arm64 runners, not the times asked for: one commit waited 44
+   hours for its last arm64 job, through 7 runs. These are six days of holidays, too
+   few to say it of other weeks. A run with nothing left to do
    costs one Linux job of some seconds.
 3. **Reading the runs needs `actions: read`**, given to that job alone. No re-run
    through the API: it needs `actions: write`.
@@ -6382,6 +6435,21 @@ got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
 `tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
 and a pin that never moves.
 
+### Amendment (2026-12-30): a package of sources gives way
+
+An archive named as the mod's source code (`m-source.zip`, `m-src-v2.zip`, `Source
+code.zip`) was taken before the mod's own `m.rar`, for its format. It is now taken only
+when the release has no other package of the mod, with a warning - after another system's
+too. What is clearly not the mod (a manual, a translation, extras, by the first or last
+word of the name) comes after the sources. Sources passed over are always named in a
+warning: the rule reads names, and may be wrong.
+
+The word counts only at the end of the name, versions and systems aside, and not when it
+is the mod's own name, folder or repository, compared without what parts the words
+(`dark-source`, `The-Source` of `TheSource`). A name that has it elsewhere
+(`Source-of-Magic`) is a name. The rule comes from names seen, not counted: how many real
+releases it changes was not measured.
+
 ---
 
 ## ADR-0077 — What an install says when it fails
@@ -6754,6 +6822,90 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0088 — IEX is recognised, and never proposed
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
+written for EEex, on Windows and on native Linux, where EEex does not run. A
+player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
+archives:
+
+- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
+  EEex's loader and said nothing.
+- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
+  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
+  Reproduced with the text of such a log: the install could not be resumed ("the
+  game is not this plan's install"), the spell states were called unlimited as
+  with EEex, and a WeiDU.log read as a list asked for EEex.
+- Its two archives hold one system's program each, and its tp2 chooses by the
+  game's program. On Linux with the Windows game, the archive this tool picks for
+  the computer is the wrong one.
+- Its installer refuses a game with EEex.
+- GitHub has no "latest" release of it, all being pre-releases.
+
+### Decision
+
+- `launch.LOADERS` has its core, with the program for each system.
+- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
+  gives itself - EEex's own main component was number 0 too, until v1 - and the
+  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
+  and from a share code - as a note: a parser's warning refuses a share code.
+- **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
+  rules, the simulator and what a selection needs: else a player with IEX was told to
+  install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
+- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
+  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
+  verified, and WeiDU would have refused every mod before it. The rule is then on
+  IEX's core, and does not cut IEX in two; where something else does, the core comes before
+  its other components, which need it. Between IEX and EEex a rule then says
+  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
+- **The limits stay as without an extender.** Nothing in its documents says that it
+  lifts the 256 spell states as EEex does: said as not known. It does lift the
+  kits, but WeiDU's ADD_KIT stops at the same number with it.
+- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
+  wrote of several versions that EET was not tested (one, v0.6.11, does report a
+  try on EET, under Wine); the archive for the other system, when both the copy
+  and the game are known; EEex and IEX together, whichever is planned and whichever is
+  in the game. The first two are not said again once its core is in.
+- **On Linux, that it will not work through this program yet.** Mods are lower-cased for
+  mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
+  name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
+  refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
+  need them kept when a mod is lower-cased, and a second folder in the game. That such a
+  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
+  mod_installer: so not done, and not advised. It is said before the install, with the
+  advice to take IEX and what needs it out of the plan, unless its folder is in the game
+  already with its own names.
+- **Never proposed.** It is said only when the player's plan has it.
+
+### Consequences
+
+- An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
+  of it without its name.
+- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
+  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
+  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
+  what was left out. The tests give the same results, with the real WeiDU too. The old ones
+  stay in git's history: taking them out of it would rewrite every commit since.
+- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
+  under the GPL, and the archive says MIT. Who
+  packages the program and wants the tests takes the git tag. The alternative, only the
+  excerpts left out, would ship tests that fail.
+- Its download is by hand, or an entry that pins its release: with no "latest"
+  release, this tool finds none by itself.
+- On Linux with the Windows game the archive is warned of, not changed.
+
+### Validation
+
+`tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
+listed, not run. Whether mod_installer minds the extra line was not tried.
 
 ---
 

@@ -514,7 +514,8 @@ steps that are each yours.
    11 mods themselves). Measured on 105 mods, that is still few questions (most sit
    under a condition): the others are asked during the install, as before,
    until a question can be recognised when it comes. Your answers are kept in `PROJECT/install-answers.json`, so the
-   next install does not ask again, and written into the planned logs as
+   next install does not ask again - unless the question reads otherwise by then, in
+   another language or version of the mod - and written into the planned logs as
    `// @wlb-inputs:`; the confirmation lists the components that may still stop
    to ask. Its output shows as it comes; a question no recorded answer covers
    is asked in a window of its own - the question first, who asks it, the choices,
@@ -524,8 +525,8 @@ steps that are each yours.
    the window during an install asks first, then cancels it the same way and
    closes once mod_installer and WeiDU have stopped (ADR-0074). At the
    end, the components that need a look (warnings, skipped, errors, not reached) are
-   listed and all are counted, and if EEex is in the game played, how to start
-   it (InfinityLoader.exe) is said. Ten minutes without output and no
+   listed and all are counted, and if EEex or IEX is in the game played, how to
+   start it is said. Ten minutes without output and no
    question is said, once per silence, with the last lines, and nothing is stopped
    (ADR-0049); each run records each batch's longest silence in
    `install-plan/results.json`. The confirmation also says when a game's drive
@@ -1187,3 +1188,8 @@ security model, decision records, audit, roadmap, release process.
 decisions, what is left of each, and the analysis behind them.
 [`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
 for EET on native Linux: what to try first; nothing was tried in a game.
+
+## Credits
+
+[`docs/CREDITS.md`](docs/CREDITS.md): whose data, formats, programs and ideas this
+uses, under what licence, and how. Thank you to every one of them.
