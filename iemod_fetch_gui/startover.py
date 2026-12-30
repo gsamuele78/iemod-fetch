@@ -1,0 +1,175 @@
+"""
+"Start over..." (ADR-0078): the project as it was before anything was chosen.
+
+This window is the question: what stays and what goes, by name, read from the
+project as it is. What goes is moved into a dated folder of the project, never
+deleted. The downloaded mods stay unless the box is ticked - they are gigabytes
+to download again. A game that has mods in it is said, with *Restore a
+backup...* here: starting over does not touch the game folders.
+"""
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, QPushButton,
+                               QVBoxLayout, QWidget)
+
+from iemod_fetch import api
+
+from .pages.install import RESTORE, _plain, _size
+from .pages.mods import _in_thread
+
+START_OVER = "Start over..."
+KEPT = ("the game folders and the languages, and any other setting of iemod-fetch.ini",
+        "where WeiDU and mod_installer are",
+        "the backups of the games",
+        "presets you saved, and any other file of yours in the project")
+
+
+@dataclass
+class StartOverServices:
+    """What the window calls: the api, or a test's stand-ins."""
+    look: Callable[[str], dict] = api.start_over_look
+    begin: Callable[..., dict] = api.start_over
+
+
+class StartOverDialog(QDialog):
+    started = Signal(dict)                  # start_over's answer: everything is moved aside
+    restoreWanted = Signal()
+
+    def __init__(self, parent: QWidget | None, project_dir: str,
+                 services: StartOverServices | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Start over")
+        self.setModal(True)
+        self.resize(680, 480)
+        self.project_dir = project_dir
+        self.services = services or StartOverServices()
+        self.what: dict = {}
+        self._thread: QThread | None = None
+
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setAccessibleName("What stays and what is moved aside")
+        self.mods_too = QCheckBox("Move the downloaded mods aside too")
+        self.mods_too.toggled.connect(lambda _on: self._show())
+        self.modded = _plain("")
+        self.restore_button = QPushButton(RESTORE)
+        self.restore_button.clicked.connect(self.restoreWanted)
+        self.status = _plain("")
+        self.start_button = QPushButton("Start over")
+        self.cancel_button = QPushButton("Cancel")
+        self.start_button.setAutoDefault(False)
+        self.cancel_button.setDefault(True)             # Enter changes nothing
+        self.start_button.clicked.connect(self.begin)
+        self.cancel_button.clicked.connect(self.close)
+        game = QHBoxLayout()
+        game.addWidget(self.modded, 1)
+        game.addWidget(self.restore_button)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.cancel_button)
+        layout = QVBoxLayout(self)
+        layout.addWidget(_plain("Begins a new installation in this project: you choose the mods "
+                                "again from the first page. Nothing is deleted."))
+        layout.addWidget(self.text, 1)
+        layout.addWidget(self.mods_too)
+        layout.addLayout(game)
+        layout.addWidget(self.status)
+        layout.addLayout(buttons)
+        self.look()
+
+    def look(self) -> None:
+        """What there is now; again after a restore."""
+        if self.working():
+            return
+        look, folder = self.services.look, self.project_dir
+        self.status.setText("Looking at the project...")
+        self._run(lambda: look(folder), self._looked)
+
+    def _looked(self, what: dict) -> None:
+        self.what = what
+        self.status.setText("")
+        self._show()
+
+    def _show(self) -> None:
+        if not self.what:
+            return
+        mods, reset = self.what["mods"], self.what["reset"]
+        movable = mods["there"] and not mods["problem"]
+        self.mods_too.setText(f"Move the downloaded mods aside too ({_size(mods['bytes'])}, to be "
+                              "downloaded again)")
+        self.mods_too.setVisible(mods["there"])
+        self.mods_too.setEnabled(movable and not self.working())
+        too = movable and self.mods_too.isChecked()
+        lines = ["Stays:"] + [f"  - {kept}" for kept in KEPT]
+        if mods["there"] and not too:
+            lines.append(f"  - the downloaded mods, in {mods['path']}"
+                         + (f" ({mods['problem']}: they cannot be moved from here)"
+                            if mods["problem"] else ""))
+        lines += ["", f"Moved into a folder \"before-start-over-<date>\" in {self.project_dir}:"]
+        lines += [f"  - {name}: {what}" for name, what in reset.items()]
+        if too:
+            lines.append(f"  - the downloaded mods, from {mods['path']} (delete them there "
+                         "yourself to free the space)")
+        if not reset and not too:
+            lines.append("  nothing: there is nothing chosen, planned or answered yet")
+        self.text.setPlainText("\n".join(lines))
+        installed = self.what["installed"]
+        self.modded.setText("" if not installed else (
+            "; ".join(f"{name} has {count} component(s) installed"
+                      for name, count in installed.items())
+            + ". Starting over leaves the games as they are, and a new installation needs them "
+              "without mods: restore their backup, before or after."))
+        self.modded.setVisible(bool(installed))
+        self.restore_button.setVisible(bool(installed))
+        self._buttons()
+
+    def begin(self) -> None:
+        if self.working() or not self.start_button.isEnabled():
+            return
+        begin, folder = self.services.begin, self.project_dir
+        mods = self.mods_too.isChecked() and self.mods_too.isEnabled()
+        self.status.setText("Moving...")
+        self._run(lambda: begin(folder, mods_too=mods), self._begun)
+
+    def _begun(self, done: dict) -> None:
+        self._thread = None                     # moved: only the window is left to close
+        self.started.emit(done)
+        self.accept()
+
+    def working(self) -> bool:
+        return self._thread is not None
+
+    def _run(self, call: Callable[[], Any], done: Callable[[Any], None]) -> None:
+        self._thread = _in_thread(call, done, self._failed, self._finished, owner=self)
+        self._buttons()
+
+    def _failed(self, message: str) -> None:
+        self.status.setText(message[:1].upper() + message[1:])
+
+    def _finished(self) -> None:
+        self._thread = None
+        self._show()
+        self._buttons()
+
+    def _buttons(self) -> None:
+        busy = self.working()
+        something = bool(self.what) and bool(
+            self.what["reset"] or (self.mods_too.isChecked() and self.mods_too.isEnabled()))
+        self.start_button.setEnabled(not busy and something)
+        self.restore_button.setEnabled(not busy)
+        self.cancel_button.setEnabled(not busy)
+
+    def reject(self) -> None:
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.working():                      # renames: over in a moment
+            event.ignore()
+            return
+        event.accept()
+        super().reject()

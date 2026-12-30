@@ -6237,7 +6237,7 @@ stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
 
 ---
 
-## ADR-0078 — A backup is restored from the wizard, by a button named where it is needed
+## ADR-0078 — The way back, in the wizard: a backup restored, a project started over
 
 **Status:** accepted (the owner's request)
 **Date:** 2026-12-30
@@ -6247,9 +6247,10 @@ stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
 `backup.py` restores a game folder since ADR-0042 and the command line has
 `--restore-backup`. The wizard only made backups: several of its messages said
 "restore the backup" and none said how. A player who never opens a terminal had a
-way in and no way back.
+way in and no way back. Nor was there one for the project: to install something else
+from the beginning, its files had to be known by name and removed by hand.
 
-### Decision
+### Decision: *Restore a backup...*
 
 - ***Restore a backup...*** is in the window's *Game* menu, on every page, and on the
   installation page beside the backups. The messages name it.
@@ -6280,18 +6281,45 @@ way in and no way back.
 - Afterwards the installation page starts from the beginning, and counts the backup that
   was restored, though a newer one with mods is there.
 
-**Alternatives**: a sixth page (a restore is not a phase, and could not be reached before
+### Decision: *Start over...*
+
+- Beside it, in the menu and on the installation page (`iemod_fetch/startover.py`). It
+  touches the project, never a game folder.
+- **Goes**: `selection.json`, `install-order.txt`, `decisions.json`,
+  `install-answers.json` and `install-plan/` - all the wizard writes in a project but
+  its ini. **Moved**, not deleted (ADR-0007), into `before-start-over-<time>/` in the
+  project: moving them back undoes it.
+- **Stays**: the ini, so the game folders, the languages and any other setting; where
+  the programs are; the backups; presets and any file it does not know.
+- **The downloaded mods stay** unless a box, off, is ticked: they are gigabytes to
+  download again. Ticked, their folder is renamed into the same place, or beside itself
+  when it is outside the project - never copied, and never when it holds the project, a
+  game or the home folder, is inside a game, or is a link. The room comes back when the
+  player deletes it.
+- **All or nothing**: a move that fails puts back those before it.
+- Its window is the question: it lists by name what stays and what goes, from the project
+  as it is, and Cancel is the default.
+- **A game with mods in it is said**, with how many components, and *Restore a backup...*
+  is in the same window. The two stay separate acts: one is on the project, the other on
+  gigabytes of game.
+- The wizard then makes its pages anew, at the first one.
+
+**Alternatives**: deleting (what was asked for in words; the way back costs a few
+kilobytes); a new project folder for each installation (it exists already, `--project`,
+and downloads everything again); a sixth page (a restore is not a phase, and could not be reached before
 the others); restoring by itself after a failure (the player may want to resume).
 
 ### Consequences
 
 - A file is read twice by the plan and twice by the restore: ADR-0042 checks at the
   moment it writes. On a large converted `override/` that is minutes, with a bar.
-- `displaced-*` folders grow in the backup folder and are the player's to prune.
+- `displaced-*` folders grow in the backup folder, and `before-start-over-*` ones in the
+  project: both are the player's to prune.
 - `--restore-backup` on the command line is as it was: one folder at a time, and it does
   not look at what is running.
 
 ### Validation
 
-`tests/test_restoring.py` and `tests/gui/test_restore.py`, over the real code on small
+`tests/test_restoring.py`, `tests/test_startover.py`, `tests/gui/test_restore.py` and
+`tests/gui/test_startover.py`, over the real code on small
 synthetic games. Not tried on a real game, nor by hand on a Windows or macOS desktop.

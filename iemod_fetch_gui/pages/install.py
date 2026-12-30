@@ -121,6 +121,7 @@ class InstallPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a backup, download or install ended
     restoreWanted = Signal()                    # "Restore a backup...": the window's
+    overWanted = Signal()                       # "Start over...": the window's too
 
     def __init__(self, project_dir: str, services: Services | None = None) -> None:
         super().__init__()
@@ -194,6 +195,11 @@ class InstallPage(QWidget):
         restoring = QHBoxLayout()
         restoring.addStretch(1)
         restoring.addWidget(self.restore_button)
+        self.over_button = QPushButton("Start over...")
+        self.over_button.setToolTip("A new installation in this project: shows what stays and "
+                                    "what is moved aside first, and deletes nothing")
+        self.over_button.clicked.connect(self.overWanted)
+        restoring.addWidget(self.over_button)
         kept.addLayout(restoring)
 
         # 3. the install
@@ -961,7 +967,8 @@ class InstallPage(QWidget):
         self.download_weidu.setEnabled(not busy)
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
-        for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button):
+        for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
+                       self.over_button):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
                            "Before installing:\n" + "\n".join(f"- {m}" for m in missing))

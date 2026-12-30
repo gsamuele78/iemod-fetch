@@ -510,6 +510,13 @@ or changed since goes into the backup's `displaced-<time>/`. It is refused while
 game, mod_installer or WeiDU is running, or without room for it. Stopped half-way, the
 same backup finishes it, and nothing can be installed until then.
 
+**Start over...** (ADR-0078), beside it, begins a new installation in the same project.
+The choice of mods, the order, the decisions, the answers and the install's plan are
+moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
+languages, where the programs are, the backups, your presets and the downloaded mods
+stay; a box, off, moves the downloaded mods aside too. The window lists all of it before
+anything moves, and offers the backup when a game still has mods in it.
+
 ### Reporting a problem
 
 *Save diagnostic report...* on the install page (after an install, a failure or

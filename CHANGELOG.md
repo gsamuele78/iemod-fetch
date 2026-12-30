@@ -13,6 +13,10 @@ Python API, which is internal.
   and on the installation page: the game folders go back to how they were, both of
   EET's in one go. It shows what changes first, asks, and deletes nothing. Until now
   the wizard told you to restore the backup, and only the command line could.
+- **Start over... in the wizard** (ADR-0078): a new installation in the same project. The
+  game folders, languages, programs, backups, presets and downloaded mods stay; what was
+  chosen, ordered, decided, answered and planned is moved into a dated folder, not
+  deleted. A box moves the downloaded mods aside too.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,

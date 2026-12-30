@@ -453,6 +453,19 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 If it is stopped half-way, do not play or install: open it again, and the same backup,
 marked, finishes it (ADR-0078).
 
+## A new installation from the beginning, in the wizard
+
+*Game* > *Start over...* (it is on the installation page too) lists what stays and what
+goes, and does nothing until you press *Start over*. The game folders and the languages
+stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
+the box only to have them downloaded again.
+
+If a game still has mods in it, the window says so: *Restore a backup...* there brings it
+back (above). A new installation needs the game without mods.
+
+To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
+the project. Delete that folder once you do not need it.
+
 ---
 
 ## Reporting a problem

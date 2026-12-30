@@ -20,6 +20,7 @@ from .pages.mods import Checker, Loader, ModsPage, find_conflicts, load_choices
 from .pages.install import RESTORE, InstallPage, Services
 from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_selection
 from .restore import RestoreDialog, RestoreServices
+from .startover import START_OVER, StartOverDialog, StartOverServices
 
 # BWS-NG's order (ADR-0031). Its download and extraction are one step per mod
 # in the engine, so one page here (ADR-0039); installing is M4's (ADR-0045).
@@ -41,7 +42,8 @@ class MainWindow(QMainWindow):
                  download: Downloader = download_project,
                  preview: Previewer = preview_selection,
                  install: Services | None = None,
-                 restore: RestoreServices | None = None) -> None:
+                 restore: RestoreServices | None = None,
+                 over: StartOverServices | None = None) -> None:
         super().__init__()
         # Before anything is drawn: the TLS context every download shares
         # reads Windows' certificate store holding the GIL (ADR-0048). Built
@@ -54,6 +56,9 @@ class MainWindow(QMainWindow):
         self._closing = False       # the player said yes: waiting for the install
         self.restore_services = restore
         self.restoring: RestoreDialog | None = None      # its window, while it is open
+        self.over_services = over
+        self.starting: StartOverDialog | None = None
+        self._made = (load, check, plan, preview, download, install)    # for new pages
 
         self.phases = QListWidget()
         self.phases.setFixedWidth(200)
@@ -62,31 +67,20 @@ class MainWindow(QMainWindow):
         self.phases.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.phases.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.game = GamePage(project_dir)
-        self.mods = ModsPage(project_dir, load, check)
-        self.order = OrderPage(project_dir, plan, preview)
-        self.download = DownloadPage(project_dir, download)
-        self.install = InstallPage(project_dir, install)
-        self.pages: list[QWidget] = [self.game, self.mods, self.order, self.download,
-                                     self.install]
         self.stack = QStackedWidget()
-        for page in self.pages:
-            self.stack.addWidget(page)
+        self._make_pages()
 
         self.back = QPushButton("< Back")
         self.next = QPushButton("Next >")
         self.back.clicked.connect(self.go_back)
         self.next.clicked.connect(self.go_next)
-        self.game.completeChanged.connect(lambda _complete: self._refresh())
-        self.mods.completeChanged.connect(lambda _complete: self._refresh())
-        self.order.completeChanged.connect(lambda _complete: self._refresh())
-        self.order.turn_off.connect(self._turn_off)
-        self.download.completeChanged.connect(lambda _complete: self._refresh())
-        self.install.completeChanged.connect(lambda _complete: self._refresh())
-        self.install.restoreWanted.connect(self.open_restore)
         self.restore_action = QAction(RESTORE, self)
         self.restore_action.triggered.connect(self.open_restore)
-        self.menuBar().addMenu("&Game").addAction(self.restore_action)
+        self.over_action = QAction(START_OVER, self)
+        self.over_action.triggered.connect(self.open_start_over)
+        menu = self.menuBar().addMenu("&Game")
+        menu.addAction(self.restore_action)
+        menu.addAction(self.over_action)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -104,6 +98,59 @@ class MainWindow(QMainWindow):
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)      # paths
         self.statusBar().addWidget(self.status, 1)
+        self._refresh()
+
+    def _make_pages(self) -> None:
+        """The five pages, as the project's files make them."""
+        load, check, plan, preview, download, install = self._made
+        folder = self.project_dir
+        self.game = GamePage(folder)
+        self.mods = ModsPage(folder, load, check)
+        self.order = OrderPage(folder, plan, preview)
+        self.download = DownloadPage(folder, download)
+        self.install = InstallPage(folder, install)
+        self.pages: list[QWidget] = [self.game, self.mods, self.order, self.download,
+                                     self.install]
+        for page in self.pages:
+            self.stack.addWidget(page)
+        for signal in (self.game.completeChanged, self.mods.completeChanged,
+                       self.order.completeChanged, self.download.completeChanged,
+                       self.install.completeChanged):
+            signal.connect(lambda _complete: self._refresh())
+        self.order.turn_off.connect(self._turn_off)
+        self.install.restoreWanted.connect(self.open_restore)
+        self.install.overWanted.connect(self.open_start_over)
+
+    def open_start_over(self) -> None:
+        """A new installation in this project (ADR-0078), from any page."""
+        if self.busy() or self.starting is not None or self.restoring is not None:
+            return
+        dialog = StartOverDialog(self, self.project_dir, self.over_services)
+        self.starting = dialog
+        dialog.restoreWanted.connect(self.open_restore)
+        dialog.started.connect(self._started_over)
+        dialog.finished.connect(self._start_over_closed)
+        dialog.open()
+
+    def _start_over_closed(self, _result: int) -> None:
+        if self.starting is not None:
+            self.starting.deleteLater()
+            self.starting = None
+
+    def _started_over(self, done: dict) -> None:
+        """New pages: what the old ones held in memory was of the old choice.
+        Only where the programs are, and what a game was restored to, go on."""
+        old, given, restored = self.pages, self.install.given, self.install.restored
+        self._make_pages()
+        self.install.given.update(given)
+        self.install.restored.update(restored)
+        for page in old:
+            self.stack.removeWidget(page)
+            page.deleteLater()
+        self.stack.setCurrentIndex(0)
+        where = [place for place in (done["aside"], done["mods"]) if place]
+        self.status.setText("Started over. What there was is in " + " and ".join(where)
+                            if where else "Started over.")
         self._refresh()
 
     @property
@@ -158,7 +205,8 @@ class MainWindow(QMainWindow):
         """The games brought back to a backup (ADR-0078), from any page."""
         if self.busy() or self.restoring is not None:
             return
-        dialog = RestoreDialog(self, self.project_dir, self.restore_services)
+        # over the window it was asked in: "Start over..." has its button too
+        dialog = RestoreDialog(self.starting or self, self.project_dir, self.restore_services)
         self.restoring = dialog
         dialog.restored.connect(self.install.after_restore)
         dialog.finished.connect(self._restore_closed)
@@ -168,6 +216,8 @@ class MainWindow(QMainWindow):
         if self.restoring is not None:
             self.restoring.deleteLater()
             self.restoring = None
+        if self.starting is not None:           # the game may have no mods now
+            self.starting.look()
         self._refresh()
 
     def writing(self) -> bool:
@@ -227,7 +277,8 @@ class MainWindow(QMainWindow):
         complete = getattr(page, "is_complete", lambda: True)()
         # the selection must not change under a running download
         self.back.setEnabled(self.current > 0 and not self.busy())
-        self.restore_action.setEnabled(not self.busy())
+        for action in (self.restore_action, self.over_action):
+            action.setEnabled(not self.busy())
         self.next.setEnabled(complete and self.current + 1 < len(self.pages))
         for row in range(self.phases.count()):
             item = self.phases.item(row)
