@@ -1,0 +1,11 @@
+iemod-fetch
+Copyright (c) 2026 gsamuele78. MIT License (see LICENSE).
+
+It uses other people's data, formats and programs. Who made them, under what
+licence, and what is used of each:
+https://github.com/gsamuele78/iemod-fetch/blob/main/docs/CREDITS.md
+
+None of their code is in the program. The repository also holds excerpts of
+mods and data for its tests, and a list used to build the AppImage, each under
+its own licence: that page lists them. What a release carries besides (Python,
+Qt, mod_installer and their libraries) has its licence inside that release.

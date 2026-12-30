@@ -24,7 +24,7 @@ def mods(tmp_path):
     root = tmp_path / "Mods"
     write(root / "stratagems" / "setup-stratagems.tp2", """
 BEGIN @1 DESIGNATED 4100
-FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 @2
+FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 ~mock: one of the two~
 BEGIN @3 DESIGNATED 5000
 REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ @4
 """)
@@ -86,7 +86,7 @@ def test_a_mutual_forbid_is_an_incompatibility(mods):
     """SCS #4100 and Tweaks #2370 forbid each other: no order works."""
     write(mods / "cdtweaks" / "setup-cdtweaks.tp2", """
 BEGIN @1 DESIGNATED 2370
-REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 @24
+REQUIRE_PREDICATE !MOD_IS_INSTALLED ~stratagems.tp2~ 4100 ~mock: there already~
 """)
     loaded = load_constraints(str(mods), [
         ("stratagems", "stratagems", "setup-stratagems.tp2"),

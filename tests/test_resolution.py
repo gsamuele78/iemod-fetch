@@ -285,6 +285,17 @@ def test_a_component_weidu_would_refuse_is_dropped_with_its_reason(tmp_path, ind
     assert "game is EET" in result.removed[0].because
 
 
+def test_what_needs_eeex_is_not_dropped_when_iex_is_there(tmp_path, index):
+    """ADR-0088: IEX's core answers for EEex's component 0, not for its others."""
+    constraints = ModConstraints(by_mod=dict(CONSTRAINTS.by_mod, iex={0: Tp2Component(0)}, highpower={
+        0: Tp2Component(0, requires=[("eeex", 0)]), 1: Tp2Component(1, requires=[("eeex", 1)])}))
+    plan = two_phase_plan(tmp_path, index, BGEE[:1], [
+        EET[0], r"~IEX\IEX.tp2~ #0 #0 // IEX core", r"~high_power\high_power.tp2~ #0 #0 // a",
+        r"~high_power\high_power.tp2~ #0 #1 // b", EET[2]])
+    result = resolve_refusals(plan, constraints)
+    assert [(r.mod, r.components) for r in result.removed] == [("highpower", (1,))]
+
+
 def test_the_eet_core_is_never_dropped(tmp_path, index):
     """Refused for a reason other than its merge table: that is yours to fix."""
     constraints = ModConstraints(by_mod=dict(
@@ -386,6 +397,14 @@ def test_one_planned_before_both_it_could_use_goes_after_the_first(tmp_path, ind
         ("needy", (0,))]
     assert "beta #0" in result.moved[0].because and "after beta" in result.render()
     assert "before the EET core" not in result.render()
+
+
+def test_what_needs_eeex_is_moved_after_iex_which_stands_for_it(tmp_path, index):
+    """ADR-0088, where a refused component is moved to: IEX's core answers there too."""
+    plan, constraints = in_order(tmp_path, index, ["hp", "iex", "z"], hp=needing(
+        "MOD_IS_INSTALLED ~EEex.tp2~ ~0~"))
+    result = resolve_refusals(plan, constraints, ruleset=order_rules(tmp_path))
+    assert not result.removed and order_of(plan).index("iex") < order_of(plan).index("hp")
 
 
 def test_the_first_place_that_breaks_a_rule_is_passed_over(tmp_path, index):

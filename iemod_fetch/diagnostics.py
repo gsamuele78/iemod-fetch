@@ -324,7 +324,7 @@ def _report(run: dict, components: list[dict], source: str, error: str | None) -
             lines += [f"- {item.get('tp2')} #{item.get('component')} {item.get('name', '')}: "
                       f"{item.get('note') or 'no reason given'}" for item in left_out]
         lines += ["", "| Component | Outcome |", "|---|---|"]
-        lines += [f"| {item.get('tp2')} #{item.get('number')} {item.get('name', '')} "
+        lines += [f"| {item.get('tp2')} #{item.get('component')} {item.get('name', '')} "
                   f"| {item.get('status')} |" for item in components]
     else:
         lines.append("None recorded.")

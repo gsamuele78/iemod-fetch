@@ -527,8 +527,8 @@ steps that are each yours.
    the window during an install asks first, then cancels it the same way and
    closes once mod_installer and WeiDU have stopped (ADR-0074). At the
    end, the components that need a look (warnings, skipped, errors, not reached) are
-   listed and all are counted, and if EEex is in the game played, how to start
-   it (InfinityLoader.exe) is said. Ten minutes without output and no
+   listed and all are counted, and if EEex or IEX is in the game played, how to
+   start it is said. Ten minutes without output and no
    question is said, once per silence, with the last lines, and nothing is stopped
    (ADR-0049); each run records each batch's longest silence in
    `install-plan/results.json`. The confirmation also says when a game's drive
@@ -1186,3 +1186,8 @@ security model, decision records, audit, roadmap, release process.
 decisions, what is left of each, and the analysis behind them.
 [`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
 for EET on native Linux: what to try first; nothing was tried in a game.
+
+## Credits
+
+[`docs/CREDITS.md`](docs/CREDITS.md): whose data, formats, programs and ideas this
+uses, under what licence, and how. Thank you to every one of them.
