@@ -62,7 +62,7 @@ from .moddb import ModDatabase
 from .modmeta import find_metadata
 from .naming import normalize_key
 from .net import DEFAULT_MAX_BYTES, HttpClient, https_context
-from .ordering import (EET_LOG, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
+from .ordering import (EET_LOG, HEADER, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
                        bws_sequence, plan_order, render_plan_summary, reverse, tp2_key)
 from .ordering import order_fixes as _order_fixes
 from .orgindex import OwnerIndex, load_trusted_owners
@@ -83,7 +83,7 @@ from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
                         selection_from_logs, selection_to_json)
 from .simulate import simulate_install, steps_of
-from .tp2 import read_mod_tp2
+from .tp2 import own_needs, read_mod_tp2
 from .weidu_lex import legacy_charset
 from .etagcache import ETagCache
 from .urls import repo_from_url
@@ -104,7 +104,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "start_log", "note_folders", "log_folder",
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
@@ -739,6 +739,10 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
 SELECTION_FILE = "selection.json"
 
 
+# the wizard imports only this module (ADR-0091)
+on_bg2ee, split_bg2ee = choices.on_bg2ee, choices.split_bg2ee
+
+
 def mod_choices(game: str | None = None, target: str | None = None,
                 data_dir: str | None = None, catalogues: Sequence[str] = (),
                 mod_db: str | None = None, krion: str | None = None,
@@ -770,7 +774,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
         mark_fetched(mods, {key: str(entry.get("installed_at") or "")
                             for key, entry in copies.items()})
-    on_disk = (describe_mods(target, preferences)
+    on_disk = (_with_needs(target, describe_mods(target, preferences))
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
     staged_languages = _staged_languages(on_disk)
@@ -806,6 +810,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
                 component["finished_by"] = choices.finishes(described["key"],
                                                             component["number"])
             entry["tp2s"].append(described)
+        if ((game or "").upper() == "EET" and entry["tp2s"]
+                and choices.folder_key(mod.tp2) == choices.FIXPACK):
+            entry["bg2ee_too"] = True          # offered for BG2:EE as well (ADR-0091)
         out.append(entry)
     return out
 
@@ -1013,11 +1020,16 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
     for tp2 in known_tp2s:
         by_name.setdefault(tp2_key(tp2), tp2)
     chosen, unmatched = [], []
+    # two installs: what the EET one has of the Fixpack is BG2:EE's own copy
+    two = game.upper() == "EET" and "BGEE" in games
     for install in selection.installs:
         for choice in install.components:
             known = by_path.get(choice.tp2.lower()) or by_name.get(tp2_key(choice.tp2))
             if known or not known_tp2s:
-                chosen.append([known or choice.tp2, choice.component])
+                tp2 = known or choice.tp2
+                if two and install.game.upper() == "EET" and tp2_key(tp2) == choices.FIXPACK:
+                    tp2 = choices.on_bg2ee(tp2)
+                chosen.append([tp2, choice.component])
             else:
                 unmatched.append(f"{choice.tp2} #{choice.component}")
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
@@ -1046,22 +1058,31 @@ def _wizard_selection(game: str, chosen: Sequence[tuple[str, int]],
     """
     labels = labels or {}
 
-    def choices(pairs):
+    def _choices(pairs):
         return [Choice(tp2=tp2, component=number,
                        label=one_line_label(labels.get((tp2, number), "")))
                 for tp2, number in pairs]
 
-    pairs = list(dict.fromkeys(chosen))
-    if game.upper() == "EET" and index is not None:
+    pairs: list[tuple[str, int]] = []
+    copies: list[tuple[str, int]] = []
+    for given, number in dict.fromkeys(chosen):
+        tp2, copy = choices.split_bg2ee(given)
+        (copies if copy else pairs).append((tp2, number))
+    if game.upper() == "EET":
         def pre_eet(tp2: str, number: int) -> bool:
+            if index is None:     # no krion64 data: split only what has two copies
+                return bool(copies) and tp2_key(tp2) == choices.FIXPACK
             slot = index.component(tp2_key(tp2), number) or index.get(tp2_key(tp2))
             return bool(slot and slot.pre_eet)
         before = [pair for pair in pairs if pre_eet(*pair)]
-        if before:
+        # a copy makes it two installs even with nothing for BG:EE: saved as
+        # one, the Fixpack moved to BG:EE the next time (review of ADR-0091)
+        if before or copies:
             rest = [pair for pair in pairs if not pre_eet(*pair)]
-            return Selection([SelectionInstall("BGEE", choices(before)),
-                              SelectionInstall("EET", choices(rest))])
-    return Selection([SelectionInstall(game.upper(), choices(pairs))])
+            return Selection([SelectionInstall("BGEE", _choices(before)),
+                              SelectionInstall("EET", _choices([*copies, *rest]))])
+    return Selection([SelectionInstall(game.upper(),
+                                       _choices(list(dict.fromkeys([*copies, *pairs]))))])
 
 
 def _write_whole(folder: str, name: str, text: str) -> str:
@@ -1705,6 +1726,18 @@ def install_known_issues(games: dict[str, str], mods_dir: str,
     return install_run.known_issues(games, mods_dir, plan_dir=plan_dir)
 
 
+def install_patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str) -> dict:
+    """
+    What the patch of `games` breaks among the mods planned in `plan_dir`
+    (ADR-0087): {"issues": [what will be broken in the game], "notes": [what
+    is small or not known for sure]}, each in words, never a refusal; nothing
+    of a game whose patch is not known. It reads the sources of a few mods:
+    call it off a window's thread.
+    """
+    found = install_run.patch_breaks(games, mods_dir, plan_dir, gamedir.patch_level)
+    return {"issues": found.issues, "notes": found.notes}
+
+
 def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[dict]:
     """
     How to start the game once `plan_dir`'s planned install is done
@@ -1924,6 +1957,8 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
                 entry[name]["key"] = side.key
                 entry[name]["chosen"] = _covered(side.key, side.numbers, side.whole_mod,
                                                  chosen)
+        for described, one in zip(entry["alternatives"], finding.alternatives, strict=True):
+            described["key"] = one.key
         for described, option in zip(entry["options"], finding.options, strict=False):
             described["key"] = option.key
             described["chosen"] = _covered(option.key, option.components,
@@ -2091,6 +2126,10 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
             with contextlib.suppress(FileNotFoundError):
                 os.remove(os.path.join(plan_dir, stale))
         logs = plan.write(plan_dir)
+        # mod_installer's EET run is given both logs: with nothing for BG:EE,
+        # its own is the header alone, as installer.py writes it
+        if game.upper() == "EET" and EET_LOG in plan.logs and PRE_EET_LOG not in plan.logs:
+            logs.insert(0, _write_whole(plan_dir, PRE_EET_LOG, HEADER))
         violations = [v.summary for v in plan.residual]
         cycles = [list(c) for c in plan.cycles]
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
@@ -2471,6 +2510,17 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     if not named:
         named = [c for c in chosen if choices.folder_key(c[0]) == key]
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
+
+
+def _with_needs(target: str, described: list[dict]) -> list[dict]:
+    """describe_mods' answer with what each staged component needs of its own
+    tp2, for the mods page: not part of --describe-mods' document."""
+    root = os.path.abspath(target)
+    for mod in described:
+        needs = own_needs(_text_under(root, mod["tp2"]) or "", mod["tp2"])
+        for component in mod.get("components") or []:
+            component["requires"] = needs.get(component["number"], [])
+    return described
 
 
 def describe_mods(target: str = "./Mods", preferences: Sequence[str] = ()) -> list[dict]:

@@ -102,10 +102,19 @@ def preview_selection(game: str, chosen: list[Key], labels: dict, project_dir: s
                                      fetch_metadata=True)
 
 
-def _same_component(unit: dict) -> Callable[[Key], bool]:
-    """Whether a chosen (tp2, number) is one of `unit`'s components."""
+def _same_component(unit: dict, copy: bool | None = None) -> Callable[[Key], bool]:
+    """
+    Whether a chosen (tp2, number) is one of `unit`'s components. `copy`: for
+    a mod that goes on both games (ADR-0091), whether the unit is BG2:EE's;
+    None, either.
+    """
     mine = {(path.lower(), number) for path, number, _label in unit["components"]}
-    return lambda key: (key[0].replace("\\", "/").lower(), key[1]) in mine
+
+    def same(key: Key) -> bool:
+        tp2, marked = api.split_bg2ee(key[0])
+        return ((tp2.replace("\\", "/").lower(), key[1]) in mine
+                and (copy is None or marked == copy))
+    return same
 
 
 def _judged(unit: dict, out: dict) -> list[tuple[str, str, bool]]:
@@ -861,6 +870,11 @@ class OrderPage(QWidget):
                    for n, tab in enumerate(phases)]
         mine = _same_component(unit)
         keys = [key for key in chosen if mine(key)]
+        if len(phases) > 1 and any(api.split_bg2ee(tp2)[1] for tp2, _number in keys):
+            # the Fixpack on both games: only the copy of this tab's game, the
+            # EET one being the last (ADR-0091)
+            mine = _same_component(unit, index == len(phases) - 1)
+            keys = [key for key in chosen if mine(key)]
         custom = bool(self.result.get("custom"))
         waiting = "Previewing with the planner..."
         if custom:

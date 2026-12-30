@@ -200,8 +200,14 @@ def test_one_game_folder_without_the_other_is_refused(tmp_path, capsys):
     assert code == 2 and "--bg2ee-dir" in capsys.readouterr().err
 
 
-def test_a_condition_not_evaluated_is_counted():
-    """Each made-up tp2 of the two has one, as the mods do."""
+def test_a_condition_in_parts_is_read():
+    """Each made-up tp2 of the two has one, as the mods do: counted and not
+    read until ADR-0082. An OR stays a condition; an AND, the flags it is made of."""
+    read = {}
     for path in ("stratagems/setup-stratagems.tp2", "cdtweaks/setup-cdtweaks.tp2"):
         with open(os.path.join(MOCK, "Mods", path), encoding="utf-8") as fh:
-            assert sum(c.unread for c in parse_components(fh.read())) == 1
+            components = parse_components(fh.read())
+        assert sum(c.unread for c in components) == 0
+        read.update({c.number: c for c in components})
+    assert [node.op for node in read[4100].conditions] == ["any"]
+    assert ("mockrules", 0) in read[2370].forbids and "PSTEE" in read[2370].not_games
