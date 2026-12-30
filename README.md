@@ -506,8 +506,7 @@ steps that are each yours.
    `install-plan/results.json`. The confirmation also says when a game's drive
    may lack room for the install (an estimate) or WeiDU is older than tested or
    than a mod requires - a warning, never a refusal (ADR-0055). Nothing is
-   undone by itself: to start again, restore the backup
-   (`iemod-fetch --restore-backup`). The command line still runs nothing: its
+   undone by itself: to start again, *Restore a backup...* (below). The command line still runs nothing: its
    scripts are for you to run (ADR-0022). The game must be closed (ADR-0051):
    a program running from a game folder, or on Windows a `dialog.tlk` held
    open, stops *Install* before it starts. One started during the install is
@@ -517,9 +516,26 @@ steps that are each yours.
    in. When it is the plan's beginning, the page says "N of M components are in"
    and *Install* runs only the rest - nothing in is installed again (mod_installer's
    own skip reads `weidu.log` and, on Linux, would). When it is not, the page names
-   the lines that differ and installs nothing: restore the backup. The same when a
+   the lines that differ and installs nothing: *Restore a backup...*. The same when a
    Cancel stopped a component half-way: its files are in the game but not in the
    log, and WeiDU installing it again would keep them as the originals.
+
+**Restore a backup...** (ADR-0078), in the *Game* menu on every page and on the
+installation page, brings the game folders back to how they were: for EET both in one
+go. It offers each game's backups with their date and size, the newest from before any
+mod already chosen (one with traces of mods is marked NOT CLEAN); checks every copy and shows how many files come back and how many
+are moved aside; and restores after a confirmation. Nothing is deleted: what was added
+or changed since goes into the backup's `displaced-<time>/`. It is refused while the
+game, mod_installer or WeiDU is running, or without room for it. Stopped half-way, the
+same backup finishes it, and until then nothing can be installed and no backup made.
+
+**Start over...** (ADR-0078), beside it, begins a new installation in the same project.
+The choice of mods, the order, the decisions, the answers and the install's plan are
+moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
+languages, where the programs are, the backups, your presets and the downloaded mods
+stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
+things). The window lists all of it before
+anything moves, and offers the backup when a game still has mods in it.
 
 ### Reporting a problem
 

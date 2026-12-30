@@ -6,6 +6,7 @@ import threading
 import pytest
 
 from iemod_fetch import api, applog, redact
+from iemod_fetch.errors import ConfigError
 
 
 @pytest.fixture
@@ -179,3 +180,22 @@ def test_the_platform_each_offered_file_says_is_logged(caplog):
     finally:
         logger.removeHandler(caplog.handler)
     assert "'lin-m.zip': 'lin'" in caplog.text and "'win-m.zip': 'win'" in caplog.text
+
+
+def test_start_over_never_moves_the_folder_the_log_is_in(tmp_path, monkeypatch):
+    """"Start over..." moves the mods folder whole: a log kept inside it stays
+    open and where it is (Windows would not even rename it)."""
+    mods = tmp_path / "project" / "Mods"
+    (mods / "logs").mkdir(parents=True)
+    (tmp_path / "project" / "selection.json").write_text("{}")
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(mods / "logs"))
+    api.start_log("test")
+    try:
+        with pytest.raises(ConfigError, match="the program's log"):
+            api.start_over(str(tmp_path / "project"), mods_too=True)
+        logging.getLogger("iemod_fetch").info("still writing")
+        assert "still writing" in (mods / "logs" / applog.NAME).read_text(encoding="utf-8")
+        assert (tmp_path / "project" / "selection.json").exists()
+        assert api.start_over(str(tmp_path / "project"))["moved"] == ["selection.json"]
+    finally:
+        applog.stop()

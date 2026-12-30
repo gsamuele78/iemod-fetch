@@ -135,7 +135,9 @@ def test_no_failure_shown_on_a_page_is_left_out_of_the_log():
 
     from iemod_fetch_gui import pages
     missing = []
-    for path in Path(pages.__file__).parent.glob("*.py"):
+    folder = Path(pages.__file__).parent
+    for path in (*folder.glob("*.py"), folder.parent / "restore.py",
+                 folder.parent / "startover.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (isinstance(node, ast.ExceptHandler) and isinstance(node.type, ast.Name)
                     and node.type.id == "Exception" and node.name

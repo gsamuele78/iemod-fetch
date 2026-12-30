@@ -142,6 +142,15 @@ class GamePage(QWidget):
                      ("en_US" if wanted[0] != "en_US" else None))
         self.check()
 
+    def take(self, other: GamePage) -> None:
+        """What is on another page of the same project, saved or not."""
+        self.radios[other.game() or "EET"].setChecked(True)
+        for mine, theirs in ((self.bgee, other.bgee), (self.bg2ee, other.bg2ee)):
+            mine.edit.setText(theirs.edit.text())
+        for combo, their in ((self.preferred, other.preferred), (self.fallback, other.fallback)):
+            combo.setCurrentIndex(their.currentIndex())
+        self.check()
+
     @staticmethod
     def _select(combo: QComboBox, code: str | None) -> None:
         index = combo.findData(code)
