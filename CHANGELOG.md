@@ -17,6 +17,12 @@ Python API, which is internal.
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
 
+### Fixed
+- **docs/TRY-IT.md said the program offers a backup; it does not**: *Back up now* is pressed,
+  once for each game, and *Install* stays off until then. It also says now how to get past
+  SmartScreen and macOS's refusal, how to start the AppImage, what RAR and 7z mods need on
+  Linux, the five pages, and that writing to us takes a GitHub account.
+
 ## [4.5.0] - 2026-12-30
 
 A single game other than BG:EE installs from the wizard again (4.4.0 stopped at

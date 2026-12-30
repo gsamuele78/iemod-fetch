@@ -10,22 +10,39 @@ made-up games. That is why your try matters, whether it works or not.
 ## Before
 
 1. **Work on a copy of each game**, never on the folder your store updates. Copy the
-   folder that holds `chitin.key`. Start each game once before you copy it.
+   folder that holds `chitin.key`; with GOG's Linux installer that is the `game` folder
+   inside the game's own. Start each game once before you copy it.
 2. EET needs *Baldur's Gate: Enhanced Edition* with *Siege of Dragonspear*, and
    *Baldur's Gate II: Enhanced Edition*, both at the same patch. EET v15 asks for 2.7.
-3. About 30 GB free for EET.
+3. Room for the copies (for EET, both games), and on the same drive for the mods and a
+   backup of each game, which copies only what mods change. *Install* says first
+   when it looks too little.
 4. Get the wizard from the
-   [releases](https://github.com/gsamuele78/iemod-fetch/releases/latest): the
-   installer on Windows, the AppImage on Linux.
+   [releases](https://github.com/gsamuele78/iemod-fetch/releases/latest):
+   - **Windows**: `iemod-fetch-gui-windows-x86_64-setup.exe`. It is not signed, so
+     SmartScreen warns: *More info*, then *Run anyway*.
+   - **Linux**: `iemod-fetch-gui-linux-x86_64.AppImage`. Make it executable, then start it:
+     `chmod +x iemod-fetch-gui-linux-x86_64.AppImage && ./iemod-fetch-gui-linux-x86_64.AppImage`.
+     If it says it cannot be mounted (FUSE), add `--appimage-extract-and-run` at the end.
+     Mods in RAR or 7z need `bsdtar` or `unar`: on Debian and Ubuntu,
+     `sudo apt install libarchive-tools unar`.
+   - **macOS** (Apple silicon): the zip whose name has `gui-macos`, which
+     comes some time after the others: if it is not there, try again later. The first time, macOS
+     refuses it: System Settings, Privacy & Security, *Open Anyway*.
+
+## The way through
+
+Five pages, with *Next*: the game and its folder, the mods, their order, the download, the
+installation. The last one needs two programs: mod_installer is already inside, and
+*Download WeiDU...* gets WeiDU, after asking you. **Then press *Back up now*, once for each
+game: until you do, *Install* stays off.** *Restore a backup...*, in the *Game* menu, goes back.
 
 ## Start small
 
-1. First three to five small mods on BG2:EE alone: about 15 to 30 minutes. Then EET
+1. First three to five small mods you already know, on BG2:EE alone: about 15 to 30 minutes. Then EET
    alone. How long EET takes has not been measured yet: allow hours.
 2. Start the game. Does it reach the menu? Does a new game start?
 3. Then your own list.
-
-Say yes when it offers a backup. *Restore a backup...* in the *Game* menu goes back.
 
 ## What to send
 
@@ -36,7 +53,8 @@ Say yes when it offers a backup. *Restore a backup...* in the *Game* menu goes b
    attach.** Nothing is sent by itself. In a screenshot, cut the window's title off: it
    shows your project's folder, often with your name in it.
 3. [Tell us](https://github.com/gsamuele78/iemod-fetch/issues/new/choose): *Something went
-   wrong*, or *I tried it, and it worked*. Drop the zip there. English or Italian.
+   wrong*, or *I tried it, and it worked*. Drop the zip there. English or Italian. It
+   needs a GitHub account, which is free; there is no other way yet.
 
 If it stopped before the installation page there is no zip: *Open the log folder* shows
 `iemod-fetch.log`; look at it, then attach it and say so. If it does not start at all,
@@ -57,6 +75,9 @@ A problem that puts people at risk (a file written outside its folder, a passwor
 shown) is [reported in private](https://github.com/gsamuele78/iemod-fetch/security/advisories/new)
 instead.
 
+For a full test on Linux, step by step, in Italian only:
+[GUIDA-TEST-REALE.md](GUIDA-TEST-REALE.md).
+
 ---
 
 # Provarlo, e che cosa mandare
@@ -69,23 +90,40 @@ finti. Per questo la tua prova conta, che vada bene o no.
 ## Prima
 
 1. **Lavora su una copia di ogni gioco**, mai sulla cartella che il negozio aggiorna.
-   Copia la cartella che contiene `chitin.key`. Avvia ogni gioco una volta prima di
-   copiarlo.
+   Copia la cartella che contiene `chitin.key`; con l'installer Linux di GOG è la cartella
+   `game` dentro quella del gioco. Avvia ogni gioco una volta prima di copiarlo.
 2. A EET servono *Baldur's Gate: Enhanced Edition* con *Siege of Dragonspear* e *Baldur's
    Gate II: Enhanced Edition*, alla stessa patch. EET v15 chiede la 2.7.
-3. Circa 30 GB liberi per EET.
+3. Spazio per le copie (per EET, tutti e due i giochi) e, sullo stesso disco, per le mod e
+   per un backup di ogni gioco, che copia solo ciò che le mod cambiano. *Install*
+   lo dice prima, se sembra poco.
 4. Scarica la procedura guidata dalle
-   [release](https://github.com/gsamuele78/iemod-fetch/releases/latest): l'installer su
-   Windows, l'AppImage su Linux.
+   [release](https://github.com/gsamuele78/iemod-fetch/releases/latest):
+   - **Windows**: `iemod-fetch-gui-windows-x86_64-setup.exe`. Non è firmato, quindi
+     SmartScreen avvisa: *Ulteriori informazioni*, poi *Esegui comunque*.
+   - **Linux**: `iemod-fetch-gui-linux-x86_64.AppImage`. Rendilo eseguibile e avvialo:
+     `chmod +x iemod-fetch-gui-linux-x86_64.AppImage && ./iemod-fetch-gui-linux-x86_64.AppImage`.
+     Se dice che non si può montare (FUSE), aggiungi in fondo `--appimage-extract-and-run`.
+     Per le mod in RAR o 7z serve `bsdtar` o `unar`: su Debian e Ubuntu,
+     `sudo apt install libarchive-tools unar`.
+   - **macOS** (Apple silicon): lo zip con `gui-macos` nel nome, che arriva dopo
+     gli altri: se non c'è, riprova più tardi. La prima volta macOS lo
+     rifiuta: Impostazioni di Sistema, Privacy e sicurezza, *Apri comunque*.
+
+## Il percorso
+
+Cinque pagine, con *Next*: il gioco e la sua cartella, le mod, il loro ordine, lo
+scaricamento, l'installazione. All'ultima servono due programmi: mod_installer c'è già, e
+*Download WeiDU...* scarica WeiDU dopo avertelo chiesto. **Poi premi *Back up now*, una volta
+per ogni gioco: finché non lo fai, *Install* resta spento.** *Restore a backup...*, nel menu
+*Game*, torna indietro.
 
 ## Comincia in piccolo
 
-1. Prima da tre a cinque mod piccole sul solo BG2:EE: circa 15-30 minuti. Poi EET da
+1. Prima da tre a cinque mod piccole che conosci già, sul solo BG2:EE: circa 15-30 minuti. Poi EET da
    solo. Quanto ci mette EET non è ancora misurato: metti in conto ore.
 2. Avvia il gioco. Arriva al menu? Una partita nuova comincia?
 3. Poi la tua lista.
-
-Di' di sì quando propone un backup. *Restore a backup...*, nel menu *Game*, torna indietro.
 
 ## Che cosa mandare
 
@@ -98,7 +136,7 @@ Di' di sì quando propone un backup. *Restore a backup...*, nel menu *Game*, tor
    titolo della finestra: mostra la cartella del progetto, spesso con il tuo nome.
 3. [Scrivici](https://github.com/gsamuele78/iemod-fetch/issues/new/choose): *Something went
    wrong* se qualcosa non va, *I tried it, and it worked* se va. Trascina lì lo zip. Va
-   bene l'italiano.
+   bene l'italiano. Serve un account GitHub, che è gratuito; per ora non c'è altra strada.
 
 Se si è fermato prima della pagina dell'installazione, lo zip non c'è: *Open the log
 folder* mostra `iemod-fetch.log`; guardalo, poi allegalo e scrivilo. Se non parte proprio,
