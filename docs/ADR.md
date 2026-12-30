@@ -7258,3 +7258,92 @@ Measured on the reference EET build (796 components), before and after:
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 
 Not tried in an install on a real game.
+
+## ADR-0095 — Ready presets, each with what was tried
+
+**Status:** proposed; no code is written
+**Date:** 2026-12-30
+
+### Context
+
+The owner asks that the presets tried without errors be offered in the wizard, beside
+choosing by hand. "Load preset..." (`api.import_selection`) already reads a list; there is
+no list of ready ones, and nothing says what was tried.
+
+What was found reading and running today's code:
+
+- **A preset loaded before the download is not kept as it is.** `apply_preset` ticks each
+  component as a click would, so what a component needs is ticked too. Before the download
+  that comes from krion64: for the 67 AI and tactical components of Sword Coast Stratagems
+  it names #4217, "Ammo Removal", and their tp2 asks for #5900. Corrected apart (branch
+  `wip/scs-needs`); another wrong need would do the same.
+- **A mod in no catalogue is dropped**, and said (HPS Portraits): it cannot be downloaded
+  from the wizard either.
+- **Languages and order are not taken.** `import_selection` hands the page the tp2 and the
+  number only. The language comes from the project's preference, the order from the planner.
+- `selection.json` refuses keys it does not know, and names no mod's version.
+- **No preset we have can say today that WeiDU accepted all of it.** The weekly run
+  (ADR-0094) has not run yet and leaves BGGO out, which B and C have; HPS is in no
+  catalogue. The rest of C1 was only simulated, but for 24 components.
+
+### Decision
+
+1. **A preset is two files** in the package: a `selection.json`, and `<name>.about.json`
+   with its name, whom it is for, the game and patch, the systems, the mods with version,
+   source and size, what has to be set by hand, and the tries. Facts only: no text or file of a
+   mod, no list copied from others. Sources in docs/CREDITS.md. A preset says what to
+   install; a *profile* (ADR-0090) is a copy of the game with its list, and can start from one.
+2. **What was tried is a fact with a date, and the words come from it:**
+
+| Words shown | Needs |
+|---|---|
+| "order and requirements checked" | our simulation: nothing refused, order verified |
+| "accepted by WeiDU on the test game" | that, and every component accepted by the real WeiDU in the weekly run, none left out |
+| "installed and played" | that, and a person's try on a real game: date, system, versions, how far they played |
+
+   "Works" and "tested" are never written. The level is worked out each time, never stored.
+   It holds for the versions and the patch it names: with another, the wizard says "checked
+   with SCS 35.21; you have 35.22". Changed by the player, it is "customised", with no level.
+3. **Only the second level and up are offered**, the third first. Every mod must be one the
+   program can download. The others stay in the documentation, the experimental C with
+   SadoEE among them. **An empty list shows no button.**
+4. **In the mods step, "Choose a ready preset..." beside "Load preset..."**, never a window
+   that has to be answered. It shows what point 1 has, the languages, the total download and
+   the components. Everything can be changed after.
+5. **The list is exact, before and after the download.** Choosing a ready preset ticks its
+   components and no other. What one of them seems to need and the preset has not is said
+   by the conflicts check, not ticked. A component not known until the download is kept, shown
+   as "known once downloaded", saved in `selection.json`, and checked when its tp2 is there.
+   A list loaded from a file is treated the same way.
+6. **What has to be set by hand is said twice**, on choosing and before installing, with the
+   file and the line (`Force_Difficulty_Widget = 1` in `stratagems.ini`). The program reads
+   whether it is done and does not write it: the file is the mod's, a download again
+   replaces it, and an install changed unseen could not be explained afterwards.
+7. The preset's languages are shown and not imposed: the project's preference decides, and
+   the difference is said. The planner's order is used, and compared with the one tried.
+
+### Consequences
+
+- The list may be empty at the first release. That is the honest state, not a defect.
+- A new version of one mod takes the level away until the next weekly run. Presets need
+  looking after, or they all end as "checked with other versions".
+- Until the preset offered has no BGGO or HPS, it is not the graphics selection the owner
+  wants: that needs BGGO tried by the weekly run, which is the owner's decision, and HPS in a
+  catalogue or a manifest.
+- "Played" rests on what a person says. It names who only if they ask for it.
+
+### Plan
+
+1. **Assessment.** The first weekly run on C1 without BGGO and HPS: which components WeiDU
+   accepts. The page before and after the download with C1, component by component. How a
+   component not known yet is saved and downloaded.
+2. **Development**, a pull request each: point 5, useful to every loaded list; the two files,
+   their reader and the level; the button and its window; the settings by hand.
+3. **Validation.** C1 chosen before the download gives the same components after it. A
+   version changed takes the level away, a box unticked makes it "customised". No preset
+   below the second level is in the package (a test reads the weekly results it cites). The
+   words "works" and "tested" are in no preset. On a real game, by a person.
+
+**Alternatives**: the versions pinned, so the level never lapses - the program would install
+old mods, and a pinned manifest is there for who wants it; the settings written by the
+program - point 6; every preset shown with its level - an experimental one looks offered.
