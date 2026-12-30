@@ -8132,7 +8132,7 @@ their files show.
 
 ## ADR-0097 — A mod whose components are not known is downloaded to see them
 
-**Status:** accepted; the first of its three steps is built, nothing of it is on the page yet
+**Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
@@ -8158,8 +8158,8 @@ where this was written.
 ### Decision
 
 - **The row is not disabled, and has no box.** It can be selected, and its details are read as any
-  mod's. It says "Components not known yet" in the column *Components from*. No tick, so no way
-  to have it in the selection by mistake; a filter lists such mods.
+  mod's. It says "not known yet" in the column *Components from*. No tick, so no way
+  to have it in the selection by mistake; the filter *Components not known* lists such mods.
 - **Under its details: *Download it to see its components***, *Open the mod's page* and *Choose the
   saved file...*, the last two as on the download page. A bar and *Cancel* while it works.
 - **It is the same download.** `api.download_mod(folder, mod, on_event, cancel, supplied)` calls
@@ -8222,6 +8222,9 @@ has the first two.
   mod_installer and WeiDU on a made-up game, is not installed.
 - On the real data: how many of the 113 can be had, by kind of source, from a computer that reaches
   GitHub. **Not measured yet**; it is written here when it is.
+- `tests/gui/test_look.py` has the page. With the real mod_installer 16.0.0 and WeiDU 251, on a made-up
+  BG2:EE (`tests/test_real_mod_installer.py`): two mods downloaded so, one chosen; that one is
+  installed, and the other is neither in WeiDU.log nor in the game's folder.
 - `tests/test_download_mod.py` has the first step: that mod alone, no selection read or written, the
   same record, a file saved by hand, the limit's time, cancelled, its row alone read again, in
   no plan. gitlab.com's limit was met for real, and its time came out right.

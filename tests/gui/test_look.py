@@ -1,0 +1,269 @@
+"""
+A mod whose components no list knows, downloaded to see them (ADR-0097): its
+row, what is under its details, and what the rest of the page keeps.
+"""
+import json
+import threading
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+
+from PySide6.QtCore import Qt  # noqa: E402
+
+from iemod_fetch import api  # noqa: E402
+from iemod_fetch_gui.pages.mods import UNKNOWN_FILTER, ModsPage  # noqa: E402
+from iemod_fetch_gui.window import MainWindow  # noqa: E402
+from gui.test_mods import MODS, TP2, component, no_check  # noqa: E402
+
+NEW = "unknown/unknown.tp2"
+KNOWN = {**MODS[1], "tp2": "unknown", "tp2s": [{
+    "tp2": NEW, "origin": "tp2", "components": [component(0, "First"), component(5, "Second")]}]}
+OK = {"status": "ok", "folder": "unknown", "detail": "", "url": None, "try_after": None}
+
+
+class Looker:
+    """The download and the reading, faked: what was asked, and a gate."""
+
+    def __init__(self, record=OK, row=KNOWN, gate=None):
+        self.record, self.row, self.gate = record, row, gate
+        self.asked, self.cancel = [], None
+
+    def __call__(self, _folder, mod, on_event=None, cancel=None, supplied=None):
+        self.asked.append((mod, supplied))
+        self.cancel = cancel
+        on_event({"event": "mod_started", "folder": mod})
+        on_event({"event": "download_progress", "folder": mod, "bytes": 2048, "total": 4096})
+        if self.gate is not None:
+            self.gate.wait(10)
+        if cancel.is_set():
+            return {**OK, "status": "cancelled", "detail": "the run was stopped"}
+        if isinstance(self.record, Exception):
+            raise self.record
+        return dict(self.record)
+
+    def read(self, _game, _key, _project):
+        return json.loads(json.dumps(self.row))
+
+
+def page(qtbot, folder, looker, extra=0, **more):
+    mods = [MODS[0], {**MODS[1], "tp2": "unknown", "page": "https://example.org/mod", **more},
+            *({**MODS[0], "key": f"m{i}", "name": f"Mod {i}", "tp2s": [
+                {**MODS[0]["tp2s"][0], "tp2": f"m{i}/m{i}.tp2"}]} for i in range(extra))]
+    widget = ModsPage(str(folder), load=lambda *_a: json.loads(json.dumps(mods)), check=no_check,
+                      look=looker, read=looker.read)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    return widget
+
+
+def select(widget, row=1):
+    widget.tree.setCurrentItem(widget.tree.topLevelItem(row))
+    return widget.tree.topLevelItem(row)
+
+
+def looked(qtbot, widget):
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        widget.look.download_button.click()
+
+
+def test_its_row_can_be_read_and_has_no_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker())
+    item = select(widget)
+    assert not item.isDisabled() and item.data(0, Qt.ItemDataRole.CheckStateRole) is None
+    assert not item.flags() & Qt.ItemFlag.ItemIsUserCheckable
+    assert item.text(2) == "not known yet" and "A mod nobody describes" in widget.details.toPlainText()
+    assert widget.look.isVisibleTo(widget) and widget.look.download_button.isEnabled()
+    select(widget, 0)
+    assert not widget.look.isVisibleTo(widget)                 # its components are known
+    widget.filter.setCurrentText(UNKNOWN_FILTER)
+    assert [widget.tree.topLevelItem(i).isHidden() for i in range(2)] == [True, False]
+
+
+def test_downloaded_its_row_alone_is_made_again(qtbot, tmp_path):
+    looker = Looker()
+    widget = page(qtbot, tmp_path, looker, extra=80)
+    widget.resize(900, 500)
+    widget.show()
+    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
+    first = widget.tree.topLevelItem(0)
+    first.setExpanded(True)
+    select(widget)
+    bar = widget.tree.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    at = bar.value()
+    assert at > 0
+    looked(qtbot, widget)
+    assert looker.asked == [("unknown", None)]
+    item = widget.tree.topLevelItem(1)
+    assert [item.child(i).text(0) for i in range(item.childCount())] == ["#0  First", "#5  Second"]
+    assert item.isExpanded() and widget.tree.currentItem() is item
+    assert widget.tree.topLevelItem(0) is first and first.isExpanded() and bar.value() == at
+    assert widget.chosen() == [(TP2, 10)]                       # nothing ticked by it
+    assert "Nothing is ticked" in widget.look.said.text() and widget.look.isVisibleTo(widget)
+    assert not widget.look.download_button.isVisibleTo(widget)
+    item.child(0).setCheckState(0, Qt.CheckState.Checked)
+    assert widget.chosen() == [(TP2, 10), (NEW, 0)] and widget.labels()[(NEW, 0)] == "First"
+    assert widget.tree.topLevelItemCount() == 82
+
+
+def test_the_player_who_went_elsewhere_is_left_there(qtbot, tmp_path):
+    gate = threading.Event()
+    widget = page(qtbot, tmp_path, Looker(gate=gate))
+    select(widget)
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        widget.look.download_button.click()
+        select(widget, 0)
+        assert widget.look.isVisibleTo(widget)                  # Cancel stays in reach
+        assert "A mod nobody describes" in widget.look.said.text()
+        gate.set()
+    assert widget.tree.currentItem() is widget.tree.topLevelItem(0)
+    assert not widget.look.isVisibleTo(widget) and widget.tree.topLevelItem(1).childCount() == 2
+
+
+def test_a_filter_does_not_hide_the_row_just_looked_at(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker())
+    widget.filter.setCurrentText(UNKNOWN_FILTER)
+    select(widget)
+    looked(qtbot, widget)
+    qtbot.wait(100)
+    assert not widget.tree.topLevelItem(1).isHidden()
+
+
+def test_while_it_works_there_is_a_bar_and_a_cancel(qtbot, tmp_path):
+    gate, looker = threading.Event(), Looker()
+    looker.gate = gate
+    widget = page(qtbot, tmp_path, looker)
+    widget.items[(TP2, 0)].setCheckState(0, Qt.CheckState.Checked)
+    select(widget)
+    assert widget.is_complete()
+    widget.look.download_button.click()
+    qtbot.waitUntil(lambda: "2.0 KiB of 4.0 KiB" in widget.look.said.text(), timeout=5000)
+    assert widget.look.bar.isVisibleTo(widget) and widget.look.running()
+    assert not widget.is_complete() and not widget.load_preset.isEnabled()     # Next waits
+    assert not widget.look.download_button.isEnabled()
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        widget.look.cancel_button.click()
+        assert looker.cancel.is_set()
+        gate.set()
+    assert "Stopped" in widget.look.said.text() and not widget.look.bar.isVisibleTo(widget)
+    assert widget.tree.topLevelItem(1).childCount() == 0
+    assert widget.is_complete() and widget.load_preset.isEnabled()
+    assert widget.look.download_button.isEnabled()
+
+
+@pytest.mark.parametrize("record, said, unsaid", [
+    ({"status": "failed", "detail": "HTTP 404 <b>x</b>"}, "HTTP 404 <b>x</b>", "Try again"),
+    ({"status": "manual", "detail": "GitHub's limit", "try_after": "21:40"}, "Try again after 21:40", None),
+    ({"status": "manual", "detail": "no link"}, "save the file", "Try again")])
+def test_when_it_cannot_be_downloaded_why_is_said(qtbot, tmp_path, record, said, unsaid):
+    widget = page(qtbot, tmp_path, Looker({**OK, **record}))
+    select(widget)
+    looked(qtbot, widget)
+    text = widget.look.said.text()
+    assert said in text and (unsaid is None or unsaid not in text)
+    assert widget.look.said.textFormat() == Qt.TextFormat.PlainText
+    assert widget.tree.topLevelItem(1).childCount() == 0
+    select(widget, 0)
+    select(widget)
+    assert widget.look.said.text() == text                      # still there on the way back
+
+
+def test_an_error_is_said_and_no_crash(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker(OSError("disk full")))
+    select(widget)
+    looked(qtbot, widget)
+    assert "disk full" in widget.look.said.text() and not widget.look.running()
+
+
+def test_the_page_and_the_saved_file(qtbot, tmp_path):
+    looker = Looker()
+    widget = page(qtbot, tmp_path, looker)
+    opened = []
+    widget.look.open_url = lambda url, _parent: opened.append(url)
+    widget.look.choose_file = lambda _parent, _mod: ""
+    select(widget)
+    widget.look.page_button.click()
+    widget.look.supply_button.click()                           # cancelled
+    assert opened == ["https://example.org/mod"] and looker.asked == []
+    widget.look.choose_file = lambda _parent, _mod: "/d/unknown.zip"
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        widget.look.supply_button.click()
+    assert looker.asked == [("unknown", "/d/unknown.zip")]
+
+
+@pytest.mark.parametrize("address", [None, "file:///etc/passwd", "javascript:x"])
+def test_with_no_page_of_the_web_there_is_no_button_for_it(qtbot, tmp_path, address):
+    widget = page(qtbot, tmp_path, Looker(), page=address)
+    select(widget)
+    assert not widget.look.page_button.isVisibleTo(widget)
+    assert widget.look.supply_button.isVisibleTo(widget)
+
+
+def test_downloaded_under_another_name_is_said(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker({**OK, "folder": "other"}, row={**MODS[1], "tp2": "unknown"}))
+    select(widget)
+    looked(qtbot, widget)
+    assert "other" in widget.look.said.text() and "no components" in widget.look.said.text()
+    assert widget.tree.topLevelItem(1).childCount() == 0
+
+
+def test_one_whose_path_is_refused_is_not_offered(qtbot, tmp_path):
+    refused = [{**KNOWN["tp2s"][0], "refused": "tp2 path is unsafe"}]
+    widget = page(qtbot, tmp_path, Looker(), tp2s=refused)
+    item = select(widget)
+    assert item.data(0, Qt.ItemDataRole.CheckStateRole) is None
+    assert not widget.look.isVisibleTo(widget) and "unsafe" in widget.details.toPlainText()
+
+
+def test_the_window_waits_for_it(qtbot, tmp_path):
+    """Back, a restore and a new start wait as during any download."""
+    from gui.test_m3_end_to_end import EET, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    main.stack.setCurrentIndex(1)
+    main._refresh()
+    assert main.back.isEnabled() and main.next.isEnabled()
+    gate = threading.Event()
+    looker = Looker({**OK, "status": "failed", "detail": "x"}, gate=gate)
+    main.mods.look.download = looker
+    main.mods.look.show_mod({**MODS[1], "tp2": "unknown"})
+    main.mods.look.start()
+    assert main.busy() and not (main.back.isEnabled() or main.next.isEnabled()
+                                or main.restore_action.isEnabled())
+    main.go_next()
+    assert main.current == 1
+    from iemod_fetch_gui.app import _end
+    gate.set()
+    assert _end(main) and looker.cancel.is_set()                # closing the window stops it
+    qtbot.waitUntil(lambda: not main.busy(), timeout=5000)
+    assert main.back.isEnabled() and main.next.isEnabled()
+
+
+def test_a_long_reason_does_not_push_the_buttons_away(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker({**OK, "status": "failed", "detail": "x" * 5000}))
+    select(widget)
+    looked(qtbot, widget)
+    assert len(widget.look.said.text()) < 600 and "in the log" in widget.look.said.text()
+
+
+def test_one_at_a_time_and_only_what_is_not_known(qtbot, tmp_path):
+    gate = threading.Event()
+    looker = Looker(gate=gate)
+    widget = page(qtbot, tmp_path, looker)
+    select(widget, 0)
+    widget.look.start()                                          # its components are known
+    assert looker.asked == [] and not widget.look.running()
+    select(widget)
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        widget.look.start()
+        widget.look.start()
+        gate.set()
+    assert len(looker.asked) == 1

@@ -91,7 +91,7 @@ def test_a_component_brings_the_one_it_needs(qtbot, tmp_path):
 def test_a_mod_whose_components_are_unknown_cannot_be_chosen(qtbot, tmp_path):
     widget = page(qtbot, tmp_path)
     unknown = widget.tree.topLevelItem(1)
-    assert unknown.isDisabled() and "not known until it is downloaded" in unknown.toolTip(0)
+    assert unknown.data(0, Qt.ItemDataRole.CheckStateRole) is None and "not known until it is downloaded" in unknown.toolTip(0)
 
 
 def test_search_category_and_filters_hide_what_does_not_match(qtbot, tmp_path):
@@ -301,7 +301,7 @@ def test_a_refused_tp2_cannot_be_chosen_and_says_why(qtbot, tmp_path):
     refused = [dict(EXCLUSIVE_NEEDED[0], tp2s=[dict(EXCLUSIVE_NEEDED[0]["tp2s"][0],
                                                     refused="tp2 path is unsafe")])]
     widget = page(qtbot, tmp_path, refused)
-    assert widget.tree.topLevelItem(0).isDisabled()
+    assert widget.tree.topLevelItem(0).data(0, Qt.ItemDataRole.CheckStateRole) is None
 
 
 def test_changing_the_game_while_the_list_loads_loads_the_new_game(qtbot, tmp_path):

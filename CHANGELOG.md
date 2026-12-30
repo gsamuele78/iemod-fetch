@@ -15,6 +15,12 @@ Python API, which is internal.
   list* shows only those. Advice only: a mod not in the list is not
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
+- **A mod whose components are not known can be downloaded to see them** (ADR-0097). It was grey, and
+  could be neither read, chosen nor downloaded: 445 of 1,160 mods for EET. Now its details can be
+  read, with *Download it to see its components* under them, its page, and *Choose the saved
+  file...*. Its row alone is made again; nothing is ticked, and what is not ticked is not installed.
+  When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
+  *Components not known* lists such mods. How many of them can be had is not measured yet.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
