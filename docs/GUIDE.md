@@ -470,6 +470,14 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
   (ADR-0092). Nothing is broken by it.
+- **A component is gone from your choice, and the page says "Taken out by the program"**: the
+  game is at patch 2.7 and the copy of that mod (EEex, StickLuaFunctions or StickMultiKit) is
+  made for 2.6 alone. Take the release the page names, then *Put back*: the page says it if the
+  component has another number there. *Put back* works without it too: the program does not
+  take it out again, and asks before installing. It is written in the project's
+  `selection-notes.json`; if that cannot be read or written, nothing is taken out and the page
+  only warns (ADR-0093). On the native Linux game none of the three works, whatever its
+  version: they need the Windows game, through Proton or Wine.
 - **A component its author does not offer with what you chose** is tried, and may do either.
   Better to take it out before installing: if it fails, it stops all the rest.
 
@@ -673,6 +681,9 @@ INSTALL ORDER PLAN
 | `not in the catalogue` | neither database knows this mod | it kept its current place; verify by hand |
 | `placed by BWS-NG's EET sequence` | krion64 does not place the mod; BWS-NG's EET order does - right after the component before it there that krion64 places | check it; a rule or your Sorting Order still wins |
 | `placed by kind` | krion64 does not place the mod; lcc-docs' or BWS-NG's kind decides its category (interface, cosmetic, kit, NPC, smith, a quest by its games), after krion64's own mods there | check it; a rule or your Sorting Order still wins |
+| `placed by what the mod says` | krion64 does not place the mod; its readme (a short list, with the source), else its own ini (`Type`, the categories `After` names, `After = EET_end`) does (ADR-0085) | check it; a rule or your Sorting Order still wins |
+| `would install before the EET core` | your order, a rule or the mod's own ini puts it above EET, which wants a clean game | move it below EET, or remove what puts it above |
+| `position not known` | nothing places the mod and its place in your list was before the EET core: it goes after the content mods, before the tweaks and tactical mods | move it to where its readme says |
 | `no place: ...` (under `not in the catalogue`) | its kind decides nothing (gameplay, tactics, ...) or its kinds disagree | it kept its current place; verify by hand |
 
 ### 9.4 The component conflict report
@@ -825,7 +836,9 @@ another version of the mod than the one the log was made with.
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
 WeiDU makes of them is not known. Components listed as *against their author's word* are
-tried all the same, and may fail or spoil something (ADR-0092).
+tried all the same, and may fail or spoil something (ADR-0092). In a project's folder, or with
+`--bgee-dir` and `--bg2ee-dir`, it also warns of a copy that cannot run on the game's patch
+2.7; the command line takes nothing out (ADR-0093).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be

@@ -413,8 +413,9 @@ install's confirmation then says it is missing (ADR-0075).
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options
 as buttons. *Deselect* unchooses that side in the tree (for EET, the tp2 the
-rule names, not every tp2 in the folder); *Choose* adds a missing prerequisite
-when the list knows its components; *Accept...* (you give the reason) is
+rule names, not every tp2 in the folder), *Deselect all* everything WeiDU would
+leave out; *Choose* adds a missing prerequisite when the list knows its components,
+and *Show ... in the list* leads to it when which component is yours to say; *Accept...* (you give the reason) is
 written to `decisions.json` in the project, which the CLI applies with
 `--decisions` - the ids are the ones a planned run reports, even before the
 order data is downloaded, so the wizard and the command line agree on what was
@@ -505,6 +506,9 @@ steps that are each yours.
    WeiDU will leave out of your choice, by the mods' own files, with
    the reason of each and a button to take them out (ADR-0092); and apart, what a mod's
    author does not offer with what you chose, which WeiDU tries all the same.
+   On a game at patch 2.7, a copy of EEex, StickLuaFunctions or StickMultiKit made for 2.6
+   alone is taken out of your choice by the program itself (ADR-0093): the page lists it
+   with the reason and the release that works, and *Put back* keeps it for good.
 3. *Install*, after a last confirmation - which also names a known upstream fault
    the install will meet, without refusing it (today: EET's core and a Documents
    folder registered with a space, on Windows - EET's settings would go to a folder the

@@ -42,7 +42,7 @@ SYSTEM_WORDS = frozenset(("arch", "bazzite", "cachyos", "debian", "fedora", "lin
                           "steamdeck", "steamos", "suse", "ubuntu", "windows"))
 
 # from the project, and from the plan folder
-PROJECT_FILES = ("selection.json", "decisions.json", "install-order.txt",
+PROJECT_FILES = ("selection.json", "selection-notes.json", "decisions.json", "install-order.txt",
                  "install-answers.json")
 PLAN_FILES = (install_run.PRE_EET_LOG, install_run.EET_LOG,
               "resume/" + install_run.PRE_EET_LOG, "resume/" + install_run.EET_LOG,
