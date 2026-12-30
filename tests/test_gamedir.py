@@ -252,3 +252,30 @@ def test_one_game_alone_says_its_patch(tmp_path):
     report = gamedir.check_folders("BG2EE", None, patched(bg2ee(tmp_path), "data/PATCH26.bif"))
     assert report.patches == (None, "2.6") and report.problems == []
     assert any(n.startswith("the patch") and "BG2:EE is 2.6" in n for n in report.notes)
+
+
+# ---------------------------------------------------- the review of #194
+def test_swapped_folders_do_not_say_the_others_patch(tmp_path):
+    one = patched(bgee(tmp_path, files=["movies/sodcin05.wbm"]), "data/PATCH26.bif")
+    two = patched(bg2ee(tmp_path), "data/PATCH27.bif")
+    report = verify_eet(two, one, plan_mods=set())
+    assert report.problems and report.warnings == []
+    assert not any("BG:EE is" in n or "BG2:EE is" in n for n in report.notes)
+    assert "patch 2.7" in report.render()                # beside the game it really is
+    alone = gamedir.check_folders("BGEE", two, None)
+    assert not any("BG:EE is" in n for n in alone.notes)
+
+
+def test_a_key_made_to_fill_the_memory_does_not(tmp_path):
+    """20,000 entries that each name the same 64 KiB."""
+    import tracemalloc
+    root = bg2ee(tmp_path)
+    count, names = 20_000, b"a" * 65_535
+    table = b"".join(struct.pack("<IIHH", 0, 24 + 12 * count, 65_535, 1) for _ in range(count))
+    with open(root + "/chitin.key", "wb") as fh:
+        fh.write(b"KEY V1  " + struct.pack("<IIII", count, 0, 24, 24 + 12 * count) + table + names)
+    tracemalloc.start()
+    assert gamedir.patch_level(root) is None
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 5_000_000, peak

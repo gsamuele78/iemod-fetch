@@ -329,3 +329,14 @@ def test_saving_other_answers_keeps_what_is_known_of_the_rest(tmp_path):
 def test_a_question_left_for_the_install_is_never_outdated(tmp_path):
     api.save_install_answers(str(tmp_path), {"setup-mymod.tp2#0": {"@1": None}})
     assert api.outdated_answers(str(tmp_path), translated(tmp_path / "en", ENGLISH)) == {}
+
+
+def test_two_questions_with_one_key_are_not_asked_every_time(tmp_path):
+    """The same reference after two different lines: the window shows the
+    first, and its answer was outdated by the second at every install."""
+    twice = [{"tp2": "m/m.tp2", "number": 0, "questions": [
+        {"key": "@1", "text": "Which one?", "context": "Portraits:"},
+        {"key": "@1", "text": "Which one?", "context": "Sounds:"}]}]
+    api.save_install_answers(str(tmp_path), {"m.tp2#0": {"@1": "1"}}, twice)
+    assert api.outdated_answers(str(tmp_path), twice) == {}
+    assert api._kept_questions(str(tmp_path)) == {"m.tp2#0": {"@1": "Portraits: Which one?"}}

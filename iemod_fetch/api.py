@@ -1393,11 +1393,15 @@ def load_install_answers(folder: str) -> dict[str, dict[str, str | None]]:
 def save_install_answers(folder: str, answers: dict[str, dict[str, str | None]],
                          components: Sequence[dict] = ()) -> str:
     """Keep the questionnaire's answers in `folder` (load_install_answers), and
-    beside each the question as it read: `components` are install_questions'.
-    Of an answer to none of them, what was kept stays while it is the same."""
+    beside each the question as it read: `components` are install_questions',
+    with only the questions the player was shown - an answer to another was
+    given to whatever it read then. Of such a one, what was kept stays while
+    the answer is the same."""
     path = os.path.join(folder, INSTALL_ANSWERS_FILE)
     before, said = load_install_answers(folder), _kept_questions(folder)
-    now = {answer_key(c): {q["key"]: _as_read(q) for q in c["questions"]} for c in components}
+    # of two with one key the window shows the first
+    now = {answer_key(c): {q["key"]: _as_read(q) for q in reversed(c["questions"])}
+           for c in components}
     questions: dict[str, dict[str, str]] = {}
     for component, given in answers.items():
         for key, answer in given.items():
@@ -1436,17 +1440,19 @@ def outdated_answers(folder: str, components: Sequence[dict]) -> dict[str, dict[
     every language and version of the mod, but what may be answered is not:
     `s` for an Italian `[s]i` is no answer to `[y]es` (ADR-0049, amendment).
     `text` is None for an answer kept before the question was: it may fit, so
-    it is to be confirmed. One whose key is its own text cannot be outdated.
+    it is to be confirmed. One whose key is its own text is outdated only by
+    what led to it (`context`), the part the key has not.
     """
     kept, said = load_install_answers(folder), _kept_questions(folder)
     out: dict[str, dict[str, dict]] = {}
     for component in components:
         name = answer_key(component)
+        reads: dict[str, set[str]] = {}
         for question in component["questions"]:
-            key = question["key"]
+            reads.setdefault(question["key"], set()).add(_as_read(question))
+        for key, now in reads.items():
             answer, then = kept.get(name, {}).get(key), said.get(name, {}).get(key)
-            if answer is None or then == _as_read(question) or (then is None
-                                                               and not key.startswith("@")):
+            if answer is None or then in now or (then is None and not key.startswith("@")):
                 continue
             out.setdefault(name, {})[key] = {"answer": answer, "text": then}
     return out

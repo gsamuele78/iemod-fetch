@@ -1359,6 +1359,10 @@ Orchestrator's (the idea; no code of it was taken).
   looked at, not the file this reads. A wrong refusal would stop a good install.
 - It does not tell 2.7.0 from 2.7.3, which EET v15 asks for: that stays "not checked",
   and is said with what is known.
+- A level is said of BG:EE or BG2:EE only when the folder is that game: with the two
+  folders swapped, the swap is what is said.
+- A name longer than 260 characters in `chitin.key` is not read: a key made badly, 16 MB
+  with 20,000 entries on the same 64 KB, took 1.3 GB.
 - `check_game_folders` gains `patches` and `warnings`.
 
 ---
@@ -3965,10 +3969,14 @@ was not asked again. This also closes "the mod's version beside the answers" abo
 - `install-answers.json` keeps, beside each answer, the question as it read (with what
   led to it): `questions`, {component: {key: text}}. Not the language or the version:
   a mod updated with the same question keeps its answer.
+- Only the questions the window shows get today's text with their answer. Two components
+  may ask the same, and then only one's can be offered: the other's answer was given to
+  whatever it read then.
 - When it reads otherwise now, the answer is not used and the question is asked again,
-  with the old answer and the old text shown.
+  with the old answer and the old text shown. If it cannot be offered before the install,
+  the answer is still not used and stays in the file, to be shown when it can.
 - An answer kept by an earlier version has no text: it is filled in and shown once, to
-  confirm. A question keyed by its own text needs none of this.
+  confirm. A question keyed by its own text is outdated only by the line that led to it.
 - A corrected typo in a mod's question asks it again too: the safe side.
 
 ---
@@ -6431,10 +6439,14 @@ and a pin that never moves.
 
 An archive named as the mod's source code (`m-source.zip`, `m-src-v2.zip`, `Source
 code.zip`) was taken before the mod's own `m.rar`, for its format. It is now taken only
-when the release has no other package, with a warning - after another system's too.
+when the release has no other package of the mod, with a warning - after another system's
+too. What is clearly not the mod (a manual, a translation, extras, by the first or last
+word of the name) comes after the sources. Sources passed over are always named in a
+warning: the rule reads names, and may be wrong.
 
-The word counts only at the end of the name, versions aside, and not when the mod's own
-name, folder or repository has it (`dark-source`). A name that has it elsewhere
+The word counts only at the end of the name, versions and systems aside, and not when it
+is the mod's own name, folder or repository, compared without what parts the words
+(`dark-source`, `The-Source` of `TheSource`). A name that has it elsewhere
 (`Source-of-Magic`) is a name. The rule comes from names seen, not counted: how many real
 releases it changes was not measured.
 

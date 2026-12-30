@@ -30,10 +30,12 @@ import os
 import re
 import shlex
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 _MAX_KEY_BYTES = 64 * 1024 * 1024
 _MAX_RESOURCE_BYTES = 16 * 1024 * 1024
+_MAX_BIF_NAME = 260                   # Windows' longest path, which the games were made for
 _TYPES = {"spl": 0x3EE, "ids": 0x3F0, "are": 0x3F2, "2da": 0x3F4}
 MARKERS = {"bgee": "oh1000.are", "bg2ee": "oh6000.are", "eet": "eet.flag"}
 PATCHES = {26: "2.6", 27: "2.7"}      # any other number: not known, not guessed
@@ -92,24 +94,25 @@ def _key(game_dir: str) -> bytes | None:
     return data if len(data) >= 24 and data[:8] == b"KEY V1  " else None
 
 
-def _bif_names(key: bytes) -> list[str]:
-    """The BIFFs chitin.key lists, as paths with '/', lower case."""
+def _bif_names(key: bytes) -> Iterator[str]:
+    """The BIFFs chitin.key lists, as paths with '/', lower case. One at a
+    time, and none longer than a path may be: the entries of a key made badly
+    may all name the same 64 KiB."""
     bifs, _count, table, _offset = struct.unpack_from("<IIII", key, 8)
-    names = []
     for entry in range(table, table + 12 * bifs, 12):
         if entry + 12 > len(key):
             break
         _length, at, size, _where = struct.unpack_from("<IIHH", key, entry)
-        names.append(key[at:at + size].split(b"\0", 1)[0].decode("latin-1")
-                     .replace("\\", "/").lower())
-    return names
+        if size <= _MAX_BIF_NAME:
+            yield (key[at:at + size].split(b"\0", 1)[0].decode("latin-1")
+                   .replace("\\", "/").lower())
 
 
 def patch_level(game_dir: str) -> str | None:
     """"2.6" or "2.7", by the highest data/PATCHnn.bif chitin.key lists; None
     when it lists none, or a number not known here (module doc)."""
     data = _key(game_dir)
-    found = [_PATCH_BIF.fullmatch(name) for name in _bif_names(data)] if data else []
+    found = (_PATCH_BIF.fullmatch(name) for name in _bif_names(data)) if data else ()
     return PATCHES.get(max((int(m[1]) for m in found if m), default=0))
 
 
@@ -247,10 +250,12 @@ class GameReport:
     notes: list[str] = field(default_factory=list)
 
     def _patch_note(self) -> None:
-        """What is known of the patch level, and what is not."""
-        known = [f"{name} is {level}" for name, level in zip(("BG:EE", "BG2:EE"), self.patches,
-                                                             strict=True)
-                 if level]
+        """What is known of the patch level, and what is not: of the game each
+        folder is for, not of another found in it."""
+        known = [f"{name} is {level}"
+                 for name, wanted, game, level in zip(("BG:EE", "BG2:EE"), ("BGEE", "BG2EE"),
+                                                      self.games, self.patches, strict=True)
+                 if level and game == wanted]
         self.notes.append(
             f"the patch level ({ASKS})" if not known else
             f"the patch's last number ({' and '.join(known)}, by the highest data/PATCHnn.bif "
@@ -308,7 +313,7 @@ def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport
                                    f"({SOD_MOVIE} missing, no sod-dlc archive): EET "
                                    f"needs BG:EE with SoD")
     one, two = report.patches
-    if one and two and one != two:
+    if report.games == ("BGEE", "BG2EE") and one and two and one != two:
         report.warnings.append(f"the two games are not at the same patch: BG:EE is {one} and "
                                f"BG2:EE is {two}, by the data/PATCHnn.bif each lists. {ASKS}. "
                                f"The install is not stopped for this: check the versions the "

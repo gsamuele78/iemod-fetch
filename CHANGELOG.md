@@ -18,9 +18,12 @@ Python API, which is internal.
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
   question is asked again, with the old answer shown. Answers kept until now are
-  shown once, to confirm.
-- **A release's source code is not taken for the mod** (ADR-0076, amendment):
-  `m-source.zip` won over `m.rar` for its format.
+  shown once, to confirm. An answer to a question that cannot be asked before the
+  install is not used, and stays in the file.
+- **A release's source code is not taken when it has a package of the mod**
+  (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
+  over, it is named in a warning. With nothing else, or only a manual or a
+  translation, it is taken, and said.
 
 ## [4.4.0] - 2026-12-30
 

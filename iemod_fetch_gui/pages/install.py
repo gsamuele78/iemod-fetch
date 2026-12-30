@@ -756,10 +756,17 @@ class InstallPage(QWidget):
         # an answer to the question as it read then - in another language, in
         # another version of the mod - is not one to the question as it is now
         outdated = services.outdated_answers(folder, coverage["components"])
+        # the questions shown, by component: only their text goes with an answer
+        shown = [{**c, "questions": [q for q in c["questions"] if _offered(q)]}
+                 for c in coverage["components"]]
+        offered = {(api.answer_key(c), q["key"]) for c in shown for q in c["questions"]}
+        aside: dict[str, dict] = {}       # not used, not lost: shown when it can be
         for name, given in outdated.items():
             for key, was in given.items():
                 if was["text"] is not None:
-                    del kept[name][key]
+                    answer = kept[name].pop(key)
+                    if (name, key) not in offered:
+                        aside.setdefault(name, {})[key] = answer
         for c in coverage["components"]:
             for q in c["questions"]:
                 q["was"] = outdated.get(api.answer_key(c), {}).get(q["key"])
@@ -777,7 +784,9 @@ class InstallPage(QWidget):
                 return None
             kept = given
             try:
-                services.save_answers(folder, kept, coverage["components"])
+                services.save_answers(
+                    folder, {name: {**aside.get(name, {}), **kept.get(name, {})}
+                             for name in [*kept, *(n for n in aside if n not in kept)]}, shown)
             except OSError as exc:
                 _LOG.exception("shown to the player")
                 self._append(f"The answers could not be kept in the project: {exc}")

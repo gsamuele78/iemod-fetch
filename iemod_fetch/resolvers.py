@@ -64,30 +64,63 @@ def _asset_platforms(names) -> dict[str, str | None]:
             for name, w in words.items()}
 
 
-_VERSION_WORD = re.compile(r"v?\d\w*|alpha|beta|rc\d*|main|master")
+# what may stand around the words of a name without being any of them
+_AROUND = re.compile(r"v?\d\w*|alpha\d*|beta\d*|rc\d*|main|master|final|release|stable")
+_SYSTEMS = frozenset().union(*_PLATFORM_WORDS.values())
+_SOURCE_WORDS = ("source", "sources", "src", "sourcecode")
+# what a release brings beside the mod, never the mod
+_BESIDE = {"manual", "manuals", "readme", "doc", "docs", "documentation", "changelog", "notes",
+           "translation", "translations", "extra", "extras", "screenshot", "screenshots",
+           "walkthrough", "guide"}
 
 
 def _own_words(name: str) -> list[str]:
     return [word for word in re.split(r"[^a-z0-9]+", name.lower()) if word]
 
 
+def _own_names(source: ModSource) -> list[str]:
+    """The mod's names, without what parts their words: a repository
+    `TheSource` publishes `The-Source-v1.zip`."""
+    repo = (source.github or repo_from_url(source.url or "") or "").split("/")[-1]
+    return [name for name in ("".join(_own_words(n or ""))
+                              for n in (source.key, source.name, source.folder, repo)) if name]
+
+
+def _asset_words(asset: str) -> list[str]:
+    """An asset name's words, without the version or system around them."""
+    words = _own_words(re.sub(r"(\.tar)?\.\w+$", "", asset.lower()))
+    while words and (_AROUND.fullmatch(words[-1]) or words[-1] in _SYSTEMS):
+        words.pop()
+    while words and words[0] in _SYSTEMS:
+        words.pop(0)
+    return words
+
+
 def _is_sources(asset: str, source: ModSource) -> bool:
     """
     Whether an asset is named as the mod's source code (`m-source.zip`,
-    `m-src-v2.zip`, `Source code.zip`): the word ends the name, versions
-    aside. One the mod's own name has (`dark-source`) is not counted.
+    `m-src-v2.zip`, `Source code.zip`): the word ends the name, versions and
+    systems aside. One that is the mod's own name (`dark-source`) is not.
     """
-    words = [w for w in _own_words(re.sub(r"(\.tar)?\.\w+$", "", asset.lower()))
-             if not _VERSION_WORD.fullmatch(w)]
+    words = _asset_words(asset)
     if words[-2:] == ["source", "code"]:
         words.pop()
-    known = {"source", "sources", "src"}
-    if not words or words[-1] not in known:
+    if not words or words[-1] not in _SOURCE_WORDS:
         return False
-    own = max(sum(w in known for w in _own_words(name or ""))
-              for name in (source.key, source.name, source.folder,
-                           (source.github or repo_from_url(source.url or "") or "").split("/")[-1]))
-    return sum(w in known for w in words) > own
+    name = "".join(words)
+    return not any((len(words) > 1 and name in own)
+                   or (own.endswith(_SOURCE_WORDS) and name.endswith(own))
+                   for own in _own_names(source))
+
+
+def _is_beside(asset: str, source: ModSource) -> bool:
+    """Whether an asset is clearly not the mod but what goes with it: a
+    manual, a translation. Not when it says it is both (`m-with-docs`), or
+    the mod's own name has the word."""
+    words = _asset_words(asset)
+    return (not {"with", "and"} & set(words)
+            and any(w in _BESIDE and not any(w in own for own in _own_names(source))
+                    for w in (words[:1] + words[-1:])))
 
 
 _ARCHIVE_CT = ("application/zip", "application/x-zip", "application/octet-stream",
@@ -329,10 +362,13 @@ class GitHubResolver:
         if self.allow_exe:
             exe = ((".exe",),)
             order += [(exe, here), (exe, {None}), (exe, elsewhere)]
-        # the mod's source code only when there is no package of the mod at all
+        # the mod's source code only when there is no package of the mod at all:
+        # its manual is not one
         sources = [a for a in assets if _is_sources(a["name"], source)]
-        packages = [a for a in assets if a not in sources]
-        for among, tier, families in ((g, tier, f) for g in (packages, sources)
+        beside = [a for a in assets if sources and a not in sources
+                  and _is_beside(a["name"], source)]
+        packages = [a for a in assets if a not in sources and a not in beside]
+        for among, tier, families in ((g, tier, f) for g in (packages, sources, beside)
                                       for tiers, f in order for tier in tiers):
             tier_hits = sorted((a for a in among
                                 if a["name"].lower().endswith(tuple(tier))
@@ -342,8 +378,14 @@ class GitHubResolver:
                 continue
             if among is sources:
                 res.warnings.append(
-                    f"{source.key}: the release's only package, {tier_hits[0]['name']!r}, is "
-                    f"named as its source code, which may not be ready to install")
+                    f"{source.key}: the release has no other package of the mod, and "
+                    f"{tier_hits[0]['name']!r} is named as its source code, which may not be "
+                    f"ready to install")
+            elif sources:
+                res.warnings.append(
+                    f"{source.key}: {[a['name'] for a in sources]} passed over for "
+                    f"{tier_hits[0]['name']!r}: named as the mod's source code. If it is the "
+                    f"mod, pin it with \"asset\" in the manifest")
             if platforms[tier_hits[0]["name"]] not in (None, self.platform):
                 res.warnings.append(
                     f"{source.key}: every package of this release is for another "
