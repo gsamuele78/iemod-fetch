@@ -6425,13 +6425,44 @@ nothing at all.
   under *Newer release* (each, or *Tick every newer release*) and a
   confirmation that lists each mod, old version and new. The offer and the
   confirmation say that replacing the copy in the mods folder does not change
-  a game that already has the mod installed (its WeiDU.log lists it): the new
-  version is there once the mod is installed again.
+  a game that already has the mod's folder: mod_installer copies no mod over
+  its folder in the game (reproduced in the review of #192: v1 in the game,
+  v2 in Mods, v1 ran). To use the new version there: restore the game's clean
+  backup and install again, or uninstall the mod and remove its folder from
+  the game. `--overwrite` is not passed: it deletes WeiDU's backups in that
+  folder too. Before an install, the known issues name each mod the game
+  already has at another VERSION than the mods folder.
 - The wizard judges each copy this tool fetched into the project and that is
   still there as recorded (ADR-0044's check: a copy unpacked over it by hand
   is not judged): `newer`, `newer_note`, and `update_available` where no
   WeiDU.log said it. A copy put there by hand is not judged: nothing says
   where it came from.
+
+- One lookup for the release, `available.release_for`, used by the run,
+  the wizard and `--list-mods`: a repository named exactly like the mod,
+  then one whose name holds it, never one named otherwise; an archived one
+  is shown, never offered. Before it the wizard knew a release for 527 mods
+  and the run for 348 (179 from repositories named otherwise, 17 naming
+  different ones); on the community data measured both find 348. For a copy from
+  GitHub, the repository it came from is the one compared, when the scan
+  has it.
+- A copy is judged as it is on disk: a record whose tp2 VERSION the copy no
+  longer declares (a release unpacked over it by hand) is not that copy's,
+  in the run as in the wizard - `--take-newer all` brought v2.0 back over a
+  v3.0 put there by hand.
+- `versions`: a single letter at the end of a number is a revision (`v1.7a`
+  after `v1.7`, as six real repositories spell them); `1.0b1` is still a
+  beta.
+- No offer is not "up to date": the run says krion64's scan and its day,
+  how many copies were compared, offered and not compared - or that there is
+  no scan; the download page says the same.
+- What a take changed is said: a component renamed (0 was "Portraits", is
+  now "Delete all NPCs") or gone, by title - the selection names components
+  by number and would install another thing.
+- A mods folder that holds `chitin.key` is a game's and is refused: a take
+  moves the mod's folder aside, and in a game's that holds WeiDU's backups.
+- The confirmation names 10 mods and keeps the whole list in its scrolling
+  details: 200 made it 3192 px high.
 
 ### Measured
 

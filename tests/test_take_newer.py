@@ -184,7 +184,7 @@ def test_a_copy_from_github_is_offered_a_newer_release_of_its_repository(
     assert newer["version"] == "v2.0" and newer["installed"] == "v1.0"
     assert newer["installed_from"] == "release"
     assert "this copy is release v1.0" in out and "--take-newer EndlessBG1" in out
-    assert "WeiDU.log" in out                        # the game is not updated by this
+    assert "its folder in the game" in out           # the game keeps its own copy
     assert record(tmp_path)["newer"] == newer
     code, out = run(ARGS)                            # skipped, and still offered
     assert record(tmp_path)["status"] == "skipped" and record(tmp_path)["newer"]
@@ -475,3 +475,30 @@ def test_a_game_folder_is_refused_as_the_mods_folder(tmp_path, monkeypatch, caps
     assert code != 0
     assert "chitin.key" in out.lower() and "game folder" in out.lower()
     assert not (tmp_path / "Mods" / "EndlessBG1").exists()
+
+
+def mod_with(version, *components):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("EndlessBG1/EndlessBG1.tp2", f"BACKUP ~x~\nVERSION ~{version}~\n"
+                    + "".join(f"BEGIN ~{name}~\n" for name in components))
+    return buf.getvalue()
+
+
+def test_components_changed_by_the_take_are_said(tmp_path, monkeypatch):
+    """Review of #192: after an update component 0 may be another thing
+    ("Portraits" becomes "Delete all NPCs") - the selection would install it."""
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        FORUM: mod_with("v1.5 BETA", "Portraits", "Banters")})
+    setup(tmp_path, monkeypatch, stub)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_with("v2.0", "Delete all NPCs")
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    detail = record(tmp_path)["detail"]
+    assert 'component 0 was "Portraits", is now "Delete all NPCs"' in detail
+    assert 'component 1 ("Banters") is gone' in detail

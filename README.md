@@ -992,8 +992,14 @@ ranked - that is said in one line - or from a repository named otherwise than
 the mod - a fork, or a maintainer's copy the tool cannot tell from one - nor
 for a branch's snapshot, nor ever for a manifest entry pinned to a file
 (`sha256`, `release_tag`, `asset`). Replacing the copy in the mods folder does
-not change a game that already has the mod installed (its WeiDU.log lists it):
-the new version is there only once the mod is installed again.
+not change a game that already has the mod's folder: mod_installer does not
+copy a mod over its folder in the game, so the game keeps running its own copy.
+To use the new version there, restore the game's clean backup (*Restore a
+backup...*) and install again, or uninstall the mod with WeiDU and then remove
+its folder from the game. This tool does not pass mod_installer's
+`--overwrite`: it would delete WeiDU's backups in that folder too. Before an
+install the wizard says which mods the game already has at another version
+than the mods folder - the version that would really run.
 
 Finding the offers asks GitHub nothing: the scan is part of the community
 data. Taking one asks GitHub's API once per mod, for the release's tag:

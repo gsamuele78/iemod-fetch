@@ -311,8 +311,11 @@ class DownloadPage(QWidget):
         text = (f"Replace {len(ticked)} mod(s) in the project's mod folder with their "
                 "newer GitHub release?\n\n" + "\n".join(lines[:SHOWN]) + more
                 + "\n\nEach copy there "
-                "is kept aside. A game that has a mod installed (its WeiDU.log lists it) "
-                "keeps the old version until the mod is installed there again. Each needs "
+                "is kept aside. A game that already has a mod's folder keeps running its "
+                "own copy: mod_installer does not copy a mod over its folder in the game. "
+                "To use the new version there, restore the game's clean backup (Restore a "
+                "backup...) and install again, or uninstall the mod with WeiDU and then "
+                "remove its folder from the game. Each needs "
                 "one request to GitHub's API: without a token GitHub allows 60 an hour, "
                 "and a mod it refuses keeps its copy.")
         if self.confirm(self, "Install the newer releases?", text, "\n".join(lines)):

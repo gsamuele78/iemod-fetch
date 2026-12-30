@@ -201,3 +201,31 @@ def test_a_fix_inside_a_nested_block_depends_on_its_condition_and_does_not_count
     batch = (f'for /f "tokens=3,*" %%i in ({QUERY}) do (set DOC_DIR=%%i\n'
              '  if defined X (\n    set "DOC_DIR=%%i %%j"\n  )\n)\n')
     assert install_run.known_issues(GAMES, eet_mods(tmp_path, batch), documents=lambda: SPACE)
+
+
+def _mod(root, folder, version, tp2=None):
+    path = root / folder
+    path.mkdir(parents=True, exist_ok=True)
+    (path / (tp2 or f"{folder}.tp2")).write_text(f"BACKUP ~x~\nVERSION ~{version}~\nBEGIN ~One~\n")
+
+
+def test_a_game_with_another_version_of_a_mods_folder_is_said(tmp_path):
+    """Review of #192: mod_installer copies no mod over its folder in the game
+    (no --overwrite, which would delete WeiDU's backups too): with v1 in the
+    game and v2 in Mods, v1 is what runs."""
+    from iemod_fetch.install_run import known_issues
+    game, mods = tmp_path / "game", tmp_path / "Mods"
+    game.mkdir()
+    (game / "chitin.key").write_bytes(b"KEY V1  ")
+    _mod(game, "EndlessBG1", "v1.0")
+    _mod(mods, "EndlessBG1", "v2.0")
+    _mod(game, "Same", "v3")
+    _mod(mods, "Same", "v3")
+    _mod(mods, "OnlyHere", "v1")
+
+    issues = known_issues({"BG2EE": str(game)}, str(mods), documents=lambda: None)
+
+    (issue,) = issues
+    assert "EndlessBG1" in issue and "v1.0" in issue and "v2.0" in issue
+    assert "Restore a backup" in issue and "remove its folder" in issue
+    assert "--overwrite" not in issue

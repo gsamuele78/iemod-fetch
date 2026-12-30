@@ -518,6 +518,24 @@ def _releases_said(settings, stats: dict) -> dict:
     return out
 
 
+def _components_of(target: str, folder: str, tp2_file: str) -> dict:
+    """{component number: name} of the mod `folder`'s tp2 under `target`, as
+    describe_mods reads it - for what a take changed (review of #192)."""
+    for name in (folder, casing.lower(folder)):
+        text = _text_under(target, f"{name}/{tp2_file}")
+        if text is None:
+            text = _text_under(target, tp2_file) if name == folder else None
+        if text is not None:
+            described = tra.describe(text, lambda p: _text_under(target, p),
+                                     weidu_os=_WEIDU_OS)
+            # the title, with its subgroup: the name WeiDU prints ends in the
+            # version, which every release changes
+            return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
+                                  else c["title"] or c["name"])
+                    for c in described["components"]}
+    return {}
+
+
 def _release_cache(settings) -> dict:
     """krion64's whole scan, owner/repo (lowercased) -> release: for a copy
     from GitHub, the repository it came from is the one compared (ADR-0079)."""
@@ -3436,7 +3454,8 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
                         org_index=org_index, catalogue=catalogue or None,
                         on_event=sink, cancel=cancel,
                         releases=_github_releases(settings),
-                        release_cache=_release_cache(settings))
+                        release_cache=_release_cache(settings),
+                        components_of=lambda folder, tp2: _components_of(target, folder, tp2))
         report = runner.run(plan)
     report.releases = _releases_said(settings, runner.release_stats)
     # Checked and planned AFTER the fetch, so the mods' own tp2s are read from

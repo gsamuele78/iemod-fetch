@@ -20,9 +20,15 @@ Python API, which is internal.
   the copies downloaded into the project that have a newer release - it was
   always empty, as the wizard reads no WeiDU.log - and the download page has
   *Tick every newer release* and asks before installing them, saying that a
-  game that has the mod installed keeps the old version until it is
-  installed there again, and that each take is one GitHub API request (60 an
-  hour without a token; 200 mods made 203).
+  game that already has the mod's folder keeps running its own copy
+  (mod_installer copies no mod over it: restore the game's clean backup, or
+  uninstall the mod and remove its folder), and that each take is one GitHub
+  API request (60 an hour without a token; 200 mods made 203). Before an
+  install, the wizard names each mod the game already has at another version
+  than the mods folder. The run says what it compared the copies with
+  (krion64's scan and its day, how many were compared, offered, not
+  compared). A single letter after a number is a revision: `v1.7a` is newer
+  than `v1.7`. A mods folder that holds `chitin.key` - a game's - is refused.
 - **The mods page offers the project's languages** (ADR-0024, amendment): with
   a language preference set on the first page, a mod offering none of its
   languages is hidden; the page says which preference it applies and how many

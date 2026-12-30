@@ -39,6 +39,30 @@ _NO_FILE = (NetworkError, NotAnArchive, ExtractionError, InsecureURL, TooLarge,
 
 _WRONG = "it is not this mod"
 
+# A game with the mod's folder keeps its own copy: mod_installer copies no mod
+# over its folder there, and --overwrite would delete WeiDU's backups in it too
+# (review of #192: v1 in the game, v2 in Mods - v1 ran).
+_IN_THE_GAME = ("A game that already has the mod's folder keeps running its own copy: mod_installer does not copy a mod over its folder in the game. To use the new version there, restore the game's clean backup (Restore a backup...) and install again, or uninstall the mod with WeiDU and then remove its folder from the game")
+
+
+def _changed_components(before: dict, after: dict) -> str:
+    """
+    What a newer release changed of the components a selection names by
+    number: one renamed (0 was "Portraits", is now "Delete all NPCs") would
+    install another thing, one gone would fail (review of #192).
+    """
+    if not before or not after:
+        return ""
+    lines = [f'component {n} was "{before[n]}", is now "{after[n]}"'
+             for n in sorted(before) if n in after and after[n] != before[n]]
+    lines += [f'component {n} ("{before[n]}") is gone' for n in sorted(before)
+              if n not in after]
+    if not lines:
+        return ""
+    shown = ", ".join(lines[:5]) + (f" and {len(lines) - 5} more" if len(lines) > 5 else "")
+    return (f"the new release changed its components: {shown} - check what your "
+            "selection installs")
+
 
 @dataclass(frozen=True)
 class _Left:
@@ -102,7 +126,7 @@ class Runner:
 
     def __init__(self, client, options: Options, stream=None, org_index=None,
                  catalogue=None, on_event=None, cancel=None, releases=None,
-                 release_cache=None):
+                 release_cache=None, components_of=None):
         self.client = client
         self.options = options
         # mod key -> (owner/repo, the latest release krion64's daily scan saw)
@@ -110,6 +134,9 @@ class Runner:
         # owner/repo (lowercased) -> release: the whole scan, for the
         # repository a copy from GitHub came from (ADR-0079)
         self.release_cache = release_cache or {}
+        # (mod folder, tp2 file) -> {component number: name}: what a take
+        # changed is said (review of #192); api passes its reader
+        self.components_of = components_of
         # what the copies were compared with, so that no offer is not read as
         # "up to date" (review of #192): compared, offered, not compared
         self.release_stats = {"compared": 0, "offered": 0, "not_compared": 0}
@@ -555,6 +582,16 @@ class Runner:
             return {"mod_version": info.version}
         return kept
 
+    def _components(self, folder, kept):
+        """{number: name} of the copy of `folder` in the mods folder, or {}."""
+        tp2_file = kept.get("tp2_file")
+        if self.components_of is None or not tp2_file:
+            return {}
+        try:
+            return self.components_of(folder, tp2_file) or {}
+        except (OSError, ValueError):
+            return {}
+
     def _release_of(self, folder, kept):
         """(repo, release) a copy is compared with: for one from GitHub, the
         repository it came from when the scan has it; else the mod's."""
@@ -578,8 +615,7 @@ class Runner:
                 else "declares")
         return [(f"GitHub has a newer release: {newer['version']} ({newer['repo']}{when}); "
                  f"this copy {copy} {newer['installed']}. To install it instead: "
-                 f"--take-newer {folder}. A game that has it installed (its WeiDU.log "
-                 "lists it) keeps the old version until the mod is installed there again")]
+                 f"--take-newer {folder}. {_IN_THE_GAME}")]
 
     def _taking_newer(self, folder, expect_tp2, source=None):
         """
@@ -612,6 +648,7 @@ class Runner:
         """
         folder = item.folder
         repo, release = known
+        before = self._components(folder, self.state.get(folder) or {})
         source = _replace(item.source or ModSource(key=folder, name=folder),
                           url=None, github=repo, release_tag=release.tag, asset=None,
                           sha256=None)
@@ -654,6 +691,10 @@ class Runner:
                               source_key=source.key, origin=candidate.origin)
         detail = (f"installed {outcome.tp2_file} ({result.size:,} bytes, "
                   f"{outcome.version or candidate.version}) from {repo}, as asked")
+        changed = _changed_components(before, self._components(
+            outcome.folder, {"tp2_file": outcome.tp2_file}))
+        if changed:
+            detail += "; " + changed
         if outcome.backup:
             detail += f"; previous copy kept at {os.path.basename(outcome.backup)}"
         if outcome.note:
