@@ -18,7 +18,7 @@ Pure: the network is the caller's.
 """
 import re
 
-from .versions import _is_prerelease, compare_published, parse_version
+from .versions import _is_prerelease, compare_published, newer_release, parse_version
 
 # Words a tag can be that are no version at all.
 _WORDS = re.compile(r"^(?:nightly|latest|current|stable|snapshot|dev(?:el)?|master|main|"
@@ -101,3 +101,54 @@ def highest(tags: list[str]) -> tuple[str | None, str | None]:
         if tag != best and compare_published(best, tag) is None:
             return None, note
     return best, None
+
+
+# What a newer tag means for the copy in the project (ADR-0083). A copy that
+# came as a tag's source archive can be given the newer tag the same way; one
+# from a release's asset is told of a tag without a release - likely a
+# publication half done - and offered nothing; a branch's snapshot may be ahead
+# of every tag, and is offered one only when its tp2's VERSION is plainly older.
+_ARCHIVES = frozenset({"source-snapshot", "tag-snapshot"})
+_BRANCHES = frozenset({"branch-snapshot", "branch-head"})
+
+
+def tag_verdict(repo: str, best: str | None, *, origin: str | None, copy_tag: str | None,
+                version: str | None, release: str) -> dict | None:
+    """
+    {"offer": an offer or None, "note": what is said or None}, or None when
+    there is nothing to say. `best` is the repository's highest tag (highest);
+    `release` what GitHub said of a release for it: "release", "none" (a 404)
+    or "unverified" (403, 429, no answer - never read as "none").
+    """
+    if not best:
+        return None
+    if origin in _BRANCHES:
+        installed, kind = version, "tp2"
+        if not version or compare_published(best, version) is None:
+            return {"offer": None,
+                    "note": f"{repo} has tag {best}; this copy is a snapshot of branch "
+                            f"{copy_tag or '?'}, which may be newer: not compared"}
+    elif origin in _ARCHIVES or origin == "release-asset":
+        installed, kind = copy_tag, "tag" if origin in _ARCHIVES else "release"
+        if not copy_tag:
+            return None
+    else:
+        return None
+    ranked = compare_published(best, installed)
+    if ranked is None:
+        return {"offer": None,
+                "note": f"{repo}'s tag {best} and this copy's {installed} cannot be compared"}
+    if not newer_release(best, installed):
+        return None
+    if release == "unverified":
+        return {"offer": None,
+                "note": f"{repo} has tag {best}, newer than this copy's {installed}; whether it "
+                        "has a release was not verified (GitHub did not answer)"}
+    if release != "release" and origin == "release-asset":
+        return {"offer": None,
+                "note": f"{repo} has tag {best}, without a release (this copy is release "
+                        f"{installed}): not offered"}
+    return {"offer": {"version": best, "installed": installed, "repo": repo, "date": None,
+                      "url": None, "installed_from": kind, "kind": "tag",
+                      "path": "release" if release == "release" else "archive"},
+            "note": None}

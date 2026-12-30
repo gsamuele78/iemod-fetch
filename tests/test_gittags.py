@@ -70,3 +70,52 @@ def test_no_tag_is_no_answer_and_no_note():
 ])
 def test_a_tag_name_is_checked_before_it_goes_in_a_url(name, ok):
     assert valid_tag(name) is ok
+
+
+# ------------------------------------------- what a newer tag means for a copy
+from iemod_fetch.gittags import tag_verdict  # noqa: E402
+
+REPO = "someone/questpack"
+
+
+def verdict(origin, release, copy_tag="v1.0", version="v1.0", best="v2.0"):
+    return tag_verdict(REPO, best, origin=origin, copy_tag=copy_tag, version=version,
+                       release=release)
+
+
+def test_a_snapshot_of_a_tag_is_offered_the_newer_tag_by_its_archive():
+    """A copy that came as a tag's source archive: a newer tag with no release
+    is taken the same way (the release, when there is one, first)."""
+    got = verdict("source-snapshot", "none")
+    assert got["offer"] == {"version": "v2.0", "installed": "v1.0", "repo": REPO,
+                            "date": None, "url": None, "installed_from": "tag",
+                            "kind": "tag", "path": "archive"}
+    assert verdict("source-snapshot", "release")["offer"]["path"] == "release"
+
+
+def test_a_copy_from_a_release_is_told_of_a_tag_without_one_but_offered_nothing():
+    got = verdict("release-asset", "none")
+    assert got["offer"] is None and "tag v2.0" in got["note"] and "without a release" in got["note"]
+    assert verdict("release-asset", "release")["offer"]["path"] == "release"   # the scan missed it
+
+
+def test_github_not_answering_is_not_no_release():
+    """403, 429 or no network is not "no release": nothing offered, said so."""
+    got = verdict("source-snapshot", "unverified")
+    assert got["offer"] is None and "not verified" in got["note"]
+
+
+def test_a_branch_snapshot_is_told_not_offered_unless_its_version_is_plainly_older():
+    got = verdict("branch-snapshot", "none", copy_tag="master", version=None)
+    assert got["offer"] is None and "tag v2.0" in got["note"] and "branch" in got["note"]
+    older = verdict("branch-snapshot", "none", copy_tag="master", version="v1.0")
+    assert older["offer"]["installed"] == "v1.0" and older["offer"]["installed_from"] == "tp2"
+
+
+def test_nothing_when_the_tag_is_not_newer_or_cannot_be_ranked():
+    assert verdict("source-snapshot", "none", copy_tag="v2.0") is None
+    assert verdict("source-snapshot", "none", copy_tag="EAOB.9", best="v1_Beta260923") == {
+        "offer": None, "note": verdict("source-snapshot", "none", copy_tag="EAOB.9",
+                                       best="v1_Beta260923")["note"]}
+    assert "cannot be compared" in verdict("source-snapshot", "none", copy_tag="EAOB.9",
+                                           best="v1_Beta260923")["note"]
