@@ -6778,6 +6778,127 @@ store; a take asks a URL no earlier run asked (the first download asked
 
 ---
 
+## ADR-0083 — Newer versions beyond krion64's scan: a repository's tags, and a file changed on its site
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0079 offers a newer release from krion64's weekly scan. Of the 2,027 mods
+of the community data, 1,320 have a GitHub repository, and for 793 the scan has
+none of their repositories; 9 more are on GitLab. For a copy from those
+nothing was ever said. A copy downloaded off GitHub - a forum post, an
+author's site - was never compared with anything at all.
+
+### Decision
+
+**A. A repository's tags**, for the mods downloaded into the project only,
+never for the whole catalogue:
+
+- Read from git's own answer, `GET https://HOST/OWNER/REPO/info/refs?service=git-upload-pack`
+  (GitLab: `OWNER/REPO.git/...`): no token, outside GitHub's API and its 60
+  requests an hour. Kept a day in the mods folder (`.iemod-fetch-tags.json`);
+  no retry and no wait; a run's checks stop at two minutes and at Cancel.
+- The highest tag as compare_published ranks them, a stable one before a
+  pre-release, words that are no version (`nightly`, `latest`) set aside;
+  tags that cannot all be ranked - two mods' prefixes in one repository - are
+  said so, never guessed (`gittags.highest`).
+- A tag is not a release, and is said as a tag. The release comes first: for
+  a tag newer than the copy, `/releases/tags/TAG` is asked; only a 404 is "no
+  release". A 403, a 429 or no answer is "not verified", and nothing is
+  offered. A 401 or 404 for the tags is "does not answer" (gone or private).
+- Offered only where the download can take it and it is plainly the same
+  line: a copy that came as a tag's source archive is offered the newer tag,
+  taken by its release when it has one, else by the tag's archive
+  (`github.com/O/R/archive/refs/tags/TAG.zip`, or GitLab's; origin
+  `tag-snapshot`, the tag its version), with the tp2 check and size limits of
+  any download; the tag name is validated and encoded first. A copy from a
+  release's asset is told of a tag without a release - often a publication
+  half done - and offered nothing. A branch's snapshot may be ahead of every
+  tag: told, never offered - a tp2's VERSION is too often left behind to rank
+  a branch against a tag (review of #198). ADR-0079's
+  rules hold: the repository the copy came from, never a pinned entry.
+
+**B. A file off GitHub**:
+
+- The download records the validators of the answer that gave the file,
+  after its redirects - `etag`, `last_modified` - and its size
+  (`content_length`); a later run asks the URL the download started from
+  (HEAD, a one-byte GET where HEAD is refused or says 404; kept a day, but
+  never an answer from before the copy's download, nor a 429 or a 5xx).
+- The same strong ETag on both sides is the same file, whatever type the site
+  says. Else a different size is "changed"; another strong ETag is "changed"
+  unless size and date both say the same, then only "might have changed" (a
+  server's nodes each give their own); Last-Modified alone only "might have
+  changed" (mirrors change it). A page or a 404/410 is "the link no longer
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403), or none,
+  "did not answer", said in the run and the wizard - neither is "changed". A copy recorded before, or a
+  link made anew for each download (Mediafire's download hosts, a signed URL),
+  is "not compared". Never "a new version": that is not known. Nothing is
+  replaced.
+- In the wizard, one line per mod in the download page's *Newer release*
+  column: a tag with its box, a note about the file as text with none.
+
+A check never fails the mod: an error there is logged and nothing is said.
+
+### Measured
+
+Tags, on 2026-12-30, from this session's network, 6 at a time, 15 s each: the
+793 GitHub repositories and 9 GitLab ones took 13.8 s together. GitHub: 779
+answered, 14 with 401; 537 mods' repositories had a tag (353 distinct
+repositories: several mods share one); answers of 569 bytes at the median,
+31,785 at most, 95 ms at the median. GitLab: 9 of 9, 6 with a tag. Of the 353
+repositories with tags, the first `highest()` gave 336 a highest tag and 17
+none, but depended on the order of the tags. The one of the reviews of #198
+(the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
+typo such as Interplan's v81 beside v8.1 set aside, but only far from the
+series - v10 after v9 is a version, whatever v1.0 spells; tags compared as
+written, `compare`, not as a tp2's VERSION against a tag; beta-/rc- before the
+number a prerelease) gives 325 a highest tag and 28 none, the same answer over
+30 orders of each set. 302 of the 543 rows hold a single tag.
+
+Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
+twice, 2 s apart: 133 could not be read here at all - this session's network
+refuses their hosts (america.iegmc.com 62, baldur.cob-bg.pl 25,
+dl1.3dmgame.com 7, Mediafire's download hosts) - and 24 more did not connect
+(Dropbox, baldursgateworld.fr, shedplant, aerie.ru, pocketplane...), which may
+be the same refusal. Of the 148 that answered both times, all gave a strong
+ETag, a Last-Modified and a size, the same at the second reading; HEAD was
+never refused; none answered a page. **That measures Beamdog's forum (143 of
+the 148) and Black Wyrm Lair (5), not the other hosts**: what iegmc, cob-bg or
+Mediafire send is not known from here. A measurement from a network that
+reaches them (a read-only CI job, the player's machine) is to come.
+
+### Consequences
+
+- A repository several mods share (a pack of a modder's mods) gives each the
+  same tags; where they cannot be ranked, nothing is offered.
+- A run asks GitHub's API once per newer tag; the tags and the files are not
+  API requests.
+- Copies downloaded before this change have no validators: their file is
+  "not compared" until downloaded again.
+- The field names of the copies' record (`etag`, `last_modified`,
+  `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
+  sources' work. Until then a plain GitLab link comes as origin "direct" and
+  is "not compared"; the GitLab paths are reached by a manifest that pins a
+  GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
+  copy from GitLab of a mod the scan knows on GitHub - read by its own
+  repository's tags, as a fork's copy is (second review of #198). A direct
+  or supplied GitLab copy keeps the GitHub release by its tp2's VERSION, as
+  before. A copy's tag missing from tags kept since earlier is "not among its
+  tags": not compared - on GitLab, whose archive address is a branch's too, a
+  branch's snapshot.
+- A tag's archive is GitHub's zip of the tree, made on request: its bytes,
+  and so its sha256, are not guaranteed the same over time (GitHub has
+  changed its archiving before). An offered tag's archive carries no sha256 to
+  match; a manifest that pins one may see a checksum mismatch one day, which
+  is said as such - never taken silently.
+- A prerelease tag is told and never offered, as a GitHub prerelease is never
+  taken.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted

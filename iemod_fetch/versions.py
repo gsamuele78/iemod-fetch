@@ -18,7 +18,7 @@ import re
 _PRERELEASE = {
     "master": -6, "main": -6, "head": -6, "trunk": -6, "default": -6,
     "snapshot": -5, "nightly": -5, "git": -5, "dev": -4, "devel": -4,
-    "alpha": -3, "a": -3,
+    "alpha": -3, "alfa": -3, "a": -3,
     "beta": -2, "b": -2,
     "rc": -1, "pre": -1, "prerelease": -1,
 }

@@ -119,7 +119,7 @@ def update_available(installed: str | None, newest: Candidate | None) -> bool | 
 # ------------------------------------------- a newer release, offered (ADR-0079)
 # Where a copy fetched from GitHub came from: a release's asset or source
 # snapshot; a branch's snapshot or head is no release, compared with none.
-_RELEASE_ORIGINS = frozenset({"release-asset", "source-snapshot"})
+_RELEASE_ORIGINS = frozenset({"release-asset", "source-snapshot", "tag-snapshot"})
 _GITHUB_ORIGINS = _RELEASE_ORIGINS | {"branch-snapshot", "branch-head"}
 _GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "api.github.com",
                            "codeload.github.com", "objects.githubusercontent.com",
@@ -206,3 +206,64 @@ def release_offer(repo: str, tag: str, date: str | None, url: str | None, *,
         return None, None
     return {"version": tag, "installed": installed, "repo": repo, "date": date,
             "url": url, "installed_from": kind}, None
+
+
+# ------------------------------- a file off GitHub, changed on its site (ADR-0083)
+# A link whose address is minted for each download - a Mediafire mirror, a
+# signed URL - answers for another file each time: nothing to compare.
+_MINTED_HOST = re.compile(r"^download\d+\.mediafire\.com$", re.IGNORECASE)
+_SIGNED = re.compile(r"(?:^|&)(?:x-amz-signature|signature|expires|token|sig)=",
+                     re.IGNORECASE)
+
+
+def file_verdict(kept: dict, seen: dict | None) -> tuple[str, str]:
+    """
+    (verdict, what to say) of the file a copy was downloaded from, by what the
+    download recorded (`kept`: "url", "etag", "last_modified",
+    "content_length") and what the site answers now (`seen`: "status" and the
+    same headers, or None for no answer). One of "unchanged", "changed",
+    "might have changed", "no longer answers", "no answer" (busy, refusing,
+    silent: said, as nothing is known), "not compared" (nothing to compare
+    by: said nowhere). Never "a new
+    version": that is not known, only that the file is not the same.
+    """
+    url = str(kept.get("url") or "")
+    parts = urllib.parse.urlsplit(url)
+    if _MINTED_HOST.match(parts.hostname or "") or _SIGNED.search(parts.query):
+        return "not compared", "its link is made anew for each download: not compared"
+    etag, length, modified = (kept.get("etag"), kept.get("content_length"),
+                              kept.get("last_modified"))
+    if not (etag or length or modified):
+        return "not compared", "downloaded before this was recorded: not compared"
+    if seen is None:
+        return "no answer", "the site did not answer: not compared"
+    status = seen.get("status")
+    if status in (404, 410):
+        return "no longer answers", ("the link no longer answers with the file (gone from "
+                                     "the site): not compared")
+    if status not in (200, 206):           # busy, refusing, failing: nothing of the file
+        return "no answer", f"the site did not answer (HTTP {status}): not compared"
+    changed = "the file on the site has changed since your download"
+    strong = (etag and seen.get("etag") and not str(etag).startswith("W/")
+              and not str(seen["etag"]).startswith("W/"))
+    if strong and etag == seen["etag"]:    # the same file, whatever type the site says
+        return "unchanged", "the file on the site is the one you downloaded"
+    if "html" in str(seen.get("content_type") or ""):
+        return "no longer answers", ("the link no longer answers with the file (a page now): "
+                                     "not compared")
+    now_length = seen.get("content_length")
+    sized = bool(length and now_length)
+    if length and now_length and int(length) != int(now_length):
+        return "changed", changed
+    dated = bool(modified and seen.get("last_modified"))
+    if strong:
+        # another ETag: changed, unless size and date both say the same - a
+        # server's nodes each give their own ETag for one file (review of #198)
+        if dated and modified != seen["last_modified"] or not (sized and dated):
+            return "changed", changed
+        return "might have changed", ("the file on the site might have changed since your "
+                                      "download (only its ETag differs)")
+    if dated and modified != seen["last_modified"]:
+        return "might have changed", ("the file on the site might have changed since your "
+                                      "download (only its date differs)")
+    return "unchanged", "the file on the site is the one you downloaded, as far as it tells"
