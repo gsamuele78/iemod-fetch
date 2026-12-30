@@ -946,3 +946,15 @@ def test_the_summary_says_per_mod_what_we_left_to_weidu():
     assert "| a | 1 | 2 | 0 |" in text
     assert rm.valid_box({"ours": {"BGEE: WeiDU decides": 2, "X: y": 1}})["ours"] == {
         "BGEE: WeiDU decides": 2}
+
+
+def test_a_language_with_many_tra_files_reads_them_all():
+    """7: EET's Polish names 7 .tra after its folder (8 strings), DlcMerger's
+    2 after its folder (3): every one is read, the folder is no file."""
+    names = [f"EET/lang/pl_PL/{n}.tra" for n in ("prompts", "setup", "chapters", "dialog",
+                                                 "2da", "compatibility", "extra")]
+    tp2 = ("LANGUAGE ~English~ ~en_US~ ~EET/lang/en_US/setup.tra~\n"
+           "LANGUAGE ~Polski~\n         ~pl_PL~\n"
+           + "".join(f"         ~{n}~ // {i}\n" for i, n in enumerate(names)) + "BEGIN ~a~\n")
+    files = {n: n.upper() for n in names}
+    assert rm.language_tras(tp2, 1, files.get) == [n.upper() for n in names]
