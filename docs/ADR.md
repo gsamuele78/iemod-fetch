@@ -6827,8 +6827,7 @@ the command line and `--check` of the wizard run by hand.
 
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
-**Status:** accepted; the check is written and tested, and is connected to the
-install page once the games' patch level is read (#194)
+**Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
@@ -6891,7 +6890,11 @@ text of it is here. Every fact below was read again in the mod it is about.
 - **The order is not looked at.** The alias goes at the end of `util.lua`, or is
   made while the game runs, and none of the four mods carries a `util.lua`.
   Deduced from the sources, not tried.
-- A patch that is not known, or a copy not read, is said nothing of.
+- A patch that is not known, or a copy not read, is said nothing of. The patch is
+  `gamedir.patch_level`'s (ADR-0026, amendment), of each game folder.
+- **Where**: in the wizard's confirmation. An issue is among the known issues, so No is the
+  default; a note is among what to check before installing. It is worked out with the plan, on
+  its worker, because it reads the mods' sources. The command line does not say it.
 - **Information only: no mod's file is changed.** Candlekeep patches mods as it
   installs them. We do not: the player's copy would no longer be the author's, its
   checksum and its reports would be about something else, each patch would have to

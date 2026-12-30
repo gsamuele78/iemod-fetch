@@ -1051,7 +1051,9 @@ backup...*) and install again, or uninstall the mod with WeiDU and then remove
 its folder from the game. This tool does not pass mod_installer's
 `--overwrite`: it would delete WeiDU's backups in that folder too. Before an
 install the wizard says which mods the game already has at another version
-than the mods folder - the version that would really run.
+than the mods folder - the version that would really run. It also says what the
+games' patch, 2.6 or 2.7, breaks among the mods of the list, such as interface mods
+whose labels would be empty, and what puts it right (ADR-0087).
 
 Finding the offers asks GitHub nothing: the scan is part of the community
 data. Taking one asks GitHub's API once per mod, for the release's tag:

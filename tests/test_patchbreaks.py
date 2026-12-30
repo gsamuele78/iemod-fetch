@@ -5,8 +5,9 @@ counted in the real ones (docs/ADR.md, ADR-0087, Measured).
 """
 import pytest
 
-from iemod_fetch import install_run, patchbreaks
+from iemod_fetch import api, install_run, patchbreaks
 from iemod_fetch.patchbreaks import Texts, breaks, count
+from test_gamedir import chitin_with
 
 T_CALL = '''text lua "t('SAVE_BUTTON')"\n'''
 GET_CALL = '''text lua "getUiString('SAVE_BUTTON')"\n'''
@@ -211,3 +212,16 @@ def test_the_tables_keys_are_what_a_tp2_path_gives():
     assert patchbreaks.tp2_name("EEFIXPACK\\SETUP-EEFIXPACK.TP2") in patchbreaks.PROVIDERS
     assert all(key == patchbreaks.tp2_name("X/" + key.upper())
                for key in (*patchbreaks.USERS, *patchbreaks.PROVIDERS, *patchbreaks.SPECIALIST))
+
+
+@pytest.mark.parametrize("bif, said", [("data/PATCH27.bif", True), ("data/PATCH26.bif", False),
+                                       ("data/PATCH28.bif", False)])
+def test_the_api_reads_the_patch_in_the_games_own_key(tmp_path, bif, said):
+    """The page's way in: nothing of the patch is given to it (#194 reads it)."""
+    world(tmp_path, ("LeUI/LeUI.tp2", 0), ("stratagems/setup-stratagems.tp2", 0))
+    put(tmp_path / "mods", "LeUI/copy/UI.MENU", T_CALL)
+    games = {"BGEE": str(tmp_path / "bgee"), "EET": str(tmp_path / "bg2ee")}
+    (tmp_path / "bg2ee" / "chitin.key").write_bytes(chitin_with([], [bif]))
+    found = api.install_patch_breaks(games, str(tmp_path / "mods"), str(tmp_path / "plan"))
+    assert [("LeUI" in issue) for issue in found["issues"]] == [True] * said
+    assert len(found["notes"]) == said
