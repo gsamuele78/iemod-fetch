@@ -253,3 +253,31 @@ def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_pat
     assert records["fine"]["status"] == "ok"
     assert records["slow"]["status"] == "failed"          # "Retry the failed" takes it
     assert "try again after" in records["slow"]["detail"]
+
+
+def test_a_gitlab_copy_is_counted_as_not_compared_never_offered(tmp_path, monkeypatch):
+    """ADR-0081 with ADR-0079: the scan lists GitHub only - a repository there
+    of the same name is not where this copy came from."""
+    from test_take_newer import ARGS, CATALOGUE, WEIDU, make, mod_zip, record, run
+
+    from test_discovery_end_to_end import DiscoveryStub
+    commit = archive("g%2FEndlessBG1")
+
+    class Stub(DiscoveryStub):
+        def get_json(self, url):
+            if url.endswith("g%2FEndlessBG1/releases?per_page=20"):
+                return [release("v1.0")]
+            return super().get_json(url)
+    stub = Stub({}, {}, {commit: mod_zip("v1.0")})
+    make(tmp_path, monkeypatch, stub,
+         WEIDU, CATALOGUE)
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1",
+         "urls": ["https://gitlab.com/g/EndlessBG1"]}]}))
+    (tmp_path / "vc.json").write_text(json.dumps({"Gibberlings3/EndlessBG1": {"tag": "v2.0"}}))
+    assert run(ARGS)[0] == 0 and stub.downloaded == [commit]
+
+    code, out = run(ARGS)
+
+    assert code == 0 and "1 not compared" in out and "0 offered" in out, out
+    assert not record(tmp_path)["newer"]

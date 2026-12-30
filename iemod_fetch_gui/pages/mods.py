@@ -101,6 +101,17 @@ def _krion_lines(mod: dict) -> list[str]:
         elif when:
             said = f"krion64, data of {when}, day of its scan not known"
         repo = _text(release.get("repo", ""))
+        if release.get("offered") is False and not release.get("archived"):
+            # shown only (reviews of #192): a copy from that very repository is
+            # compared with it, and a mod not downloaded yet is fetched from
+            # it - only a copy from elsewhere is offered nothing
+            came = mod.get("copy_from")
+            elsewhere = (came is not None
+                         and came.lower() != str(release.get("repo", "")).lower())
+            lines.append(f"<b>Latest release of {repo}</b> ({_text(said)}): "
+                         f"{_text(release.get('tag') or '?')}"
+                         + (" - offered only for a copy that came from this repository"
+                            if elsewhere else ""))
         if release.get("archived"):
             lines.append(f"<b>Archived</b> on GitHub, according to {_text(said)} ({repo})")
         if release.get("pushed"):
@@ -549,7 +560,10 @@ class ModsPage(QWidget):
     def _mod_item(self, mod: dict, saved: set[Key]) -> QTreeWidgetItem:
         latest = mod.get("latest") or {}
         version = mod.get("version") or ""
-        if mod.get("update_available"):
+        newer = mod.get("newer")                  # a copy downloaded here (ADR-0079)
+        if newer:
+            version = f"{newer.get('installed') or version} -> {newer.get('version', '?')}"
+        elif mod.get("update_available"):
             version = f"{mod.get('installed') or version} -> {latest.get('version', '?')}"
         if mod.get("maybe_updated"):              # both, as the filters list it
             version = f"{version} ({MAYBE})" if version else MAYBE
@@ -561,6 +575,14 @@ class ModsPage(QWidget):
         item = QTreeWidgetItem([mod.get("name") or mod["key"], version, origin, kind,
                                 _languages_text(mod)])
         item.setData(0, ROLE, ("mod", mod["key"]))
+        if newer:
+            item.setToolTip(1, qtext.plain_tip(
+                f"The copy downloaded into the project is {newer.get('installed')}; "
+                f"GitHub has {newer.get('version')} ({newer.get('repo')}). To install it, "
+                "tick it under \"Newer release\" on the Download page: nothing is "
+                "replaced unasked."))
+        elif mod.get("newer_note"):
+            item.setToolTip(1, qtext.plain_tip(str(mod["newer_note"])))
         item.setToolTip(KIND_COLUMN, qtext.plain_tip(_said(mod) or kind))
         if not any(t["components"] and not t.get("refused") for t in tp2s):
             item.setDisabled(True)

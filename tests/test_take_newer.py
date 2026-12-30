@@ -137,6 +137,7 @@ def test_no_offer_when_the_versions_cannot_be_ranked(tmp_path, monkeypatch):
     assert code == 0, out
     assert not record(tmp_path)["newer"]
     assert "--take-newer" not in out
+    assert "cannot be compared" in out          # said, not silently dropped (ADR-0079)
 
 
 def test_no_offer_from_a_repository_named_otherwise(tmp_path, monkeypatch):
@@ -155,19 +156,83 @@ def test_no_offer_from_a_repository_named_otherwise(tmp_path, monkeypatch):
     assert not record(tmp_path)["newer"]
 
 
-def test_a_copy_from_github_is_not_offered_its_own_release(tmp_path, monkeypatch):
+OLD = "https://github.com/Gibberlings3/EndlessBG1/releases/download/v1.0/m.zip"
+
+
+def github_copy(tmp_path, monkeypatch, tag="v1.0"):
     stub = DiscoveryStub(
         owners={},
-        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [
-            {"name": "m.zip", "browser_download_url": ASSET}]}},
-        blobs={ASSET: mod_zip("v1.0")})
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": tag, "assets": [
+            {"name": "m.zip", "browser_download_url": OLD}]}},
+        blobs={OLD: mod_zip(tag)})
     setup(tmp_path, monkeypatch, stub)
+    return stub
+
+
+def test_a_copy_from_github_is_offered_a_newer_release_of_its_repository(
+        tmp_path, monkeypatch):
+    """ADR-0079, measured before it: EndlessBG1 v1.0 from GitHub, the scan at
+    v2.0 - "skipped" on the next run, never offered, and --take-newer could
+    not take it either."""
+    stub = github_copy(tmp_path, monkeypatch)
 
     code, out = run(ARGS)
 
     assert code == 0, out
-    assert stub.downloaded == [ASSET]
+    assert stub.downloaded == [OLD]                    # nothing taken unasked
+    newer = record(tmp_path)["newer"]
+    assert newer["version"] == "v2.0" and newer["installed"] == "v1.0"
+    assert newer["installed_from"] == "release"
+    assert "this copy is release v1.0" in out and "--take-newer EndlessBG1" in out
+    assert "its folder in the game" in out           # the game keeps its own copy
+    assert record(tmp_path)["newer"] == newer
+    code, out = run(ARGS)                            # skipped, and still offered
+    assert record(tmp_path)["status"] == "skipped" and record(tmp_path)["newer"]
+
+
+def test_take_newer_replaces_a_github_copy_with_the_release_offered(tmp_path, monkeypatch):
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_zip("v2.0")
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    assert "VERSION ~v2.0~" in installed_version(tmp_path)
+    assert stub.downloaded == [OLD, ASSET]
     assert not record(tmp_path)["newer"]
+
+
+def test_a_copy_of_the_latest_release_is_not_offered_it_again(tmp_path, monkeypatch):
+    github_copy(tmp_path, monkeypatch, tag="v2.0")
+
+    code, out = run(ARGS)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"] and "--take-newer" not in out
+
+
+def test_a_pinned_github_copy_is_never_offered(tmp_path, monkeypatch):
+    """A manifest entry pinned to a tag is that file: no newer one is offered."""
+    stub = DiscoveryStub(
+        owners={},
+        releases={"Gibberlings3/EndlessBG1": {"tag_name": "v1.0", "assets": [
+            {"name": "m.zip", "browser_download_url": OLD}]}},
+        blobs={OLD: mod_zip("v1.0")})
+    make(tmp_path, monkeypatch, stub, WEIDU, {"mods": [
+        {"name": "Endless BG1", "tp2": "EndlessBG1", "github": "Gibberlings3/EndlessBG1",
+         "release_tag": "v1.0"}]})
+    (tmp_path / "vc.json").write_text(json.dumps(RELEASE))
+    args = [a for a in ARGS if a not in ("-c", "lcc.json")]
+
+    code, out = run(args)
+
+    assert code == 0, out
+    assert not record(tmp_path)["newer"] and "--take-newer" not in out
+    assert run([*args, "--take-newer", "EndlessBG1"])[0] == 0
+    assert stub.downloaded == [OLD]
 
 
 def test_asking_by_name_never_takes_an_older_release(tmp_path, monkeypatch):
@@ -340,3 +405,122 @@ def test_take_newer_replaces_a_lower_cased_copy(tmp_path, monkeypatch):
     assert [p.name for p in mods.iterdir() if not p.name.startswith(".")] == ["endlessbg1"]
     assert "VERSION ~v2.0~" in (mods / "endlessbg1" / "endlessbg1.tp2").read_text()
     assert "previous copy kept" in record(tmp_path)["detail"]
+
+
+def test_a_github_copy_is_compared_with_its_own_repository(tmp_path, monkeypatch):
+    """Review of #192: for a copy from GitHub the repository it came from is
+    the one compared - here another repository of the same name comes first
+    in the catalogue, while the copy came from Gibberlings3/EndlessBG1."""
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0                         # fetched from Gibberlings3/EndlessBG1
+    (tmp_path / "lcc.json").write_text(json.dumps({"mods": [
+        {"tp2": "EndlessBG1", "name": "Endless BG1",
+         "urls": ["https://github.com/someone/EndlessBG1",
+                  "https://github.com/Gibberlings3/EndlessBG1"]}]}))
+    (tmp_path / "vc.json").write_text(json.dumps({
+        "someone/EndlessBG1": {"tag": "v9.0"}, **RELEASE}))
+
+    code, out = run(ARGS)
+    assert code == 0, out
+
+    newer = record(tmp_path)["newer"]
+    assert stub.downloaded == [OLD]
+    assert newer["repo"].lower() == "gibberlings3/endlessbg1" and newer["version"] == "v2.0"
+
+
+def test_a_copy_updated_by_hand_is_judged_by_what_is_on_disk(tmp_path, monkeypatch):
+    """Review of #192: the record says v1.0, the player unpacked v3.0 over it -
+    --take-newer all brought it back to v2.0. As in the wizard (ADR-0044's
+    check), a record the tp2 no longer matches is not this copy's."""
+    stub = github_copy(tmp_path, monkeypatch)
+    assert run(ARGS)[0] == 0
+    (tmp_path / "Mods" / "EndlessBG1" / "EndlessBG1.tp2").write_text(
+        "BACKUP ~x~\nVERSION ~v3.0~\n")
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_zip("v2.0")
+
+    code, out = run([*ARGS, "--take-newer", "all"])
+
+    assert code == 0, out
+    assert "VERSION ~v3.0~" in installed_version(tmp_path)
+    assert stub.downloaded == [OLD] and not record(tmp_path)["newer"]
+
+
+def test_the_run_says_what_it_compared_so_silence_is_not_up_to_date(tmp_path, monkeypatch):
+    """Review of #192: no offer read as "up to date", even for a mod the scan
+    has no release of, or with no scan at all."""
+    github_copy(tmp_path, monkeypatch, tag="v2.0")
+    code, out = run(ARGS)
+    assert code == 0, out
+    assert "newer releases" in out and "1 compared" in out and "0 offered" in out
+    (tmp_path / "vc.json").write_text("{}")
+    code, out = run(ARGS)
+    assert "1 not compared" in out
+    code, out = run([a for a in ARGS if a not in ("--releases", "vc.json")])
+    assert "no release scan" in out
+
+
+@pytest.mark.parametrize("name", ["chitin.key", "CHITIN.KEY"])
+def test_a_game_folder_is_refused_as_the_mods_folder(tmp_path, monkeypatch, capsys, name):
+    """Review of #192: -t set to the game folder - a take moves the mod's
+    folder aside, WeiDU's backups in it included."""
+    github_copy(tmp_path, monkeypatch)
+    (tmp_path / "Mods").mkdir()
+    (tmp_path / "Mods" / name).write_bytes(b"KEY V1  ")
+
+    code, out = run(ARGS)
+    out += capsys.readouterr().err
+
+    assert code != 0
+    assert "chitin.key" in out.lower() and "game folder" in out.lower()
+    assert not (tmp_path / "Mods" / "EndlessBG1").exists()
+
+
+def mod_with(version, *components):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("EndlessBG1/EndlessBG1.tp2", f"BACKUP ~x~\nVERSION ~{version}~\n"
+                    + "".join(f"BEGIN ~{name}~\n" for name in components))
+    return buf.getvalue()
+
+
+def test_components_changed_by_the_take_are_said(tmp_path, monkeypatch):
+    """Review of #192: after an update component 0 may be another thing
+    ("Portraits" becomes "Delete all NPCs") - the selection would install it."""
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        FORUM: mod_with("v1.5 BETA", "Portraits", "Banters")})
+    setup(tmp_path, monkeypatch, stub)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_with("v2.0", "Delete all NPCs")
+
+    code, out = run([*ARGS, "--take-newer", "EndlessBG1"])
+
+    assert code == 0, out
+    detail = record(tmp_path)["detail"]
+    assert 'component 0 was "Portraits", is now "Delete all NPCs"' in detail
+    assert 'component 1 ("Banters") is gone' in detail
+
+
+def test_the_components_changed_reach_the_wizards_record(tmp_path, monkeypatch):
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        FORUM: mod_with("v1.5 BETA", "Portraits")})
+    setup(tmp_path, monkeypatch, stub)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_with("v2.0", "Delete all NPCs")
+    assert run([*ARGS, "--take-newer", "EndlessBG1"])[0] == 0
+    from iemod_fetch.runner import changed_components_of
+    assert "Delete all NPCs" in changed_components_of(record(tmp_path)["detail"])
+
+
+@pytest.mark.parametrize("before, after", [
+    ({0: "Portraits v1.5"}, {0: "Portraits v2.0"}),        # its version in the title
+    ({0: "Café tweaks"}, {0: "CAFE Tweaks"}),               # accents and capitals
+])
+def test_a_title_spelled_otherwise_is_not_a_changed_component(before, after):
+    from iemod_fetch.runner import _changed_components
+    assert _changed_components(before, after) == ""

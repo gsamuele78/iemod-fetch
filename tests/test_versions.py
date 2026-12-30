@@ -138,3 +138,25 @@ def test_a_dotless_tag_spelling_its_own_release_is_still_equal():
 def test_an_offer_is_made_only_for_a_plainly_newer_release(tag, installed, offered):
     from iemod_fetch.versions import newer_release
     assert newer_release(tag, installed) is offered
+
+
+@pytest.mark.parametrize("newer, older", [
+    ("v1.7a", "v1.7"),          # Artisan's Kitpack, Jimfix: a revision, not an alpha
+    ("v1.7b", "v1.7a"),
+    ("1.4c", "1.4"),
+    ("v1.8", "v1.7a"),
+    ("1.0", "1.0b1"),           # a letter followed by a number is still a beta
+    ("1.0", "1.0 beta"),
+])
+def test_a_letter_after_a_number_is_a_revision(newer, older):
+    """Review of #192: v1.7 -> v1.7a was not offered, v1.7a -> v1.7 was."""
+    from iemod_fetch.versions import compare_published, newer_release
+    assert compare_published(newer, older) == 1 and compare_published(older, newer) == -1
+    assert newer_release(newer, older) and not newer_release(older, newer)
+
+
+def test_a_revision_comes_before_the_next_number():
+    """Second review of #192: 1.5a is a revision of 1.5, older than 1.5.1."""
+    from iemod_fetch.versions import compare_published
+    assert compare_published("1.5a", "1.5.1") == -1
+    assert compare_published("1.5.1", "1.5a") == 1

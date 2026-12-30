@@ -201,3 +201,61 @@ def test_a_fix_inside_a_nested_block_depends_on_its_condition_and_does_not_count
     batch = (f'for /f "tokens=3,*" %%i in ({QUERY}) do (set DOC_DIR=%%i\n'
              '  if defined X (\n    set "DOC_DIR=%%i %%j"\n  )\n)\n')
     assert install_run.known_issues(GAMES, eet_mods(tmp_path, batch), documents=lambda: SPACE)
+
+
+def _mod(root, folder, version, tp2=None):
+    path = root / folder
+    path.mkdir(parents=True, exist_ok=True)
+    (path / (tp2 or f"{folder}.tp2")).write_text(f"BACKUP ~x~\nVERSION ~{version}~\nBEGIN ~One~\n")
+
+
+def _planned(plan, log, *folders):
+    plan.mkdir(exist_ok=True)
+    (plan / log).write_text("// Log of Currently Installed WeiDU Mods\n" + "".join(
+        f"~{f.upper()}/{f.upper()}.TP2~ #0 #0 // {f}\n" for f in folders))
+
+
+def test_a_game_with_another_version_of_a_mods_folder_is_said(tmp_path):
+    """Review of #192: mod_installer copies no mod over its folder in the game
+    (no --overwrite, which would delete WeiDU's backups too): with v1 in the
+    game and v2 in Mods, v1 is what runs."""
+    from iemod_fetch.install_run import EET_LOG, known_issues
+    game, mods, plan = tmp_path / "game", tmp_path / "Mods", tmp_path / "plan"
+    game.mkdir()
+    (game / "chitin.key").write_bytes(b"KEY V1  ")
+    _mod(game, "EndlessBG1", "v1.0")
+    _mod(mods, "EndlessBG1", "v2.0")
+    _mod(game, "Same", "v3")
+    _mod(mods, "Same", "v3")
+    _mod(game, "Spelled", "v1.0")             # the same release, spelled otherwise
+    _mod(mods, "Spelled", "1.0.0")
+    _mod(game, "Odd", "EAOB.9")               # cannot be ranked: said too
+    _mod(mods, "Odd", "v1_Beta260923")
+    _mod(game, "NotPlanned", "v1")
+    _mod(mods, "NotPlanned", "v2")
+    _planned(plan, EET_LOG, "EndlessBG1", "Same", "Spelled", "Odd")
+
+    issues = known_issues({"BG2EE": str(game)}, str(mods), documents=lambda: None,
+                          plan_dir=str(plan))
+
+    (issue,) = issues                               # one per game (third review)
+    assert "own copy of 2 mod(s)" in issue
+    assert "EndlessBG1 (v1.0, mods folder v2.0)" in issue
+    assert "Odd (EAOB.9, mods folder v1_Beta260923, cannot be compared)" in issue
+    assert "Restore a backup" in issue and "remove its folder" in issue
+    assert "--overwrite" not in issue and "Same" not in issue and "Spelled" not in issue
+
+
+def test_each_eet_game_is_checked_for_its_own_install_only(tmp_path):
+    from iemod_fetch.install_run import EET_LOG, PRE_EET_LOG, known_issues
+    bgee, eet, mods, plan = (tmp_path / n for n in ("bgee", "eet", "Mods", "plan"))
+    for folder in (bgee, eet):
+        _mod(folder, "Both", "v1")
+    _mod(mods, "Both", "v2")
+    _planned(plan, PRE_EET_LOG, "Other")
+    _planned(plan, EET_LOG, "Both")
+
+    issues = known_issues({"BGEE": str(bgee), "EET": str(eet)}, str(mods),
+                          documents=lambda: None, plan_dir=str(plan))
+
+    assert len(issues) == 1 and str(eet) in issues[0]

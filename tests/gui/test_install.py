@@ -99,9 +99,15 @@ def page_of(qtbot, world, answers=()):
     page = InstallPage(str(world["tmp"]), world["services"])
     qtbot.addWidget(page)
     asked = []
-    page.confirm = lambda title, text: asked.append((title, text)) or (
-        answers[len(asked) - 1] if len(asked) <= len(answers) else True)
+    details = []
+
+    def confirm(title, text, more=""):
+        asked.append((title, text))
+        details.append(more)
+        return answers[len(asked) - 1] if len(asked) <= len(answers) else True
+    page.confirm = confirm
     page.confirmed = asked
+    page.details = details
     page.prepare("BG2EE", CHOSEN, {})
     settled(qtbot, page)
     return page
@@ -485,7 +491,7 @@ def test_a_known_issue_is_said_before_installing_and_the_player_decides(qtbot, w
     """Item 65: EET's Documents-path bug, as the api says it - in the
     confirmation, not a refusal; no stops, yes installs."""
     backed_up(world)
-    world["services"].known_issues = lambda games, mods: [
+    world["services"].known_issues = lambda games, mods, plan=None: [
         "EET's core will write the game's settings to a folder the game never reads"]
     page = page_of(qtbot, world, answers=(False, True))
     assert page.install_button.isEnabled()                 # not a refusal
@@ -504,7 +510,7 @@ def test_a_known_issue_while_resuming_says_resume(qtbot, world, monkeypatch):
     world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // x",
                                     "~UB/SETUP-UB.TP2~ #0 #10 // y"]
     (world["game"] / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
-    world["services"].known_issues = lambda games, mods: ["a known fault"]
+    world["services"].known_issues = lambda games, mods, plan=None: ["a known fault"]
     page = page_of(qtbot, world, answers=(False,))
     run_to_end(qtbot, page)
     assert page.confirmed[-1][0] == "Resume despite a known issue"
@@ -513,7 +519,7 @@ def test_a_known_issue_while_resuming_says_resume(qtbot, world, monkeypatch):
 def test_a_known_issue_and_broken_rules_say_both_in_the_title(qtbot, world):
     backed_up(world)
     world["state"]["violations"] = ["UB before EET"]
-    world["services"].known_issues = lambda games, mods: ["a known fault"]
+    world["services"].known_issues = lambda games, mods, plan=None: ["a known fault"]
     page = page_of(qtbot, world, answers=(False,))
     run_to_end(qtbot, page)
     assert page.confirmed[-1][0] == "Install anyway, despite a known issue"
@@ -989,3 +995,47 @@ def test_an_unrecognised_question_shows_the_output_open(qtbot):
     dialog = _Ask(parent, "a\nb?", {"question": "b?", "recognised": False, "choices": [],
                                     "components": []})
     assert not dialog.details.isHidden() and dialog.toggle.isChecked()
+
+
+
+@pytest.mark.parametrize("count", [1, 10, 200])
+def test_the_game_already_has_is_one_warning_and_the_box_fits(qtbot, world, count):
+    """Third review of #192: each "already has" line is ~370 characters - 10
+    made the whole box 1392 px high, with Yes the default. One warning per
+    game, 5 mods named, the rest in the details; No the default."""
+    from iemod_fetch import install_run
+    from iemod_fetch_gui import text as qtext
+    backed_up(world)
+    found = [("cdtweaks" if n == 0 else f"mod{n:03}", "v16", "v17") for n in range(count)]
+    world["services"].known_issues = lambda games, mods, plan=None: [
+        install_run.said_in_game("/games/bg2ee", found)]
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert text.count("mods folder v17") <= 5 and "cdtweaks (v16, mods folder v17)" in text
+    assert page.details[-1]                            # asked with details: No the default
+    assert all(name in page.details[-1] for name, _a, _b in found)
+    box = qtext.question_box(page, title, text, page.details[-1])
+    qtbot.addWidget(box)
+    box.show()
+    qtbot.waitExposed(box)
+    assert box.height() < 700, box.height()
+    assert box.defaultButton() is box.button(box.StandardButton.No)
+
+
+def test_two_hundred_known_issues_fit_the_confirmation(qtbot, world):
+    """Second review of #192: one line per mod the game already has - 200
+    made the box 21102 px high, with the focus on Yes."""
+    backed_up(world)
+    plans = []
+
+    def issues(games, mods, plan=None):
+        plans.append(plan)
+        return [f"the game already has mod{n:03}'s folder, at v1" for n in range(200)]
+    world["services"].known_issues = issues
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    _title, text = page.confirmed[-1]
+    assert text.count("already has") <= 10 and "and 190 more" in text
+    assert all(f"mod{n:03}" in page.details[-1] for n in range(200))
+    assert plans[-1]                              # the plan's own folder: its mods only

@@ -30,7 +30,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeyEvent
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QTreeWidget,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
@@ -76,6 +76,18 @@ def _open_url(url: str) -> bool:
         return bool(QDesktopServices.openUrl(QUrl(url)))
 
 
+SHOWN = 10          # mods named in the question itself; all of them in its details
+
+
+# the question's box, in text.py with every other window (ADR-0080)
+confirmation_box = qtext.question_box
+
+
+def _confirm(parent: QWidget, title: str, text: str, details: str) -> bool:
+    answer = qtext.question_with_details(parent, title, text, details)
+    return bool(answer == QMessageBox.StandardButton.Yes)
+
+
 def _size(count: int) -> str:
     value = float(count)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -96,10 +108,12 @@ class DownloadPage(QWidget):
 
     def __init__(self, project_dir: str, download: Downloader = download_project,
                  choose_file: Callable[[QWidget, str], str] = _choose_file,
-                 open_url: Callable[[str], bool] = _open_url) -> None:
+                 open_url: Callable[[str], bool] = _open_url,
+                 confirm: Callable[[QWidget, str, str, str], bool] = _confirm) -> None:
         super().__init__()
         self.project_dir = project_dir
         self.download = download
+        self.confirm = confirm
         self.choose_file, self.open_url = choose_file, open_url
         self.result: dict = {}
         self.rows: dict[str, QTreeWidgetItem] = {}
@@ -123,6 +137,8 @@ class DownloadPage(QWidget):
         self.cancel_button.clicked.connect(self.stop)
         self.retry_button.clicked.connect(self.retry)
         self.newer_button.clicked.connect(self.take_newer)
+        self.tick_all_button = QPushButton("Tick every newer release")
+        self.tick_all_button.clicked.connect(self.tick_all)
         # item 68: a mod this tool cannot download, supplied by hand
         self.page_button = QPushButton("Open the mod's page")
         self.supply_button = QPushButton("Choose the saved file...")
@@ -140,6 +156,9 @@ class DownloadPage(QWidget):
         self.cancel_button.setEnabled(False)
         self.retry_button.setEnabled(False)
         self.newer_button.setEnabled(False)
+        self.tick_all_button.setEnabled(False)
+        self.tick_all_button.setToolTip("Tick the box of every mod GitHub has a newer "
+                                        "release of; nothing is installed until asked")
         self.table = QTreeWidget()
         self.table.setRootIsDecorated(False)
         self.table.setHeaderLabels(["Mod", "State", "Downloaded", "Detail",
@@ -164,10 +183,14 @@ class DownloadPage(QWidget):
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.retry_button)
-        buttons.addWidget(self.newer_button)
         buttons.addWidget(self.page_button)
         buttons.addWidget(self.supply_button)
         buttons.addStretch(1)
+        # the newer releases on a row of their own: the page is no wider for them
+        newer = QHBoxLayout()
+        newer.addWidget(self.newer_button)
+        newer.addWidget(self.tick_all_button)
+        newer.addStretch(1)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>4. Download and extraction</h2>"))
         intro = QLabel(
@@ -178,6 +201,7 @@ class DownloadPage(QWidget):
         intro.setWordWrap(True)
         layout.addWidget(intro)
         layout.addLayout(buttons)
+        layout.addLayout(newer)
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
 
@@ -257,10 +281,39 @@ class DownloadPage(QWidget):
                 if item.data(NEWER, Qt.ItemDataRole.CheckStateRole) is not None
                 and item.checkState(NEWER) == Qt.CheckState.Checked]
 
+    def offered(self) -> list[str]:
+        """The mods a newer GitHub release is offered for."""
+        return [folder for folder, item in self.rows.items()
+                if item.data(NEWER, Qt.ItemDataRole.CheckStateRole) is not None]
+
+    def tick_all(self) -> None:
+        for folder in self.offered():
+            self.rows[folder].setCheckState(NEWER, Qt.CheckState.Checked)
+
     def take_newer(self) -> None:
-        """Install the ticked mods' newer releases, over their copies (kept aside)."""
+        """Install the ticked mods' newer releases, over their copies (kept
+        aside) - once the player has said yes to the list (ADR-0079)."""
         ticked = self.ticked()
-        if ticked:
+        if not ticked:
+            return
+        lines = []
+        for folder in ticked:
+            newer = self.rows[folder].data(NEWER, Qt.ItemDataRole.UserRole) or {}
+            lines.append(f"- {folder}: {newer.get('installed') or '?'} -> "
+                         f"{newer.get('version') or '?'} ({newer.get('repo') or 'GitHub'})")
+        more = (f"\n... and {len(lines) - SHOWN} more (Show Details...)"
+                if len(lines) > SHOWN else "")
+        text = (f"Replace {len(ticked)} mod(s) in the project's mod folder with their "
+                "newer GitHub release?\n\n" + "\n".join(lines[:SHOWN]) + more
+                + "\n\nEach copy there "
+                "is kept aside. A game that already has a mod's folder keeps running its "
+                "own copy: mod_installer does not copy a mod over its folder in the game. "
+                "To use the new version there, restore the game's clean backup (Restore a "
+                "backup...) and install again, or uninstall the mod with WeiDU and then "
+                "remove its folder from the game. Each needs "
+                "one request to GitHub's API: without a token GitHub allows 60 an hour, "
+                "and a mod it refuses keeps its copy.")
+        if self.confirm(self, "Install the newer releases?", text, "\n".join(lines)):
             self.start(ticked, take_newer=ticked)
 
     def _selected(self) -> str | None:
@@ -357,9 +410,11 @@ class DownloadPage(QWidget):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(NEWER, Qt.CheckState.Unchecked)
             item.setText(NEWER, f"{newer.get('version')} ({newer.get('repo')})")
+            copy = ("is release" if newer.get("installed_from") == "release"
+                    else "declares")
             item.setToolTip(NEWER, qtext.plain_tip(
                 f"GitHub has {newer.get('version')} ({newer.get('date') or 'no date'}); "
-                f"this copy declares {newer.get('installed')}. Tick it and install to "
+                f"this copy {copy} {newer.get('installed')}. Tick it and install to "
                 f"replace the copy, which is kept aside."))
         else:
             item.setData(NEWER, Qt.ItemDataRole.CheckStateRole, None)
@@ -405,8 +460,18 @@ class DownloadPage(QWidget):
             text = "Cancelled: " + text
         offers = sum(1 for record in result["records"] if record.get("newer"))
         if offers:
-            text += (f". {offers} mod(s) came from elsewhere and GitHub has a newer "
-                     f"release: tick it under \"Newer release\" to install it")
+            text += (f". GitHub has a newer release of {offers} mod(s): tick it under "
+                     f"\"Newer release\" to install it")
+        changed = [(record["folder"], record["components_changed"])
+                   for record in result["records"] if record.get("components_changed")]
+        if changed:                 # it may install another thing (review of #192)
+            text += (". The new release changed the components of "
+                     + "; ".join(f"{folder} ({what})" for folder, what in changed[:5])
+                     + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+                     + ": check what your selection installs before installing")
+        said = (result.get("releases") or {}).get("line")
+        if said:                    # no offer is not "up to date" (review of #192)
+            text += f". Newer releases: {said}"
         if any(record["status"] in ("manual", "failed") for record in result["records"]):
             text += (". A mod this tool cannot download can be supplied by hand: select "
                      "it, open its page, save the file there and choose it")
@@ -428,6 +493,7 @@ class DownloadPage(QWidget):
         self.retry_button.setEnabled(not busy and any(
             item.data(0, Qt.ItemDataRole.UserRole) not in DONE for item in self.rows.values()))
         self.newer_button.setEnabled(not busy and bool(self.ticked()))
+        self.tick_all_button.setEnabled(not busy and bool(self.offered()))
         mod = self._selected()
         self.supply_button.setEnabled(not busy and mod is not None)
         page = self.rows[mod].data(0, PAGE) if mod else None
