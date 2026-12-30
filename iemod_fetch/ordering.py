@@ -1054,7 +1054,7 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
     plan.sorting_order = any(rule.origin == SORTING_ORDER for rule in every_rule)
     whole, units = units, []
     edges: dict[str, set[str]] = {}
-    placed: dict[str, set[str]] = {}
+    logs: list[tuple[list[Unit], list]] = []       # each log's parts and their rules
     for role in dict.fromkeys(unit.target_log for unit in whole):
         # by log: EEex may be in one, and IEX stand for it in the other (ADR-0088)
         members = [unit for unit in whole if unit.target_log == role]
@@ -1075,13 +1075,7 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         found, count = _edges(members, rules, places)
         edges.update(found)                     # a node is of one log
         plan.edges += count
-        # What a rule places - not the player's own sorting order, which ties every
-        # unit to the next and would mark them all.
-        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
-                               places, plan.edge_rules)
-        placed.update(found)
-    plan.constrained = set(placed).union(*placed.values()) if placed else set()
-    plan.rule_edges = placed
+        logs.append((members, rules))
     cores = [u for u in units if u.target_log == EET_LOG and u.key == "eet"]
     core_unit = min(cores, key=lambda u: u.seq) if at_core_slot else None
     priorities, unknown = _priorities(units, core_unit, at_core_slot, index, plan, early,
@@ -1110,6 +1104,24 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
                                              [u.node for u in ordered]):
             unit = by_node[node]
             plan.moved.append(Move(unit.key, unit.display, str(old), str(new), role))
+
+    # What a rule places - not the player's own sorting order, which ties every
+    # unit to the next and would mark them all. Made once the order is known:
+    # "A or B" is tied to the one the order has first, so that the page marks no
+    # row for the other (review of #205).
+    placed: dict[str, set[str]] = {}
+    for members, rules in logs:
+        role = members[0].target_log if members else ""
+        final = {u.node: (n, 0, 0, u.seq) for n, u in enumerate(plan.logs.get(role, []))}
+        found, _count = _edges(members, [r for r in rules if r.origin != SORTING_ORDER],
+                               final, plan.edge_rules)
+        placed.update(found)
+    plan.constrained = set(placed).union(*placed.values()) if placed else set()
+    plan.rule_edges = placed
+    # "left where you put them" is said of what did not move
+    shifted = {u.mod_display for role, units in plan.logs.items() for u in units
+               if any(m.reason == role and m.display == u.display for m in plan.moved)}
+    plan.unranked = [name for name in plan.unranked if name not in shifted]
 
     plan.reverify(ruleset, context)
     return plan

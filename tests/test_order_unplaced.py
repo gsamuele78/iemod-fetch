@@ -410,10 +410,14 @@ def test_an_alternative_that_stayed_after_the_core_keeps_its_place(tmp_path, ind
 
 
 def test_a_mod_a_rule_wants_before_the_core_is_placed_by_it(tmp_path, index):
-    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"],
-                          authored("mystery", before=("eet",)))
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec("mystery", "mystery"), (ModSpec("eet", "eet"),),
+                              direction="before", severity="error"))
+    plan, order = planned(tmp_path, index, ["mystery", "eet", "quest", "eetend"], ruleset)
     assert order.index("mystery") < order.index("eet")
     assert "position not known" not in reason(plan, "mystery")
+    # where it was chosen, and said so: without that clause it left every list
+    assert plan.unranked == ["mystery"]
 
 
 def test_the_players_own_order_is_not_called_unknown(tmp_path, index):
@@ -438,3 +442,53 @@ def test_a_choice_another_rule_already_meets_adds_nothing(tmp_path, index):
                                   severity="error", any_of=len(rights) > 1))
     plan, order = planned(tmp_path, index, ["mystery", "scs", "eet", "third"], ruleset)
     assert plan.residual == [] and order == ["mystery", "eet", "scs", "third"]
+
+
+def test_what_the_core_waits_for_in_a_contradiction_is_still_taken_first(tmp_path, index):
+    """karatur, cdtweaks and the core each before the next: the cycle is broken
+    by what belongs before EET, never by a quest that came ready meanwhile."""
+    ruleset = RuleSet()
+    for first, then in (("cdtweaks", "eet"), ("karatur", "cdtweaks"), ("eet", "karatur")):
+        ruleset.rules.append(Rule(ORDER, ModSpec(first, first), (ModSpec(then, then),),
+                                  direction="before", severity="error"))
+    plan, order = planned(tmp_path, index, ["karatur", "eet", "quest", "cdtweaks"], ruleset)
+    assert order == ["karatur", "cdtweaks", "eet", "quest"] and plan.cycles
+
+
+def test_a_mod_a_rule_moved_is_not_said_to_be_left_where_it_was(tmp_path, index):
+    plan, order = planned(tmp_path, index,
+                          ["mystery", "eet", "quest", "quest2", "npcmod", "cdtweaks",
+                           "scs", "eetend"], authored("mystery", after=("scs",)))
+    assert order.index("mystery") > order.index("scs")
+    assert plan.unranked == []
+
+
+def test_a_choice_met_through_a_chain_adds_nothing(tmp_path, index):
+    ruleset = RuleSet()
+    for left, direction, rights in (
+            ("scs", "before", ("third",)), ("mystery", "before", ("npcmod",)),
+            ("npcmod", "before", ("eet",)), ("eet", "after", ("mystery", "third")),
+            ("scs", "after", ("eet", "third"))):
+        ruleset.rules.append(Rule(ORDER, ModSpec(left, left),
+                                  tuple(ModSpec(r, r) for r in rights), direction=direction,
+                                  severity="error", any_of=len(rights) > 1))
+    plan, order = planned(tmp_path, index, ["mystery", "npcmod", "scs", "eet", "third"], ruleset)
+    assert plan.residual == [] and order == ["mystery", "npcmod", "eet", "scs", "third"]
+
+
+def test_a_row_is_not_marked_for_an_alternative_the_players_order_did_not_use(
+        tmp_path, index):
+    """"npcmod after quest or scs", and the player put scs first: the plan is
+    right, and no row is to be red for the tie to quest."""
+    from iemod_fetch import api
+    from iemod_fetch.rules import SORTING_ORDER
+    ruleset = either("npcmod", "quest", "scs")
+    wanted = ["eet", "scs", "npcmod", "quest"]
+    for first, then in zip(wanted, wanted[1:], strict=False):
+        ruleset.rules.append(Rule(ORDER, ModSpec(first, first), (ModSpec(then, then),),
+                                  direction="before", severity="error", origin=SORTING_ORDER))
+    plan, order = planned(tmp_path, index, ["eet", "quest", "scs", "npcmod"], ruleset)
+    assert order == wanted and plan.residual == []
+    units = plan.logs[EET_LOG]
+    before = {u.node: sorted(plan.rule_edges.get(u.node, ())) for u in units}
+    assert api.order_breaks([u.node for u in units], before) == set()
