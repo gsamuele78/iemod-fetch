@@ -6805,6 +6805,17 @@ mods. A built-in copy - no licence allows it.
 - A change of the page's layout stops the updates until the parser is changed.
 - No list of mods broken by patch 2.7.
 
+### Also decided with it, on the same install
+
+- **One archive for the mods that share it** (EET and EET_end were 205 MB
+  twice): where several mods of a run name the same repository or link first,
+  the file is downloaded once and removed as the run ends. 26 such groups are
+  in lcc-docs for EET.
+- **Another system's direct link comes after the repository and the pages.**
+  lcc-docs has two (`*_WIN.zip`), both with another link.
+
+`tests/test_shared_download.py`.
+
 ### Validation
 
 `tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,

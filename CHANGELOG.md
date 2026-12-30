@@ -16,6 +16,12 @@ Python API, which is internal.
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
 
+### Fixed
+- **EET's archive is downloaded once** for EET and EET_end, and so is any
+  archive several mods of a run come from.
+- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
+  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says

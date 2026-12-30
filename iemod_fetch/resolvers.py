@@ -143,6 +143,17 @@ def _pinned_commit(source: ModSource) -> Resolution | None:
         origin="branch-snapshot", sha256=source.sha256))
 
 
+def for_another_system(url: str, platform: str | None = None) -> bool:
+    """A file link whose name says it is another system's (`Mod_WIN.zip`, or
+    any `.exe` off Windows): taken only when nothing else gives the mod."""
+    here = _platform_family(platform or sys.platform)
+    name = posixpath.basename(urllib.parse.urlparse(url).path)
+    if name.lower().endswith(".exe"):
+        return here != "win"
+    family = _asset_platforms([name]).get(name)
+    return family is not None and family != here
+
+
 def unpinnable_branch(candidate: Candidate) -> str:
     """What to say of a copy taken from a moving branch, "" for any other."""
     if candidate.origin != "branch-head":

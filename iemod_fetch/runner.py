@@ -26,7 +26,7 @@ from .plan import Plan, WorkItem
 from .report import Record, RunReport, Status, line_for
 from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resolution,
                         repo_from_url,
-                        unpinnable_branch)
+                        for_another_system, unpinnable_branch)
 from .urls import is_forum_post
 from .freshness import from_github, release_offer, repo_of
 
@@ -169,6 +169,10 @@ class Runner:
                                            allow_exe=options.allow_exe)
         self.state = State.load(options.target_dir)
         self._lock = threading.Lock()
+        # one archive for the mods that share it (ADR-0084)
+        self._sharing: set[str] = set()
+        self._kept: dict[str, tuple[str, DownloadResult]] = {}
+        self._url_locks: dict[str, threading.Lock] = {}
         self._stream = stream
         self._on_event = on_event
         self.cancel = cancel if cancel is not None else threading.Event()
@@ -248,8 +252,11 @@ class Runner:
                 extra["progress"] = lambda done, total: self._emit(
                     "download_progress", folder=folder, bytes=done, total=total)
             extra["cancel"] = self.cancel
-            result = self.client.download(candidate.url, archive,
-                                          expected_sha256=candidate.sha256, **extra)
+            if folder in self._sharing:
+                archive, result = self._shared(candidate, archive, extra)
+            else:
+                result = self.client.download(candidate.url, archive,
+                                              expected_sha256=candidate.sha256, **extra)
             self._emit("mod_extracting", folder=folder)
             outcome = install_from_archive(archive, self.options.target_dir, folder,
                                            force=self.options.force or force,
@@ -258,6 +265,36 @@ class Runner:
             return result, outcome
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _shared(self, candidate, archive: str, extra: dict):
+        """(the file, its download) for an archive several mods come from (EET
+        and EET_end): fetched by the first, kept until the run ends."""
+        with self._lock:
+            once = self._url_locks.setdefault(candidate.url, threading.Lock())
+        with once:
+            kept = self._kept.get(candidate.url)
+            if kept and candidate.sha256 in (None, "", kept[1].sha256):
+                return kept
+            keep = os.path.join(self.options.target_dir, ".staging", "shared",
+                                str(len(self._kept)) + "-" + os.path.basename(archive))
+            os.makedirs(os.path.dirname(keep), exist_ok=True)
+            result = self.client.download(candidate.url, keep,
+                                          expected_sha256=candidate.sha256, **extra)
+            self._kept[candidate.url] = (keep, result)
+            return keep, result
+
+    def _shared_folders(self, items) -> set[str]:
+        """The mods whose first source is another's too."""
+        by_source: dict[str, list[str]] = {}
+        for item in items:
+            entry = self._entry(item.folder, item.source)
+            source = item.source
+            named = ((source.github or source.url) if source else None) or (
+                entry and (entry.github or next(iter(entry.http_urls), None)))
+            if named:
+                by_source.setdefault(named.lower(), []).append(item.folder)
+        return {folder for folders in by_source.values() if len(folders) > 1
+                for folder in folders}
 
     def process(self, item: WorkItem) -> Record:
         if self.cancel.is_set():
@@ -880,9 +917,11 @@ class Runner:
         # a repository PAGE is covered by entry.github; a direct file link is not
         pages = [u for u in entry.http_urls if u not in direct and not repo_from_url(u)]
 
+        # another system's file (Mod_WIN.zip) waits for the other links
+        elsewhere = [u for u in direct if for_another_system(u)]
         for url in direct:
-            if not is_forum_post(url) and (probe := from_url(url, "direct download ",
-                                                             "direct")):
+            if url not in elsewhere and not is_forum_post(url) and (
+                    probe := from_url(url, "direct download ", "direct")):
                 return probe, None
 
         if entry.github and ("github", entry.github) not in skip:
@@ -896,6 +935,9 @@ class Runner:
 
         for url in pages:
             if not is_forum_post(url) and (probe := from_url(url, "", "page")):
+                return probe, None
+        for url in elsewhere:
+            if probe := from_url(url, "direct download ", "direct"):
                 return probe, None
         for url in direct:
             if is_forum_post(url) and (probe := from_url(url, "forum attachment ", "direct")):
@@ -938,6 +980,7 @@ class Runner:
                     "detail": "no entry in mod_downloads.json for this WeiDU mod folder",
                     "suggestions": hints})
         report.suggestions = [vars(s) for s in plan.suggestions]
+        self._sharing, self._kept = self._shared_folders(targets), {}
 
         workers = max(1, min(self.options.workers, len(targets) or 1))
         self._emit("run_started", mods=len(targets))
@@ -962,6 +1005,7 @@ class Runner:
         except OSError as exc:
             report.warnings.append(f"could not write state file: {exc}")
         staging = os.path.join(self.options.target_dir, ".staging")
+        shutil.rmtree(os.path.join(staging, "shared"), ignore_errors=True)
         if os.path.isdir(staging) and not os.listdir(staging):
             os.rmdir(staging)
         report.records.sort(key=lambda r: (r.status.value, r.folder.lower()))
