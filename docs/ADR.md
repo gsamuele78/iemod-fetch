@@ -6963,53 +6963,6 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0097 — Python's cycle collector runs in the window's thread only
-
-**Status**: accepted
-**Date**: 2026-12-30
-
-### Context
-
-`tests/gui` ended in a segmentation fault, 3 runs of 3, once a test closed a "Fix" dialog
-while its preview was still being planned. The fault came later, in a restore test that
-had nothing to do with it. The cause is in the program:
-
-- Python's cycle collector runs in whatever thread has just made enough objects;
-- a closed dialog is often in a cycle: a lambda connected to its own signal holds it;
-- so a worker (a plan, a download, an install, here one writing an error to the log) can
-  destroy its widgets while the event loop, in the window's thread, still uses them. Qt
-  allows widgets in that thread alone.
-
-Measured on the tree that failed: the last collection before each fault was in the worker,
-of 602 objects. With no automatic collection, no fault; with one only in the main thread,
-none.
-
-### Decision
-
-`iemod_fetch_gui/collector.py`: the automatic collection is off in the wizard, and a timer
-of the window's thread does it every half second, by Python's own thresholds. The GUI tests
-run with it too, as the program does. The command line is not touched.
-
-**Alternatives**: finding and breaking each cycle - every new dialog can make another, and
-nothing would say so; no collection at all - memory grows for as long as an install lasts;
-one around each worker (off while it runs) - installs last hours, which is the same.
-
-### Consequences
-
-- What a worker leaves in cycles waits for the window's thread, half a second at most
-  while its event loop runs.
-- A full collection stops the window as it did before, no more often than every half second.
-- An object freed by its last reference, not by the collector, is still destroyed in the
-  thread that drops it: a worker must not be the last to hold a widget. None was found.
-
-### Validation
-
-`tests/gui/test_collector.py`: a widget left in a cycle, a worker that makes 20 times the
-objects needed, and the thread that destroyed it; it fails with the automatic collection on.
-The tree that failed 3 times of 3 passes 3 of 3.
-
----
-
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted

@@ -58,7 +58,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
-    from .collector import Collector
     from .window import MainWindow
     from .windowlog import keep
     api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv,
@@ -66,7 +65,6 @@ def main(argv: list[str] | None = None) -> int:
     # instance() is typed as the core application, which has no session signals
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
     keep(app)
-    Collector(app)                      # before any thread is started
     window = MainWindow(os.path.abspath(args.project))
     ended = [True]
     app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))

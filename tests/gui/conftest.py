@@ -1,6 +1,7 @@
 """GUI tests: PySide6 and pytest-qt, with no screen (QT_QPA_PLATFORM=offscreen).
 They are skipped where the GUI extra is not installed - except in CI's GUI job,
 which sets IEMOD_REQUIRE_GUI so a missing Qt fails instead of skipping."""
+import gc
 import os
 import sys
 
@@ -18,25 +19,20 @@ if os.environ.get("IEMOD_REQUIRE_GUI"):
 
 try:
     import pytest
-    from iemod_fetch_gui.collector import Collector
     from iemod_fetch_gui.pages.mods import wait_for_loaders
 except ImportError:                     # no Qt here: the GUI tests skip themselves
     wait_for_loaders = None
 
 
 if wait_for_loaders is not None:
-    @pytest.fixture(autouse=True, scope="session")
-    def _collected_as_in_the_program(qapp):
-        """Never in a worker's thread: it destroyed a closed dialog there, and a
-        later test ended in a segmentation fault (ADR-0097)."""
-        collector = Collector()
-        yield
-        collector.stop()
-
     @pytest.fixture(autouse=True)
     def _threads_end_with_their_test():
         """A loader or a conflict check a test left running must not outlive it:
         the application waits for them on quit, and so does each test."""
+        # A test's pages are cycles of Python-owned widgets: left to the
+        # collector they can be destroyed on a worker thread, and Qt then
+        # crashes later (segmentation fault). Collect them here instead.
+        gc.collect()
         yield
         wait_for_loaders(10000)
 
