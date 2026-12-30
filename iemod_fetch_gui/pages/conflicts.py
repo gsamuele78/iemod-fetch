@@ -2,7 +2,7 @@
 The conflicts panel of phase 2 (GUI-AUDIT item 16, ADR-0033).
 
 What fights what in the current selection, each with the ways to clear it as
-buttons. A button does one of four things, never more:
+buttons. A button does one of five things, never more:
 
 * **deselect** - unchoose the components of that side in the tree;
 * **install** - choose the missing prerequisite's components, when the
@@ -10,6 +10,8 @@ buttons. A button does one of four things, never more:
 * **keep both** - for two components that touch the same thing, where no
   rule says they must not coexist: write to decisions.json which one is
   installed last; the planned order then puts it after the other (item 28);
+* **put back** - choose again a component the program took out by itself, because
+  its copy cannot run on the game's patch (ADR-0093); it is then left alone;
 * **accept** - write the player's answer, with the reason, to decisions.json,
   which the command line applies with --decisions.
 
@@ -70,7 +72,8 @@ def refused(result: dict, which: str = "refused") -> list[dict]:
 
 def refused_everywhere(result: dict) -> list[dict]:
     """All of these the Conflicts tab lists: counted and filtered alike."""
-    return [item for which in ("stops", "refused", "advised") for item in refused(result, which)]
+    return [item for which in ("stops", "refused", "advised", "unfit")
+            for item in refused(result, which)]
 
 
 def refused_text(item: dict) -> str:
@@ -82,6 +85,26 @@ def refused_text(item: dict) -> str:
     return f"{item['mod']}: {name}{where} - {why}"
 
 
+def back_number(item: dict) -> int | None:
+    """The component "Put back" chooses: its number in the copy here."""
+    number: int | None = item.get("back", item["component"])
+    return number
+
+
+def taken_out_text(item: dict) -> str:
+    """A component the program took out: why, by which copy, and what works."""
+    version = f", {item['version']}" if item.get("version") else ""
+    number = back_number(item)
+    works = item.get("note") or f"{item['works_from']} or later works."
+    now = (" The copy here has no such component: choose what you want of it on the mods page."
+           if number is None else f" In the copy here it is #{number}."
+           if number != item["component"] else "")
+    if item.get("fits_now"):
+        now += " It would work now: the game or the mod's copy has changed."
+    return (f"{item['mod']}: #{item['component']}{version} - will not work on patch {item['patch']}: "
+            f"{item['why']}. {works}{now} Source: {item['source']}")
+
+
 def only_said(finding: dict) -> bool:
     """What a mod's own tp2 asks for unless a variable says otherwise: not
     verifiable from here, so shown and never a conflict to decide (ADR-0082)."""
@@ -90,6 +113,7 @@ def only_said(finding: dict) -> bool:
 
 class ConflictsPanel(QWidget):
     deselect = Signal(list)          # [[tp2, number], ...] to unchoose
+    put_back = Signal(list)          # what the program took out, chosen again
     choose = Signal(str, list)       # mod key, component numbers to choose
     find = Signal(str)               # mod key to show in the list
     decide = Signal(str, str, str)   # finding id, option id or "", why or ""
@@ -161,6 +185,9 @@ class ConflictsPanel(QWidget):
         stops = refused(result, "stops")
         if stops:
             parts.insert(0, f"the install will stop because of {len(stops)} component(s)")
+        unfit, out = refused(result, "unfit"), refused(result, "taken_out")
+        if unfit:
+            parts.insert(0, f"{len(unfit)} component(s) will not work on the game's patch")
         problem = (result.get("refusals") or {}).get("problem")
         if problem:
             parts.append(f"which components WeiDU will accept could not be checked ({problem})")
@@ -196,6 +223,26 @@ class ConflictsPanel(QWidget):
                 "advised", advised, f"Warning: {len(advised)} component(s) not meant for this install",
                 "Their author does not offer them with what you chose. WeiDU tries them all "
                 "the same: they may fail, and stop the install, or spoil something."))
+        patch = (result.get("refusals") or {}).get("patch")
+        newer = ("" if all(item.get("note") for item in unfit) else
+                 "Take a newer version first: on the download page when it is offered there, "
+                 "else from the mod's own page. ")
+        for kept, title, what in (
+                (False, "", (newer + "Those still chosen at the installation page are taken out "
+                             "there by the program, and you can put them back.")),
+                (True, ", and you keep them", "The program does not take them out again.")):
+            these = [item for item in unfit if bool(item.get("kept")) is kept]
+            if these:
+                heading = (f"Warning: {len(these)} component(s) will not work on patch "
+                           f"{patch}{title}")
+                self.rows.insertWidget(self.rows.count() - 1, self._left_out(
+                    "kept" if kept else "unfit", these, heading, what))
+        if out:
+            self.rows.insertWidget(self.rows.count() - 1, self._taken_out(out))
+        if patch:
+            self.rows.insertWidget(self.rows.count() - 1, plain(
+                f"The game is at patch {patch}: whether the other mods run on it is mostly not "
+                "declared by their authors, and is not known here."))
         order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
             f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
         for finding in order + notes + decided:
@@ -231,6 +278,23 @@ class ConflictsPanel(QWidget):
             line.addWidget(every)
             line.addStretch(1)
             layout.insertLayout(1, line)
+        return box
+
+    def _taken_out(self, items: list[dict]) -> QGroupBox:
+        """What the program took out by itself, each with a way back."""
+        box = QGroupBox(f"Taken out by the program: {len(items)} component(s)")
+        layout = QVBoxLayout(box)
+        for item in items:
+            row = QHBoxLayout()
+            row.addWidget(plain(taken_out_text(item)), 1)
+            layout.addLayout(row)
+            if back_number(item) is None:
+                continue
+            button = QPushButton("Put back")
+            button.setAccessibleName(f"Put back {item['mod']} #{back_number(item)}")
+            button.clicked.connect(lambda _c=False, i=item: self.put_back.emit([i]))
+            self.buttons[f"back:{item['tp2']}#{item['component']}"] = button
+            row.addWidget(button)
         return box
 
     def _stale(self, ids: list[str]) -> QWidget:
