@@ -2349,7 +2349,9 @@ def download_selection(folder: str, on_event=None, cancel=None,
                 "url": r.url, "version": r.version, "bytes": r.bytes,
                 "error_code": r.error_code, "newer": r.newer,
                 # what a take changed of the components (review of #192)
-                "components_changed": changed_components_of(r.detail) or None}
+                "components_changed": changed_components_of(r.detail) or None,
+                # what the site says of the copy's file, if not "the same" (ADR-0083)
+                "update_note": r.update_note}
                for r in report.records]
     # with no catalogue to fall back on, a mod the manifest lacks is not tried
     records += [{"folder": u["folder"], "status": "manual", "detail": u["detail"],

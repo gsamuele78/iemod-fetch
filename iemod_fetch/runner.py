@@ -29,7 +29,7 @@ from .resolvers import (Candidate, GitHubResolver, LandingPageResolver, Resoluti
                         repo_from_url,
                         unpinnable_branch)
 from .urls import is_forum_post
-from .freshness import from_github, release_offer, repo_of
+from .freshness import file_verdict, from_github, release_offer, repo_of
 from .gittags import highest, tag_verdict, valid_tag
 
 # where a copy came from: freshness decides it, for the run and the wizard alike
@@ -336,12 +336,14 @@ class Runner:
             if existing:
                 kept = self._as_on_disk(dest, self.state.get(os.path.basename(dest)) or {})
                 newer, note = self._compared(folder, kept, source)
+                site = self._on_its_site(kept) if not newer else None
                 return Record(folder, Status.SKIPPED,
                               f"already installed and verified ({existing})",
                               source_key=source.key if source else None,
                               tp2_file=existing,
-                              advisories=advisories + self._offer(folder, newer, note),
-                              newer=newer)
+                              advisories=advisories + self._offer(folder, newer, note)
+                              + ([site] if site else []),
+                              newer=newer, update_note=site)
 
         if source is None:
             if not self.has_fallbacks:
@@ -485,6 +487,9 @@ class Runner:
 
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
+                              etag=getattr(result, "etag", None),
+                              last_modified=getattr(result, "last_modified", None),
+                              content_length=result.size,
                               version=candidate.version, tp2_file=outcome.tp2_file,
                               mod_version=outcome.version,
                               declares_games=", ".join(
@@ -602,7 +607,11 @@ class Runner:
         pinned = _pinned(source) if source else ""
         known = self._release_of(folder, kept)
         if not known:
-            newer, note, read = (None, None, False) if pinned else self._by_tags(kept)
+            try:
+                newer, note, read = (None, None, False) if pinned else self._by_tags(kept)
+            except Exception:              # a check never fails the mod: logged
+                _LOG.exception("the tags of %s were not read", kept.get("url"))
+                newer, note, read = None, None, False
             if count and not pinned:
                 self._count("offered" if newer else "compared" if read and not note
                             else "not_compared")
@@ -617,6 +626,24 @@ class Runner:
         if count and not pinned:
             self._count("offered" if newer else "not_compared" if note else "compared")
         return newer, note
+
+    def _on_its_site(self, kept):
+        """For a copy downloaded off GitHub, what its site says of the file
+        now, when it is not "the same" (freshness.file_verdict; ADR-0083)."""
+        url = kept.get("url")
+        if self.tagscan is None or not url or from_github(url, kept.get("origin")) \
+                or kept.get("origin") in ("supplied", "tag-snapshot"):
+            return None
+        if not (kept.get("etag") or kept.get("last_modified") or kept.get("content_length")):
+            return None                    # recorded before: said nothing, asked nothing
+        try:
+            seen = self.tagscan.file(url)
+        except Exception:                  # a check never fails the mod: logged
+            _LOG.exception("the site check of %s failed", url)
+            return None
+        verdict, text = file_verdict(kept, seen)
+        return text if verdict in ("changed", "might have changed", "no longer answers") \
+            else None
 
     def _by_tags(self, kept):
         """
@@ -794,6 +821,9 @@ class Runner:
         advisories = self._reconcile_with_tp2(advisories, outcome, item.game)
         with self._lock:
             self.state.record(outcome.folder, sha256=result.sha256, url=candidate.url,
+                              etag=getattr(result, "etag", None),
+                              last_modified=getattr(result, "last_modified", None),
+                              content_length=result.size,
                               version=candidate.version, tp2_file=outcome.tp2_file,
                               mod_version=outcome.version,
                               declares_games=", ".join(

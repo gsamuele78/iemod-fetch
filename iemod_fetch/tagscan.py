@@ -97,6 +97,43 @@ class TagScan:
         self._keep(key, {"tags": tags, "status": "ok"})
         return tags, "ok"
 
+    def file(self, url: str) -> dict | None:
+        """What the site answers now for a file a copy came from: "status",
+        "etag", "last_modified", "content_length", "content_type" - by HEAD,
+        or a one-byte GET where HEAD is refused; None for no answer. Asked of
+        the URL the download started from (ADR-0083)."""
+        key = f"file {url}"
+        kept = self._cached(key)
+        if kept is not None:
+            return kept.get("seen")
+        if self._stopped():
+            return None
+        seen = None
+        for method, extra in (("HEAD", None), ("GET", {"Range": "bytes=0-0"})):
+            try:
+                with self.client.open(url, method=method, extra_headers=extra) as resp:
+                    headers = resp.headers
+                    length = headers.get("Content-Length")
+                    if method == "GET":
+                        length = (headers.get("Content-Range") or "").rpartition("/")[2] or None
+                    seen = {"status": 200 if getattr(resp, "status", 200) == 206 else
+                            getattr(resp, "status", 200),
+                            "etag": headers.get("ETag"),
+                            "last_modified": headers.get("Last-Modified"),
+                            "content_length": int(length) if length and length.isdigit() else None,
+                            "content_type": headers.get("Content-Type")}
+                break
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                if method == "HEAD" and exc.code in (400, 403, 405, 501):
+                    continue               # HEAD refused: a one-byte GET
+                seen = {"status": exc.code}
+                break
+            except (OSError, ValueError, ModFetchError):
+                return None
+        self._keep(key, {"seen": seen})
+        return seen
+
     def release(self, host: str, repo: str, tag: str) -> str:
         """Whether `tag` has a release: "release", "none" (a 404 alone) or
         "unverified" (a refusal, no answer, a name that could leave the URL's

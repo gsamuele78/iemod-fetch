@@ -145,6 +145,10 @@ class DownloadResult:
     size: int
     kind: Kind
     final_url: str
+    # the validators of the answer that gave the file, after its redirects:
+    # whether it has changed on its site is told by them later (ADR-0083)
+    etag: str | None = None
+    last_modified: str | None = None
 
 
 def _release(exc: urllib.error.HTTPError) -> None:
@@ -567,6 +571,7 @@ class HttpClient:
             try:
                 with self.open(url) as resp, open(part, "wb") as out:
                     final_url = resp.geturl()
+                    etag, modified = resp.headers.get("ETag"), resp.headers.get("Last-Modified")
                     declared = resp.headers.get("Content-Length")
                     if declared and declared.isdigit() and int(declared) > self.max_bytes:
                         raise TooLarge(f"{url}: Content-Length {declared} exceeds "
@@ -607,7 +612,8 @@ class HttpClient:
                     raise ChecksumMismatch(url, expected_sha256, actual)
 
                 atomic.replace(part, dest_path)
-                return DownloadResult(dest_path, actual, total, kind, final_url)
+                return DownloadResult(dest_path, actual, total, kind, final_url,
+                                      etag=etag, last_modified=modified)
             finally:
                 if os.path.exists(part):
                     os.remove(part)

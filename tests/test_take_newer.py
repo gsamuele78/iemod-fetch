@@ -618,3 +618,64 @@ def test_github_not_answering_for_the_release_is_not_verified(tmp_path, monkeypa
 
     assert code == 0, out
     assert not record(tmp_path)["newer"] and "not verified" in out
+
+
+# ----------------------------- a file off GitHub, changed on its site (ADR-0083, part B)
+from iemod_fetch.net import DownloadResult, Kind  # noqa: E402
+
+
+class Headers(io.BytesIO):
+    def __init__(self, status, headers):
+        super().__init__(b"")
+        self.status, self.headers = status, headers
+
+    def geturl(self):
+        return FORUM
+
+
+class SiteStub(DiscoveryStub):
+    """A forum file: its validators at the download, then what HEAD says."""
+
+    def __init__(self, at_download, now):
+        super().__init__(owners={}, releases={}, blobs={FORUM: mod_zip("v1.5 BETA")})
+        self.at_download, self.now, self.heads = at_download, now, []
+
+    def download(self, url, dest_path, **kw):
+        got = super().download(url, dest_path, **kw)
+        return DownloadResult(got.path, got.sha256, got.size, Kind.ZIP, url, **self.at_download)
+
+    def open(self, url, method="GET", extra_headers=None):
+        self.heads.append((method, url))
+        if url != FORUM:
+            raise urllib.error.HTTPError(url, 404, "no", {}, io.BytesIO(b""))
+        return Headers(200, self.now)
+
+
+def forum_copy(tmp_path, monkeypatch, now):
+    stub = SiteStub({"etag": '"abc"', "last_modified": "Mon, 01 Dec 2026 10:00:00 GMT"},
+                    now)
+    setup(tmp_path, monkeypatch, stub, cache={})
+    assert run(ARGS)[0] == 0
+    return stub
+
+
+def test_a_file_changed_on_its_site_is_said_never_as_a_new_version(tmp_path, monkeypatch):
+    stub = forum_copy(tmp_path, monkeypatch, {"ETag": '"xyz"', "Content-Type": "application/zip"})
+    state = json.loads((tmp_path / "Mods" / ".iemod-fetch-state.json").read_text())
+    entry = {k.lower(): v for k, v in state["mods"].items()}["endlessbg1"]
+    assert entry["etag"] == '"abc"' and entry["content_length"] > 0
+
+    code, out = run(ARGS)                                   # skipped, and checked
+
+    assert code == 0, out
+    assert ("HEAD", FORUM) in stub.heads
+    rec = record(tmp_path)
+    assert rec["status"] == "skipped" and not rec["newer"]
+    assert "has changed since your download" in out and "new version" not in out
+    assert "has changed since your download" in rec["update_note"]
+
+
+def test_the_same_file_on_its_site_says_nothing_new(tmp_path, monkeypatch):
+    forum_copy(tmp_path, monkeypatch, {"ETag": '"abc"', "Content-Type": "application/zip"})
+    run(ARGS)
+    assert not record(tmp_path).get("update_note")
