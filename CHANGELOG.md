@@ -18,6 +18,13 @@ Python API, which is internal.
   not go together, and when the copy is the archive for the other system. On Linux
   it says that IEX has to be installed by hand for now. The program never proposes it.
 - **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
+- **What the games' patch breaks is said before installing** (ADR-0087). Patch 2.7 renamed
+  the function the interface asks its texts with, and components of LeUI, EEUITweaks,
+  Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older
+  Infinity UI++ are likely to show empty labels there: the wizard says which of them the
+  plan has, and which mod puts it right. It says too when a newer Infinity UI++ goes on
+  2.6, EET before v15 on 2.7, and EET v15 on 2.6. No mod is changed. Read in the mods'
+  files, not tried in a game.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
