@@ -13,11 +13,11 @@ body:
     id: report
     attributes:
       label: The diagnostic report
-      description: Drop the zip here if you like (Save diagnostic report...). Open it first. Anyone can read what you attach.
+      description: Drop the zip here if you like (Save diagnostic report...). Open it first. Anyone can read what you attach. | Trascina qui lo zip, se vuoi. Prima aprilo. Chiunque può leggere quello che alleghi.
 
   - type: input
     id: system
     attributes:
       label: Your system, the version and which download
-      description: For example Ubuntu 24.04, 4.4.0, AppImage.
+      description: For example Ubuntu 24.04, 4.4.0, AppImage. | Il tuo sistema, la versione e quale download.
     validations: { required: true }

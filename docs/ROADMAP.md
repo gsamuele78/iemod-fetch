@@ -39,6 +39,7 @@ Checked against primary sources, not memory:
 | F9 | **Mod bodies** can still fail for reasons no flag states (a missing resource, a `FAIL` deep in a function). | only real game data finds these (F5) |
 | F10 | **The EET merge check** (`compatibility.tbl`) is simulated, not run by WeiDU in the test: it reads the BG:EE `WeiDU.log` through EET's interactive path. | the excerpt EET drives that path non-interactively in the real-WeiDU test |
 | F11 | **A plan moved to another machine** keeps working only through env vars; the verified folders are not recorded with it. | `RESOLUTION.json` records the verified folders and the installer warns when run against different ones |
+| F14 | **Excerpts of mods with no licence file in `tests/data/eetmock`** (SCS, Tweaks Anthology, EE Fixpack, Ascension, the two Unfinished Business). | after the next release: made-up mods with the same structure take their place, and the tests that use them still find the same faults |
 
 Unchanged from 2.1.0: F1–F4, F6 (now partly done: CI pins mod_installer by
 commit; the emitted script does not yet verify the binary), E1–E6.

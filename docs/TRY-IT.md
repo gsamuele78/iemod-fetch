@@ -20,9 +20,10 @@ made-up games. That is why your try matters, whether it works or not.
 
 ## Start small
 
-1. First EET alone, or two or three small mods on one game: 15 to 30 minutes.
+1. First three to five small mods on BG2:EE alone: about 15 to 30 minutes. Then EET
+   alone. How long EET takes has not been measured yet: allow hours.
 2. Start the game. Does it reach the menu? Does a new game start?
-3. Then your own list. It can take hours.
+3. Then your own list.
 
 Say yes when it offers a backup. *Restore a backup...* in the *Game* menu goes back.
 
@@ -32,7 +33,8 @@ Say yes when it offers a backup. *Restore a backup...* in the *Game* menu goes b
    the order, what the installer said, how each mod ended. No game or mod files.
 2. **Open the zip and look.** Your user name, computer name and folders are replaced,
    but a name inside another folder's name cannot be known. **Anyone can read what you
-   attach.** Nothing is sent by itself.
+   attach.** Nothing is sent by itself. In a screenshot, cut the window's title off: it
+   shows your project's folder, often with your name in it.
 3. [Tell us](https://github.com/gsamuele78/iemod-fetch/issues/new/choose): *Something went
    wrong*, or *I tried it, and it worked*. Drop the zip there. English or Italian.
 
@@ -42,12 +44,13 @@ say which download and which system.
 
 ## What happens then
 
-- A program checks that what is needed is there, and answers once with what is
-  missing. Edit the issue to add it: it checks again.
+- For *Something went wrong*, a program checks that what is needed is there, and
+  answers once with what is missing. Edit the issue to add it: it checks again.
 - When the zip is there, it is read, and your list is planned again with today's data,
   to see whether the same order comes out.
-- **A person does the rest.** Nothing is fixed by itself: a fix is a change with a test
-  that failed before it, read by someone, and it comes with a release.
+- **What happens after you send it**: when we can make the problem happen here with a
+  test of our own, it is corrected, checked by a second reader, and you are told which
+  version has the correction. When we cannot, we say so and ask you.
 
 A problem that puts people at risk (a file written outside its folder, a password
 shown) is [reported in private](https://github.com/gsamuele78/iemod-fetch/security/advisories/new)
@@ -76,9 +79,10 @@ finti. Per questo la tua prova conta, che vada bene o no.
 
 ## Comincia in piccolo
 
-1. Prima EET da solo, o due o tre mod piccole su un gioco: da 15 a 30 minuti.
+1. Prima da tre a cinque mod piccole sul solo BG2:EE: circa 15-30 minuti. Poi EET da
+   solo. Quanto ci mette EET non è ancora misurato: metti in conto ore.
 2. Avvia il gioco. Arriva al menu? Una partita nuova comincia?
-3. Poi la tua lista. Può richiedere ore.
+3. Poi la tua lista.
 
 Di' di sì quando propone un backup. *Restore a backup...*, nel menu *Game*, torna indietro.
 
@@ -89,7 +93,8 @@ Di' di sì quando propone un backup. *Restore a backup...*, nel menu *Game*, tor
    del gioco o delle mod.
 2. **Apri lo zip e guarda.** Nome utente, nome del computer e cartelle sono sostituiti,
    ma un nome dentro quello di un'altra cartella non si può riconoscere. **Quello che
-   alleghi lo può leggere chiunque.** Niente parte da solo.
+   alleghi lo può leggere chiunque.** Niente parte da solo. In un'immagine, ritaglia il
+   titolo della finestra: mostra la cartella del progetto, spesso con il tuo nome.
 3. [Scrivici](https://github.com/gsamuele78/iemod-fetch/issues/new/choose): *Something went
    wrong* se qualcosa non va, *I tried it, and it worked* se va. Trascina lì lo zip. Va
    bene l'italiano.
@@ -100,12 +105,13 @@ scrivi quale download e quale sistema.
 
 ## Che cosa succede dopo
 
-- Un programma controlla che ci sia il necessario, e risponde una volta sola con quello
-  che manca. Aggiungilo modificando la segnalazione: ricontrolla.
+- Per *Something went wrong*, un programma controlla che ci sia il necessario, e
+  risponde una volta sola con quello che manca. Aggiungilo modificando la segnalazione: ricontrolla.
 - Quando c'è lo zip, viene letto, e la tua lista viene ordinata di nuovo con i dati di
   oggi, per vedere se esce lo stesso ordine.
-- **Il resto lo fa una persona.** Niente si corregge da solo: una correzione è una
-  modifica con un test che prima falliva, letta da qualcuno, e arriva con una release.
+- **Che cosa succede dopo l'invio**: se riusciamo a far succedere il problema qui, con un
+  test nostro, lo correggiamo, un secondo lettore controlla, e ti diciamo quale versione
+  ha la correzione. Se non ci riusciamo, lo scriviamo e ti chiediamo.
 
 Un problema che mette a rischio le persone (un file scritto fuori dalla sua cartella, una
 password visibile) si [segnala in privato](https://github.com/gsamuele78/iemod-fetch/security/advisories/new).

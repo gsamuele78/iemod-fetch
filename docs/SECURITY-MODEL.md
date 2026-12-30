@@ -158,9 +158,10 @@ reads both. It is no part of the program; the boundary is the repository's.
 - **The zip**: only the names a report has are read, each up to 4 MiB as unpacked, and
   none is unpacked where it says. What is shown is one line at a time without the signs
   a page or a terminal obeys.
-- **No code comes from an issue.** Whoever fixes something - a person, or an assistant a
-  person started - opens a draft pull request with a test that failed first; its checks
-  and a review stay required, and nothing is merged by itself.
+- **No code comes from an issue.** A problem is corrected only when a test of our own,
+  written from scratch, fails on main; nothing a reporter wrote or attached is run,
+  copied or obeyed. The correction is a draft pull request like any other: checks, an
+  independent review, and no merge by a workflow.
 
 ## What is out of scope, stated plainly
 

@@ -3,6 +3,7 @@ import json
 import pathlib
 import re
 import sys
+import time
 
 import pytest
 
@@ -37,8 +38,35 @@ def test_a_reason_the_version_and_the_system_do_without_it():
                               system="Windows 11"), []) == []
 
 
+def test_few_words_are_enough():
+    assert check.missing(body(what="Non si avvia.", zip=ZIP), []) == []
+
+
+def test_a_heading_of_the_players_own_does_not_cut_the_answer():
+    text = body(what="### Passi\n\n1. avvio\n\n### What I saw\n\nnothing", why="it stopped before",
+                version="4.4.0", system="Windows 11")
+    assert check.missing(text, []) == []
+    assert "What I saw" in check.fields(text)[check.HAPPENED]
+
+
+@pytest.mark.parametrize("written, there", [
+    ("4.4.0", True), ("v4.4.0.", True), ("iemod-fetch 4.4.0 - /home", True),
+    ("2.7.3.0", False), ("4.4", False)])
+def test_what_is_a_version(written, there):
+    text = body(what="x", why="no zip here", version=written, system="Bazzite")
+    assert (check.missing(text, []) == []) is there
+
+
+def test_a_long_text_is_read_at_once():
+    """`(.+?)\\s*$` took 13.7 s on this (review of #203)."""
+    start = time.perf_counter()
+    check.fields("### " + " " * 65_000 + "x")
+    check.fields(f"### {check.HAPPENED}" + " " * 65_000 + "x")
+    assert time.perf_counter() - start < 1
+
+
 def test_what_is_answered_in_a_comment_counts():
-    text = body(what="broken", system="Bazzite")
+    text = body(system="Bazzite")
     assert check.missing(text, []) == [check.HAPPENED, check.ZIP, check.VERSION]
     assert check.missing(text, ["Here it is, sorry: it stopped at EET", f"[r.zip]({ZIP})"]) == []
 
@@ -66,7 +94,9 @@ def test_no_other_address_is_downloaded(address):
 
 
 def test_the_newest_report_is_the_one_read():
-    assert check.attached([f"({ZIP})", ZIP.replace("123456", "7")]).endswith("/7/report.zip")
+    """The highest number, wherever it is written."""
+    assert check.attached([f"({ZIP})", ZIP.replace("123456", "7")]) == ZIP
+    assert check.attached([ZIP.replace("123456", "7") + " " + ZIP]) == ZIP
 
 
 # ----------------------------------------------------- what is said, and to whom
@@ -122,6 +152,21 @@ def test_a_completed_report_changes_the_comment_and_the_labels(github):
     assert there[-1] == f"labels[]={check.REPORT}"
 
 
+def test_of_what_worked_only_the_zip_is_looked_for(github):
+    github["issue"].update(labels=[{"name": check.WORKED}], body=f"### Anything\n\n{ZIP}")
+    assert github["run"]() == f"report={ZIP}\n"
+    label, = github["written"]
+    assert label[-1] == f"labels[]={check.REPORT}"
+
+
+def test_no_second_comment_when_ours_may_be_further_on(github, monkeypatch):
+    monkeypatch.setattr(check, "PAGES", 1)
+    github["comments"] = [{"id": n, "user": {"id": 3, "login": "eve"}, "body": "x"}
+                          for n in range(100)]
+    github["run"]()
+    assert not any("body=" in args[-1] for args in github["written"])
+
+
 def test_another_persons_file_is_not_the_report(github):
     github["comments"] = [{"id": 10, "user": {"id": 3, "login": "eve"}, "body": ZIP}]
     assert github["run"]() == "report=\n"
@@ -150,8 +195,7 @@ def test_nothing_of_the_issue_is_written_back(github):
 
 # ----------------------------------------------- the form, the workflow and this
 def test_the_forms_headings_are_the_ones_looked_for():
-    for heading in (check.HAPPENED, check.ZIP, check.NO_ZIP, check.VERSION, check.SYSTEM):
-        assert f"label: {heading}\n" in FORM
+    assert tuple(re.findall(r"^      label: (.*)$", FORM, re.MULTILINE)) == check.HEADINGS
     assert check.FORM in re.search(r"^labels: \[(.*)\]$", FORM, re.MULTILINE)[1]
     assert (ROOT / "docs/TRY-IT.md").is_file() and check.HOW.endswith("docs/TRY-IT.md")
 
@@ -169,4 +213,10 @@ def test_the_job_that_downloads_can_write_nothing():
     assert "\npermissions: {}\n" in WORKFLOW and "secrets." not in WORKFLOW
     assert "issues: write" in check_job and "curl" not in check_job
     assert "write" not in re.search(r"permissions:\n((?: {6}.*\n)+)", read_job)[1]
+    assert WORKFLOW.count("persist-credentials: false") == WORKFLOW.count("actions/checkout@")
+    assert re.search(r"^on:\n  issues:\n    types: \[opened, edited\] .*\n\npermissions", WORKFLOW,
+                     re.MULTILINE)
+    condition = re.search(r"^    if: (contains.*)$", check_job, re.MULTILINE)[1]
+    assert re.findall(r"'([\w-]+)'", condition) == [check.FORM, check.WORKED]
+    assert "if: needs.check.outputs.report != ''" in read_job
     assert not re.search(r"git push|gh pr|pulls|merge", WORKFLOW.split("name: Player", 1)[1])

@@ -21,7 +21,8 @@ import re
 import subprocess
 import sys
 
-FORM = "player-report"                 # the label of the form this reads
+FORM = "player-report"                 # the form whose gaps are said
+WORKED = "it-worked"                   # nothing is asked of it: its zip is read too
 NEEDS, REPORT = "needs-info", "has-report"
 BOT = "github-actions[bot]"
 MARK = "<!-- iemod-fetch:issue-check -->"
@@ -31,13 +32,16 @@ NOTHING = "_No response_"              # what GitHub writes for a field left emp
 # An attachment dropped on the page, whole; nothing else is ever downloaded
 ATTACHED = re.compile(r"https://github\.com/user-attachments/files/[0-9]{1,12}/"
                       r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.zip(?![A-Za-z0-9._/%-])")
-_HEADING = re.compile(r"^### (.+?)\s*$", re.MULTILINE)
-_VERSION = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+_VERSION = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}(?!\.?\d)")
 
 # the forms' own headings (tests/test_issue_check.py keeps them the same)
 HAPPENED, VERSION, SYSTEM, ZIP, NO_ZIP = (
     "What happened", "Version of iemod-fetch", "Your system",
     "The diagnostic report", "If there is no diagnostic report, why")
+HEADINGS = (HAPPENED, ZIP, NO_ZIP, "Where", "Game", "Where the game comes from", VERSION,
+            "Which download", SYSTEM)
+# These only: a player may write a heading of their own inside an answer
+_HEADING = re.compile("^### (" + "|".join(map(re.escape, HEADINGS)) + ")[ \t]*$", re.MULTILINE)
 
 HOW = "https://github.com/gsamuele78/iemod-fetch/blob/main/docs/TRY-IT.md"
 SENTENCES = {
@@ -65,9 +69,10 @@ def fields(body: str) -> dict[str, str]:
 
 
 def attached(texts: list[str]) -> str:
-    """The newest report attached, "" when there is none."""
+    """The newest report attached, "" when there is none: GitHub numbers the
+    attachments as they come, wherever in the text they are."""
     found = [address for text in texts for address in ATTACHED.findall(text[:MOST])]
-    return found[-1] if found else ""
+    return max(found, key=lambda address: int(address.split("/")[5]), default="")
 
 
 def missing(body: str, comments: list[str]) -> list[str]:
@@ -76,7 +81,7 @@ def missing(body: str, comments: list[str]) -> list[str]:
     given = fields(body)
     later = "\n".join(comments)
     lacks = []
-    if len(given.get(HAPPENED, "")) < 15 and len(later) < 15:
+    if not (given.get(HAPPENED) or later.strip()):      # "It does not start." is enough
         lacks.append(HAPPENED)
     if attached([body, *comments]):
         return lacks
@@ -89,11 +94,13 @@ def missing(body: str, comments: list[str]) -> list[str]:
     return lacks
 
 
-def words(lacks: list[str]) -> str:
+def words(lacks: list[str], report: bool = False) -> str:
     """The comment: this file's own sentences, nothing of the issue's."""
     if not lacks:
-        return (f"{MARK}\nThank you, this has what is needed to look into it. | Grazie, c'è "
-                f"tutto quello che serve per guardarci.\n")
+        english, italian = ((" A zip is attached.", " È allegato uno zip.") if report
+                            else ("", ""))
+        return (f"{MARK}\nThank you, this has what is needed to look into it.{english} | "
+                f"Grazie, c'è tutto quello che serve per guardarci.{italian}\n")
     pairs = [SENTENCES[name].split(" | ") for name in lacks]
     english = "\n".join(f"- {pair[0]}" for pair in pairs)
     italian = "\n".join(f"- {pair[1]}" for pair in pairs)
@@ -113,15 +120,16 @@ def api(*args: str) -> object:
     return json.loads(done.stdout) if done.stdout.strip() else None
 
 
-def _comments(issue: str) -> list[dict]:
+def _comments(issue: str) -> tuple[list[dict], bool]:
+    """The comments, and whether they are all of them."""
     found: list[dict] = []
     for page in range(1, PAGES + 1):
         got = api(f"{issue}/comments", "--method", "GET", "-F", "per_page=100", "-F", f"page={page}")
         assert isinstance(got, list)
         found += got
         if len(got) < 100:
-            break
-    return found
+            return found, True
+    return found, False
 
 
 def check(event: dict, repository: str) -> str:
@@ -131,22 +139,23 @@ def check(event: dict, repository: str) -> str:
     now = api(issue)                       # as it is now, not when the event was sent
     assert isinstance(now, dict)
     labels = {label["name"] for label in now["labels"]}
-    if FORM not in labels or "pull_request" in now or now["state"] != "open":
+    if not labels & {FORM, WORKED} or "pull_request" in now or now["state"] != "open":
         return ""
-    comments = _comments(issue)
+    comments, all_of_them = _comments(issue)
     author = now["user"]["id"]
     body = now["body"] or ""
     theirs = [c["body"] or "" for c in comments if c["user"]["id"] == author]
-    lacks, report = missing(body, theirs), attached([body, *theirs])
+    report = attached([body, *theirs])
+    lacks = missing(body, theirs) if FORM in labels else []
 
     mine = next((c for c in comments if c["user"]["login"] == BOT
                  and (c["body"] or "").startswith(MARK)), None)
-    text = words(lacks)
+    text = words(lacks, bool(report))
     if mine is not None:
         if mine["body"].strip() != text.strip():
             api(f"repos/{repository}/issues/comments/{int(mine['id'])}", "--method", "PATCH",
                 "-f", f"body={text}")
-    elif lacks:                            # complete from the start: nothing to say
+    elif lacks and all_of_them:            # else ours may be further on: not a second one
         api(f"{issue}/comments", "--method", "POST", "-f", f"body={text}")
     for label, wanted in ((NEEDS, bool(lacks)), (REPORT, bool(report))):
         if wanted and label not in labels:

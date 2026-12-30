@@ -99,7 +99,8 @@ def summary(found: dict[str, str]) -> list[str]:
     tally: dict[str, int] = {}
     for item in components:
         status = said(item.get("status"), 40)
-        tally[status] = tally.get(status, 0) + 1
+        if status in tally or len(tally) < 12:         # ours are six
+            tally[status] = tally.get(status, 0) + 1
     lines.append("components: " + (", ".join(f"{n} {status}" for status, n in sorted(
         tally.items())) or "none recorded"))
     failed = [c for c in components if c.get("status") == "not installed (errors)"]
@@ -120,8 +121,9 @@ def compare(before: list[tuple[str, int]], now: list[tuple[str, int]]) -> list[s
     if before == now:
         return [f"the same order, {len(now)} component(s)"]
     out = [f"not the same: {len(before)} component(s) then, {len(now)} now"]
-    for word, these in (("only then", [k for k in before if k not in set(now)]),
-                        ("only now", [k for k in now if k not in set(before)])):
+    had, has = set(before), set(now)
+    for word, these in (("only then", [k for k in before if k not in has]),
+                        ("only now", [k for k in now if k not in had])):
         out += [f"{word}: {said(path, 80)} #{number}" for path, number in these[:SHOWN]]
     first = next((n for n, pair in enumerate(zip(before, now, strict=False))
                   if pair[0] != pair[1]), None)
@@ -149,14 +151,14 @@ def replay(found: dict[str, str], data: str | None, **plan) -> list[str]:
                                           target=os.path.join(folder, "Mods"), **plan)
             now = {os.path.basename(path): pathlib.Path(path).read_text(encoding="utf-8")
                    for path in done["logs"]}
+            orders = [(name.removeprefix("plan/"), _order(found.get(name, "")),
+                       _order(now.get(name.removeprefix("plan/"), "")))
+                      for name in PLANNED
+                      if name in found or name.removeprefix("plan/") in now]
         except (ModFetchError, OSError, ValueError, RecursionError) as exc:
             return [f"could not be planned again: {said(exc, 300)}"]
-    lines = []
-    for name in PLANNED:
-        short = name.removeprefix("plan/")
-        if name in found or short in now:
-            lines += [f"{short}: {line}" for line in compare(_order(found.get(name, "")),
-                                                             _order(now.get(short, "")))]
+    lines = [f"{short}: {line}" for short, then, today in orders
+             for line in compare(then, today)]
     return [*lines, ("the mods were not here: what only their own files say (their rules, "
                      "languages) is not in today's order")]
 
@@ -169,8 +171,10 @@ def main(argv: list[str]) -> int:
     try:
         found = read(args.report)
     except NotAReport as exc:
+        # not a failure of this program: GitHub would write to the player that
+        # their report "failed"
         print(f"not read: {said(exc)}")
-        return 1
+        return 0
     print("\n".join(["```text", *summary(found), "", "planned again:",
                      *replay(found, args.data), "```"]))
     return 0

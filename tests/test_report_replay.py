@@ -89,12 +89,47 @@ def test_a_file_that_unpacks_to_too_much_is_refused(tmp_path, monkeypatch):
 def test_what_is_not_a_report_is_said(tmp_path, capsys):
     path = tmp_path / "r.zip"
     path.write_bytes(b"not a zip")
-    assert replay.main([str(path)]) == 1
-    assert replay.main([pack(tmp_path / "n.zip", {"x": "y"})]) == 1
+    assert replay.main([str(path)]) == 0            # said, and no "run failed" to the player
+    assert replay.main([pack(tmp_path / "n.zip", {"x": "y"})]) == 0
     assert replay.main([pack(tmp_path / "m.zip", {"manifest.json": "", **{
-        f"{n}": "" for n in range(70)}})]) == 1
+        f"{n}": "" for n in range(70)}})]) == 0
     out = capsys.readouterr().out
     assert out.count("not read: ") == 3
+
+
+def test_a_file_twice_or_encrypted_is_refused(tmp_path):
+    path = tmp_path / "t.zip"
+    with zipfile.ZipFile(path, "w") as archive, pytest.warns(UserWarning, match="Duplicate"):
+        archive.writestr("manifest.json", MANIFEST)
+        archive.writestr("manifest.json", "{}")
+    with pytest.raises(replay.NotAReport, match="twice"):
+        replay.read(str(path))
+    data = bytearray(pathlib.Path(pack(tmp_path / "e.zip", {"manifest.json": MANIFEST})).read_bytes())
+    data[data.index(b"PK\x01\x02") + 8] |= 1           # the flag of an encrypted file
+    (tmp_path / "e.zip").write_bytes(data)
+    with pytest.raises(replay.NotAReport, match="encrypted"):
+        replay.read(str(tmp_path / "e.zip"))
+
+
+def test_a_number_too_long_to_read_is_said(tmp_path, report):
+    report["plan/WeiDU.log"] += f"~x/x.tp2~ #0 #{'9' * 5000} // x\n"
+    lines = replay.replay(replay.read(pack(tmp_path / "r.zip", report)), None, **SOURCES)
+    assert len(lines) == 1 and lines[0].startswith("could not be planned again")
+
+
+def test_what_is_shown_has_an_end():
+    components = [{"tp2": "x" * 999, "component": n, "status": f"s{n}" * 99} for n in range(9000)]
+    components += [{**c, "status": "not installed (errors)", "errors": ["e" * 999] * 99}
+                   for c in components]
+    shown = replay.summary({"manifest.json": MANIFEST,
+                            "plan/results.json": json.dumps({"components": components})})
+    assert len("\n".join(shown)) < 30_000
+    assert len(replay.compare([("x" * 999, n) for n in range(9000)], [])) < 50
+
+
+def test_a_path_is_shown_whole():
+    assert replay.said("eet/EET_end.tp2 #0: C:\\Games\\BG2 (x86)") == \
+        "eet/EET_end.tp2 #0: C:\\Games\\BG2 (x86)"
 
 
 def test_a_damaged_zip_is_said(tmp_path):

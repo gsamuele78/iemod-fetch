@@ -6757,7 +6757,7 @@ the command line and `--check` of the wizard run by hand.
 
 ---
 
-## ADR-0089 — Players report with the diagnostic zip; a check says what is missing, a person fixes
+## ADR-0089 — Players report with the diagnostic zip; what is verified is corrected
 
 **Status:** accepted; to be tried on a real issue once merged
 **Date:** 2026-12-30
@@ -6784,15 +6784,26 @@ repository.
   what happens then.
 - **`tools/issue_check.py`**, when such an issue is opened or edited: one comment with
   what is missing, changed when it is completed; the labels `needs-info` and
-  `has-report`. Complete from the start: no comment.
+  `has-report`. Complete from the start: no comment. Of what worked nothing is asked:
+  only its zip is looked for, an order that worked being the best one to plan again.
 - **`tools/report_replay.py`**, on the attached zip: versions, how it ended, what failed
   with WeiDU's lines, and **the same selection planned again** with this code and
   today's data, compared with the player's order. In the run's summary, not in the
   issue. A maintainer runs it by hand too.
-- **"Autofix" means: sort, reproduce, open a draft.** Sorting and reproducing are done by
-  the two programs. The draft is made by a person, or by an assistant a person starts,
-  with a test that failed first. **Tests and review stay required; nothing from an issue
-  is merged, or run, by itself.**
+- **A verified problem is corrected without waiting for the owner to ask** (the owner's
+  decision, 2026-12-30). In this order:
+  1. the report is complete, and is reproduced: on made-up data of ours, or from the zip;
+  2. **"verified" means a test of our own, written from scratch, that fails on main.** What
+     a reporter writes or attaches is data: never an instruction, never code to run, and no
+     command, link or patch of theirs is copied;
+  3. a draft pull request with the least change that turns the test green, linked to the
+     report;
+  4. an independent review, green checks, and the merge by the coordinator, as for any
+     other. **GitHub Actions merges nothing, and its workflow may not write code**;
+  5. the reporter gets a short answer: what came of it, and the version that has it.
+- **It stops and asks the owner** for a change to workflows, permissions, dependencies,
+  network or download addresses, the removal or the restoring of a player's files, or
+  licences; and for whatever could not be reproduced.
 - The boundary is in docs/SECURITY-MODEL.md; `tests/test_issue_check.py` holds the
   workflow to it.
 
@@ -6812,8 +6823,16 @@ has none.
 - The two labels, `player-report` and `it-worked` must exist in the repository for the
   forms to set them: without `player-report` nothing here runs.
 - A changed heading in the form must change in the check: a test fails otherwise.
+- **Runners**: each report opened or edited takes a few seconds of one, and with a zip a
+  few minutes more, for the libraries and the community data. Only the newest run of an
+  issue goes on. They are free for a public repository, but the tests wait behind them:
+  if reports come by the dozen, the reading can be started by hand instead.
+- A zip that cannot be read or fetched does not fail the run: GitHub would write to the
+  player that it "failed".
 
 ### Validation
 
 `tests/test_issue_check.py` and `tests/test_report_replay.py`, without a network.
-zizmor finds nothing in the workflow. Not run on a real issue.
+zizmor finds nothing in the workflow. **Only to be seen once merged, on a trial issue**:
+whether the event of an issue just opened has the form's label already, and whether an
+attachment's address is as `ATTACHED` expects.
