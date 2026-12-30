@@ -40,9 +40,16 @@ class SteadyScrollArea(QWidget):
             bar.hide()
             layout.addWidget(bar, *at)
             inner.rangeChanged.connect(lambda _low, _high: self._later.start())
-            inner.valueChanged.connect(bar.setValue)
+            inner.valueChanged.connect(lambda value, i=inner, b=bar: self._moved(value, i, b))
             bar.valueChanged.connect(inner.setValue)
             self._bars.append(bar)
+
+    def _moved(self, value: int, inner: QScrollBar, bar: QScrollBar) -> None:
+        """A bar with another end would stop short, and take the area back there."""
+        if bar.maximum() == inner.maximum():
+            bar.setValue(value)
+        else:
+            self._later.start()
 
     def _follow(self) -> None:
         """Each bar as Qt's own, never shown, is by now."""

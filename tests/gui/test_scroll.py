@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
@@ -127,3 +127,26 @@ def test_the_bar_follows_the_wheel_and_the_widget_shown(qtbot, area):
     assert in_sight(area, area.last) and down.value() > 500
     area.to_top()
     assert down.value() == 0 and not in_sight(area, area.last)
+
+
+@pytest.mark.parametrize("start", [0, 50, 100])
+def test_what_is_shown_and_asked_for_at_once_is_reached(qtbot, area, start):
+    """The bar has not followed yet: its old end must not hold the area back."""
+    down, added = area.verticalScrollBar(), QLabel("added")
+    added.setFixedHeight(700)
+    added.hide()
+    area.widget().layout().insertWidget(1, added)
+    filler = QLabel("filler")                  # a little more than what is in sight
+    filler.setFixedHeight(area.viewport().height() + 60)
+    area.widget().layout().insertWidget(1, filler)
+    qtbot.waitUntil(down.isVisible, timeout=2000)
+    down.setValue(start)
+    added.show()
+    # laid out again, the area's own bar too; the one shown waits for its timer
+    QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+    inner = area._area.verticalScrollBar()
+    assert inner.maximum() > 500 > down.maximum()
+    area.ensureWidgetVisible(area.last)
+    qtbot.wait(50)
+    assert in_sight(area, area.last) and down.value() == inner.value() > 500
+    assert down.maximum() == inner.maximum()
