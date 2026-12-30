@@ -70,6 +70,11 @@ class BioModlist:
                 out.append((game, text))
         return out
 
+    def notes(self) -> list[str]:
+        """What reading its logs leaves out, though nothing is wrong."""
+        return [note for game, text in self.logs()
+                for note in parse_weidu_log(text, source=f"BIO {game} log").notes]
+
     def to_selection(self) -> Selection:
         logs = [(game, parse_weidu_log(text, source=f"BIO {game} log"))
                 for game, text in self.logs()]

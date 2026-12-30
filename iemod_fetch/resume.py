@@ -26,6 +26,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from .prompts import tp2_name
+from .weidu import is_stand_in
 
 # ~path~ #language #component, the start of a WeiDU.log component line
 _LINE = re.compile(r"^\s*~(?P<path>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<number>\d+)")
@@ -82,11 +83,12 @@ def _path(path: str) -> str:
 
 
 def components(log_text: str) -> list[tuple[Line, str]]:
-    """Each component line of a WeiDU.log, in order, with what identifies it."""
+    """Each component line of a WeiDU.log, in order, with what identifies it.
+    Not IEX's stand-in for EEex, which WeiDU logs and no plan has."""
     out = []
     for line in log_text.splitlines():
         match = _LINE.match(line)
-        if match:
+        if match and not is_stand_in(line):
             out.append(((_path(match["path"]), int(match["lang"]), int(match["number"])),
                         line))
     return out
