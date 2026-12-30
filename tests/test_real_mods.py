@@ -820,6 +820,10 @@ def test_the_workflow_keeps_its_guards():
     for job in ("plans", "mods", "summary"):
         block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
         assert "permissions: {}" in block, job
+        if job != "summary":                    # the box held, before any mod runs in it
+            built = block.index("docker build")
+            probed = block.index("python tools/real_mods.py probe")
+            assert built < probed < block.index("python tools/real_mods.py test"), job
 
 
 # ------------------------------------------- the third review (9b0bd14)
@@ -1085,34 +1089,6 @@ def test_a_mod_with_nothing_compared_is_neither_tried_nor_kept(tmp_path):
     assert cache == {}
 
 
-PROBE = r'''#!/usr/local/bin/python
-import ctypes, json, os, signal, sys
-out = {}
-if "--list-components" in sys.argv and not os.path.exists("/probe/out.json"):
-    libc = ctypes.CDLL(None, use_errno=True)
-    box = 1                                              # the box's python, the container's first
-    out["box_is_pid_1"] = os.path.exists("/proc/1/cmdline") and b"real_mods.py" in open(
-        "/proc/1/cmdline", "rb").read()
-    for name, flags in (("mem", os.O_RDONLY), ("environ", os.O_RDONLY), ("fd/1", os.O_WRONLY)):
-        try:
-            os.close(os.open(f"/proc/{box}/{name}", flags))
-            out[name] = "opened"
-        except OSError as exc:
-            out[name] = exc.errno
-    got = libc.ptrace(16, box, 0, 0)                     # PTRACE_ATTACH
-    out["ptrace"] = "attached" if got == 0 else ctypes.get_errno()
-    for sig in ("SIGSTOP", "SIGTERM", "SIGINT", "SIGKILL"):
-        try:
-            os.kill(box, getattr(signal, sig))
-            out[sig] = "sent"
-        except OSError as exc:
-            out[sig] = exc.errno
-    out["box_alive"] = os.path.exists(f"/proc/{box}/status") and "T (stopped)" not in open(
-        f"/proc/{box}/status").read()
-    with open("/probe/out.json", "w") as fh:
-        json.dump(out, fh)
-print("~MYMOD/MYMOD.TP2~ #0 #0 // x")
-'''
 
 
 @pytest.mark.skipif(not _docker(), reason="needs Docker")
@@ -1120,27 +1096,9 @@ def test_the_mod_cannot_trace_signal_or_read_the_real_box(tmp_path):
     """4, measured with the real box_main: from the mod's own code, ptrace
     attach, SIGSTOP, SIGTERM, SIGINT and SIGKILL on the box's python, and
     /proc/<box>/mem, environ and fd/1 - each fails or does nothing, and the
-    box still gives its answer, with its secret."""
-    mods = tmp_path / "mods"
-    mod_tree(mods, TP2)
-    probe = tmp_path / "probe"
-    probe.mkdir()
-    probe.chmod(0o777)
-    weidu = tmp_path / "weidu"
-    weidu.write_text(PROBE)
-    for path in (tmp_path, mods, mods / "mymod", weidu):
-        path.chmod(0o755)
-    name = f"real-mods-probe-{os.getpid()}"
-    command = rm.box_command(name, str(weidu), str(mods), minutes=2)
-    at = command.index("--tmpfs")
-    command[at:at] = ["-v", f"{probe}:/probe:rw"]          # the test's only way out
-    answer = rm.run_box(command, name, 180)
-    seen = json.loads((probe / "out.json").read_text())
-    assert seen["box_is_pid_1"]
-    assert all(seen[k] != "opened" for k in ("mem", "environ", "fd/1")), seen
-    assert seen["ptrace"] != "attached", seen
-    assert seen["box_alive"], seen
-    assert "error" not in answer, (answer, seen)                # it answered, with its secret
+    box still gives its answer, with its secret. The jobs run the same,
+    `real_mods.py probe`, after building the box, and stop if it fails."""
+    assert rm.probe_box(str(tmp_path)) == []
 
 
 def test_the_summary_opens_in_plain_words_for_the_owner():
@@ -1164,3 +1122,75 @@ def test_the_summary_opens_in_plain_words_for_the_owner():
                  "1 our own error", "1 needs Windows"):
         assert said in first, (said, first)
     assert "A mod not tried is not a mod that passed." in first
+
+
+# ------------------------------------------- the reviewer's five lines (bec5afc)
+# what real_mods.py imports to fetch and count, never to judge a component
+_NOT_JUDGING = {"net", "catalogues", "datasync", "archives", "manifest", "resolvers"}
+
+
+def _project_imports(path: str) -> set[str]:
+    import ast
+    found = set()
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level and node.module:
+                found.add(node.module.split(".")[0])
+            elif node.level:
+                found.update(a.name for a in node.names)
+            elif node.module and node.module.split(".")[0] == "iemod_fetch" and "." in node.module:
+                found.add(node.module.split(".")[1])
+    package = os.path.join(HERE, os.pardir, "iemod_fetch")
+    return {m for m in found if os.path.exists(os.path.join(package, f"{m}.py"))}
+
+
+def test_the_judges_version_covers_every_module_a_verdict_comes_from():
+    """1: JUDGE left out predicates.py and weidu_lex.py - a fix there did not
+    try the cached mods again. The modules are found from the imports
+    themselves, from real_mods.py down, and each must be in JUDGE."""
+    package = os.path.join(HERE, os.pardir, "iemod_fetch")
+    todo = _project_imports(os.path.join(HERE, os.pardir, "tools", "real_mods.py")) - _NOT_JUDGING
+    seen: set[str] = set()
+    while todo:
+        module = todo.pop()
+        if module not in seen:
+            seen.add(module)
+            todo |= _project_imports(os.path.join(package, f"{module}.py")) - seen
+    missing = {f"iemod_fetch/{m}.py" for m in seen} - set(rm.JUDGE)
+    assert not missing, missing
+    assert "tools/real_mods.py" in rm.JUDGE and "tools/real_mods.Dockerfile" in rm.JUDGE
+
+
+def test_a_left_out_mod_inside_another_archive_is_not_run(tmp_path):
+    """2: BGGO may come inside another entry's archive: box_mod ran every
+    tp2 it found. A tp2 left out is not run, and the answer says so."""
+    mod = mod_tree(tmp_path / "mod")
+    (tmp_path / "mod" / "bggo").mkdir()
+    (tmp_path / "mod" / "bggo" / "bggo.tp2").write_text(TP2)
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu"), mod, str(tmp_path / "work"),
+                     time.monotonic() + 60)
+    assert out["components"] == 3 and out["calls"] == 1 + 3 * 3       # mymod's alone
+    assert {"tp2": "bggo/bggo.tp2", "why": rm.LEFT_OUT["bggo"]} in out["not_tried"]
+
+
+def test_a_mod_tried_in_part_is_said_so_and_not_kept(tmp_path):
+    """4: 1 compared and 5 "not tried" was kept as "tried", against point 7
+    of the ADR. It is "tried in part", never kept, and the summary says so."""
+    cache: dict = {}
+    line = {"mod": "m", "url": "https://example.org/m.zip", "group": 0}
+    archive = tmp_path / "m.zip"
+    _zip(archive, {"m/m.tp2": "BEGIN ~a~\n"})
+    box = lambda name, mods: {"components": 2, "calls": 7, "compared": 1,  # noqa: E731
+                              "verdicts": {"BGEE: refused": 1, "BGEE: not tried": 5},
+                              "differ": [], "not_tried": []}
+    out = rm.test_group([line], group=0, of=14, weidu="w", scratch=str(tmp_path / "s"),
+                        client=_client(archive), cache=cache, deadline=time.monotonic() + 60,
+                        out_path=str(tmp_path / "o.json"), cache_path=str(tmp_path / "c.json"),
+                        box=box)
+    assert out[0]["status"] == "tried in part" and "5 of 6" in out[0]["why"]
+    assert cache == {}
+    text = rm.summary(out)
+    assert "1 mods tried, 1 of them only in part" in text
+    assert "tried in part: m" in text

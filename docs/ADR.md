@@ -7069,7 +7069,9 @@ job gets only what it needs:
    cut at 8 MB, and the answer is taken only if it opens with a secret the
    job gave on the box's standard input - read before any mod's code runs -
    and the box ended with 0; the signals a mod could send its python are
-   ignored. The mod runs as the box's own user, so the box's python first
+   ignored. Each job that runs mods first runs `real_mods.py probe` on the
+   image it built - the box tried from a mod's own code, below - and stops
+   if it does not hold. The mod runs as the box's own user, so the box's python first
    makes itself not dumpable (prctl): /proc/<it>/mem, environ and fd are then
    root's, and a mod can neither read the secret there nor write the box's
    standard output. Measured with the real box and a mod's own code
@@ -7091,8 +7093,12 @@ job gets only what it needs:
    repository gives its tp2s, tph, tpa and .tra by a sparse clone of its tag
    ("tp2 only"), one without is named, not tried. Deleted before the next.
 7. A mod is not downloaded again when its file (address and ETag or size) and
-   our code (the hash of simulate.py, tp2.py, tra.py, results.py and the tool)
-   are those of a complete earlier result; a partial one is never kept.
+   our code (the hash of every module of the project a verdict comes from -
+   simulate, tp2, predicates, weidu_lex, tra, results and theirs, found from
+   the imports by a test - the tool and the box's Dockerfile)
+   are those of a complete earlier result; a partial one - a component on a game WeiDU did
+   not get to, or a tp2 not run (BGGO inside another entry's archive is not run,
+   and said so) - is "tried in part", shown so in the summary, and never kept.
 8. Nothing of a mod is kept - not in the results, the artifacts, the job's
    log: its name, version, sha256, the components' numbers and, where ours
    and WeiDU's differ, a line of why in our words. Mods whose licence forbids
@@ -7144,7 +7150,10 @@ job gets only what it needs:
 - Inside its own box a mod can always spoil its own result, and falsify it
   through what it makes WeiDU print - a component's verdict is read from
   WeiDU's output, which the mod's code writes into; never another mod's,
-  each having its own box.
+  each having its own box - except in a plan, where the plan's mods share
+  one box, in their order as a player's game would have them: there a mod
+  can spoil or falsify the steps after it, and a plan's result is the
+  plan's, never a mod's.
 - What was tried where. The box with every option above was run in this
   repository's development container (Docker 29, cgroup v1) with a WeiDU
   written for the test and a hostile mod - links to a file and a folder
@@ -7188,7 +7197,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (86 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (89 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

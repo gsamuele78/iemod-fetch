@@ -91,9 +91,13 @@ FORGES = ("github.com", "api.github.com", "codeload.github.com",
           "objects.githubusercontent.com", "release-assets.githubusercontent.com",
           "gitlab.com")
 WORKFLOW = ".github/workflows/real-mods.yml"
-# the code our verdict comes from: a mod tried with another of it is tried again
-JUDGE = ("iemod_fetch/simulate.py", "iemod_fetch/tp2.py", "iemod_fetch/tra.py",
-         "iemod_fetch/results.py", "tools/real_mods.py")
+# the code our verdict comes from: a mod tried with another of it is tried
+# again. Every module of the project real_mods.py judges with, and theirs
+# (tests/test_real_mods.py finds them from the imports), and the box's image
+JUDGE = tuple(f"iemod_fetch/{m}.py" for m in (
+    "errors", "langcodes", "languages", "naming", "predicates", "prompts", "results",
+    "simulate", "tp2", "tra", "weidu", "weidu_lex")) + (
+    "tools/real_mods.py", "tools/real_mods.Dockerfile")
 
 # ---------------------------------------------------------------- verdicts
 REFUSED, ACCEPTED, DECIDES, NOT_TRIED = "refused", "accepted", "WeiDU decides", "not tried"
@@ -900,6 +904,9 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                  "differ": [], "not_tried": [], "verdicts": Counter(), "ours": Counter(),
                  "compared": 0}
     for tp2 in tp2_files(mod_dir):
+        if tp2_identity(tp2) in LEFT_OUT:       # one inside another entry's archive
+            out["not_tried"].append({"tp2": tp2, "why": LEFT_OUT[tp2_identity(tp2)]})
+            continue
         with open(os.path.join(mod_dir, tp2), "rb") as fh:
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
@@ -1320,6 +1327,20 @@ def cached(cache: dict, line: dict, judge: str) -> dict | None:
     return None
 
 
+TRIED = ("tried", "tp2 only", "tried in part")
+
+
+def _left(answer: dict) -> str:
+    """Why a mod's answer is only part of it, or empty: a tp2 not run, or
+    components on a game WeiDU did not get to."""
+    v = answer.get("verdicts", {})
+    pairs = sum(v.values())
+    not_tried = sum(n for k, n in v.items() if k.endswith(NOT_TRIED))
+    parts = ([f"{not_tried} of {pairs} components on a game not tried"] if not_tried else []) + \
+        [f"{d.get('tp2', '?')} not run: {d.get('why', '?')}" for d in answer.get("not_tried", [])]
+    return "; ".join(parts)
+
+
 def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: str,
                client, cache: dict, deadline: float, out_path: str, cache_path: str,
                box=None) -> list[dict]:
@@ -1359,6 +1380,8 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                         record.update(status="not tried",
                                       why="nothing compared: every verdict was WeiDU's, or none "
                                           "was had")
+                    elif partial := _left(answer):
+                        record.update(status="tried in part", why=partial)  # never kept
                     else:
                         record.update(status="tp2 only" if why == "tp2 only" else "tried",
                                       key=cache_key(line, judge), judge=judge)
@@ -1372,6 +1395,72 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(value, fh, indent=1, default=dict)
     return results
+
+
+# ---------------------------------------------------------------- the box, probed
+_PROBE = r'''#!/usr/local/bin/python
+import ctypes, json, os, signal, sys
+out = {}
+if "--list-components" in sys.argv and not os.path.exists("/probe/out.json"):
+    libc = ctypes.CDLL(None, use_errno=True)
+    box = 1                                              # the box's python, the container's first
+    out["box_is_pid_1"] = os.path.exists("/proc/1/cmdline") and b"real_mods.py" in open(
+        "/proc/1/cmdline", "rb").read()
+    for name, flags in (("mem", os.O_RDONLY), ("environ", os.O_RDONLY), ("fd/1", os.O_WRONLY)):
+        try:
+            os.close(os.open(f"/proc/{box}/{name}", flags))
+            out[name] = "opened"
+        except OSError as exc:
+            out[name] = exc.errno
+    got = libc.ptrace(16, box, 0, 0)                     # PTRACE_ATTACH
+    out["ptrace"] = "attached" if got == 0 else ctypes.get_errno()
+    for sig in ("SIGSTOP", "SIGTERM", "SIGINT", "SIGKILL"):
+        try:
+            os.kill(box, getattr(signal, sig))
+            out[sig] = "sent"
+        except OSError as exc:
+            out[sig] = exc.errno
+    out["box_alive"] = os.path.exists(f"/proc/{box}/status") and "T (stopped)" not in open(
+        f"/proc/{box}/status").read()
+    with open("/probe/out.json", "w") as fh:
+        json.dump(out, fh)
+print("~MYMOD/MYMOD.TP2~ #0 #0 // x")
+'''
+
+
+def probe_box(scratch: str) -> list[str]:
+    """The real box, tried from a mod's own code: what got through, or
+    nothing. A fake WeiDU tries /proc/1/mem, environ and fd/1, ptrace attach
+    and four signals on the box's python - the container's first process -
+    and writes what it saw to a folder the probe alone is given."""
+    mods = os.path.join(scratch, "mods")
+    os.makedirs(os.path.join(mods, "mymod"), exist_ok=True)
+    with open(os.path.join(mods, "mymod", "mymod.tp2"), "w") as fh:
+        fh.write("BACKUP ~mymod/backup~\nAUTHOR ~x~\nBEGIN ~x~\n")
+    seen_dir = os.path.join(scratch, "probe")
+    os.makedirs(seen_dir, exist_ok=True)
+    weidu = os.path.join(scratch, "weidu")
+    with open(weidu, "w") as fh:
+        fh.write(_PROBE)
+    for path, mode in ((scratch, 0o755), (mods, 0o755), (os.path.join(mods, "mymod"), 0o755),
+                       (weidu, 0o755), (seen_dir, 0o777)):
+        os.chmod(path, mode)
+    name = f"real-mods-probe-{os.getpid()}"
+    command = box_command(name, weidu, mods, minutes=2)
+    at = command.index("--tmpfs")
+    command[at:at] = ["-v", f"{seen_dir}:/probe:rw"]          # the probe's only way out
+    answer = run_box(command, name, 180)
+    try:
+        with open(os.path.join(seen_dir, "out.json"), encoding="utf-8") as fh:
+            seen = json.load(fh)
+    except (OSError, ValueError):
+        return ["the probe in the box wrote nothing: it did not run"]
+    wrong = [f"/proc/<box>/{k} opened" for k in ("mem", "environ", "fd/1") if seen.get(k) == "opened"]
+    wrong += ["ptrace attached to the box"] if seen.get("ptrace") == "attached" else []
+    wrong += [] if seen.get("box_is_pid_1") else ["the box's python is not the first process"]
+    wrong += [] if seen.get("box_alive") else ["the box was stopped or killed"]
+    wrong += [f"the box gave no answer of its own: {answer['error']}"] if "error" in answer else []
+    return wrong
 
 
 # ---------------------------------------------------------------- the summary
@@ -1389,7 +1478,7 @@ def plain_words(results: list[dict]) -> str:
     """The night in a sentence, for the owner: tried, how many could not be
     and why, how many differ."""
     mods = [r for r in results if "mod" in r]
-    tried = [r for r in mods if r.get("status") in ("tried", "tp2 only")]
+    tried = [r for r in mods if r.get("status") in TRIED]
     why: Counter = Counter()
     for r in mods:
         if r not in tried:
@@ -1397,7 +1486,9 @@ def plain_words(results: list[dict]) -> str:
             why[next((name for name, words in _WHY_NOT if any(w in text for w in words)),
                      "other reasons")] += 1
     differ = sum(1 for r in tried if r.get("differ"))
-    out = f"In plain words: {len(tried)} mods tried, {differ} with a difference"
+    part = sum(1 for r in tried if r.get("status") == "tried in part")
+    out = (f"In plain words: {len(tried)} mods tried"
+           + (f", {part} of them only in part" if part else "") + f", {differ} with a difference")
     if why:
         out += (f"; {sum(why.values())} could not be tried - "
                 + ", ".join(f"{n} {name}" for name, n in why.most_common()))
@@ -1413,7 +1504,7 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
         out += counted(census_lines, [r.get("mod") for r in results if r.get("status") == "tried"])
         out.append("")
     mods = [r for r in results if "mod" in r]
-    tried = [r for r in mods if r.get("status") in ("tried", "tp2 only")]
+    tried = [r for r in mods if r.get("status") in TRIED]
     left = len(mods) - len(tried)
     out.append(f"Tried {len(tried)} of {len(mods)} mods of this job"
                + (f"; {left} not tried, each named below." if left else "."))
@@ -1452,7 +1543,9 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
         out.append(f"- name: {md(mod)} {md(d.get('tp2', ''))} #{md(d.get('component', '?'))}: "
                    f"{md(d.get('why', ''))}")
     for r in mods:
-        if r.get("status") not in ("tried", "tp2 only"):
+        if r.get("status") == "tried in part":
+            out.append(f"- tried in part: {md(r['mod'])}: {md(r.get('why', '?'))}")
+        elif r.get("status") not in TRIED:
             out.append(f"- not tried: {md(r['mod'])}: {md(r.get('why', '?'))}")
     for plan in (r for r in results if "plan" in r):
         out += ["", (f"### Plan {md(plan['plan'])}: {plan.get('steps', 0)} steps, "
@@ -1569,11 +1662,18 @@ def main(argv=None) -> int:
     b.add_argument("--work", required=True)
     b.add_argument("--plan")
     b.add_argument("--minutes", type=float, default=BOX_MINUTES)
+    sub.add_parser("probe", help="the real box, tried from a mod's own code")
     s = sub.add_parser("summary")
     s.add_argument("results", nargs="+")
     s.add_argument("--census")
     args = parser.parse_args(argv)
 
+    if args.command == "probe":
+        wrong = probe_box(tempfile.mkdtemp(prefix="real-mods-probe-"))
+        for line in wrong:
+            print(f"::error::{line}")
+        print("The box held against a mod's own code." if not wrong else "The box did not hold.")
+        return 1 if wrong else 0
     if args.command == "box":
         return box_main(args)
     if args.command == "census":
