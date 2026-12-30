@@ -353,6 +353,25 @@ this tool is EEex (item 71); its sizes pass today's ceilings (item 62, measured)
 
 ---
 
+### Candlekeep's interface beside ours (2026-12-30; ideas only)
+
+[Candlekeep](https://github.com/sad0/Candlekeep) (sad0, PolyForm Noncommercial, read at
+a46513f: its README and `docs/modules/ui.md`; the program was not run) is a mod manager
+for the same games. Only what would make ours better, by value for its cost. None is
+begun; no code, text or picture of it was taken.
+
+| # | Idea | Ours today | Value | Cost |
+|---|---|---|---|---|
+| 1 | A folder of archives already downloaded, where every mod is looked for before the network | one mod at a time, by hand (item 68) | high: mods behind a login, slow lines, a second install | S-M |
+| 2 | The output filtered to warnings and errors | all of it; WeiDU's error lines are said after a failure (ADR-0077) | middle | S |
+| 3 | A choice of one shown as a titled block, with "none" | each component carries the group's name; ticking one unticks the others | middle: large mods are hard to read | S |
+| 4 | A failed mod skipped, and the install going on | it stops; *Install* resumes from there | high in a long install, and risky: what needs the skipped mod must go too | M |
+| 5 | A component that cannot go in is grey, with the reason beside it | a tp2 the game refuses is grey, with the reason; a component in conflict is said in the conflicts tab | middle | M |
+| 6 | "Set up my game": a few questions, then a list to change | presets and imported lists | high for a first try; needs lists someone stands behind, or it would be a guess | L, mostly not code |
+
+Ours has already what it also shows: the space a backup takes, conflicts with the
+recommended choice first, share codes, and backups with a way back.
+
 ## Phase 3 — Validation
 
 | Milestone | Done when |

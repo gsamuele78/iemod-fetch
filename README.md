@@ -103,7 +103,9 @@ complete EET install on a real game at patch 2.7 has been done yet**: the EET
 fixes are measured on EET's own files and on mock installs. If something fails,
 send the diagnostic report (*Save diagnostic report...* on the install page, or
 `iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
-attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
+attach it. **How to try it and what to send: [`docs/TRY-IT.md`](docs/TRY-IT.md)**,
+in English and Italian, whether it worked or not; docs/GUIDA-TEST-REALE.md walks
+through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
@@ -1224,6 +1226,10 @@ says which, with the defects named.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
 tool guess is rejected, however convenient it is.
+
+## How it's made
+
+iemod-fetch is made with the help of an AI, Claude. The last word is the owner's.
 
 ## Documentation
 
