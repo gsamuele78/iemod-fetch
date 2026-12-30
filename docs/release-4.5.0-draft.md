@@ -17,7 +17,7 @@ the public surface.
   `conflicts-v1.schema.json` and `resolution-v1.schema.json` (`rule_origin`,
   `alternatives`, a move's `where`), with no `SCHEMA_VERSION` change. The
   other pull requests touch no schema and no flag (to check again for #212
-  and #213 when they land).
+  when it lands, and #213 if it goes in).
 - New features are added (tags beyond krion64's scan, IEX, "A or B", the
   refused components said before installing, what patch 2.7 breaks), so
   this is not a PATCH.
@@ -45,7 +45,7 @@ Hence 4.5.0. Two things to name in the notes, neither breaking:
 | #208 | in main (ae5ac8d) | the mods page readable at the size the wizard opens at |
 | #210 | in main (c00ee21) | EE Fixpack on BG2:EE as well, when asked (ADR-0091); EET with nothing for BG:EE runs |
 | #212 | approved, CI running | the components WeiDU would refuse said in the wizard before installing (ADR-0092) |
-| #213 | in review | the window no longer closes at once with a job in the background after a dialog closes (ADR-0097) - a defect already in 4.4.0 |
+| #213 | in review | left out of these notes until its review says whether it goes in, and in what words |
 
 ## Draft of the section
 
@@ -59,8 +59,7 @@ components WeiDU would refuse, and why, and what the games' patch 2.7 breaks
 in the interface mods of your plan. The EE Fixpack can go on BG2:EE as well.
 Mods that krion64's scan does not cover are checked by their repository's
 tags, and a file downloaded off GitHub that changed on its site is said. IEX
-is recognised. The window no longer closes at once when a dialog closes with
-a job still running. Nothing here has been tried on a real EET install yet:
+is recognised. Nothing here has been tried on a real EET install yet:
 docs/GUIDA-TEST-REALE.md says what to check.
 
 ### Added
@@ -84,8 +83,6 @@ docs/GUIDA-TEST-REALE.md says what to check.
 - #207: "BG2:EE alone can be installed from the wizard" - first, the reason
   for the release
 - #210: "An EET install with nothing for BG:EE runs"
-- #213: the window no longer closes at once with a job in the background
-  after a dialog closes (ADR-0097) - already in 4.4.0, and said so
 - #211: "Choosing SCS's AI before the download no longer ticks 'Ammo Removal'"
 - #208: "The mods page can be read at the size the wizard opens at"
 - #201: "An install with IEX in it can be resumed"
