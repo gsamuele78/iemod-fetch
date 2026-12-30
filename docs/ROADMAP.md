@@ -40,6 +40,7 @@ Checked against primary sources, not memory:
 | F10 | **The EET merge check** (`compatibility.tbl`) is simulated, not run by WeiDU in the test: it reads the BG:EE `WeiDU.log` through EET's interactive path. | the excerpt EET drives that path non-interactively in the real-WeiDU test |
 | F11 | **A plan moved to another machine** keeps working only through env vars; the verified folders are not recorded with it. | `RESOLUTION.json` records the verified folders and the installer warns when run against different ones |
 | F12 | **EET Tweaks' "Consistent NPCs" on EET v14.0 and later.** Its release v1.12 writes a portrait at 0x10e of `K#POR*.SPL`, which has 250 bytes since EET 5dfab37 (298 before). Fixed on its master (b084e21, 2025-03-02), which still says 1.12. Read, not run. | the failure is reproduced with real WeiDU on EET's file, and the plan tells the two copies apart by their content |
+| F13 | **Snapshots, installations side by side, taking a mod out, adding one with a click** (ADR-0090, accepted). | each part is in, in the ADR's order; for the installations side by side, a game with another name in `engine.lua` is seen to start and save |
 
 Unchanged from 2.1.0: F1–F4, F6 (now partly done: CI pins mod_installer by
 commit; the emitted script does not yet verify the binary), E1–E6.
