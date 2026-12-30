@@ -9,6 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
+  Over gitlab.com's request limit a mod is left to be tried again, with the time,
+  and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
@@ -16,6 +22,22 @@ Python API, which is internal.
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
+
+### Fixed
+- **A pinned manifest names the release's tag, not the mod's VERSION** (from
+  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
+  resolve again.
+- **The `.pyz` carries its own `LICENSE` and `NOTICE`**, as the other downloads already did; of
+  the libraries inside it the licences were there.
+- **docs/TRY-IT.md said the program offers a backup; it does not**: *Back up now* is pressed,
+  once for each game, and *Install* stays off until then. It also says now how to get past
+  SmartScreen and macOS's refusal, how to start the AppImage, what RAR and 7z mods need on
+  Linux, the five pages, and that writing to us takes a GitHub account.
+- A manifest or catalogue link to one file of a GitHub release still takes the
+  latest release, and now says so when that is not the file named.
+- **The order page no longer takes you back to the selected row after each move** when
+  you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
+  for an instant and then lost.
 
 ## [4.5.0] - 2026-12-30
 
