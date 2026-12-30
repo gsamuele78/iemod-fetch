@@ -15,7 +15,7 @@ Python API, which is internal.
 
 - **What the games' patch breaks is said before installing** (ADR-0087). Patch 2.7 renamed
   the function the interface asks its texts with, and components of LeUI, EEUITweaks,
-  Dragonspear UI++, Tipun's User Interface, Pocket-play UI++ and older Infinity UI++ are
+  Dragonspear UI++, Tipun's User Interface, Pocket-play UI++, IWDEE-UI-BGEE and older Infinity UI++ are
   likely to show empty labels there: the wizard says which of them the plan has, and which
   mod puts it right. It says too when a newer Infinity UI++ goes on 2.6, and
   EET before v15 on 2.7. No mod is changed. Read in the mods' files, not tried in a game.

@@ -6859,6 +6859,8 @@ What is in a comment is not counted.
 | EE Fixpack Beta 2 / master 215d3aa | - | - | nothing / `t` | `files/tph/function_t.tph` |
 | EEex v1.0.0 / v1.1.0 | - | - | nothing / both | `EEex_Fix.lua` L299-311 |
 | IEX v0.6.13 | - | - | both | its FEATURES.md; `IEX_GameFixes.lua` |
+| IWDEE-UI-BGEE v1.9 | 242 in each of its four menus, components 0 and 1 | 0 | `t`, in component 4 | the release's archive |
+| BWS-FR-Fixpack 1e2f059 | - | - | both, in component 28 | `lib/fix_ui_functions.tph` |
 
 - **The rename itself was not measured in a game**: the authors of EEex, EE
   Fixpack, Hidden Gameplay Options and of LeUI's pull request 10 each wrote it,
@@ -6898,7 +6900,7 @@ What is in a comment is not counted.
   declares v1.15 and v1.25 declares v1.24; EE Fixpack's master and its release both
   say Beta 2. The copy is the game's own when it has one: that is what WeiDU runs.
 - **The other way too**: Infinity UI++ v1.24 and later, and Pocket-play UI++, on 2.6 call a
-  function 2.6 lacks. Of the providers only EEex and IEX answer there.
+  function 2.6 lacks. Of the providers only EEex, IEX and BWS-FR-Fixpack answer there.
 - **The order is not looked at.** The alias goes at the end of `util.lua`, or is
   made while the game runs, and none of the mods of the table carries a `util.lua`.
   Deduced from the sources, not tried.
@@ -6921,16 +6923,13 @@ plan unasked - it is the player's choice, and a mod.
 
 - A new interface mod is not known until it has a row. Known and without one: some 17 mods
   with a single label in a spell sequencer's menu, and LeUI for Icewind Dale, a game this
-  program does not install. IWDEE-UI-BGEE has a component that is its own remedy; its tp2 was
-  not read, so it has no row.
-- BWS-FR-Fixpack puts either name back too, and is recognised only once it is in the game:
-  planned, the warning is one too many.
+  program does not install.
 - Only plain files of the mod's own folder are read, up to 8 MB each. A mod that cannot be
   read silences itself, not the others.
 - Dragonspear UI++ 22.01.3 keeps the game's `t` for itself before anything else
   runs. Whether an alias in `util.lua` comes in time for it was not tried; its pull
   request 24 is the author's side of it.
-- An alias written otherwise than `t = getUiString` is not recognised: a warning too
+- An alias written otherwise than `t = getUiString`, or as BWS-FR-Fixpack writes it, is not recognised: a warning too
   many, not one too few.
 
 ### Validation

@@ -33,11 +33,13 @@ _GET = re.compile(r"(?<![\w.:])getUiString\(\s*['\"\w]")
 # An alias, or a t() that only hands on: not any `function t(`. Dragonspear
 # UI++ 22.01.3 defines one that keeps the game's own t for itself.
 _MAKES_T = re.compile(r"(?<![\w.])t[ \t]*=[ \t]*getUiString\b"
-                      r"|\bfunction[ \t]+t[ \t]*\(\s*\w+\s*\)\s*return\s+getUiString\b")
+                      r"|\bfunction[ \t]+t[ \t]*\(\s*\w+\s*\)\s*return\s+getUiString\b"
+                      r"|%missing%[ \t]*=[ \t]*%known%")          # BWS-FR-Fixpack: either name
 # Lua's comments and WeiDU's: a remedy, or a call, that is only written about.
 # A tp2 writes Lua's line ends as %WNL%, on one line of its own.
 _COMMENT = re.compile(r"--(?:(?!%WNL%|%LNL%).)*|(?<!:)//.*")
-_MAKES_GET = re.compile(r"(?<![\w.])getUiString[ \t]*=[ \t]*t\b")
+_MAKES_GET = re.compile(r"(?<![\w.])getUiString[ \t]*=[ \t]*t\b"
+                        r"|%missing%[ \t]*=[ \t]*%known%")
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,7 @@ class Mod:
     components: frozenset[int] | None = None
 
 
+IWDUI = "iwdee-ui-bgee.tp2"
 # tp2 file name (lower case, without setup-) -> the mod. `source`: where the
 # calls, or the alias, were read.
 USERS = {
@@ -93,6 +96,8 @@ USERS = {
                          components=frozenset({0})),
     "pocket_play_ui.tp2": Mod("Pocket-play UI++", "Renegade0/PocketPlayUI 59ae27d",
                               look="override/UI.MENU", components=frozenset({0})),
+    IWDUI: Mod("IWDEE-UI-BGEE", "AedrianRansom/IWDEE-UI-BGEE v1.9, each UI.MENU",
+               components=frozenset({0, 1})),
     # what puts t() back since v5.1 calls it too: everything, two sliders, the cheat menu
     "hiddengameplayoptions.tp2": Mod(
         "Hidden Gameplay Options", "Argent77/A7-HiddenGameplayOptions v5.1, menu/ui-*.menu, "
@@ -110,6 +115,11 @@ PROVIDERS = {
     "iex.tp2": Mod(
         "IEX", "sad0/IEX-releases v0.6.13, docs/FEATURES.md, \"UI text function alias\"",
         look="IEX_GameFixes.lua", components=frozenset({0})),
+    IWDUI: Mod("IWDEE-UI-BGEE", "AedrianRansom/IWDEE-UI-BGEE v1.9, its component patch27",
+               components=frozenset({4})),
+    "bws-fr-fixpack.tp2": Mod(
+        "BWS-FR-Fixpack", "Selphira/BWS-FR-Fixpack 1e2f059 (both ways)",
+        look="lib/fix_ui_functions.tph", components=frozenset({28})),
 }
 EET = "eet.tp2"
 
@@ -145,9 +155,10 @@ def breaks(level: str | None, planned: Mapping[str, Iterable[int]],
     """
     out = Breaks()
     there = [key for key, row in PROVIDERS.items() if _chosen(row, planned.get(key))]
-    # a mod of USERS that defines it (Infinity UI++ v1.27 on) does so for all
+    # a mod of USERS that defines it (Infinity UI++ v1.27 on) does so for all,
+    # unless it is a component of its own that does (PROVIDERS)
     given = any(texts[key].makes_t if level == NEW else texts[key].makes_get
-                for key in (*there, *(k for k in USERS if k in planned)) if key in texts)
+                for key in (*there, *(k for k in USERS if k in planned and k not in PROVIDERS)) if key in texts)
     if game is not None:
         given = given or (game.makes_t if level == NEW else game.makes_get)
     empty = []
@@ -186,6 +197,8 @@ def _empty_labels(level: str, mods: list[str], outdated: list[str], unread: list
     old = (f" The plan has {_join(outdated)}, in a version without the remedy." if outdated else "")
     old += (f" The plan has {_join(unread)}, which could not be read here: it may do it."
             if unread else "")
+    if USERS[IWDUI].name in mods:
+        old += " IWDEE-UI-BGEE has the remedy as its component 4."
     return (f"Some labels and buttons of {_join(mods)} are likely to be empty: patch 2.7 renamed "
             f"the function that gives them their texts, t(), and nothing found in this plan puts "
             f"it back.{old} "

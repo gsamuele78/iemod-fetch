@@ -148,6 +148,25 @@ def test_hidden_gameplay_options_before_the_remedy_needs_it_itself():
     assert breaks("2.7", {HGO: {0}}, {HGO: Texts(80, makes_t=True)}, {}).issues == []
 
 
+IWDUI, BWS = "iwdee-ui-bgee.tp2", "bws-fr-fixpack.tp2"
+
+
+def test_iwdee_uis_own_remedy_is_one_of_its_components():
+    texts = {IWDUI: Texts(400, makes_t=True)}            # its tp2 has the line, whatever is chosen
+    said, = breaks("2.7", {IWDUI: {0}}, texts, {}).issues
+    assert "IWDEE-UI-BGEE" in said and "its component 4" in said
+    assert breaks("2.7", {IWDUI: {0, 4}, LEUI: {0}}, {**texts, LEUI: Texts(9)}, {}).issues == []
+
+
+@pytest.mark.parametrize("level, mod, texts", [("2.7", LEUI, Texts(9)), ("2.6", IUI, Texts(0, 9))])
+def test_bws_frs_component_28_puts_either_name_back(level, mod, texts):
+    line = 'SPRINT alias "%WNL%-- x%WNL%if %missing% == nil then%WNL%%TAB%%missing% = %known%%WNL%end"'
+    remedy = count([line])
+    assert remedy.makes_t and remedy.makes_get
+    assert breaks(level, {mod: {0}, BWS: {28}}, {mod: texts, BWS: remedy}, {}).issues == []
+    assert breaks(level, {mod: {0}, BWS: {27}}, {mod: texts, BWS: remedy}, {}).issues
+
+
 def test_a_provider_that_was_not_read_is_not_called_old():
     said, = breaks("2.7", {LEUI: {0}, HGO: {100}}, {LEUI: Texts(1)}, {}).issues
     assert "without the remedy" not in said
