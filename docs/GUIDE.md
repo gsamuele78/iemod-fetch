@@ -446,6 +446,23 @@ half done. *Restore a backup...* gets the game back as it was, or use *Resume*
 when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
 
+## When an install stops by itself, or ends with less than you chose
+
+Measured with mod_installer 16.0.0 and WeiDU 251:
+
+- **A component fails with an error**: mod_installer stops there and ends with exit status
+  1. Nothing after it is tried; what went in before it stays. The page names the component,
+  WeiDU's own error and the likely cause. Mend it - most often, download the mod again -
+  and press *Install*: it resumes from there. If it cannot be mended, take the component
+  out of the selection: when the page then says it cannot resume, *Restore a backup...*
+  and install again.
+- **WeiDU refuses a component**, because it is for another game or something it needs is
+  not in: it is left out, the install goes on and ends with 0. The page says "Installed
+  without N component(s)" and names each; they were listed before installing too
+  (ADR-0092). Nothing is broken by it.
+- **A component its author does not offer with what you chose** is tried, and may do either.
+  Better to take it out before installing: if it fails, it stops all the rest.
+
 ## Going back to the game without mods, in the wizard
 
 1. Close the game. Open the wizard and choose *Game* > *Restore a backup...* (it is on

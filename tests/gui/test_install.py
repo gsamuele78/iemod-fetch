@@ -1297,3 +1297,22 @@ def test_what_weidu_decides_later_asks_nothing_and_can_be_listed(qtbot, world, m
     assert len(listed[0].splitlines()) == 70
     run_to_end(qtbot, page)
     assert [title for title, _text in page.confirmed] == ["Install"]
+
+
+def test_install_pressed_while_the_page_still_looks_asks_all_the_same(qtbot, world):
+    """The question is asked of the plan the install writes, never of what the
+    page has, or has not yet, on show."""
+    refusing(world, refusals(1060))
+    release = threading.Event()
+    world["services"].refusals = lambda *_args: release.wait(20) and refusals()
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    try:
+        assert page._judging is not None and page.install_button.isEnabled()
+        run_to_end(qtbot, page)
+        assert [title for title, _text in page.confirmed] == ["Install without 1 component"]
+        assert page.outcome is None
+    finally:
+        release.set()
+    qtbot.wait(300)                                 # the older answer comes, and is dropped
+    assert page.refused_box.isVisibleTo(page) and "Tweak 1060" in page.refused_text.text()

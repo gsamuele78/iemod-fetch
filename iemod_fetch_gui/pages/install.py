@@ -745,6 +745,8 @@ class InstallPage(QWidget):
                 "reasons; with No they can be removed from the selection first.\n\n"
                 f"Install without {'them' if len(refused) > 1 else 'it'}?"),
                 "\n".join(map(refused_text, refused))):
+            self._judge_round += 1             # an answer still to come is the older one
+            self._judging = None
             self._show_refusals(plan["refusals"])
             self._say("Not installed: WeiDU would leave out what is listed above.")
             return
