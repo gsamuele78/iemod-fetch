@@ -90,6 +90,14 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **The mods page can be read at the size the wizard opens at.** At 960x640 the
+  search box was 38 pixels wide and its hint needs 173, the kinds were cut, and
+  the page forced the window wider than it asked for. The preset buttons and
+  *Resolve for this component* have a row of their own, the kinds and the columns
+  take the width of what they show. When there is not room for all, the details
+  shrink to a least width, then the columns after the version go out of view. A
+  width you drag is kept while the wizard is open. The list is about two rows
+  shorter.
 - **A check of a mod's tags or site never fails the mod**: an error there is
   logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**
