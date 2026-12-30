@@ -144,8 +144,17 @@ def test_no_quote_hides_the_rest_of_a_query(url):
     assert "SECRET" not in redact.Redactor(redact.Identity()).text(url)
 
 
-def test_a_relative_folder_with_no_working_folder_stops_nothing(log, monkeypatch):
+def test_a_relative_folder_with_no_working_folder_stops_nothing(log, tmp_path,
+                                                              monkeypatch):
     import os
+    monkeypatch.chdir(tmp_path)                  # nothing lands anywhere else
+    absolute = os.path.abspath
+
+    def gone(path):                              # Windows' abspath asks no getcwd
+        if not os.path.isabs(path):
+            raise FileNotFoundError(2, "the working folder is gone")
+        return absolute(path)
+    monkeypatch.setattr(os.path, "abspath", gone)
     monkeypatch.setattr(os, "getcwd", lambda: (_ for _ in ()).throw(FileNotFoundError()))
     api.note_folders({"MODS": "Mods"})
     monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", "logs")
