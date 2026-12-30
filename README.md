@@ -510,6 +510,9 @@ steps that are each yours.
    WeiDU will leave out of your choice, by the mods' own files, with
    the reason of each and a button to take them out (ADR-0092); and apart, what a mod's
    author does not offer with what you chose, which WeiDU tries all the same.
+   On a game at patch 2.7, a copy of EEex, StickLuaFunctions or StickMultiKit made for 2.6
+   alone is taken out of your choice by the program itself (ADR-0093): the page lists it
+   with the reason and the release that works, and *Put back* keeps it for good.
 3. *Install*, after a last confirmation - which also names a known upstream fault
    the install will meet, without refusing it (today: EET's core and a Documents
    folder registered with a space, on Windows - EET's settings would go to a folder the

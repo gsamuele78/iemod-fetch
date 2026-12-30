@@ -146,6 +146,10 @@ class CatalogueEntry:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[0]}'")
         elif self.safe == 1:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[1]}'")
+        if {"EE version == 2.6", "EE version < 2.6"} & set(map(str, self.requires)) \
+                or "EE version == 2.7" in self.conflicts:
+            notes.append(f"{self.origin} says it is not for patch 2.7 of the games. That may be "
+                         f"out of date: its author's page says what the newest version runs on")
         flagged = sorted(set(self.status) & NOTABLE_STATUS)
         if flagged:
             notes.append(f"{self.origin} status: {', '.join(flagged)}"

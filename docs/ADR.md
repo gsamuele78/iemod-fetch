@@ -7911,7 +7911,7 @@ Not tried in an install on a real game.
 
 ## ADR-0092 — The wizard says what WeiDU will leave out, before installing
 
-**Status:** accepted
+**Status:** accepted; amended by ADR-0093
 **Date:** 2026-12-30
 
 ### Context
@@ -8027,6 +8027,117 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
   not crash.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
+
+---
+
+## ADR-0093 — What cannot run on patch 2.7 is taken out by itself, and can be put back
+
+**Status:** accepted; amends ADR-0092 ("taking them out by itself - the selection is the
+player's")
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0087 says which interface mods patch 2.7 breaks. The owner asked for more: that what
+cannot work there comes out of the selection by itself. That is only right where it is
+known. Measured on 2026-12-30, reading files and running none:
+
+- **The catalogues hardly say it.** Of krion64's data (932d204: 813 mods, 7,575 components),
+  lcc-docs (2ffbc4b: 2,278 entries) and BWS-NG (4af413f: 1,319), lcc-docs alone has a field
+  for the patch. Its three "conflicts with 2.7" are all out of date: the mods have a release
+  for 2.7. Of its five "requires 2.6", one is contradicted by the mod's own page.
+- **The mods do not say it to WeiDU.** In 619 repositories, 633 tp2 files and 6,087
+  components were read: no condition refuses patch 2.7.
+- **A name the patch renamed proves nothing.** 42 repositories call `t()`, now
+  `getUiString()`; many bring the old name back, or call it only where it is there.
+- **Two shapes do prove it, in the copy itself.** EEex's program is loaded by one made for
+  one version of the game: before v1.1.0 its `loader` folder has 2.6's files and none for
+  2.7. StickLuaFunctions before v0.11.0 and StickMultiKit before v0.5.0 write to fixed
+  addresses of 2.6's program. 90 components of 10 repositories ask for EEex.
+
+### Decision
+
+- **Only those three mods, only by the copy that would be installed** (the game folder's own,
+  where there is one), never by its version number or a catalogue's word (`unfit.py`). EEex's
+  component is the one that copies the loader: its number was 0 until v0.11, and is 1 from
+  v1.0.0.
+- **Only on a game at patch 2.7.** On another patch, on one that is not known, or without a
+  copy to read, nothing is taken out and nothing is said. A game that cannot be read is one
+  whose patch is not known; the rest of ADR-0092's check goes on.
+- **Only while the player is there.** An answer that comes after they left the page is dropped,
+  and the page looks again when it is entered; one that comes while a backup runs waits for its
+  end.
+- **The update comes first.** The Conflicts tab says which release works, before anything is
+  taken out. It happens at the installation page, once the files are downloaded: a newer copy
+  taken meanwhile leaves nothing to take out.
+- **Never in silence.** The installation page and the Conflicts tab list what was taken out:
+  mod, component, the copy's version, why, who says so, which release works; and, when the
+  game or the copy has changed since, that it would work now.
+- ***Put back* is the player's last word.** It is written down, and that component is not taken
+  out again for that patch. Choosing it again on the mod page is the same. It stays among the
+  known issues that the question before installing names, with *No* as the default. When it is
+  not among the components that can be chosen now, that is said, and nothing is written.
+- **It comes back as the component it is now.** EEex's own is 0 until v0.11 and 1 from v1.0.0,
+  where 0 is a menu: *Put back* chooses the one that copies the loader in the copy here, and
+  says its number. Where that copy has none, there is no button. What the player said is of the
+  component, whatever its number: put back as 0, it is kept as 1.
+- **"It would work now" needs a proof too**: a patch that is known, and files for it.
+- **On the native Linux game no release is promised**: the game's folder has `BaldursGate` or
+  `BaldursGateII` and no Windows program, and EEex starts only with the latter. The page says that in
+  place of "v1.1.0 or later works". The other two ask for EEex: whether they run there with what
+  IEX puts in its place is not known, so no release is promised for them either. The native
+  macOS game is not recognised from its folder: there the promise stays.
+- **A yes to "Install despite a known issue" is kept**: nothing is taken out behind it, though the
+  install may not start, nor while the question is open. It is written down as *Put back* is.
+- **`install-plan/why.txt` says what became of it** (ADR-0086), when there is any: taken out by the
+  program, kept by the player's choice, or in the plan with the question still to come.
+- **What needed it is judged again without it**, and shown as in ADR-0092: said, not taken
+  out. What the game has already is not taken out either.
+- **A list loaded** (a preset) forgets what was taken out of the one before and is judged anew;
+  what the player put back, or had chosen again by hand, stays so.
+- **The command line only warns**, in `--plan-order`, when the project or `--bgee-dir` and
+  `--bg2ee-dir` name the games. Its plan is whole. An option to take them out is left for later.
+- **What is not known is one sentence**: that whether the other mods run on 2.7 is mostly not
+  declared by their authors. lcc-docs' word is shown as one that may be out of date.
+
+**`selection-notes.json`, beside `selection.json`**, says things *of* a selection, never what
+to install: `schema_version` 1 and `taken_out`, a list of `tp2`, `component`, `install`, `why`
+(`patch`), `patch`, `version`, `source`, `put_back`. Not in `selection.json`: that refuses keys
+it does not know, so an older version of this program could not open the project.
+
+- Keys not known are ignored in reading and kept in writing: other parts can be added.
+- **Where it cannot be remembered, nothing is taken out.** Not readable, of a newer
+  `schema_version`, or in a folder that cannot be written: the program only warns, and does not
+  write over it. Otherwise "put back" would be forgotten, and the component would go each time.
+  No file is the normal case: it is made. So it is written before the selection. Stopped
+  between the two, the component is still chosen, and is taken as put back: it stays, and is said.
+- A file made to hurt is a file not readable: over 1 MiB, or over 200 entries. An entry that
+  names no tp2 below the mods folder is passed over.
+- **A copy not read whole proves nothing**: a script that cannot be opened, is a link, is over 8 MiB,
+  or all of them over 32 MiB. The one passed over could be the one that knows 2.7.
+- *Start over* treats it as `selection.json`, and the diagnostic report carries it.
+
+**Alternatives**: a list of versions known not to work - a copy can be a branch, or put there by
+hand, and the numbers are not always written; taking out all that calls `t()` - most of it
+works; only a warning, as in ADR-0087 - a copy without a loader for the game is certain, and
+the player who does not know what it means installs it.
+
+### Consequences
+
+- Three mods out of hundreds. The rest is as unknown as before, and is said to be.
+- A fourth needs a proof of the same kind: a shape in the files, a release that works and a
+  source for it.
+- If EEex renames its `loader` folder's files, nothing is found any more: it errs towards
+  leaving in.
+
+### Validation
+
+`tests/test_unfit.py`, on files made in the shapes of the real ones: each patch, each copy,
+the file missing, not readable, newer and not writable; the pages in `tests/gui/`. Run over
+the real files, nothing executed: of EEex's tags read, v0.9.0 to v1.0.0 are found and v1.1.0
+to v1.3.1 are not; of StickLuaFunctions, v0.8.0 to v0.10.0 and not v0.11.0; of StickMultiKit,
+v0.3.0 to v0.4.1 and not v0.5.0. EEex before v0.9.0 has no 2.6 file by name, and is left in. **Not tried on a real game**: that those old copies
+fail on 2.7 is their authors' word, and what their files show.
 
 ---
 

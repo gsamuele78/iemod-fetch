@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import pytest
 
@@ -1579,6 +1580,189 @@ def test_a_mod_on_both_games_is_named_without_the_mark(qtbot, world):
     assert "the files of fix are not" in page.refused_note.text()
 
 
+# ------------------------------------------------- what cannot run on patch 2.7 (ADR-0093)
+EEEX = "EEex/EEex.tp2"
+
+
+def unfit(kept=False, **more):
+    return {**refusals(), "patch": "2.7", "unfit": [{
+        "mod": "EEex", "key": "eeex", "component": 1, "name": "Main", "log": "WeiDU.log",
+        "chosen": [[EEEX, 1]], "game": "EET", "patch": "2.7", "version": "v1.0.0",
+        "source": "EEex's page", "works_from": "v1.1.0", "kept": kept,
+        "reason": "will not work on patch 2.7: it has no loader. v1.1.0 or later works"}], **more}
+
+
+OUT = {"tp2": EEEX, "component": 1, "game": "EET", "mod": "EEex", "patch": "2.7", "version": "v1.0.0",
+       "why": "it has no loader for 2.7", "source": "EEex's page", "works_from": "v1.1.0",
+       "fits_now": False}
+
+
+def handed(page):
+    got = []
+    page.takeOutWanted.connect(got.append)
+    return got
+
+
+def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    got = handed(page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert [item["chosen"] for item in got[0]] == [[[EEEX, 1]]] and len(got) == 1
+
+
+@pytest.mark.parametrize("found, why", [
+    (unfit(kept=True), "you put them back"),
+    (unfit(notes_problem="selection-notes.json: not readable"), "not readable")])
+def test_one_put_back_or_that_cannot_be_remembered_is_only_said(qtbot, world, found, why):
+    refusing(world, found)
+    page = page_of(qtbot, world, answers=(False,))
+    got = handed(page)
+    qtbot.waitUntil(lambda: page.unfit_box.isVisibleTo(page), timeout=5000)
+    assert got == [] and why in page.unfit_text.text() and "v1.1.0" in page.unfit_text.text()
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert "despite a known issue" in title and "will not work on patch 2.7" in text
+
+
+def test_one_the_game_has_already_is_not_taken_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got = handed(page)
+    page.progress = {"phases": [{"log": "WeiDU.log", "in": [("eeex", 1)]}]}
+    page._judge()
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    assert got == [] and "in the game already" in page.unfit_text.text()
+    assert "because the game has them already" in page.unfit_text.text()
+
+
+def test_what_was_taken_out_is_listed_with_a_way_back(qtbot, world):
+    refusing(world, {**refusals(), "taken_out": [OUT, {**OUT, "component": 2, "fits_now": True}]})
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.out_box.isVisibleTo(page), timeout=5000)
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "it has no loader for 2.7" in said and "v1.1.0" in said and "EEex's page" in said
+    assert said.count("It would work now") == 1
+    back = []
+    page.putBackWanted.connect(back.append)
+    first = page.out_buttons[0]
+    assert first.accessibleName() == "Put back EEex #1"
+    first.click()
+    assert back == [[OUT]]
+    page._show_refusals(refusals())
+    assert not page.out_box.isVisibleTo(page)
+
+
+def test_a_backup_that_runs_meanwhile_only_delays_it(qtbot, world):
+    """Review of ADR-0093: dropped, it was never tried again."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got, release = handed(page), threading.Event()
+    page._run(lambda: release.wait(20), lambda _done: None)
+    page._show_refusals(unfit())
+    page._hand_over(unfit())
+    try:
+        assert got == [] and "taken out when it ends" in page.unfit_text.text()
+        assert "put them back" not in page.unfit_text.text() and not page.remove_unfit.isEnabled()
+    finally:
+        with qtbot.waitSignal(page.finished, timeout=5000):
+            release.set()
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert len(got) == 1 and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+def test_put_back_names_the_number_it_has_now(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "component": 0, "back": 1},
+                                                     {**OUT, "component": 3, "back": None}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "In the copy here it is #1." in said and "has no such component" in said
+    assert [button.accessibleName() for button in page.out_buttons] == ["Put back EEex #1"]
+
+
+def test_after_a_no_to_the_question_what_cannot_run_is_taken_out(qtbot, world):
+    """Install pressed before the page's own check had said it."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got = handed(page)
+    refusing(world, {**refusals(1060), "unfit": unfit()["unfit"]})
+    run_to_end(qtbot, page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert page.outcome is None and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_after_a_yes_nothing_is_taken_out_though_the_install_fails(qtbot, world, late):
+    """Second review of ADR-0093. `late`: the page's check ends after the yes."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got, release, during = handed(page), threading.Event(), []
+    refusing(world, unfit())
+    answer = page.services.refusals
+    page.services.refusals = lambda *args: release.wait(20) and answer(*args)
+
+    def fails(*_args, **_more):
+        during.append(page.unfit_text.text())
+        release.set()
+        time.sleep(0.3)
+        raise OSError("it does not start")
+    page.services.start = fails
+    page._judge()
+    if not late:
+        ask = page.confirm
+
+        def confirm(*args):
+            release.set()
+            qtbot.wait(300)                          # the check ends before the answer
+            return ask(*args)
+        page.confirm = confirm
+    run_to_end(qtbot, page)
+    qtbot.wait(300)
+    assert any("despite a known issue" in title for title, _text in page.confirmed)
+    assert got == [] and page._judging is None and not page.running()
+    assert "taken out when it ends" not in during[0] and "installed with them" in during[0]
+    # the yes is remembered: the page entered again takes nothing out
+    entry, = api.notes.taken_out(api._load_notes(page.project_dir))
+    assert (entry.tp2, entry.component, entry.put_back) == (EEEX, 1, True)
+
+
+def test_after_a_no_one_that_is_kept_is_not_said_to_wait(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    refusing(world, {**refusals(1060), "unfit": unfit(kept=True)["unfit"]})
+    run_to_end(qtbot, page)
+    said = page.unfit_text.text()
+    assert "you put them back" in said and "taken out when it ends" not in said
+
+
+def test_on_the_native_linux_game_no_release_is_promised(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "note": "It cannot start here."}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "It cannot start here." in said and "or later works" not in said
+
+
 def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, tmp_path):
     """Asked for before the page was laid out again, the area stopped short."""
     from iemod_fetch_gui.window import MainWindow
@@ -1603,3 +1787,51 @@ def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, 
     with qtbot.waitSignal(page.finished, timeout=30000):
         page.install()
         qtbot.waitUntil(lambda: page.running() and in_sight(page.output), timeout=10000)
+
+
+@pytest.mark.parametrize("bigger", [1.0, 1.5])
+def test_what_cannot_run_is_in_sight_in_the_question_on_a_small_screen(
+        qtbot, world, monkeypatch, qapp, bigger):
+    """The text scrolls there (room.hold): "Go on?" alone was in sight, with no
+    word of what it was asked despite; macOS shows no title either."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QLabel, QMessageBox, QPlainTextEdit
+
+    from iemod_fetch_gui import room
+    usual, font = qapp.font(), qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    try:
+        monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 640, 420))
+        refusing(world, unfit(kept=True))
+        page = page_of(qtbot, world)
+        qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+        backed_up(world)
+        page.refresh()
+        settled(qtbot, page)
+        del page.confirm                             # the page's own
+        seen = []
+
+        def shown_box(box):
+            box.show()
+            qapp.processEvents()
+            qapp.processEvents()
+            seen.append((box, box.findChildren(QLabel, "always_seen")))
+            return QMessageBox.StandardButton.No
+        monkeypatch.setattr(QMessageBox, "exec", shown_box)
+        run_to_end(qtbot, page)
+        box, below = seen[-1]
+        said = [line.text() for line in below]
+        assert "EEex #1 will not work on patch 2.7" in " ".join(said)
+        if said[-1] != "Go on?":                     # no room below: the text opens at it
+            qtbot.wait(20)
+            text = box.findChild(QPlainTextEdit)
+            assert bigger > 1 and said[-1] == room.AT_END
+            assert text.toPlainText().endswith("Go on?")
+            assert text.viewport().rect().intersects(text.cursorRect())
+        assert all(box.rect().contains(line.rect().translated(line.mapTo(box, line.rect().topLeft())))
+                   for line in below)
+        assert box.width() <= 640 and box.height() <= 420 - room.FRAME.height()
+        box.close()
+    finally:
+        qapp.setFont(usual)

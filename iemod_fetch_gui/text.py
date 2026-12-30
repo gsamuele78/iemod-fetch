@@ -90,17 +90,17 @@ def question(parent: QWidget | None, title: str, text: str) -> QMessageBox.Stand
 def question_box(parent: QWidget | None, title: str, text: str, details: str,
                  icon: QMessageBox.Icon = QMessageBox.Icon.Question,
                  buttons: QMessageBox.StandardButton = (QMessageBox.StandardButton.Yes
-                                                        | QMessageBox.StandardButton.No)
-                 ) -> QMessageBox:
+                                                        | QMessageBox.StandardButton.No),
+                 warning: str = "") -> QMessageBox:
     """A Yes/No question whose long list is its scrolling details, so the box
     fits the screen (review of #192: 200 mods made it 3192 px high); No is
-    the default."""
+    the default. `warning` stays in sight where the text has to scroll."""
     box = QMessageBox(icon, title, str(text), buttons, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setDetailedText(str(details))
     if buttons & QMessageBox.StandardButton.No:
         box.setDefaultButton(QMessageBox.StandardButton.No)
-    return room.hold(box)
+    return room.hold(box, warning)
 
 
 def information_with_details(parent: QWidget | None, title: str, text: str,
@@ -111,5 +111,6 @@ def information_with_details(parent: QWidget | None, title: str, text: str,
 
 
 def question_with_details(parent: QWidget | None, title: str, text: str,
-                          details: str) -> QMessageBox.StandardButton:
-    return QMessageBox.StandardButton(question_box(parent, title, text, details).exec())
+                          details: str, warning: str = "") -> QMessageBox.StandardButton:
+    return QMessageBox.StandardButton(
+        question_box(parent, title, text, details, warning=warning).exec())
