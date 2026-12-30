@@ -523,9 +523,13 @@ be incomplete.
 
 ## A new installation from the beginning, in the wizard
 
-*Game* > *Start over...* (it is on the installation page too) lists what stays and what
-goes, and does nothing until you press *Start over*. The game folders and the languages
-stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
+The wizard opens a project where you left it, a new version too: the first time it does, it asks
+whether to go on or to begin again, and the first page always says from which day the choices are
+(ADR-0098). A project is the folder the program is started in, or the one `--project` names.
+
+*Game* > *Start over...* (it is on the first and on the installation page too) lists what stays and
+what goes, and does nothing until you press *Start over*. The game folders and the languages
+stay, so on the first page *Next* is enough; tick *Forget the game folders too* to give others. The mods already downloaded stay too: tick
 the box only to have them downloaded again; the window says how much room they take and
 where they are moved.
 

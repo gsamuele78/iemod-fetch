@@ -8229,3 +8229,62 @@ written, a fault in each step, EET's two games, a program killed. `tests/test_wh
 `tests/test_real_mod_installer.py`: EET's two games on made-up ones, to the end and stopped. By hand, with mod_installer 16.0.0 and WeiDU
 251 on made-up games: a failure, a kill during a component, a kill while a question waited,
 and a long silence. Not tried in an install on a real game.
+
+---
+
+## ADR-0098 — A project with choices in it says so when it is opened, and how to begin again
+
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
+
+### Context
+
+The owner started a new AppImage and found the game folders and the choices of earlier trials in
+it. That is on purpose: a project goes on from where it was, and the project is the folder the
+program is started in, whichever version is started. But nothing said so, and *Start over...*
+(ADR-0078) is in a menu. Nor did it forget the game folders, which a new installation on another
+copy of the games needs.
+
+### Decision
+
+- **Opened by another version than last time, a project with choices asks once**: what is in it -
+  game and folders, how many mods and components, from which day - and three ways on. *Continue*,
+  the default, changes nothing. *New installation, same game folders* is *Start over...* without
+  the downloaded mods. *New installation, other game folders* forgets the folders as well.
+  Escape goes on for now, and the question comes again.
+- **By the same version it asks nothing**: the first page has a line, "Choices from 2026-12-30: 112
+  mod(s), 796 component(s).", with *Start over...* beside it.
+- **Both say what is not as it was**: a game folder that is not there, a game at another patch than
+  last time, an installation that stopped half-way, components in a game that a new installation
+  needs clean.
+- ***Start over...* has a box, off: *Forget the game folders too*.** The games are not touched. The
+  ini as it was is copied among what is moved aside: the paths are not lost. When nothing can be
+  moved, the ini comes back as it was.
+- **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
+  Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
+  has none, and counts as another version's. It is written at *Continue*, at a new start, and when
+  the first page is left; opening a folder writes nothing. Not readable, it says nothing: the
+  cost is a question.
+- **The day is the file's own**, `selection.json`'s: nothing more is kept for it.
+- **No new start under another window** of the program with the same project open, or while an
+  installation runs: the first would write the old choices back. A lock beside the log tells, one a
+  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen.
+- **However the project was named**: `--project`, or the folder the program was started in. `--check`
+  asks nothing.
+
+**Alternatives**: a new project for each version - it would hide the player's choices, and an install
+half done; asking at every start - a question that is always there is not read; the line alone - a
+player who does not look at the first page goes on with old choices, which is what happened.
+
+### Consequences
+
+- One question for each project at each new version.
+- Two versions used in turn on one project ask each time.
+- A selection copied from elsewhere has the day of the copy.
+
+### Validation
+
+`tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
+of before, the same version, a new one, folders that went, a file not readable or not writable, two
+windows (the lock, from another process), and the question on a 640x420 screen. Not tried by hand on
+an AppImage.

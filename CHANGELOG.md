@@ -23,6 +23,12 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **A project with choices in it says so when a new version opens it** (ADR-0098): the game, its
+  folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
+  the same game folders, or with others. Nothing is deleted. With the same version there is no
+  question: the first page has a line with it, and *Start over...* beside. It also says when a game
+  folder is gone, a game is at another patch than last time, or an install stopped half-way. *Start
+  over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was

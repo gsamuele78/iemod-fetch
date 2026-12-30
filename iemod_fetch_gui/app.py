@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         code = int(app.exec())
         sys.stdout.write("ok\n" if code == 0 else f"exit {code}\n")
         return code
+    window.ask_resume()                 # whichever way the project was named
     with _signals_quit(app, window):
         code = int(app.exec())
     if not ended[0]:            # a thread that will not end: leave without Qt's abort

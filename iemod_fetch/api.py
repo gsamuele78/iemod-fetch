@@ -46,7 +46,7 @@ from . import casing
 from . import datasync
 from . import diagnostics
 from . import gamelock
-from . import timeline
+from . import lastuse, timeline
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
@@ -103,7 +103,8 @@ from . import __version__
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
-           "start_over_look", "start_over",
+           "start_over_look", "start_over", "project_look", "project_used", "hold_project",
+           "WIZARD_STATE_FILE",
            "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "shown_errors",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
@@ -3265,40 +3266,120 @@ def start_over_look(folder: str, programs: dict[str, str] | None = None, cancel=
 
 
 def start_over(folder: str, mods_too: bool = False,
-               programs: dict[str, str] | None = None) -> dict:
+               programs: dict[str, str] | None = None, forget_games: bool = False) -> dict:
     """Move them, the downloaded mods too if asked; the game folders, the
     languages, every other setting, the backups and the presets stay. The
     ini's lines that name a file moved (`sorting_order`, `decisions`) go with
-    it: the next run would look for it."""
+    it: the next run would look for it. `forget_games`: the game folders'
+    lines go too (ADR-0098), and the ini as it was is kept with what is moved:
+    startover.begin's answer, with "forgot" when they went."""
     games, mods = _games_or_none(folder), project_settings(folder).target
     ini = os.path.join(folder, PROJECT_FILE)
     named = _naming_moved(folder, ini)
+    folders = {key: value for key, value in _ini_lines(ini).items()
+               if key in ("bgee_dir", "bg2ee_dir")} if forget_games else {}
     before = ""
-    if named:
+    if named or folders:
         # first: killed in between, a file no line names is only left unused
         try:
             with open(ini, encoding="utf-8", newline="") as fh:    # line ends as they are
                 before = fh.read()
-            _config.write_values(ini, dict.fromkeys(named))
+            _config.write_values(ini, dict.fromkeys([*named, *folders]))
         except OSError as exc:
             raise ConfigError(f"nothing changed: {exc}") from exc
     try:
-        return startover.begin(folder, _STARTED, mods if mods_too else None, games,
+        done = startover.begin(folder, _STARTED, mods if mods_too else None, games,
                                _staying(games, programs), {"the downloaded mods": mods})
+        if folders:
+            done["aside"] = done["aside"] or startover.new_place(folder)
+            with contextlib.suppress(OSError):          # everything else is moved already
+                write_text(os.path.join(done["aside"], PROJECT_FILE), before, newline="")
+            done["forgot"] = True
+        return done
     except BaseException as exc:
         # what could not be moved back is not named again: a run would fail on it
         back = {key: value for key, value in named.items()
                 if os.path.lexists(os.path.join(folder, value))}
         try:
-            if back and len(back) == len(named):
+            if before and len(back) == len(named):
                 write_text(ini, before, newline="")
-            elif back:
-                _config.write_values(ini, back)
+            elif back or folders:
+                _config.write_values(ini, {**back, **folders})
         except OSError as second:
-            lines = ", ".join(f"{key} = {value}" for key, value in back.items())
+            lines = ", ".join(f"{key} = {value}" for key, value in {**back, **folders}.items())
             raise ConfigError(f"{exc}. And {ini} could not be put back ({second}): write in it "
                               f"again {lines}") from exc
         raise
+
+
+WIZARD_STATE_FILE = lastuse.FILE
+
+
+def project_look(folder: str) -> dict:
+    """
+    What the wizard says of a project it opens (ADR-0098); nothing is written.
+    {"choices": whether anything was chosen, ordered, answered or planned in it,
+    "mods", "components": how many are chosen, or None when that cannot be read,
+    "when": the day of it, "game", "folders": {game: folder}, "version": the
+    wizard's that last used it, or None, "other_version": whether that is not
+    this one, "missing": [games whose folder is not there], "patches": [[game,
+    then, now]] of those another patch since, "installed": {game: components in
+    it}, "unfinished": [done, total] of an install that stopped, or None,
+    "at_work": an installation that runs now, or None}.
+    """
+    project, games = load_project(folder), _games_or_none(folder)
+    there = [os.path.join(folder, name) for name in _STARTED
+             if os.path.lexists(os.path.join(folder, name))]
+    last = lastuse.load(folder)
+    out: dict = {
+        "choices": bool(there), "mods": None, "components": None, "when": "",
+        "game": project["game"], "folders": games, "version": last["version"],
+        "other_version": last["version"] != __version__,
+        "missing": [name for name, path in games.items() if path and not os.path.isdir(path)],
+        "patches": [], "installed": {}, "unfinished": None, "at_work": None}
+    if not there:
+        return out
+    chosen = os.path.join(folder, SELECTION_FILE)
+    days = []
+    for path in [chosen] if chosen in there else there:
+        with contextlib.suppress(OSError):
+            days.append(os.path.getmtime(path))
+    with contextlib.suppress(OSError, ValueError, OverflowError):
+        out["when"] = time.strftime("%Y-%m-%d", time.localtime(max(days)))
+    with contextlib.suppress(ConfigError, OSError, ValueError):
+        parts = [c for install in load_selection(chosen).installs for c in install.components]
+        out.update(components=len(parts),
+                   mods=len({c.tp2.replace("\\", "/").split("/")[0].lower() for c in parts}))
+    for name, path in games.items():
+        then, now = last["patches"].get(name), _patch(path)
+        if then and now and then != now:
+            out["patches"].append([name, then, now])
+    out["installed"] = startover.installed(games)
+    out["at_work"] = startover.at_work()
+    with contextlib.suppress(ConfigError, OSError):
+        progress = install_progress(os.path.join(folder, INSTALL_PLAN_DIR), games)
+        if progress["state"] == "partial":
+            out["unfinished"] = [progress["done"], progress["total"]]
+    return out
+
+
+def project_used(folder: str) -> None:
+    """Write down that this version uses the project, and its games' patches.
+    OSError when it cannot be: it asks again the next time."""
+    patches = {name: patch for name, path in _games_or_none(folder).items()
+               if (patch := _patch(path))}
+    lastuse.save(folder, __version__, patches)
+
+
+def hold_project(folder: str):
+    """Hold the project as open in this window; None when another has it
+    (lastuse.hold)."""
+    return lastuse.hold(folder, os.path.join(applog.folder(), "open"))
+
+
+def _ini_lines(ini: str) -> dict[str, str]:
+    return {key.replace("-", "_"): value
+            for key, value in _config.read_section(ini, _config.SECTION).items()}
 
 
 def _naming_moved(folder: str, ini: str) -> dict[str, str]:
@@ -3312,8 +3393,7 @@ def _naming_moved(folder: str, ini: str) -> dict[str, str]:
             return os.path.samefile(one, other)
         except OSError:
             return False
-    lines = {key.replace("-", "_"): value
-             for key, value in _config.read_section(ini, _config.SECTION).items()}
+    lines = _ini_lines(ini)
     return {key: lines[key] for key in ("sorting_order", "decisions")
             if lines.get(key) and any(same(os.path.join(folder, lines[key]),
                                            os.path.join(folder, name)) for name in _STARTED)}

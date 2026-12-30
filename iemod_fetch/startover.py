@@ -38,12 +38,7 @@ def look(project: str, files: dict[str, str], mods_dir: str, games: dict[str, st
     mods_dir = os.path.normpath(mods_dir)
     there = {name: what for name, what in files.items()
              if os.path.lexists(os.path.join(project, name))}
-    installed = {}
-    for name, folder in games.items():
-        count = _installed(folder)
-        if count:
-            installed[name] = count
-    return {"reset": there, "installed": installed,
+    return {"reset": there, "installed": installed(games),
             "blocked": _blocked(project, there, {**_named(games), **(kept or {}),
                                                  "the downloaded mods": mods_dir}),
             "mods": {"path": mods_dir, "there": _holds_something(mods_dir),
@@ -51,6 +46,23 @@ def look(project: str, files: dict[str, str], mods_dir: str, games: dict[str, st
                      "to": _mods_target(mods_dir, project, os.path.join(project, ASIDE + WHEN),
                                         WHEN),
                      "problem": _not_movable(mods_dir, project, games, kept or {})}}
+
+
+def installed(games: dict[str, str]) -> dict[str, int]:
+    """{game: how many components are in it}, of those with any."""
+    counts = {name: _installed(folder) for name, folder in games.items()}
+    return {name: count for name, count in counts.items() if count}
+
+
+def at_work() -> str | None:
+    """An installation that runs now, whose; None when none is seen."""
+    busy = gamelock.installers(gamelock.running_executables())
+    return busy[0] if busy else None
+
+
+def new_place(project: str) -> str:
+    """A dated folder of the project for what is moved aside."""
+    return _new_folder(os.path.join(project, ASIDE + time.strftime("%Y%m%dT%H%M%S")))
 
 
 def _named(games: dict[str, str]) -> dict[str, str]:
@@ -167,9 +179,9 @@ def begin(project: str, files: dict[str, str], mods_dir: str | None = None,
     that is not looked for in the mods folder - the mods themselves.
     {"aside": the folder or None, "moved": [name], "mods": where they are now or
     None}. All or nothing: a move that fails puts back those before it."""
-    busy = gamelock.installers(gamelock.running_executables())
+    busy = at_work()
     if busy:
-        raise ConfigError(f"nothing changed: an installation is at work: {busy[0]} - let it end, "
+        raise ConfigError(f"nothing changed: an installation is at work: {busy} - let it end, "
                           "or stop it, and try again")
     if mods_dir is not None:
         mods_dir = os.path.normpath(mods_dir)      # "link/" is a link too
