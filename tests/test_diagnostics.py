@@ -107,6 +107,7 @@ def test_the_report_says_to_check_it_and_what_happened(world):
     assert report.index("Check the zip before you attach it") < report.index("## Versions")
     assert "- state: ended" in report and "- exit code: 0" in report
     assert "UB" in report.upper() and "1 installed" in report
+    assert "| setup-ub.tp2 #0 " in report          # it said #None (ADR-0089)
     versions = json.loads(found["manifest.json"])["versions"]
     assert versions["iemod-fetch"] and versions["os"] and versions["packaging"]
     run = json.loads(found["plan/run.json"])

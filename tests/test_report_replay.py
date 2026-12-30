@@ -1,0 +1,126 @@
+"""A diagnostic report read as a stranger's file, and planned again (ADR-0089)."""
+import json
+import os
+import pathlib
+import sys
+import zipfile
+
+import pytest
+
+from iemod_fetch import api
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import report_replay as replay  # noqa: E402
+
+MOCK = ROOT / "tests" / "data" / "eetmock"
+SOURCES = {"order_catalogue": str(ROOT / "tests" / "data" / "krion"),
+           "rules": [str(MOCK / "rules")]}
+MANIFEST = json.dumps({"v": 1, "versions": {"iemod-fetch": "4.4.0", "os": "Ubuntu 24.04"}})
+
+
+def pack(path, files):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return str(path)
+
+
+@pytest.fixture
+def report(tmp_path):
+    """A report of the mock EET, planned as the wizard plans it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    found = api.import_selection(str(MOCK / "WeiDU.log"), "EET")
+    chosen = [(tp2, number) for tp2, number in found["chosen"]] or [
+        tuple(name.rsplit(" #", 1)) for name in found["unmatched"]]
+    chosen = [(tp2, int(number)) for tp2, number in chosen]
+    api.save_selection(str(project), "EET", chosen, order_catalogue=SOURCES["order_catalogue"])
+    api.write_install_plan("EET", chosen, folder=str(project), data_dir=str(tmp_path / "none"),
+                           target=str(tmp_path / "Mods"), **SOURCES)
+    plan = project / "install-plan"
+    return {"manifest.json": MANIFEST,
+            "selection.json": (project / "selection.json").read_text(encoding="utf-8"),
+            **{f"plan/{name}": (plan / name).read_text(encoding="utf-8")
+               for name in ("WeiDU-BGEE.log", "WeiDU.log") if (plan / name).is_file()}}
+
+
+def test_the_same_data_plans_the_same_order(tmp_path, report):
+    found = replay.read(pack(tmp_path / "r.zip", report))
+    lines = replay.replay(found, str(tmp_path / "none"), **SOURCES)
+    assert any("WeiDU.log: the same order" in line for line in lines), lines
+    assert not any("not the same" in line for line in lines)
+
+
+def test_where_the_order_differs_is_said(tmp_path, report):
+    lines = report["plan/WeiDU.log"].splitlines(keepends=True)
+    parts = [n for n, line in enumerate(lines) if line.startswith("~")]
+    lines[parts[0]], lines[parts[-1]] = lines[parts[-1]], lines[parts[0]]
+    report["plan/WeiDU.log"] = "".join(lines) + "~GONE/GONE.TP2~ #0 #3 // x\n"
+    said = "\n".join(replay.replay(replay.read(pack(tmp_path / "r.zip", report)),
+                                   str(tmp_path / "none"), **SOURCES))
+    assert "not the same" in said and "only then: gone/gone.tp2 #3" in said
+    assert "first difference at 1:" in said
+
+
+def test_a_selection_that_cannot_be_read_is_said(tmp_path, report):
+    report["selection.json"] = '{"schema_version": 99}'
+    lines = replay.replay(replay.read(pack(tmp_path / "r.zip", report)), None)
+    assert len(lines) == 1 and lines[0].startswith("could not be planned again")
+    del report["selection.json"]
+    assert "nothing to plan" in replay.replay(replay.read(pack(tmp_path / "s.zip", report)), None)[0]
+
+
+# --------------------------------------------------------- a stranger's zip
+def test_only_known_names_are_read_and_nothing_is_unpacked(tmp_path):
+    files = {"manifest.json": MANIFEST, "../../evil.py": "x", "/etc/passwd": "x",
+             "plan/../selection.json": "x", "selection.json": "{}"}
+    before = sorted(os.listdir(tmp_path))
+    assert set(replay.read(pack(tmp_path / "r.zip", files))) == {"manifest.json", "selection.json"}
+    assert sorted(os.listdir(tmp_path)) == [*before, "r.zip"]
+
+
+def test_a_file_that_unpacks_to_too_much_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(replay, "EACH", 1000)
+    with pytest.raises(replay.NotAReport, match="over"):
+        replay.read(pack(tmp_path / "r.zip", {"manifest.json": "0" * 10_000}))
+
+
+def test_what_is_not_a_report_is_said(tmp_path, capsys):
+    path = tmp_path / "r.zip"
+    path.write_bytes(b"not a zip")
+    assert replay.main([str(path)]) == 1
+    assert replay.main([pack(tmp_path / "n.zip", {"x": "y"})]) == 1
+    assert replay.main([pack(tmp_path / "m.zip", {"manifest.json": "", **{
+        f"{n}": "" for n in range(70)}})]) == 1
+    out = capsys.readouterr().out
+    assert out.count("not read: ") == 3
+
+
+def test_a_damaged_zip_is_said(tmp_path):
+    path = pathlib.Path(pack(tmp_path / "r.zip", {"manifest.json": MANIFEST * 50}))
+    data = bytearray(path.read_bytes())
+    data[60:80] = bytes(20)
+    path.write_bytes(data)
+    with pytest.raises(replay.NotAReport):
+        replay.read(str(path))
+
+
+def test_what_a_page_obeys_is_not_printed(tmp_path, capsys):
+    odd = "a\n```\n<img src=x> ${{ x }} \x1b[31m::error::y | [l](u)"
+    files = {"manifest.json": json.dumps({"versions": {odd: odd}}),
+             "plan/run.json": json.dumps({"state": odd, "returncode": [odd]}),
+             "plan/results.json": json.dumps({"components": ["x", {
+                 "tp2": odd, "component": odd, "name": odd, "status": "not installed (errors)",
+                 "errors": [odd]}]})}
+    assert replay.main([pack(tmp_path / "r.zip", files)]) == 0
+    out = capsys.readouterr().out
+    assert out.count("```") == 2 and out.startswith("```text\n") and out.endswith("```\n")
+    assert not set("<>$[]|\x1b{}") & set(out)
+    assert not any(line.lstrip().startswith("::") for line in out.splitlines())
+
+
+def test_json_that_is_not_what_it_should_be_does_not_stop_it():
+    for text in ("[]", "null", "[" * 100_000, '{"versions": 3, "components": {"a": 1}}'):
+        assert replay.summary({"manifest.json": text, "plan/run.json": text,
+                               "plan/results.json": text})

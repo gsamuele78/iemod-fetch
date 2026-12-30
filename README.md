@@ -92,7 +92,9 @@ GitHub, and asks first. **None of this has been run on a real EET yet**: the EET
 fixes are measured on EET's own files and on mock installs. If something fails,
 send the diagnostic report (*Save diagnostic report...* on the install page, or
 `iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
-attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
+attach it. **How to try it and what to send: [`docs/TRY-IT.md`](docs/TRY-IT.md)**,
+in English and Italian, whether it worked or not; docs/GUIDA-TEST-REALE.md walks
+through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|

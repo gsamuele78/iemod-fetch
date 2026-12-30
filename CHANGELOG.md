@@ -12,6 +12,15 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  lacks; the attached report is read and its list planned again. Nothing is fixed or
+  merged by itself.
+
+### Fixed
+- **The diagnostic report names each component by its number**: `report.md` said
+  `#None` for every one.
 
 ## [4.4.0] - 2026-12-30
 

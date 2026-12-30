@@ -144,6 +144,24 @@ invoked with interaction disabled (`credential.interactive=false`,
 `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`) and a timeout, so a
 misconfigured helper hangs the helper and not the run.
 
+## The repository: a player's report (ADR-0089)
+
+An issue, and the zip attached to it, are written by a stranger, and a workflow
+reads both. It is no part of the program; the boundary is the repository's.
+
+- **Never run, never pasted into a script.** The event is read from GitHub's file by
+  `tools/issue_check.py`; the workflow names no title, body or user name.
+- **What goes from one job to the next is one address**, matched whole against an
+  attachment's shape.
+- **The job that can write** (one comment, two labels) downloads nothing and writes
+  only its own sentences. **The job that downloads** can write nothing and has no secret.
+- **The zip**: only the names a report has are read, each up to 4 MiB as unpacked, and
+  none is unpacked where it says. What is shown is one line at a time without the signs
+  a page or a terminal obeys.
+- **No code comes from an issue.** Whoever fixes something - a person, or an assistant a
+  person started - opens a draft pull request with a test that failed first; its checks
+  and a review stay required, and nothing is merged by itself.
+
 ## What is out of scope, stated plainly
 
 **The mods themselves.** A `.tp2` is a program and WeiDU executes it. This tool
