@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a e40e9e8. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a 072139b. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199 e #217 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #217 e #218 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -17,6 +17,11 @@ consiglio: una mod che non c'è non è per forza incompatibile, e la lista è pi
 
 **La pagina dell'ordine resta dove sei.** Spostando una mod dopo aver fatto scorrere la lista, non
 torni più ogni volta alla riga scelta.
+
+**Quattro correzioni nate dalla prima prova vera.** Un mod con gruppi di opzioni si può di nuovo
+togliere dalla sua casella; "EET needs EET_end" ha un pulsante che funziona; su Linux la cartella del
+registro e le pagine dei mod si aprono davvero; nella scheda dei conflitti i pulsanti non finiscono
+più fuori dalla vista, e c'è *Deselect all*. E mentre la lista dei mod si carica, una barra si muove.
 
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
@@ -42,6 +47,11 @@ that is not there is not always incompatible, and the list is older than EET v15
 
 **The order page stays where you are.** When you move a mod after scrolling the list, you are no
 longer taken back to the selected row each time.
+
+**Four fixes from the first real trial.** A mod with groups of options can be unticked by its box
+again; "EET needs EET_end" has a button that works; on Linux the log folder and the mods' pages do
+open; in the Conflicts tab the buttons no longer end up out of sight, and there is *Deselect all*. And
+while the mod list loads, a bar moves.
 
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
