@@ -27,6 +27,8 @@ Python API, which is internal.
   name and computer name replaced by placeholders. It is looked through again
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
+- **A component WeiDU skipped is said as skipped, with WeiDU's reason**, not as
+  "not reached" (ADR-0077).
 
 ### Changed
 - **The install-order page is easier to move rows on.** The selected row's
@@ -57,6 +59,15 @@ Python API, which is internal.
   Intel macOS, and tells the machine's stops and the processor time in each gap.
 
 ### Fixed
+- **A failed install says so, in any language** (ADR-0077): the failed component,
+  WeiDU's error lines (the shell's too), a known cause and the next step, also
+  when the mod translates WeiDU's messages.
+- **Output printed after a failure is no longer put to you as a question.** A
+  real question comes first in its window, with its component and choices, the
+  output folded away. A text not recognised waits a few seconds before it is
+  asked.
+- **Resume works after a component WeiDU skipped**: the plan no longer reads as
+  "not this plan's install".
 - **EET's core installs on Linux again** (ADR-0075). EET v15 keeps its copy of
   WeiDU in `weidu_external/data/EET` and starts it from `.../eet`; where the two
   are different names it failed, whatever the WeiDU version. The wizard and

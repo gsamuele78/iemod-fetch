@@ -1,0 +1,70 @@
+WeiDU v 25201 Log
+
+ weidu fail/fail.tp2 --force-install-list 1 --use-lang en_US --language 0 --no-exit-pause --logapp --autolog --log-extern
+[./chitin.key] loaded, 24 bytes
+[./chitin.key] 0 BIFFs, 0 resources
+Found possible HD/CD-path [./CD1]
+Found possible HD/CD-path [./CD2]
+Found possible HD/CD-path [./CD3]
+Found possible HD/CD-path [./CD4]
+Found possible HD/CD-path [./CD5]
+Found possible HD/CD-path [./CD6]
+Found possible HD/CD-path [.]
+[./dialog.tlk] loaded, 18 bytes
+[./dialog.tlk] 0 string entries
+[./dialog.tlk] creating default entry #0
+[./dialog.tlk] claims to be writeable.
+[./dialog.tlk] claims to be a regular file.
+WARNING: parsing log [WeiDU.log]: Sys_error("./WeiDU.log: No such file or directory")
+Using Language [Italiano]
+[Italiano] has 1 top-level TRA files
+[fail/italian/setup.tra] has 6 translation strings
+
+SKIPPING: [Selezione lingua]
+	Language selection fix not needed.
+Saving This Log:
+
+WeiDU v 25201 Log
+
+ weidu fail/fail.tp2 --force-install-list 2 --use-lang en_US --language 0 --no-exit-pause --logapp --autolog --log-extern
+[./chitin.key] loaded, 24 bytes
+[./chitin.key] 0 BIFFs, 0 resources
+Found possible HD/CD-path [./CD1]
+Found possible HD/CD-path [./CD2]
+Found possible HD/CD-path [./CD3]
+Found possible HD/CD-path [./CD4]
+Found possible HD/CD-path [./CD5]
+Found possible HD/CD-path [./CD6]
+Found possible HD/CD-path [.]
+[./dialog.tlk] loaded, 18 bytes
+[./dialog.tlk] 0 string entries
+[./dialog.tlk] creating default entry #0
+[./dialog.tlk] claims to be writeable.
+[./dialog.tlk] claims to be a regular file.
+Using Language [Italiano]
+[Italiano] has 1 top-level TRA files
+[fail/italian/setup.tra] has 6 translation strings
+
+Installazione [Componente che fallisce]
+
+Please enter the value: choose this, do you want it
+Copying 1 file ...
+ERROR: error loading [fail/missing.file]
+Stopping installation because of error.
+
+ERRORE durante l'installazione di [Componente che fallisce], ripristino della situazione precedente
+[fail/backup/2/UNSETSTR.2] SET_STRING uninstall info not found
+Will uninstall   0 files for [FAIL/fail.tp2] component 2.
+Uninstalled      0 files for [FAIL/fail.tp2] component 2.
+Unable to Unlink [fail/backup/2/READLN.2]: Unix.Unix_error(Unix.ENOENT, "unlink", "./FAIL/backup/2/READLN.2")
+Unable to Unlink [fail/backup/2/READLN.2.TEXT]: Unix.Unix_error(Unix.ENOENT, "unlink", "./FAIL/backup/2/READLN.2.TEXT")
+ERROR: Unix.Unix_error(Unix.ENOENT, "stat", "./FAIL/missing.file")
+Please make a backup of the file: WSETUP.DEBUG and look for support at: test
+Automatically Skipping [Componente che fallisce] because of error.
+Using Language [Italiano]
+[Italiano] has 1 top-level TRA files
+[fail/italian/setup.tra] has 6 translation strings
+Saving This Log:
+
+NON INSTALLATO A CAUSA DI ERRORI Componente che fallisce
+
