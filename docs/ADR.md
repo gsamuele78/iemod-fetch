@@ -4363,7 +4363,7 @@ Once EEex is installed, the game must be started through its loader. The
 game's own program crashes. A player who starts the game as before blames
 the install. The wizard does not say so today.
 
-Read in Bubb13/EEex at a6d21ab (v1.3.1, MIT):
+Read in Bubb13/EEex at a6d21ab (v1.3.1; no licence file: facts only):
 - the main component, `BEGIN @1 LABEL ~B3-EEex-Main~` (number 1), copies
   the loader into the game folder (`COPY ~EEex/loader~ ~.~`);
 - the quick-menu core, #0, copies no loader;
@@ -6778,6 +6778,127 @@ store; a take asks a URL no earlier run asked (the first download asked
 
 ---
 
+## ADR-0083 — Newer versions beyond krion64's scan: a repository's tags, and a file changed on its site
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0079 offers a newer release from krion64's weekly scan. Of the 2,027 mods
+of the community data, 1,320 have a GitHub repository, and for 793 the scan has
+none of their repositories; 9 more are on GitLab. For a copy from those
+nothing was ever said. A copy downloaded off GitHub - a forum post, an
+author's site - was never compared with anything at all.
+
+### Decision
+
+**A. A repository's tags**, for the mods downloaded into the project only,
+never for the whole catalogue:
+
+- Read from git's own answer, `GET https://HOST/OWNER/REPO/info/refs?service=git-upload-pack`
+  (GitLab: `OWNER/REPO.git/...`): no token, outside GitHub's API and its 60
+  requests an hour. Kept a day in the mods folder (`.iemod-fetch-tags.json`);
+  no retry and no wait; a run's checks stop at two minutes and at Cancel.
+- The highest tag as compare_published ranks them, a stable one before a
+  pre-release, words that are no version (`nightly`, `latest`) set aside;
+  tags that cannot all be ranked - two mods' prefixes in one repository - are
+  said so, never guessed (`gittags.highest`).
+- A tag is not a release, and is said as a tag. The release comes first: for
+  a tag newer than the copy, `/releases/tags/TAG` is asked; only a 404 is "no
+  release". A 403, a 429 or no answer is "not verified", and nothing is
+  offered. A 401 or 404 for the tags is "does not answer" (gone or private).
+- Offered only where the download can take it and it is plainly the same
+  line: a copy that came as a tag's source archive is offered the newer tag,
+  taken by its release when it has one, else by the tag's archive
+  (`github.com/O/R/archive/refs/tags/TAG.zip`, or GitLab's; origin
+  `tag-snapshot`, the tag its version), with the tp2 check and size limits of
+  any download; the tag name is validated and encoded first. A copy from a
+  release's asset is told of a tag without a release - often a publication
+  half done - and offered nothing. A branch's snapshot may be ahead of every
+  tag: told, never offered - a tp2's VERSION is too often left behind to rank
+  a branch against a tag (review of #198). ADR-0079's
+  rules hold: the repository the copy came from, never a pinned entry.
+
+**B. A file off GitHub**:
+
+- The download records the validators of the answer that gave the file,
+  after its redirects - `etag`, `last_modified` - and its size
+  (`content_length`); a later run asks the URL the download started from
+  (HEAD, a one-byte GET where HEAD is refused or says 404; kept a day, but
+  never an answer from before the copy's download, nor a 429 or a 5xx).
+- The same strong ETag on both sides is the same file, whatever type the site
+  says. Else a different size is "changed"; another strong ETag is "changed"
+  unless size and date both say the same, then only "might have changed" (a
+  server's nodes each give their own); Last-Modified alone only "might have
+  changed" (mirrors change it). A page or a 404/410 is "the link no longer
+  answers"; a busy or refusing site (408, 425, 429, 5xx, 401, 403), or none,
+  "did not answer", said in the run and the wizard - neither is "changed". A copy recorded before, or a
+  link made anew for each download (Mediafire's download hosts, a signed URL),
+  is "not compared". Never "a new version": that is not known. Nothing is
+  replaced.
+- In the wizard, one line per mod in the download page's *Newer release*
+  column: a tag with its box, a note about the file as text with none.
+
+A check never fails the mod: an error there is logged and nothing is said.
+
+### Measured
+
+Tags, on 2026-12-30, from this session's network, 6 at a time, 15 s each: the
+793 GitHub repositories and 9 GitLab ones took 13.8 s together. GitHub: 779
+answered, 14 with 401; 537 mods' repositories had a tag (353 distinct
+repositories: several mods share one); answers of 569 bytes at the median,
+31,785 at most, 95 ms at the median. GitLab: 9 of 9, 6 with a tag. Of the 353
+repositories with tags, the first `highest()` gave 336 a highest tag and 17
+none, but depended on the order of the tags. The one of the reviews of #198
+(the same answer in any order; a tie such as v1.4.3 and 1.4.3 one version; a
+typo such as Interplan's v81 beside v8.1 set aside, but only far from the
+series - v10 after v9 is a version, whatever v1.0 spells; tags compared as
+written, `compare`, not as a tp2's VERSION against a tag; beta-/rc- before the
+number a prerelease) gives 325 a highest tag and 28 none, the same answer over
+30 orders of each set. 302 of the 543 rows hold a single tag.
+
+Files: the catalogues hold 305 links to a file off GitHub (303 mods). Read
+twice, 2 s apart: 133 could not be read here at all - this session's network
+refuses their hosts (america.iegmc.com 62, baldur.cob-bg.pl 25,
+dl1.3dmgame.com 7, Mediafire's download hosts) - and 24 more did not connect
+(Dropbox, baldursgateworld.fr, shedplant, aerie.ru, pocketplane...), which may
+be the same refusal. Of the 148 that answered both times, all gave a strong
+ETag, a Last-Modified and a size, the same at the second reading; HEAD was
+never refused; none answered a page. **That measures Beamdog's forum (143 of
+the 148) and Black Wyrm Lair (5), not the other hosts**: what iegmc, cob-bg or
+Mediafire send is not known from here. A measurement from a network that
+reaches them (a read-only CI job, the player's machine) is to come.
+
+### Consequences
+
+- A repository several mods share (a pack of a modder's mods) gives each the
+  same tags; where they cannot be ranked, nothing is offered.
+- A run asks GitHub's API once per newer tag; the tags and the files are not
+  API requests.
+- Copies downloaded before this change have no validators: their file is
+  "not compared" until downloaded again.
+- The field names of the copies' record (`etag`, `last_modified`,
+  `content_length`, origin `tag-snapshot`) are to be agreed with the GitLab
+  sources' work. Until then a plain GitLab link comes as origin "direct" and
+  is "not compared"; the GitLab paths are reached by a manifest that pins a
+  GitLab tag's archive with its sha256 (origin `tag-snapshot`), and by a
+  copy from GitLab of a mod the scan knows on GitHub - read by its own
+  repository's tags, as a fork's copy is (second review of #198). A direct
+  or supplied GitLab copy keeps the GitHub release by its tp2's VERSION, as
+  before. A copy's tag missing from tags kept since earlier is "not among its
+  tags": not compared - on GitLab, whose archive address is a branch's too, a
+  branch's snapshot.
+- A tag's archive is GitHub's zip of the tree, made on request: its bytes,
+  and so its sha256, are not guaranteed the same over time (GitHub has
+  changed its archiving before). An offered tag's archive carries no sha256 to
+  match; a manifest that pins one may see a checksum mismatch one day, which
+  is said as such - never taken silently.
+- A prerelease tag is told and never offered, as a GitHub prerelease is never
+  taken.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted
@@ -6822,6 +6943,90 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0088 — IEX is recognised, and never proposed
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
+written for EEex, on Windows and on native Linux, where EEex does not run. A
+player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
+archives:
+
+- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
+  EEex's loader and said nothing.
+- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
+  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
+  Reproduced with the text of such a log: the install could not be resumed ("the
+  game is not this plan's install"), the spell states were called unlimited as
+  with EEex, and a WeiDU.log read as a list asked for EEex.
+- Its two archives hold one system's program each, and its tp2 chooses by the
+  game's program. On Linux with the Windows game, the archive this tool picks for
+  the computer is the wrong one.
+- Its installer refuses a game with EEex.
+- GitHub has no "latest" release of it, all being pre-releases.
+
+### Decision
+
+- `launch.LOADERS` has its core, with the program for each system.
+- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
+  gives itself - EEex's own main component was number 0 too, until v1 - and the
+  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
+  and from a share code - as a note: a parser's warning refuses a share code.
+- **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
+  rules, the simulator and what a selection needs: else a player with IEX was told to
+  install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
+- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
+  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
+  verified, and WeiDU would have refused every mod before it. The rule is then on
+  IEX's core, and does not cut IEX in two; where something else does, the core comes before
+  its other components, which need it. Between IEX and EEex a rule then says
+  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
+- **The limits stay as without an extender.** Nothing in its documents says that it
+  lifts the 256 spell states as EEex does: said as not known. It does lift the
+  kits, but WeiDU's ADD_KIT stops at the same number with it.
+- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
+  wrote of several versions that EET was not tested (one, v0.6.11, does report a
+  try on EET, under Wine); the archive for the other system, when both the copy
+  and the game are known; EEex and IEX together, whichever is planned and whichever is
+  in the game. The first two are not said again once its core is in.
+- **On Linux, that it will not work through this program yet.** Mods are lower-cased for
+  mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
+  name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
+  refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
+  need them kept when a mod is lower-cased, and a second folder in the game. That such a
+  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
+  mod_installer: so not done, and not advised. It is said before the install, with the
+  advice to take IEX and what needs it out of the plan, unless its folder is in the game
+  already with its own names.
+- **Never proposed.** It is said only when the player's plan has it.
+
+### Consequences
+
+- An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
+  of it without its name.
+- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
+  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
+  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
+  what was left out. The tests give the same results, with the real WeiDU too. The old ones
+  stay in git's history: taking them out of it would rewrite every commit since.
+- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
+  under the GPL, and the archive says MIT. Who
+  packages the program and wants the tests takes the git tag. The alternative, only the
+  excerpts left out, would ship tests that fail.
+- Its download is by hand, or an entry that pins its release: with no "latest"
+  release, this tool finds none by itself.
+- On Linux with the Windows game the archive is warned of, not changed.
+
+### Validation
+
+`tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
+listed, not run. Whether mod_installer minds the extra line was not tried.
 
 ---
 
@@ -6876,9 +7081,13 @@ Alora was said to install.
   only when no place on its side does, never past EET_end unless what it needs is there.
   One refused itself does not hold another back: it follows in its turn, and if it cannot,
   all is done again without passing any.
-- **It removes only what no place would accept and nothing in the plan could meet.**
-  Another refused one may have a place if others moved too, which is not looked for: it
-  stays in the plan and is listed for the player. A warning is better than a loss.
+- **It removes only what WeiDU would take in no order of what the plan has**: of the
+  components it names, all those that may come before it are tried, in every combination,
+  on the game it is for and on EET when the core comes later. Another refused one may
+  have a place if others moved too, which is not looked for: it stays in the plan and is
+  listed for the player. A warning is better than a loss. With more than ten names it is
+  kept untried. (Until the review of the first version it was judged alone in the log: one
+  that needs A and refuses C was removed, which 20 real components of 1,113 do.)
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -6904,7 +7113,7 @@ component. Community rules alone - they restate these by hand, for some mods.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
   `REQUIRE_FILE` is still not read.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
-  reads it: a component that asks it may be refused in the game and not here.
+  reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
   (ADR-0025's identity, unchanged).
@@ -6914,7 +7123,9 @@ component. Community rules alone - they restate these by hand, for some mods.
 `tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
 and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
 could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
-in 100 found a place, the rest was listed.
+in 100 found a place, the rest was listed. Those plans had components with one predicate;
+on 1,990 more, with some that need one thing and refuse another, 213 lost a component some
+order would have accepted. With the rule above none did.
 A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
 ones WeiDU 251 passes over; before, none was said.
 `tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
@@ -6937,6 +7148,8 @@ Measured on the reference EET build (796 components), before and after:
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 
 Not tried in an install on a real game.
+
+---
 
 ## ADR-0092 — The wizard says what WeiDU will leave out, before installing
 
@@ -6972,8 +7185,16 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
   for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
   warning and no question for them; five are shown and a button lists all. On the
   reference EET plan they are 70 of 796 components, of 22 mods.
-- **What was read is said, not promised**: "None of the 669 components read here is refused:
-  their requirements, games and conditions, not what a mod does once it runs". The
+- **What stops the install is its own kind, first of all**: EET.tp2 checks the BG:EE log
+  and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
+  That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
+  ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
+  number the tp2 does not have (WeiDU ends with 6). The button takes out the BG:EE
+  components at fault, never the core; the rest is judged as it is without them. ADR-0025
+  counted the core, and all that needs it, among the refused.
+- **What was read is said, not promised**: "Nothing refused among the 602 components that
+  could be checked: their requirements, games and conditions, not what a mod does once it
+  runs", those WeiDU decides and those not offered there not counted. The
   simulation's "0 unchecked" sounded like a promise that all goes in.
 - **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
   exit status stays `--simulate`'s to change, so that no script breaks.
@@ -6985,6 +7206,15 @@ LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the instal
 - **The Conflicts tab shows both** above its findings, when the mods are already here,
   each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
   an error finding names already - a requirement missing - is not said twice.
+- **Taking out says what goes with it**: the components that need the ones taken out are
+  named in the question. What an install that stopped has put in already is not taken out
+  by the button, and the page says why: the game would not match the plan, and could not
+  resume.
+- **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
+  the question before installing, beside the mods not checked; `--plan-order` warns.
+  With `--simulate`, which asks for the check, it is an error.
+- **The page scrolls as a whole**, the warnings at its top at their full height: at 960x640
+  a list with a scroll of its own had 68 pixels, and its button was out of sight.
 - **An install that left components out is not said to be whole**: "Installed without 2
   component(s), which WeiDU left out:", with each and why. The page only counted them
   ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
@@ -6998,8 +7228,9 @@ not see files. Taking them out by itself - the selection is the player's.
 - Entering the page plans once more, on a thread, with "Checking which components WeiDU
   will accept..." in its place. Measured on the reference EET selection (793 components,
   107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
-  gap is 0.19 s, once. No Cancel: leaving the page, or entering it again, drops the
-  answer. A slow disk makes it longer, not the window slower.
+  gap is 0.19 s, once. No Cancel: entering the page again drops the older answer; leaving
+  it does not, and the answer is there on the way back. A slow disk makes it longer, not
+  the window slower.
 - **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
   fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
   (ADR-0077), and what was not reached.
@@ -7014,5 +7245,7 @@ not see files. Taking them out by itself - the selection is the player's.
 On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
 said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
 WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
-out, the other two in. The page itself was run once with both programs on a made-up
-BG:EE. Not tried in an install on a real game.
+out, the other two in; and a made-up EET with EET.tp2's check in its shape: stopped at the
+core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
+BG:EE is the one component named, and nothing more is refused. The page itself was run
+once with both programs on a made-up BG:EE. Not tried in an install on a real game.

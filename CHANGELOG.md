@@ -9,9 +9,35 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
+  the mods on GitHub have no repository in it. For a copy downloaded from one
+  of those, a run reads the repository's tags from git itself
+  (no token, outside GitHub's limit of 60 requests an hour, kept a day) and
+  says a newer one as a tag, not a release. It is offered only to a copy that
+  came as a tag's archive - taken by its release when there is one, else by
+  the tag's archive; a copy from a release, or from a branch, is told of it,
+  and a prerelease tag is only told. A copy from a fork or from GitLab is read
+  by its own repository's tags. A GitLab copy pinned to a tag's archive (with
+  its sha256) is read the same way; the plain GitLab links of today are "not
+  compared".
+- **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
+  the download records the file's ETag, date and size; a later run asks the
+  site again and says "the file on the site has changed since your download",
+  "might have changed" (only its date, or only its ETag, differs), "the link
+  no longer answers" (a page, a 404) or "the site did not answer" (busy or
+  refusing: nothing said of the file). Never "a new version", and nothing is replaced. Copies downloaded
+  before are not compared.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+  Which interface goes with which mods, measured with the real WeiDU on a mock
+  game: none of the 11 EEUITweaks components tried installs over Infinity UI++ 1.42.
+- **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
+  native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
+  or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
+  not go together, and when the copy is the archive for the other system. On Linux
+  it says that IEX has to be installed by hand for now. The program never proposes it.
+- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
 - **What a mod needs is read in full, "A or B" included** (ADR-0082). A tp2's
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
   on the reference EET build. Now the simulation and the conflict check say "needs A
@@ -22,7 +48,7 @@ Python API, which is internal.
   said, where 4.4.0 said none.
 - **`--resolve-conflicts` moves a refused component where it is accepted** - after what
   it needs, before what it refuses, after the EET core - instead of removing it. It is
-  removed only when no place would do; when others would have to move too, it stays in
+  removed only when no order would do; when others would have to move too, it stays in
   the plan and is listed for you.
 - **The wizard says what WeiDU will leave out, before installing** (ADR-0092): the
   installation page and the *Conflicts* tab name each component and the reason, with a
@@ -34,32 +60,45 @@ Python API, which is internal.
   not look at that condition when mod_installer runs it, and tries it all the same - it
   may fail, and stop the install, or spoil something. EEUITweaks 4030 with LeUI fails.
   `--simulate` lists them too.
-- **An install that left components out says so** at the end, with each and why.
+- **What stops the whole install is said first, apart**: a BG:EE mod or option that EET
+  does not import - its core ends with an error there, and nothing after it is installed -
+  and a component number the mod's files do not have. The simulation called the first a
+  refusal of the EET core and of all that needs it. Taking components out also names what
+  needs them.
+- **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
 ### Changed
+- The source archive leaves the tests out: they hold excerpts of mods under their own
+  licences (docs/CREDITS.md). They are in the git repository, as before.
 - **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
   games at different ones are warned of, not refused. The rule is confirmed on
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **BG2:EE alone can be installed from the wizard**: the plan was written in one
+  file and mod_installer was told to open another, so it stopped at once with "No
+  such file or directory". The same for any single game but BG:EE. EET was not
+  touched by this.
+- **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
+  looks like EEex; it was taken for another install, counted as EEex among the
+  engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
+  longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
+  install goes on, ending without an error (measured with mod_installer 16.0.0). The
+  simulation said mod_installer stops there.
 - **An answer kept for a mod's question is not given to another one** (ADR-0049,
   amendment). It was used again when the project's language or the mod's version
   changed the question: an Italian `s` was written for an English `[y]es`. The
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **A check of a mod's tags or site never fails the mod**: an error there is
+  logged and nothing is said.
 - **A release's source code is not taken when it has a package of the mod**
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a
   translation, it is taken, and said.
-- **What happens to a refused component is said as it is**: WeiDU leaves it out and the
-  install goes on, ending without an error (measured with mod_installer 16.0.0). The
-  simulation said mod_installer stops there.
-- **BG2:EE alone can be installed from the wizard**: the plan was written in one
-  file and mod_installer was told to open another, so it stopped at once with "No
-  such file or directory". The same for any single game but BG:EE. EET was not
-  touched by this.
 - **The diagnostic report says which component failed**: its table had `#None`
   for every number. The zip's `results.json` had them right.
 

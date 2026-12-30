@@ -129,11 +129,15 @@ def _resolution(plan: OrderPlan) -> list[str]:
     return _section("LEFT OUT OF THE PLAN, OR MOVED TO BE ACCEPTED", out)
 
 
-def _weidu(result: SimulationResult) -> list[str]:
+def _weidu(result: SimulationResult | None) -> list[str]:
+    if result is None:
+        return ["", "WHAT WEIDU WILL ACCEPT", "  could not be checked: see the program's log"]
+
     def listed(items) -> list[str]:
         return [f"  {item.mod} #{item.component}: {item.reason} [{item.log}]" for item in items]
     missing = sorted({mod for _log, mod, _number in result.unchecked})
     return [
+        *_section("THE INSTALL WILL STOP AT", listed([*result.stops, *result.no_such])),
         *_section("WEIDU WILL LEAVE OUT", listed(result.refused)),
         *_section("AGAINST THEIR AUTHOR'S WORD, tried all the same", listed(result.advised)),
         *_section("WEIDU DECIDES WHEN IT GETS THERE", [
@@ -143,7 +147,7 @@ def _weidu(result: SimulationResult) -> list[str]:
 
 
 def render(plan: OrderPlan, ruleset: RuleSet, context: Context | None, *, when: str,
-           simulation: SimulationResult, constraints: str = "", choices: Sequence[str] = (),
+           simulation: SimulationResult | None, constraints: str = "", choices: Sequence[str] = (),
            languages: Sequence[str] = (), hidden: Sequence[str] | None = None,
            plain: Callable[[str], str] = str) -> str:
     """

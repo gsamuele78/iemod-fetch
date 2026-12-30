@@ -60,8 +60,14 @@ def open_findings(result: dict) -> list[dict]:
 
 def refused(result: dict, which: str = "refused") -> list[dict]:
     """The chosen components WeiDU will leave out of the install (ADR-0092);
-    "advised": those it tries though their author does not offer them."""
+    "advised": those it tries though their author does not offer them;
+    "stops": those that end the install with an error."""
     return list((result.get("refusals") or {}).get(which) or [])
+
+
+def refused_everywhere(result: dict) -> list[dict]:
+    """All of these the Conflicts tab lists: counted and filtered alike."""
+    return [item for which in ("stops", "refused", "advised") for item in refused(result, which)]
 
 
 def refused_text(item: dict) -> str:
@@ -145,6 +151,12 @@ class ConflictsPanel(QWidget):
             parts.insert(0, f"{len(advised)} component(s) their author does not offer here")
         if left_out:
             parts.insert(0, f"WeiDU will leave out {len(left_out)} of the chosen components")
+        stops = refused(result, "stops")
+        if stops:
+            parts.insert(0, f"the install will stop because of {len(stops)} component(s)")
+        problem = (result.get("refusals") or {}).get("problem")
+        if problem:
+            parts.append(f"which components WeiDU will accept could not be checked ({problem})")
         if decided:
             parts.append(f"{len(decided)} decided")
         if settled:
@@ -155,12 +167,18 @@ class ConflictsPanel(QWidget):
             parts.append("no install order to judge by (no krion64 data)")
         if not result.get("rules_checked"):
             parts = ["No rules to check against: the community data is not here yet."]
-        self.summary.setText("; ".join(parts) + ".")
+        said = "; ".join(parts)
+        self.summary.setText(said[:1].upper() + said[1:] + ".")
         if result.get("problem"):
             self.rows.insertWidget(self.rows.count() - 1, plain(
                 f"decisions.json could not be read, and is not used: {result['problem']}"))
         elif result.get("stale") and result.get("rules_checked"):
             self.rows.insertWidget(self.rows.count() - 1, self._stale(list(result["stale"])))
+        if stops:
+            self.rows.insertWidget(self.rows.count() - 1, self._left_out(
+                stops, f"Error: the install will stop because of {len(stops)} component(s)",
+                "mod_installer ends with an error when it gets to these, and installs nothing "
+                "after that."))
         if left_out:
             self.rows.insertWidget(self.rows.count() - 1, self._left_out(
                 left_out, f"Error: WeiDU will leave out {len(left_out)} component(s)",

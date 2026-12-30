@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from .prompts import Key, tp2_name
+from .weidu import is_stand_in
 
 OK, WARNINGS, ERRORS = "installed", "installed with warnings", "not installed (errors)"
 NOT_REACHED = "not reached"
@@ -270,7 +271,7 @@ def debug_verdicts(text: str, words: Words | None = None) -> dict[Key, tuple[str
 def log_keys(text: str) -> list[Key]:
     """The components a WeiDU.log lists, in order."""
     return [(tp2_name(m["path"]), int(m["number"]))
-            for line in text.splitlines() if (m := _LOG_LINE.match(line))]
+            for line in text.splitlines() if (m := _LOG_LINE.match(line)) and not is_stand_in(line)]
 
 
 def results(planned: list[Key], log_before: str, log_after: str,

@@ -488,7 +488,8 @@ steps that are each yours.
    (GPL-2.0), checked against its sha256. What is wrong with one is said as is.
 2. *A backup of each game folder* (ADR-0042): *Back up now*, or one made before.
    Without it, *Install* stays off.
-   Above all this, what WeiDU will leave out of your choice, by the mods' own files, with
+   Above all this, what will stop the install (a BG:EE mod EET does not import), and what
+   WeiDU will leave out of your choice, by the mods' own files, with
    the reason of each and a button to take them out (ADR-0092); and apart, what a mod's
    author does not offer with what you chose, which WeiDU tries all the same.
 3. *Install*, after a last confirmation - which also names a known upstream fault
@@ -526,8 +527,8 @@ steps that are each yours.
    the window during an install asks first, then cancels it the same way and
    closes once mod_installer and WeiDU have stopped (ADR-0074). At the
    end, the components that need a look (warnings, skipped, errors, not reached) are
-   listed and all are counted, and if EEex is in the game played, how to start
-   it (InfinityLoader.exe) is said. Ten minutes without output and no
+   listed and all are counted, and if EEex or IEX is in the game played, how to
+   start it is said. Ten minutes without output and no
    question is said, once per silence, with the last lines, and nothing is stopped
    (ADR-0049); each run records each batch's longest silence in
    `install-plan/results.json`. The confirmation also says when a game's drive
@@ -1069,6 +1070,40 @@ download page shows each offer under *Newer release* with a box to tick, or
 old version and new, and asks before running the same take for those mods
 only.
 
+
+### Beyond krion64's scan: tags, and files off GitHub
+
+krion64's weekly scan covers the repositories it knows; 793 of the mods with a
+GitHub repository have none of theirs in it (ADR-0083). For a copy downloaded
+into the mods folder from one of those a run reads the
+repository's tags from git's own answer (`.../info/refs?service=git-upload-pack`:
+no token, outside GitHub's 60 requests an hour; kept a day in
+`.iemod-fetch-tags.json`). A tag is not a release, and is said as one: "has a
+newer tag: v2.0, with no release". It is offered only to a copy that came as a
+tag's source archive - by its release when it has one, else by the tag's own
+archive, checked as any download; a copy from a release is told of a tag
+without one and offered nothing; a branch's snapshot, which may be ahead of
+every tag, is told and never offered; a prerelease tag (`-rc1`, `-beta`) is
+told and never offered, as is a tag whose release GitHub calls a prerelease.
+A copy from a fork, or from GitLab, is read by its own repository's tags, not
+by the mod's release. A GitLab copy is a tag's archive when a manifest pins one
+(`gitlab.com/G/P/-/archive/TAG/...zip` with its sha256); a plain GitLab link
+the resolvers give today is a download ("direct") and is "not compared".
+GitHub not answering is "not verified", a repository gone "does not answer";
+neither is "up to date".
+
+For a copy downloaded off GitHub (a forum, an author's site), the download
+records the file's ETag, Last-Modified and size, and a later run asks the site
+again (HEAD, kept a day): "the file on the site has changed since your
+download" when a strong ETag, else the size, differs; "might have changed"
+when only its date, or only its ETag with the same size and date, does; "the
+link no longer answers" for a page or a 404; "the site did not answer" for a
+busy or refusing site (429, 5xx, 401/403), which says nothing of the file.
+Never "a new version" - that is not known - and nothing is replaced: download
+it again yourself. A copy downloaded by an earlier version, or a link made anew
+for each download (Mediafire's), is not compared. In the wizard both say it in
+the download page's *Newer release* column.
+
 ## Planning the install order
 
 ```bash
@@ -1185,3 +1220,8 @@ security model, decision records, audit, roadmap, release process.
 decisions, what is left of each, and the analysis behind them.
 [`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
 for EET on native Linux: what to try first; nothing was tried in a game.
+
+## Credits
+
+[`docs/CREDITS.md`](docs/CREDITS.md): whose data, formats, programs and ideas this
+uses, under what licence, and how. Thank you to every one of them.

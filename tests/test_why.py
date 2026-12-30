@@ -61,6 +61,8 @@ def test_what_weidu_will_do_is_there_too(mods):
     assert "wrong #0: needs game PSTEE, but the game is" in section(text, "WEIDU WILL LEAVE OUT")
     assert "asks #0: it asks for the folder Android" in section(text, "WEIDU DECIDES WHEN IT GETS")
     assert "gone" in section(text, "NOT CHECKED")
+    text = written(mods, [*CHOSEN, ("needy/needy.tp2", 9)])
+    assert "needy #9: the mod's files here have no" in section(text, "THE INSTALL WILL STOP AT")
 
 
 def test_each_source_is_named(tmp_path):
@@ -76,7 +78,7 @@ def test_each_source_is_named(tmp_path):
     (bws / "mods").mkdir()
     (bws / "rules" / "incompatibilities.json").write_text(json.dumps([{"rule": "c : d"}]))
     (bws / "mods" / "e.json").write_text(json.dumps(
-        {"tp2": "e.tp2", "rules": {"incompatibilities": [{"rule": "e : f"}]}}))
+        {"tp2": "e.tp2", "rules": {"incompatibilities": [{"rule": "e(-):f(-)"}]}}))
     rules = RuleSet.load([str(krion), str(listed), str(bws / "rules")])
     assert {(r.left.mod, r.dataset) for r in rules.rules} == {
         ("one", "krion64"), ("a", "a rule file"), ("c", "BWS-NG"), ("e", "BWS-NG")}
@@ -113,7 +115,7 @@ def test_the_mods_a_language_hides_are_named_with_the_languages(mods):
     api.save_project(str(mods), "EET", language_preference=["it", "en"])
     text = written(mods, CHOSEN, hidden=["Mod Russe", "Mod\x1b[31m Polonais"])
     said = section(text, "HIDDEN FOR THEIR LANGUAGE")
-    assert "2 mod(s) offer none of it, en:" in said and "Mod Russe" in said
+    assert "2 mod(s) offer none of it_IT, en_US:" in said and "Mod Russe" in said
     assert "\x1b" not in text and all(line.isprintable() for line in text.splitlines())
 
 
@@ -140,3 +142,20 @@ def test_a_file_that_cannot_be_written_does_not_stop_the_plan(mods, monkeypatch)
     plan = api.write_install_plan("EET", CHOSEN, folder=str(mods), order_catalogue=KRION,
                                   target=str(mods / "Mods"), data_dir=str(mods / "no-cache"))
     assert plan["logs"]
+
+
+def test_a_check_that_fails_is_said_and_the_rest_is_written(mods, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("odd tp2")
+    monkeypatch.setattr(api, "simulate_install", broken)
+    text = written(mods, CHOSEN)
+    assert "could not be checked" in section(text, "WHAT WEIDU WILL ACCEPT")
+    assert "needy" in section(text, "MOVED")
+
+
+def test_an_earlier_plans_reasons_do_not_stay_beside_a_new_one(mods, monkeypatch):
+    written(mods, CHOSEN)
+    monkeypatch.setattr(api.reasons, "render", lambda *_a, **_k: 1 / 0)
+    plan = api.write_install_plan("EET", CHOSEN, folder=str(mods), order_catalogue=KRION,
+                                  target=str(mods / "Mods"), data_dir=str(mods / "no-cache"))
+    assert plan["logs"] and not os.path.exists(os.path.join(plan["plan_dir"], "why.txt"))

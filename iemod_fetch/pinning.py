@@ -99,6 +99,12 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
                         entry.get("notes"), f"source page: {page}"]))
             entry["url"] = url
             tag = asset = None
+        elif origin == "tag-snapshot" and url:
+            # a tag's archive, a tag with no release (ADR-0083): its address,
+            # never a release_tag the resolver would ask a release for
+            entry["url"] = url
+            entry.pop("github", None)
+            tag = asset = None
         elif origin == "source-snapshot" and url:
             # the release's tag as GitHub named it - the record's version is the
             # tp2's VERSION when it declares one, which is no tag

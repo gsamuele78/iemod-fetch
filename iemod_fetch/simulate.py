@@ -14,6 +14,9 @@ by then, on the game the component lands on:
 * any other REQUIRE_PREDICATE ("A or B", or by game) is evaluated then and
   there (predicates.py, ADR-0082); one that depends on a file or a variable is
   not known, and not a refusal;
+* the EET core checks the BG:EE mods it is about to import, and that is not a
+  refusal but an error: mod_installer STOPS there (ADR-0092). What is said of
+  the components after it is what holds once the ones at fault are out;
 * a refused component is not installed, so whatever requires it is refused too.
 
 WeiDU leaves a refused component out and says it in one line; mod_installer
@@ -23,10 +26,12 @@ point is to say it before the first file is copied.
 import re
 from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import combinations
 
 from .naming import normalize_key
 from .predicates import Node, State, evaluate, leaves, named, reduce
 from .tp2 import Tp2Component, tp2_identity
+from .weidu import IEX_CORE, STOOD_FOR
 
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
 PRE_EET_LOG = "WeiDU-BGEE.log"
@@ -55,6 +60,11 @@ class SimulationResult:
     # (log, mod, component, what it asks) that a plan cannot tell: a file, a
     # variable. Not refused
     not_known: list[tuple[str, str, int, str]] = field(default_factory=list)
+    # what ends the install with an error, and why: BG:EE components the EET
+    # core does not import, found when it installs ...
+    stops: list[Refusal] = field(default_factory=list)
+    # ... and numbers the mod's tp2 does not have
+    no_such: list[Refusal] = field(default_factory=list)
     # tried though their author does not offer them there: WeiDU does not
     # look at that, and they may fail or spoil something (ADR-0092)
     advised: list[Refusal] = field(default_factory=list)
@@ -66,8 +76,17 @@ class SimulationResult:
                  (f"  {total} component(s) would install, {len(self.refused)} "
                   f"would be refused"),
                  (f"  read: the requirements, games and conditions in the tp2s of "
-                  f"{total + len(self.refused) - len(self.unchecked)} of them - not what a mod "
-                  f"does once it runs")]
+                  f"{total + len(self.refused) - len(self.unchecked) - len(self.no_such)} of "
+                  f"them - not what a mod does once it runs")]
+        for items, title in (
+                (self.stops, ("EET WILL STOP THE INSTALL - it checks the BG:EE mods it imports, and "
+                             "ends with an error on these; nothing after it is installed. Take "
+                             "them out of the BG:EE log. The rest is said as it is without them:")),
+                (self.no_such, ("THE INSTALL WILL STOP - WeiDU ends with an error on a component "
+                               "the mod does not have:"))):
+            if items:
+                lines += [f"  {title}", *(f"    [{item.log}] {item.mod} #{item.component}: "
+                                          f"{item.reason}" for item in items)]
         if self.unchecked:
             missing = sorted({mod for _log, mod, _number in self.unchecked})
             shown = ", ".join(missing[:20]) + (f" and {len(missing) - 20} more"
@@ -159,7 +178,7 @@ def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
                 f"(REQUIRE_PREDICATE)"), ()
     wanted = tuple(leaf.args for leaf in leaves(asked) if leaf.op == "has")
     on = f" and the game is {state.game}" if asked != reduce(node, anywhere) else ""
-    if asked.op == "has" or all(part.op == "has" for part in asked.args if asked.op == "any"):
+    if asked.op == "has" or asked.op == "any" and all(part.op == "has" for part in asked.args):
         none = "none of which is" if asked.op == "any" else "which is not"
         return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)", wanted
     return f"needs {asks(asked)}, which is not so by then{on} (REQUIRE_PREDICATE)", wanted
@@ -187,21 +206,25 @@ def _check(component: Tp2Component, game: str, installed: set[Step],
     return None
 
 
-def _merge_refusal(eet_rules, bgee: Sequence[Step]) -> str | None:
-    """EET.tp2's own check of the BG:EE install it is about to import."""
-    unknown = sorted({mod for mod, _n in bgee
-                      if normalize_key(mod) not in eet_rules.allowed})
-    wrong = sorted(step for step in bgee if step in eet_rules.wrong_components)
-    if not unknown and not wrong:
-        return None
-    parts = []
-    if unknown:
-        parts.append(f"BG:EE mod(s) {', '.join(unknown)} not in EET's "
-                     f"compatibility.tbl")
-    if wrong:
-        parts.append("wrong option(s) " + ", ".join(f"{m} #{n}" for m, n in wrong))
-    return ("EET refuses the merge: " + "; ".join(parts)
-            + " (EET's M flag overrides this, at your own risk)")
+def _merge_faults(eet_rules, bgee: Sequence[Step]) -> list[Refusal]:
+    """The components EET.tp2's own check of the BG:EE install fails on."""
+    faults = []
+    for mod, number in bgee:
+        if normalize_key(mod) not in eet_rules.allowed:
+            why = ("EET does not import this mod: it is not in its compatibility.tbl (EET's M "
+                   "flag overrides this, at your own risk)")
+        elif (mod, number) in eet_rules.wrong_components:
+            why = "EET does not take this option of the mod, only another one"
+        else:
+            continue
+        faults.append(Refusal(PRE_EET_LOG, mod, number, why))
+    return faults
+
+
+def _as_installed(step: Step) -> set[Step]:
+    """What WeiDU finds once a component is in: with IEX's core, its stand-in
+    for EEex too (ADR-0088)."""
+    return {step, STOOD_FOR} if step == IEX_CORE else {step}
 
 
 def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraints,
@@ -234,15 +257,18 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
         for mod, number in logs[role]:
             component = constraints.get(mod, {}).get(number)
             if component is None:
-                result.unchecked.append((role, mod, number))
+                if constraints.get(mod):
+                    result.no_such.append(Refusal(role, mod, number, (
+                        f"the mod's files here have no component #{number}: another version?")))
+                else:
+                    result.unchecked.append((role, mod, number))
                 refusal = None
             else:
                 refusal = _check(component, game, installed, labels)
             reason, wanted = refusal or (None, ())
             if (reason is None and (mod, number) == EET_CORE and role == EET_LOG
                     and eet_rules is not None):
-                reason = _merge_refusal(eet_rules,
-                                        result.installed.get(PRE_EET_LOG, []))
+                result.stops += _merge_faults(eet_rules, result.installed.get(PRE_EET_LOG, []))
             if component is not None and not reason:
                 state = State(game, installed, labels, tp2_identity)
                 result.not_known += [(role, mod, number, in_words(reduce(asked, state)))
@@ -251,7 +277,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
             if reason:
                 result.refused.append(Refusal(role, mod, number, reason, wanted))
                 continue
-            installed.add((mod, number))
+            installed |= _as_installed((mod, number))
             done.append((mod, number))
             where[mod, number] = game
             if (mod, number) == EET_CORE and role == EET_LOG:
@@ -290,16 +316,47 @@ def places_for(step: Step, role: str, order: Sequence[Step], constraints: Constr
             if component is not None:
                 if i > at and _check(component, game, installed, labels):
                     break
-                installed.add(step)
-                if _check(component, game, installed, labels):
+                if _check(component, game, installed | _as_installed(step), labels):
                     first = i
-                installed.discard(step)
-            installed.add(one)
+            installed |= _as_installed(one)
             if one == EET_CORE and role == EET_LOG:
                 game = "EET"
         if _check(mine, game, installed, labels) is None:
             places.append(i)
     return places, first
+
+
+_MAX_NAMED = 10                  # every subset of more would be too many to try
+
+
+def could_be_accepted(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
+                      game: str) -> bool:
+    """
+    Whether WeiDU would take a component of `order` in some other order: with
+    some of what it names in before it and the rest after, or not yet. Only
+    what the component itself asks is looked at - whether the others would then
+    be taken, and the order rules kept, is not. True when it names too many.
+    """
+    labels = {(mod, component.label.lower()): number for mod, components in constraints.items()
+              for number, component in components.items() if component.label}
+    mine = constraints[step[0]][step[1]]
+    there = {found for one in order if one != step for found in _as_installed(one)}
+    names = set(mine.requires)
+    for condition in mine.conditions:
+        names.update(named(condition, State(game, labels=labels, identity=tp2_identity)))
+    may = sorted((names & there) - set(mine.forbids))
+    if len(may) > _MAX_NAMED:
+        return True
+    # the EET core turns the game; what comes after it is not moved before it
+    games = [game]
+    if role == EET_LOG and EET_CORE in order:
+        games = ["EET"] if order.index(EET_CORE) < order.index(step) else [game, "EET"]
+    return any(_check(mine, on, set(before), labels) is None for on in games
+               for size in range(len(may) + 1) for before in combinations(may, size))
+
+
+_NOT_OFFERED = ("its author does not offer it {}; WeiDU tries it all the same, and it may fail or "
+                "spoil something (SUBCOMPONENT)")
 
 
 def _against_the_author(component: Tp2Component, state: State) -> str | None:
@@ -308,15 +365,22 @@ def _against_the_author(component: Tp2Component, state: State) -> str | None:
     if component.offered is None or evaluate(component.offered, state) != 0:
         return None
     asked = reduce(component.offered, state)
-    parts = [part for part in (asked.args if asked.op == "all" else (asked,))
-             if evaluate(part, state) == 0]
-    if parts and all(part.op == "lacks" for part in parts):
-        said = "with " + " and ".join(f"{part.args[0]} #{part.args[1]}" for part in parts)
-    elif parts and all(part.op in ("has", "any") for part in parts):
-        said = "without " + " and ".join(asks(part) for part in parts)
-    else:
-        said = f"on {state.game}"
-    return f"its author does not offer it {said}; WeiDU tries it all the same, and it may fail or spoil something (SUBCOMPONENT)"
+    present: list[Step] = []
+    absent: list[str] = []
+    for part in asked.args if asked.op == "all" else (asked,):
+        if evaluate(part, state) != 0:
+            continue
+        tests = {leaf.op for leaf in leaves(part)}
+        if tests == {"lacks"}:
+            present += [leaf.args for leaf in leaves(part) if evaluate(leaf, state) == 0]
+        elif tests == {"has"}:
+            absent.append(asks(part))
+        elif part.op != "number":                 # a number: the game alone decides
+            return _NOT_OFFERED.format("with what you chose")
+    said = [f"{word} {' and '.join(items)}" for word, items in (
+        ("with", [f"{mod} #{number}" for mod, number in dict.fromkeys(present)]),
+        ("without", absent)) if items]
+    return _NOT_OFFERED.format(" and ".join(said) or f"on {state.game}")
 
 
 def steps_of(units: Iterable) -> list[Step]:

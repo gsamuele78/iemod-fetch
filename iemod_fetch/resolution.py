@@ -36,8 +36,8 @@ from .decisions import Decisions
 from .errors import ConfigError
 from .naming import normalize_key
 from .rules import (DECIDED_ORDER, INCOMPATIBLE, ORDER, Context, ModSpec, Rule, RuleSet,
-                    applicable)
-from .simulate import (EET_LOG, PRE_EET_LOG, SimulationResult, places_for,
+                    applicable, order_rules_for)
+from .simulate import (EET_LOG, PRE_EET_LOG, SimulationResult, could_be_accepted, places_for,
                        simulate_install, steps_of)
 
 
@@ -445,7 +445,8 @@ def _order_pairs(plan, log: str, ruleset, context):
     names two mods, and one may stand behind another.
     """
     install = next(i for i in plan.installs() if i.label == log)
-    for rule in applicable(ruleset, context or Context()) if ruleset is not None else ():
+    for rule in (order_rules_for(applicable(ruleset, context or Context()), install.components)
+                 if ruleset is not None else ()):
         if (rule.kind != ORDER or rule.direction not in ("before", "after")
                 or install.matched(rule.left) is None
                 or any(install.matched(also) is None for also in rule.also)):
@@ -474,17 +475,16 @@ def _broken_pairs(plan, log: str, ruleset, context) -> set[tuple[int, Step, Step
 
 
 def _order_bounds(plan, log: str, step: Step, refused: Set[Step], ruleset, context
-                  ) -> tuple[int, int, int, set[Step]]:
+                  ) -> tuple[int, int, int]:
     """
     What the order rules say of a component that moves, by the log's lines:
     it breaks no rule it did not already break from the first and before the
-    second, it breaks none at all from the third; and the refused ones it may
-    pass. One that is refused where it is does not hold it back: it is moved
-    after it, or removed.
+    second, it breaks none at all from the third. One that is refused where it
+    is does not hold it back: it is moved after it, or removed.
     """
     steps = steps_of(plan.logs[log])
     here = steps.index(step)
-    since, before, after, passed = -1, len(steps), -1, set()
+    since, before, after = -1, len(steps), -1
     for rule, line, firsts in _order_pairs(plan, log, ruleset, context):
         if line == here:                                # it goes after those
             enough = min(firsts) if rule.any_of else max(firsts)
@@ -494,11 +494,9 @@ def _order_bounds(plan, log: str, step: Step, refused: Set[Step], ruleset, conte
         elif line > here and here in firsts:            # `line` goes after it
             if rule.any_of and any(at < line for at in firsts if at != here):
                 continue
-            if steps[line] in refused:
-                passed.add(steps[line])
-            else:
+            if steps[line] not in refused:
                 before = min(before, line)
-    return since, before, after, passed
+    return since, before, after
 
 
 @dataclass
@@ -512,8 +510,6 @@ class _Moving:
     context: Any
     # False: nothing refused is passed either
     pass_refused: bool = True
-    # a component that was passed -> those it must come after, when it moves
-    owed: dict[tuple[str, Step], set[Step]] = field(default_factory=dict)
     untried: set[tuple[str, Step]] = field(default_factory=set)    # places left out
     # where it would not be refused but something else breaks, "" when nowhere
     could: dict[tuple[str, Step], str] = field(default_factory=dict)
@@ -534,7 +530,7 @@ class _Moving:
         order = steps_of(units)
         here = order.index(step)
         refused = {(r.log, r.mod, r.component) for r in simulation.refused}
-        since, before, after, passed = _order_bounds(
+        since, before, after = _order_bounds(
             plan, log, step, {(m, n) for role, m, n in refused if role == log}
             if self.pass_refused else set(), self.ruleset, self.context)
         met_at, first = places_for(step, log, order, self.constraints.by_mod,
@@ -554,9 +550,6 @@ class _Moving:
         end = next((i for i, one in enumerate(order) if one[0] == _EET_END and i > here), None)
         if end is not None and step[0] != _EET_END and any(at < end for at in met_at):
             before = min(before, end)
-        for one in self.owed.get((log, step), ()):
-            if one in order:
-                first = max(first, order.index(one))
         fits = {at for at in met_at if first <= at < before}
         later = {at for at, one in enumerate(order) if at > here and one in refusal.wanted}
         source = next(i for i, u in enumerate(units) if u.key == step[0]
@@ -582,9 +575,6 @@ class _Moving:
             now = {(r.log, r.mod, r.component) for r in self.simulate().refused}
             if (log, *step) not in now and now <= refused:
                 met = max((at for at in later if at <= line), default=None)
-                for one in passed:
-                    if here < order.index(one) <= line:
-                        self.owed.setdefault((log, one), set()).add(step)
                 self.untried.discard((log, step))
                 why = (f"it needs {order[met][0]} #{order[met][1]} installed first"
                        if met is not None else "it needs the game to be EET" if line >= core
@@ -602,17 +592,17 @@ def resolve_refusals(plan, constraints, games=None, ruleset=None,
 
     The plan is simulated with every staged mod's own tp2 constraints. A
     component WeiDU would refuse - wrong game, a requirement not installed by
-    then, a FORBID tripped - is removed, with WeiDU's reason: that is the
-    outcome WeiDU would produce anyway, minus the aborted run. When EET would
-    refuse the merge, the BG:EE mods its compatibility.tbl cannot import (and
+    then, a FORBID tripped - is removed, with WeiDU's reason: WeiDU would
+    leave it out anyway, and the install go on. When EET would
+    stop at the merge, the BG:EE mods its compatibility.tbl cannot import (and
     the wrong options it names) are removed from the BG:EE plan instead - EET's
     own table decides that, not this tool. The EET core itself is never
     removed: refused for any other reason, it is left for the operator.
     A mod `before_core` names (default: EET's readme rule; see
     `before_eet_core`) that refuses EET is moved before the core instead. Any
     other that would not be refused elsewhere is moved there when the place
-    fits (`_Moving.move`). It is removed when no place would do and nothing
-    in the plan could meet it; else it is left for the operator, in the plan:
+    fits (`_Moving.move`). It is removed when WeiDU would take it in no order
+    of what the plan has (`could_be_accepted`); else it is left for the operator, in the plan:
     with others moved too it may have a place, and this does not look for it.
     """
     start = _copied(plan.logs)
@@ -645,10 +635,17 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
     moving = _Moving(plan, constraints, {PRE_EET_LOG: "BGEE", EET_LOG: "BG2EE", **(games or {})},
                      simulate, ruleset, context, pass_refused)
     result = ResolutionResult()
-    moved_once: set[tuple[str, Step]] = set()
+    moved_once: set[tuple[str, Step]] = set()       # each at most once: this ends
     core_said = False
     while True:             # each round removes something, or moves what it had not
         simulation = simulate()
+        if simulation.stops:       # EET would end the install on these (ADR-0092)
+            for fault in simulation.stops:
+                numbers, labels = _drop(plan, fault.log, fault.mod, {fault.component})
+                if numbers:
+                    result.removed.append(Removal(fault.log, fault.mod, numbers, labels,
+                                                  because=fault.reason))
+            continue
         moved = False
         # the last first: what it needs may be one of them, later on
         for judged in reversed(simulation.refused):
@@ -687,25 +684,12 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
         # may have a place
         hopeless = [r for r in simulation.refused
                     if (r.mod, r.component) == _EET_CORE and r.log == EET_LOG
-                    or not moving.could.get((r.log, (r.mod, r.component)))
-                    and not _wanted_at_all(plan, r)]
+                    or not could_be_accepted((r.mod, r.component), r.log,
+                                             steps_of(plan.logs[r.log]), constraints.by_mod,
+                                             moving.games[r.log])]
         for refusal in hopeless:
             step = (refusal.mod, refusal.component)
             if step == _EET_CORE and refusal.log == EET_LOG:
-                if constraints.eet is not None and refusal.reason.startswith(
-                        "EET refuses the merge"):
-                    for mod, number in steps_of(plan.logs.get(PRE_EET_LOG, [])):
-                        unknown = normalize_key(mod) not in constraints.eet.allowed
-                        if unknown or (mod, number) in constraints.eet.wrong_components:
-                            numbers, labels = _drop(plan, PRE_EET_LOG, mod, {number})
-                            if numbers:
-                                changed = True
-                                result.removed.append(Removal(
-                                    PRE_EET_LOG, mod, numbers, labels,
-                                    because=("EET cannot import it: not in EET's "
-                                             "compatibility.tbl" if unknown else
-                                             "EET fails the merge on this option")))
-                    break                             # re-simulate before going on
                 if not core_said:
                     core_said = True
                     result.left_for_operator.append(Unresolved(
@@ -721,24 +705,24 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
         if not changed:
             break
     # what is left may have a place, with others moved too: said, never removed
+    still = {(r.log, (r.mod, r.component)) for r in simulation.refused}
     for refusal in simulation.refused:
         step = (refusal.mod, refusal.component)
         if step == _EET_CORE and refusal.log == EET_LOG:
             continue
         where = moving.could.get((refusal.log, step))
+        wanted = [one for one in refusal.wanted if one in steps_of(plan.logs[refusal.log])]
+        lost = bool(wanted) and all((refusal.log, one) in still for one in wanted)
         result.left_for_operator.append(Unresolved(
             refusal.log, f"{refusal.mod} #{refusal.component}",
             f"WeiDU would refuse it: {refusal.reason}. "
             + (f"It would not be refused {where}, but there another component would be, or an "
-               f"order rule would break" if where else "What it needs is refused too")
+               f"order rule would break" if where else "What it needs is refused too" if lost else
+               "It may have a place with others moved too: that is not looked for")
             + (" (not every place was tried)" if (refusal.log, step) in moving.untried else "")))
     if ruleset is not None:
         plan.reverify(ruleset, context)
     return result
-
-
-def _wanted_at_all(plan, refusal) -> bool:
-    return any(one in refusal.wanted for one in steps_of(plan.logs[refusal.log]))
 
 
 def keep_both_rules(report: ConflictReport, decisions: Decisions) -> list[Rule]:

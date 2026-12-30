@@ -48,7 +48,7 @@ dice se il mod richiede DLL o EEex, non che qualcuno l'abbia provato.
 | Druid Grove Makeover 1.2 | una zona di BG2 | sì (catalogo) | n.d. | n.d. | 23 MB | nessun testo | conflitto con BG2EE Denoised; una nota di krion64 lo dice incompatibile anche con BGGO |
 | HPS Portraits Project 1.3.2 | ritratti per tutti i PNG, generati con AI | sì, **dopo EET_end** (fonte) | "2.6.6 come minimo" (fonte) | n.d. | 772 MB, RAR | inglese | l'autore indica solo PC Steam/GOG |
 | Remastered Spell Icons 1.2 | icone degli incantesimi, ridisegnate a mano (fonte) | sì (catalogo) | n.d. | nessuna DLL nota | 6 MB | inglese | dopo il mod di interfaccia |
-| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce |
+| Infinity UI++ 1.42 | interfaccia completa | sì (catalogo) | **sì**, dal 26/06/2026 (fonte) | un uso riuscito su BG:EE 2.6.6 (fonte) | 274 MB (1.41) | anche italiano | esclude LeUI, EET_gui e altre interfacce; sostituisce `UI.MENU` (misurato), quindi va prima di chi lo modifica; con EEUITweaks 4.0.7 non si installa nessuno degli 11 componenti provati, dei 20 del piano (misurato, vedi B3) |
 | LeUI 4.9.1 | interfaccia | sì (catalogo) | dichiara solo 2.6 (estratto) | vedi sotto | 22 MB | inglese | prima di EEUITweaks |
 | LightingPack 3.2 | luce e colori con shader | sì (catalogo) | n.d. | **rischio**: vedi sotto | 2 MB | en, de, pl | |
 | Sharpening filter (drunkshaders) 0.3.5 | nitidezza con shader | sì (catalogo) | n.d. | pacchetto Linux; stesso tipo di rischio (ipotesi) | 2,7 MB | n.d. | incompatibile con LightingPack |
@@ -67,7 +67,7 @@ categoria grafica dei cataloghi non sono stati approfonditi: nessuna proposta.
 | Utente Beamdog, stessa discussione, 12/05/2023 | BG:EE Denoised con i file rinominati per EET | "perfectly fine", su Mac, prima della 2.7 |
 | Log "Infinity Insanity" (krion64) | BGGO e poi Denoised | erano installati insieme, ma il secondo copre il primo: non è un successo |
 | Utente Beamdog, [87209](https://forums.beamdog.com/discussion/87209/mod-infinity-ui-v1-4/p33), 16/07/2026 | EET, molti mod, Infinity UI++ | schermo nero con LightingPack, attribuito a quel mod con Mesa; risolto togliendolo |
-| Utente RPGCodex, riferito dal coordinatore e non riletto qui | LeUI su BG:EE 2.7, Linux nativo | funziona con uno snapshot di EE Fixpack; non è EET |
+| Utente RPGCodex, riferito, non riletto qui | LeUI su BG:EE 2.7, Linux nativo | funziona con uno snapshot di EE Fixpack; non è EET |
 
 ## Misure
 
@@ -104,7 +104,7 @@ l'ordine: 0 componenti rifiutati, ma quasi tutti "unchecked" perché manca il tp
 - BGGO viene spostato correttamente dopo EET e prima di EET_end.
 - Il conflitto BGGO / BG2EE Denoised viene segnalato con le regole di krion64.
 
-**Due lacune del programma**, confermate dal coordinatore e assegnate a un lavoro
+**Due lacune del programma**, confermate e assegnate a un lavoro
 a parte; qui il codice non cambia:
 
 1. **HPS non viene messo dopo EET_end.** Se è scritto prima, resta prima e il
@@ -114,7 +114,7 @@ a parte; qui il codice non cambia:
 2. **Dalla riga di comando, il conflitto BGGO / EET_BGEE Denoised non viene segnalato.** lcc-docs lo
    conosce (mod 2153 e 146), krion64 non ha quel mod, e il rapporto non lo mostra.
    Il programma legge i conflitti di lcc-docs ma non li usa: 98 coppie, di cui
-   63 per EET (conteggio del coordinatore).
+   63 per EET (contate a parte).
 
 ## Decisione proposta
 
@@ -182,26 +182,98 @@ Download di A + B1 + B2 + Infinity UI++: circa 2,5 GB. Con B4 al posto di BGGO:
 circa 2,2 GB. Sul disco, circa tre volte tanto (stessa stima di prima).
 
 **B3, interfacce sulla 2.7.** La 2.7 ha cambiato la funzione `t()` in
-`getUiString()`. Secondo il coordinatore, EE Fixpack ha un alias di compatibilità
+`getUiString()`. EE Fixpack ha (letto a parte) un alias di compatibilità
 solo nel ramo `master` (luglio 2026), non nella Beta_2 del 03/05/2026. Quindi:
 
 - LeUI: Hidden Gameplay Options 5.1 o successivo, già nel piano dell'utente,
   aggiunge l'alias `t = getUiString` (fonte: il suo tp2, blocco `ALWAYS`, versioni
-  5.1 e 5.3, letto dal coordinatore). Le etichette dovrebbero quindi funzionare:
+  5.1 e 5.3). Le etichette dovrebbero quindi funzionare:
   non è stato provato in gioco. Va installato dopo LeUI (catalogo).
 - In alternativa, LeUI ed EEUITweaks con EE Fixpack `master` prima di loro, da provare.
 - EEUITweaks ha una segnalazione di schermate rotte sulla 2.7 (G3 30832, p. 9,
-  riferita dal coordinatore).
-- Infinity UI++ è l'unica che dichiara la 2.7. Per krion64 non va con EEUITweaks,
-  per BWS-NG non va con Hidden Gameplay Options.
+  riferita, non riletta qui).
+- Infinity UI++ è l'unica che dichiara la 2.7.
+
+**Quale interfaccia, e con che cosa.** Due scelte che non si mescolano:
+
+| | Interfaccia 1 | Interfaccia 2 |
+|---|---|---|
+| Base | LeUI 4.9.1 | Infinity UI++ 1.42, componente 0 |
+| EEUITweaks 4.0.7 | in parte: 11 componenti dei 20 del piano si installano, più il 5020 (misurato) | **no** |
+| Hidden Gameplay Options 5.3 | sì, dopo LeUI | sì, dopo Infinity UI++: 12 voci su 15 provate si installano (misurato a parte) |
+| Punto forte | convive con il piano dell'utente | dichiara la 2.7, è tradotta in italiano |
+| Punto debole | dichiara solo la 2.6 | si perdono i componenti di EEUITweaks |
+
+L'ordine è lo stesso: prima la base, poi ciò che modifica `UI.MENU`.
+
+**La prova con EEUITweaks.** Gioco finto EET, WeiDU vero, due
+prove indipendenti con le versioni 251 e 252 e gli stessi risultati. Dice solo se WeiDU
+installa: **non dice nulla su aspetto e avvio del gioco.** Su Infinity UI++ 1.42:
+
+| Componenti di EEUITweaks | Errore | Causa |
+|---|---|---|
+| 1030, 1100, 2030, 2050, 2130 | `Str.replace: reference to unmatched group` | `UI.MENU`, righe 1292, 1330 e 11445, contiene `'\239\188\154'`: WeiDU legge `\2` e `\1` come gruppi |
+| 1000, 1050, 2000, 2010, 2070, 2120 | `Unable to patch ... menu` | EEUITweaks non trova ciò che cerca: i menu sono disposti in modo diverso |
+
+Scrivendo quelle tre righe come `string.char(239,188,154)`, i primi 5 si
+installano e gli altri 6 no (misurato). È una prova di diagnosi, non una modifica
+consigliata: come si presentano in gioco non è noto. Una segnalazione a monte è
+già aperta (`Renegade0/InfinityUI` #80), senza la causa.
+
+**Gli altri 9 componenti di EEUITweaks nel piano**, provati su LeUI 4.9.1; i motivi
+sono letti nel tp2:
+
+| Componente | Esito | Motivo |
+|---|---|---|
+| 2090, 2100 | saltati, sempre su EET | solo per PST:EE |
+| 2080, 2140 | saltati, sempre su EET | solo per BG:EE |
+| 1060 | saltato | su EET richiede l'interfaccia EET_gui, quindi non va con LeUI né con Infinity UI++ |
+| 4030 | tentato, poi errore | l'autore lo esclude se c'è LeUI. Installato con `--force-install-list`, come fa mod_installer, WeiDU 251 ignora quell'esclusione e lo prova lo stesso; il mod però non ha un tema per LeUI e si ferma con un errore |
+| 5020 | si installa aggiungendo `BITS.IDS` | nel gioco finto mancava quel file |
+| 3000, 3010 | non provabili qui | manca `XPLEVEL.2DA`; il 3010 richiede il 3000 |
+
+I primi sei vanno tolti a mano dal piano per EET con LeUI. Cinque verrebbero solo
+saltati; il 4030 invece darebbe un errore durante l'installazione.
+
+**Hidden Gameplay Options con Infinity UI++** (misurato a parte, non ripetuto qui):
+
+- Le voci 15 e 21 risultano "non disponibili per questo gioco"; la 200 non si può
+  provare senza i file del gioco.
+- Il tp2 vieta solo la 29 e la 30, e il readme dichiara piena compatibilità.
+- BWS-NG segna quasi tutte le voci come incompatibili: non corrisponde a questa prova.
+
+**Altri limiti di Infinity UI++:**
+
+- Segnalazioni aperte a monte: #68 (2.7, schermata di scelta
+  della campagna), #71 e #79 (blocchi nell'inventario).
+- Per krion64 è incompatibile con Talents of Faerûn, e SCS richiede
+  `Force_Difficulty_Widget = 1` in `stratagems.ini`.
+
+**Spostare gli elementi dell'interfaccia di gioco.** Due modi, letti nei file e
+**non provati in gioco**:
+
+- *Con entrambe le interfacce*: Hidden Gameplay Options 5.3, componente 11,
+  "Enable UI Edit Mode". Con F11 si entra nella modalità e si trascinano gli
+  elementi, con F5 si vede l'anteprima (testo dell'opzione, `mod.tra` @1101).
+  L'opzione stessa richiede un riavvio per attivarsi. **Non è verificato che le
+  posizioni restino dopo il riavvio.** Il componente non si installa insieme allo
+  0 dello stesso mod (che le include tutte) né al 1010 di EEUITweaks (tp2).
+- *Con Infinity UI++ 1.42*: l'opzione "Finestra messaggi sbloccata" permette di
+  spostare e ridimensionare il riquadro dei messaggi. Il codice ne scrive la
+  posizione nelle impostazioni (`RgMessUnlockedCoor`) e la rilegge. Anche i
+  pulsanti di scelta rapida si trascinano (`rgDragHotkeyButton`).
+
+**Scelta consigliata.** Per restare vicini al piano attuale, l'interfaccia 1. Chi
+vuole Infinity UI++ prende la 2 e toglie EEUITweaks dal piano. In entrambi i casi
+la prima prova resta BGGO da solo, con l'interfaccia originale.
 
 **Fuori da entrambi i profili:**
 
 - *LightingPack e drunkshaders*, per la segnalazione di schermo nero con Mesa.
 - *[IEX](https://forums.beamdog.com/discussion/90883/)*: estende il motore anche su
   Linux nativo e legge mappe 2x/4x/8x. Potrebbe rendere inutile Wine, ma è
-  sperimentale. Dati riferiti dal coordinatore, che ha letto il sorgente, e non
-  riletti qui: versione 0.6.13 del 26/12/2026, GPL-3.0; provato dall'autore su un
+  sperimentale. Dati letti a parte nel sorgente e negli annunci, non riletti qui:
+  versione 0.6.13 del 26/12/2026, GPL-3.0; provato dall'autore su un
   desktop Linux nativo (KDE) dalla 0.4.3; mappe HD solo con OpenGL; si avvia con
   `./iex-launch.sh`; EET dichiarato supportato, ma negli annunci dell'autore
   risulta più volte non provato. Va provato, se mai, dopo il profilo B e su una

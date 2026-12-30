@@ -433,6 +433,10 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 | `GitHub has a newer release: … To install it instead: --take-newer X` | Not an error. krion64's scan names a newer release than the copy in the mods folder (ADR-0079). Add `--take-newer X` (or `all`) to install it; the old copy goes to `.backup/`. A game that already has the mod's folder keeps running its own copy (mod_installer does not copy a mod over it): restore the game's clean backup and install again, or uninstall the mod and remove its folder from the game. |
 | `… already has X's folder, at v1; the mods folder has v2 …` | Said before an install. The game's copy is what WeiDU would run. Restore the game's clean backup (*Restore a backup...*) first, or uninstall X with WeiDU and remove its folder from the game. |
 | `… cannot be compared, so no newer release is offered` | The release's tag and the copy's version are spelled so that neither can be ranked (`v1_Beta260923` against `EAOB.9`). Compare them yourself on the mod's page; nothing is replaced. |
+| `… has a newer tag: v2.0, with no release …` | Not an error. The repository has a tag newer than your copy, and krion64's scan does not cover it (ADR-0083). `--take-newer X` installs the tag's source archive, checked as any download. A tag is not a release: read the repository before you take it. |
+| `… has tag v2.0, without a release (this copy is release v1.0): not offered` | A tag newer than the release you have, with no release of its own: often a release not finished yet. Nothing to do; it is offered once it has its release. |
+| `the file on the site has changed since your download` | The link your copy came from now serves another file (ETag or size differ). Not necessarily a newer version: open the mod's page, and download it again if you want it. |
+| `the link no longer answers with the file …` | The link now gives a page or an error. Your copy is untouched; find the mod's new page. |
 | `--take-newer: … could not be had (…); the copy on disk is kept` | GitHub did not give the release - often its limit of 60 API requests an hour without a token (one per mod taken). Run again later, or give a token. |
 | `did not contain this mod; installed from … instead` | The manifest's download was wrong and the catalogue's URL was used. Promote that URL into your manifest. A `; <url>: <reason>` after it names a source refused for another reason, such as a path escaping the target folder. |
 
@@ -456,6 +460,11 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   and press *Install*: it resumes from there. If it cannot be mended, take the component
   out of the selection: when the page then says it cannot resume, *Restore a backup...*
   and install again.
+- **EET stops at its own core**: it checks the BG:EE mods it is about to import, and ends
+  with an error on one it does not know, or on two options it does not take. The page says
+  "EET will stop the install" before, and its button takes out the ones at fault. Once
+  they are in BG:EE, take them out and use *Restore a backup...*.
+- **A component number the mod does not have** stops the install as well.
 - **WeiDU refuses a component**, because it is for another game or something it needs is
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
@@ -783,11 +792,18 @@ every component WeiDU would refuse and the flag that refuses it:
 
 ```text
 INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
-  14 component(s) would install, 1 would be refused
+  13 component(s) would install, 2 would be refused
   read: the requirements, games and conditions in the tp2s of 15 of them - not what a mod does once it runs
+  EET WILL STOP THE INSTALL - it checks the BG:EE mods it imports, and ends with an error on these; nothing after it is installed. Take them out of the BG:EE log. The rest is said as it is without them:
+    [WeiDU-BGEE.log] cdtweaks #2370: EET does not import this mod: it is not in its compatibility.tbl (EET's M flag overrides this, at your own risk)
   WOULD REFUSE - WeiDU leaves these out, and the install goes on without them:
-    [WeiDU.log] eet #0: EET refuses the merge: BG:EE mod(s) cdtweaks not in EET's compatibility.tbl (EET's M flag overrides this, at your own risk)
+    [WeiDU.log] eefixpack #0: refuses game EET (REQUIRE_PREDICATE NOT GAME_IS)
+    [WeiDU.log] cdtweaks #4010: needs game BG2EE/BG2/BGT, but the game is EET (REQUIRE_PREDICATE GAME_IS)
 ```
+
+Two things stop the whole install, and are said first: a BG:EE mod or option EET does not
+import, and a component number the mod's files here do not have - often another version of
+the mod than the one the log was made with.
 
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
@@ -796,7 +812,7 @@ tried all the same, and may fail or spoil something (ADR-0092).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
-accepted, when nothing else breaks there; removes it when no place would do; else leaves
+accepted, when nothing else breaks there; removes it when no order would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known
 here, and is never counted as a refusal: those are listed as *WeiDU decides when it gets
 there*, each with what it asks for.
@@ -813,7 +829,7 @@ component after the core; a BG:EE mod EET cannot import (not in EET's
 `tbl/compatibility.tbl`), which makes the merge - and everything after it -
 fail; a REQUIRE whose component comes later; a FORBID whose component is
 already in. With `--resolve-conflicts` those components are moved, or removed from the
-plan where no place would do, each with WeiDU's reason; one that might have a place if
+plan where no order would do, each with WeiDU's reason; one that might have a place if
 others moved too is left for you. The EET core itself is never removed. The mods' REQUIRE/FORBID also order the plan, with or without
 `--rules`.
 
