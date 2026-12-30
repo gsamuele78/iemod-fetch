@@ -41,7 +41,7 @@ from collections.abc import Callable
 from . import atomic
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, HttpStatusError, InsecureURL, ModFetchError,
-                     NetworkError, NotAnArchive, TooLarge)
+                     NetworkError, NotAnArchive, TooLarge, TRY_LATER)
 
 if TYPE_CHECKING:
     from .etagcache import ETagCache
@@ -72,6 +72,10 @@ _CHUNK = 64 * 1024
 _PROGRESS_STEP = 256 * 1024     # a progress bar needs a few updates, not thousands
 _RETRYABLE_STATUS = {408, 425, 429, 500, 502, 503, 504}
 _MAX_WAIT = 300.0               # seconds; a longer Retry-After is not waited out
+# gitlab.com limits requests per address: a run does not stand still for it
+# (ADR-0081). A longer wait than this leaves the mod to be tried again later.
+_GITLAB_HOSTS = frozenset({"gitlab.com", "www.gitlab.com"})
+_GITLAB_WAIT = 15.0
 # Errors from the local filesystem, which no amount of retrying will fix.
 _LOCAL_ERRNOS = {errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS,
                  errno.ENAMETOOLONG, getattr(errno, "EDQUOT", errno.ENOSPC)}
@@ -350,6 +354,8 @@ class HttpClient:
                 # and the start of its body are used, so release the connection
                 # now rather than whenever the exception is garbage-collected.
                 _release(exc)
+                if exc.code == 429 and host_of(url) in _GITLAB_HOSTS:
+                    self._gitlab_limit(url, exc)
                 spent = self._rate_limit_reason(exc)
                 # A spent hourly quota resets up to an hour away, a 429 as much
                 # as a 403: GitHub's docs say wait for the reset, not retry
@@ -384,6 +390,16 @@ class HttpClient:
         why = f" - {_NO_CAS}" if not _cas_found and _unverified(last) else ""
         raise NetworkError(
             f"{url}: giving up after {self.retries} attempts: {last}{why}") from last
+
+    def _gitlab_limit(self, url: str, exc) -> None:
+        """Raise when gitlab.com asks for more than a short wait."""
+        asked = self._retry_after(exc, cap=math.inf)
+        if asked is None:
+            reset = (getattr(exc, "headers", None) or {}).get("RateLimit-Reset") or ""
+            asked = float(reset) - time.time() if reset.isdigit() else None
+        if asked is not None and asked > _GITLAB_WAIT:
+            when = time.strftime("%H:%M", time.localtime(time.time() + min(asked, 86400)))
+            raise HttpStatusError(url, exc.code, f"gitlab.com's {TRY_LATER} {when}") from exc
 
     def _wait(self, url: str, delay: float, stop) -> None:
         """Sleep `delay`, or less if the run is cancelled meanwhile."""

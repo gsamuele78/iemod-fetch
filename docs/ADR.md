@@ -6670,12 +6670,18 @@ nothing measured needs one.
 
 - A source archive is the whole repository: `crucible`'s is 262 MB.
 - No update notice for a GitLab copy: ADR-0079's notices come from krion64's
-  scan of GitHub releases, which does not list these projects.
+  scan of GitHub releases, which does not list these projects, so such a copy is
+  among those "not compared". **Next step** (after 4.4.0): reading a
+  repository's tags by git's `info/refs`, planned for GitHub, covers gitlab.com
+  too and would compare them.
 - A project's default branch is whatever is committed that day; the pin holds it.
 - Only gitlab.com, not other GitLab servers.
-- Over the request limit a request waits what GitLab asks and tries again;
-  from an address shared with others a run of several GitLab mods can stall for
-  minutes, and ends with the 429 if the limit holds.
+- **Over gitlab.com's limit a run does not stand still:** a wait of up to 15 s
+  is made (*Cancel* ends it at once); a longer one is not. The mod's next link is
+  tried, else the mod is `failed` - *Retry the failed* takes it - with the time
+  to try again. The other mods go on.
+- A tp2 name lcc-docs misspells stays refused, the message naming both names:
+  the project has no list of corrections, and the check is not loosened.
 
 ### Validation
 

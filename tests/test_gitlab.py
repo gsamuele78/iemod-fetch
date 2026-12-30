@@ -2,12 +2,22 @@
 Mods published on gitlab.com (ADR-0081). The answers are gitlab.com's own,
 measured on 2026-12-30 for the mods lcc-docs names there, cut to what is read.
 """
+import io
+import json
+import threading
+import time
+import urllib.error
+import zipfile
+
 import pytest
 
-from iemod_fetch.errors import HttpStatusError
+from iemod_fetch import cli
+from iemod_fetch.errors import Cancelled, HttpStatusError
 from iemod_fetch.manifest import ModSource
+from iemod_fetch.net import HttpClient
 from iemod_fetch.resolvers import GitHubResolver, LandingPageResolver
 from iemod_fetch.urls import gitlab_archive, gitlab_project
+from conftest import FakeResponse
 
 API = "https://gitlab.com/api/v4/projects/"
 SHA = "aa983df35e8cbe499f45848b24816b9f7f511879"
@@ -166,3 +176,80 @@ def test_a_pinned_manifest_names_the_commits_address(origin):
     assert entry["url"] == archive(ARMAMENT) and entry["sha256"] == "d" * 64
     assert "release_tag" not in entry and "asset" not in entry
     assert "Forgotten-Armament" in entry["notes"]
+
+
+# ------------------------------------------------- gitlab.com's request limit
+def limited(headers, then=None):
+    """An opener's answer: 429 the first time, or always when `then` is None."""
+    calls = []
+
+    def answer(request):
+        calls.append(request.full_url)
+        if then is None or len(calls) == 1:
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests",
+                                         headers, None)
+        return FakeResponse(then)
+    answer.calls = calls
+    return answer
+
+
+@pytest.mark.parametrize("headers", [
+    {"Retry-After": "600"},
+    {"RateLimit-Reset": str(int(time.time()) + 600)},
+])
+def test_a_long_limit_is_not_waited_out_and_says_when_to_try_again(fake_opener, headers):
+    slept = []
+    answer = limited(headers)
+    fake_opener(default=answer)
+    with pytest.raises(HttpStatusError) as caught:
+        HttpClient(retries=3, sleep=slept.append).get_json(f"{API}o%2Fr/releases")
+    assert slept == [] and len(answer.calls) == 1
+    assert "gitlab.com's request limit: try again after " in str(caught.value)
+
+
+def test_a_short_limit_is_waited_out(fake_opener):
+    slept = []
+    fake_opener(default=limited({"Retry-After": "3"}, then=b'{"ok": 1}'))
+    assert HttpClient(sleep=slept.append).get_json(f"{API}o%2Fr") == {"ok": 1}
+    assert slept == [3.0]
+
+
+def test_cancel_during_a_short_wait_stops_at_once(fake_opener):
+    stop = threading.Event()
+    fake_opener(default=limited({"Retry-After": "15"}))
+    client = HttpClient()
+    client.cancel = stop
+    threading.Timer(0.2, stop.set).start()
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        client.get_json(f"{API}o%2Fr")
+    assert time.monotonic() - started < 5
+
+
+def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_path,
+                                                            monkeypatch):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("fine/fine.tp2", "BACKUP ~x~")
+    archive_bytes = buf.getvalue()
+
+    def answer(request):
+        if "gitlab.com" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests",
+                                         {"Retry-After": "600"}, None)
+        return FakeResponse(archive_bytes, headers={"Content-Type": "application/zip"},
+                            url=request.full_url)
+    fake_opener(default=answer)
+    (tmp_path / "m.json").write_text(json.dumps({"mods": [
+        {"tp2": "slow", "name": "slow", "url": "https://gitlab.com/o/slow"},
+        {"tp2": "fine", "name": "fine", "url": "https://x.example/fine.zip"}]}))
+    monkeypatch.chdir(tmp_path)
+    out = io.StringIO()
+    started = time.monotonic()
+    code = cli.main(["--manifest", "m.json", "--all-manifest-entries", "--target", "Mods",
+                     "--no-discovery", "--json-report", "r.json"], stream=out)
+    assert time.monotonic() - started < 20 and code == 1
+    records = {r["folder"]: r for r in json.loads((tmp_path / "r.json").read_text())["records"]}
+    assert records["fine"]["status"] == "ok"
+    assert records["slow"]["status"] == "failed"          # "Retry the failed" takes it
+    assert "try again after" in records["slow"]["detail"]

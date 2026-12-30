@@ -15,7 +15,7 @@ from .contract import SCHEMA_VERSION
 from .archives import Kind, detect_kind
 from .errors import (Cancelled, ChecksumMismatch, ExtractionError, InsecureURL,
                      InstallConflict, ModFetchError, NetworkError, NotAnArchive, NotThisMod,
-                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed)
+                     TooLarge, UnsafeArchive, Unresolved, VerificationFailed, TRY_LATER)
 from .install import State, install_from_archive, verify_mod_dir
 from .manifest import ModSource
 from .naming import archive_filename, normalize_key
@@ -280,7 +280,9 @@ class Runner:
 
         resolution, discovered = self._resolve(source, folder)
         if not resolution.ok:
-            return Record(folder, Status.MANUAL, resolution.reason,
+            # a server's limit passes: that mod is tried again, not fetched by hand
+            status = Status.FAILED if TRY_LATER in resolution.reason else Status.MANUAL
+            return Record(folder, status, resolution.reason,
                           source_key=source.key, url=source.url,
                           advisories=advisories, warnings=list(resolution.warnings),
                           error_code=Unresolved.code)
