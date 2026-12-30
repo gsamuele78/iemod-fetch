@@ -546,6 +546,19 @@ the order page's *Up*, *Down* and *Move to...*; a newer release offered for a mo
 downloaded from GitHub. Whatever fails, send the diagnostic report (below).
 docs/GUIDA-TEST-REALE.md is the step-by-step test.
 
+## The official EET list
+
+For an EET project the mods page reads K4thos's
+[EET compatibility list](https://github.com/K4thos/EET-Compatibility-List),
+fetched with the other community data (ADR-0084). A mod's details say whether
+the list names it, from which version, and warn when your copy is older. It is
+advice: the list dates from before EET v15 and the 2.7 patch and names fewer
+than a third of the mods made for EET, so "not in the list" does not mean
+incompatible. What may be installed on BG:EE before EET is still decided by
+EET's own `compatibility.tbl`.
+
+---
+
 ## Reporting a problem
 
 The program keeps a log of what it did (ADR-0080): windows and their answers,

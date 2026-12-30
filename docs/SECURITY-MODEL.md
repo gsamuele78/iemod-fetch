@@ -27,6 +27,8 @@ Every interesting security question follows from that sentence.
   ───────────────────────────────────────────────────────────────
   rule / catalogue JSON ───► read as DATA, never executed
      (BWS-NG, krion64, LCC — other people's repositories)
+  EET list HTML ───────────► read as DATA by an HTML parser, shown as text
+     (K4thos's page, 2 MiB and 5,000 entries at most; ADR-0084)
 ```
 
 ## Boundary 1 — operator input
@@ -187,6 +189,10 @@ is a third-party binary (GPL-3.0); obtain it from its own releases page.
 value is coerced to a string before use. But their *claims* are theirs. The
 conflict report prints the upstream's own evidence grade precisely so that a
 `speculative` claim does not read like a verified one.
+
+The EET compatibility list is a fourth source and the only one that is HTML: no
+script is run, no link is followed, its words are escaped before they are shown,
+and it never hides or refuses a mod.
 
 **The operator's own manifest.** If you pin a URL, it is fetched. The tool
 verifies the transport, the size, the type and the digest; it does not have an

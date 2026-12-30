@@ -120,6 +120,8 @@ def build(target: str, interpreter: str = "/usr/bin/env python3",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         with open(os.path.join(staging, "__main__.py"), "w", encoding="utf-8") as fh:
             fh.write(ENTRYPOINT)
+        for name in ("LICENSE", "NOTICE"):             # MIT: in every copy
+            shutil.copyfile(os.path.join(ROOT, name), os.path.join(staging, name))
         _vendor(staging)
 
         # Fail the build rather than shipping a syntax error.
