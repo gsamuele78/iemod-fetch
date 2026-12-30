@@ -6237,6 +6237,121 @@ stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
 
 ---
 
+## ADR-0075 — EET v15: its data folder's two names, and where EET_end is
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+The first EET install on the owner's real games failed twice over.
+
+1. **The core failed**: `weidu_external/data/eet/weidu: not found`. EET v15
+   writes `weidu_external/data/EET/bgee_dir.txt`, then copies WeiDU to
+   `weidu_external/data/%TP2_BASE_NAME%/weidu`. mod_installer hands WeiDU a
+   lower-cased tp2, so that name is `eet`. WeiDU finds the folder whatever its
+   case and copies into `EET`; the shell EET starts the copy with does not.
+   Reproduced with the real WeiDU 251 and 252, which behave the same.
+2. **EET_end could not be chosen** once EET was downloaded. krion64's record puts
+   it at `eet/EET_end/EET_end.tp2`; RC12 and v13.0 to v15.0 ship it at
+   `EET_end/EET_end.tp2`, beside EET. The staged `eet` replaced the record, and
+   EET_end with it.
+
+### Decision
+
+- **A link, before anything runs**: in the EET game folder, `data/EET` and
+  `data/eet`, one a link to the other. Only on a system other than Windows, only
+  when the staged EET keeps its copy there, and only where the file system tells
+  the names apart. If it cannot be made, the install stops there and says why.
+  Two folders there - one made by hand after EET's message - are one again when
+  either is empty; with files in both, the install stops. `install-eet.sh` does
+  the same, whatever the EET version.
+- **The path is corrected where it is read** (`naming.where_shipped`): krion64's
+  records, WeiDU logs, Project Infinity labels, selections. One entry, exact.
+- **EET's core brings EET_end**, as EET's readme requires. It may be unticked;
+  the confirmation and the generated installer then warn. Not a refusal: a
+  player may add mods and EET_end later.
+- **EET's author tools** (`eet/other/`) are not offered as components.
+
+**Alternatives**: staging EET in capitals - mod_installer lower-cases what it
+hands WeiDU. A lower-case `data/eet` alone - EET_end names `data/EET`. Correcting
+EET's files - they are the author's, and a pinned sha256 would no longer say so.
+
+- **EET is told the BG:EE folder**: EET v15 reads `data/EET/bgee_dir.txt` before it
+  looks for the game or asks. The install writes it, `install-eet.sh` too, and the
+  questionnaire leaves the question out. The owner's install, in Italian, had asked
+  for it in both places: `mod_installer` and this program knew the question in
+  English only. With the file, EET does not run its `homepath.sh` either, whose
+  Windows line ends a Linux shell refuses (`/bin/sh^M`). If EET refuses the
+  folder it asks after all, and the question is shown. `install-eet.cmd` writes
+  no file: `cmd` would write an accented path in another code page than WeiDU's.
+
+### Consequences
+
+- The archive holds EET and EET_end and is downloaded once for each (205 MB).
+- The player's logs that name the old path count EET_end as a mod of its own.
+- A game folder on a file system without links (exFAT, FAT) does not tell
+  capitals, so none is needed there; a network share that does both stops.
+- Not run on real game data here: the claim is the reproduced failure and its end.
+
+### Validation
+
+`tests/test_eet_layout.py`: the failure and the fix with the real WeiDU, both
+names from every starting point, a link refused, each source of the old path.
+
+---
+
+## ADR-0076 — A link that fails gives way to the mod's next one; the system's own package first
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+A catalogue entry lists several links: 1,190 of lcc-docs' 2,273 mods have two or
+more. The next one was tried when a link led to no file, or when the file was
+another mod's (ADR-0039). A download that failed - 404, no answer, a page, a
+broken archive - failed the mod at once.
+
+Within a release, a file was known to be for a system only by a first word
+(`lin-`), and a `.zip` beat every `.tar.gz`. Measured against BWS-NG's data,
+which says each file's system: on Linux 14 of the 201 mods with a Linux package
+got the Windows or Mac one. In AutoLoot only the bundled setup program differs;
+`randomrolls` has its `rand.so` in the Linux package alone.
+
+### Decision
+
+- Any answer that gives no file to look into moves to the entry's next source,
+  each tried once, in the same order: archive, repository, page, forum.
+- The strict `.tp2` check holds for each. The report names every link left and
+  its reason; when all fail, all are named.
+- **The file of a release**: `.iemod`, then this system's package whatever its
+  format, then one naming no system, then another system's, with a warning. The
+  system is a word at either end of the name; one in the middle counts only when
+  the release has packages for several (`Classic-gameplay-windows` is a name).
+- **No mod is hidden or preferred for having a Linux package**: mods are data and
+  WeiDU scripts, and the WeiDU that runs is this program's.
+- **Not** for the download of a manifest entry pinned to a sha256, tag or asset
+  (before, a pinned tag that held another mod did move on), a checksum that
+  differs, a folder already there, or a cancel.
+
+### Consequences
+
+- With no network at all, a mod waits for each of its links before failing.
+- A link that is down may give an older copy from the next one: the warning says
+  which was used, and a newer GitHub release is offered as before.
+- On that data: Linux 201 of 201, macOS 192 of 192. On Windows 54 of 208 releases
+  have only an `.exe` for Windows, never run here: another system's zip is used.
+
+### Validation
+
+`tests/test_resolvers.py`: real releases' names, on Linux and Windows.
+
+`tests/test_discovery_end_to_end.py`: four kinds of failure, every link failing,
+and a pin that never moves.
+
+---
+
 ## ADR-0077 — What an install says when it fails
 
 **Status:** accepted
@@ -6304,4 +6419,3 @@ unrecognised text - real questions of mods nothing knows would hang.
 `tests/test_results.py` (the Italian debug file of a real run),
 `tests/test_install_run.py` (the late question, before and after the failure
 lines, and an open window), `tests/gui/test_install.py`.
-

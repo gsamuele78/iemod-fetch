@@ -367,6 +367,10 @@ chooses what a selection.json, a WeiDU.log, a BIO share code or a Project
 Infinity list chooses, matched to the list whatever its case or `setup-`
 spelling. Components the list does not have are named, not guessed.
 
+Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
+other mod, to finish the merge. It can be unticked (to add mods later); the
+install's confirmation then says it is missing (ADR-0075).
+
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options
 as buttons. *Deselect* unchooses that side in the tree (for EET, the tp2 the
@@ -687,7 +691,20 @@ so during the run.
 Within a catalogue entry the order is **direct archive URL → repository →
 landing page**. About 12% of the catalogue's mods carry a URL that *is* the
 archive (its page marks them with a padlock); those need no API call and leave
-no ambiguity about which release asset is meant.
+no ambiguity about which release asset is meant. A forum attachment comes last.
+
+**One link that fails is not the end** (ADR-0076): when a link answers 404,
+times out, gives a page or a broken archive, or holds another mod, the entry's
+next one is tried, each once. The report names every link that was left and why.
+More than half of the catalogue's mods have a second one (1,190 of 2,273,
+2026-12-27). The download of a
+manifest entry pinned to a sha256, tag or asset never moves on.
+
+**Which file of a release**: a `.iemod` first (the mod alone, for every system),
+then the package made for this system (`lin-...`, `..._linux.zip`), then one that
+names no system, and another system's only when there is nothing else - said in
+the report. Most mods are the same data whatever the package; a few bring a native
+library or program, and only the right one works.
 
 A catalogue hit is still only a candidate: it is installed only if the archive
 contains the right `.tp2`. The catalogue is never bundled: it comes from the

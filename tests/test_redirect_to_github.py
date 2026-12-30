@@ -179,3 +179,11 @@ def test_a_catalogue_link_that_leads_to_a_github_page_takes_its_release(
     assert code == 0, out
     assert (tmp_path / "Mods" / "EndlessBG1" / "EndlessBG1.tp2").exists()
     assert stub.downloaded == [ASSET]
+
+
+def test_a_link_that_led_to_github_keeps_the_advice_on_the_other_mod(tmp_path, monkeypatch):
+    """Review of #182: counted as a second link, it hid which .tp2 was found."""
+    setup(tmp_path, monkeypatch, release_stub(zip_bytes("SomeOtherMod")))
+    code, _out = run(ARGS)
+    assert code == 1
+    assert "expect_tp2" in report(tmp_path)["records"][0]["detail"]

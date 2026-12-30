@@ -9,6 +9,7 @@ what the real one logs and asks the way it asks; the real mod_installer is
 run against a stand-in WeiDU by test_real_mod_installer.py when it is built.
 """
 import os
+import shutil
 import sys
 import threading
 import time
@@ -585,8 +586,11 @@ def test_what_was_answered_is_recorded_and_never_read_back(setup, monkeypatch):
                                "answer": "n", "source": "player"}]}))
     for game in setup["games"].values():
         for name in os.listdir(game):
-            if name != "chitin.key":
-                os.remove(os.path.join(game, name))
+            path = os.path.join(game, name)
+            if os.path.isdir(path):                 # EET's data folder, prepared
+                shutil.rmtree(path)
+            elif name != "chitin.key":
+                os.remove(path)
     install, _events = run(setup, monkeypatch, questions)
     assert install.run().ok and answers(setup)[-1] == "y"       # the log's, as before
 
