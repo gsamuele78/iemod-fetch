@@ -42,6 +42,7 @@ downloads and orders, and to the players who report what goes wrong.
 | [Infinity Mod Runner](https://github.com/Anprionsa/infinity-mod-runner) | Anprionsa | MIT | backups checked, an install resumed, WeiDU.log against what WeiDU said | docs/GUI-AUDIT.md |
 | [Chriz Easy BG](https://github.com/Chrizhermann/chriz-bg-collection) | Chrizhermann | MIT | an answer sent only when its question shows; the checks before an install; downloads done by hand | 508256a |
 | [Candlekeep](https://github.com/sad0/Candlekeep) | sad0 | PolyForm Noncommercial 1.0.0 | looking for what patch 2.7 breaks. Its catalogue is **not** used: it is under the same licence, which is not for every use this program allows, and the copy published for players (Candlekeep-releases) has no licence file. Permission has not been asked yet | a46513f |
+| [Sado Engine](https://github.com/sad0/SadoEngine-releases) | sad0 | no licence file | read in its public documents only: mods handled one by one, a screen the player arranges (ADR-0090). Nothing of it is here | 8888dad |
 | [IEX](https://github.com/sad0/IEX) | sad0 | GPL-3.0 | facts on how it installs and starts, so that it is recognised (ADR-0088) | v0.6.13 |
 | [IESDP](https://github.com/Gibberlings3/iesdp) | the Gibberlings Three community | all rights reserved (its legal page) | the game's file formats, as facts; no text of it | docs/ADR.md |
 | [WeiDU Install Tool](https://github.com/InfinityTools/WeiduInstallTool) | Argent77 | Apache-2.0 | how another program starts WeiDU | docs/GUI-AUDIT.md |
