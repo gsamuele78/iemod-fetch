@@ -35,6 +35,17 @@ Python API, which is internal.
   a problem is ours, it is corrected and the reporter is told which version has it.
 
 ### Fixed
+- **A mod nobody places no longer lands before the EET core** (ADR-0085). The
+  HPS Portraits Project, whose readme says to install it after EET_end, was
+  planned first of all. A mod krion64 does not place now goes by its readme (a
+  short list, with the source), by its own ini (`Type`, and category names in
+  `After`), by its kind; else, if your list had it before the core, after the
+  content mods and before the tweaks, said as *position not known*. Measured: of
+  2016 catalogue mods krion64 places 784; chosen first of all, 684 of the others
+  would have preceded the core, now 4. On a real 146-mod EET log only HPS moved.
+- **The plan says when something would install before the EET core** and may
+  not, instead of "verified"; a mod your order or its ini puts above EET no
+  longer drags the core late with other mods ahead of it.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of
