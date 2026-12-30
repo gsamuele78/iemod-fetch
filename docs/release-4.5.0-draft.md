@@ -17,7 +17,7 @@ the public surface.
   `conflicts-v1.schema.json` and `resolution-v1.schema.json` (`rule_origin`,
   `alternatives`, a move's `where`), with no `SCHEMA_VERSION` change. The
   other pull requests touch no schema and no flag (to check again for #212
-  when it lands, and #213 if it goes in).
+  when it lands; #213 changes the tests alone).
 - New features are added (tags beyond krion64's scan, IEX, "A or B", the
   refused components said before installing, what patch 2.7 breaks), so
   this is not a PATCH.
@@ -45,7 +45,7 @@ Hence 4.5.0. Two things to name in the notes, neither breaking:
 | #208 | in main (ae5ac8d) | the mods page readable at the size the wizard opens at |
 | #210 | in main (c00ee21) | EE Fixpack on BG2:EE as well, when asked (ADR-0091); EET with nothing for BG:EE runs |
 | #212 | approved, CI running | the components WeiDU would refuse said in the wizard before installing (ADR-0092) |
-| #213 | in review | left out of these notes until its review says whether it goes in, and in what words |
+| #213 | in review | tests only (tests/gui/conftest.py): the program does not change - not in these notes, no CHANGELOG entry |
 
 ## Draft of the section
 
