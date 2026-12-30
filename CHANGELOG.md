@@ -29,6 +29,10 @@ Python API, which is internal.
   resolve again.
 - **The `.pyz` carries its own `LICENSE` and `NOTICE`**, as the other downloads already did; of
   the libraries inside it the licences were there.
+- **docs/TRY-IT.md said the program offers a backup; it does not**: *Back up now* is pressed,
+  once for each game, and *Install* stays off until then. It also says now how to get past
+  SmartScreen and macOS's refusal, how to start the AppImage, what RAR and 7z mods need on
+  Linux, the five pages, and that writing to us takes a GitHub account.
 - A manifest or catalogue link to one file of a GitHub release still takes the
   latest release, and now says so when that is not the file named.
 
