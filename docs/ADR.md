@@ -8089,6 +8089,8 @@ known. Measured on 2026-12-30, reading files and running none:
   macOS game is not recognised from its folder: there the promise stays.
 - **A yes to "Install despite a known issue" is kept**: nothing is taken out behind it, though the
   install may not start, nor while the question is open. It is written down as *Put back* is.
+- **`install-plan/why.txt` says what became of it** (ADR-0086), when there is any: taken out by the
+  program, kept by the player's choice, or in the plan with the question still to come.
 - **What needed it is judged again without it**, and shown as in ADR-0092: said, not taken
   out. What the game has already is not taken out either.
 - **A list loaded** (a preset) forgets what was taken out of the one before and is judged anew;
@@ -8136,3 +8138,94 @@ the real files, nothing executed: of EEex's tags read, v0.9.0 to v1.0.0 are foun
 to v1.3.1 are not; of StickLuaFunctions, v0.8.0 to v0.10.0 and not v0.11.0; of StickMultiKit,
 v0.3.0 to v0.4.1 and not v0.5.0. EEex before v0.9.0 has no 2.6 file by name, and is left in. **Not tried on a real game**: that those old copies
 fail on 2.7 is their authors' word, and what their files show.
+
+---
+
+## ADR-0086 — What an install did and when, and why the plan is as it is
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+An install of EET takes hours. When it stops, or seems to, a player has `output.log`,
+which is mod_installer's output, with no time on its lines, and `run.json`, which says how
+long each batch took and only once it has ended. Neither says which component was going on,
+since when, or what a question was waiting for. A program that is killed left "running".
+
+Nor could a player see why the plan is as it is: the reasons for the order are on the order
+page, one row at a time; what `--resolve-conflicts` did is in `RESOLUTION.json`; what was
+not used is on standard error; the mods hidden for their language are only counted.
+
+### Decision
+
+Two text files beside the planned logs, in English, for a person to read.
+
+- **`install-plan/timeline.log`**: a line for each component that starts, and how it ended
+  and after how long; each question, whose it is and when it was answered, with where the
+  answer came from (the player, the plan, given before the install); a warning; a
+  silence, at 1, 5 and 10 minutes, then every 10, with the last line of output. Local
+  time with its offset from UTC.
+- **Written as it happens**, each line flushed: a program killed leaves it. `run.json`
+  has what is going on (`now`) for the same reason.
+- **A resumed install goes on in the same file**, after a heading; a new one begins a new
+  file and keeps one earlier, `timeline.previous.log`.
+- **Nothing of it stops an install**: a file that cannot be written is said once, and the
+  install goes on; so is a fault of this program's in it, whatever it is. The file then says
+  that it stops there.
+- **WeiDU's own words are the mods' to translate**: they are read as for the outcomes
+  (ADR-0077), from its known translations and from the mod's `.tra`. Where they are not
+  known the line says only that the component ended, and the game's WeiDU.log, once that
+  WeiDU has closed, whether it went in.
+- **`install-plan/why.txt`**, written with the plan by the wizard and by `--plan-order`:
+  each mod moved, with the rules that hold it and who says them (krion64, BWS-NG, Infinity
+  Mod Forge, a rule file, the mod's own tp2 or ini, your decision); what was left out, moved
+  to be accepted or left to you; what is still against a rule; what WeiDU will stop at,
+  leave out or decide itself; what is placed by no rule; the rules read and not used, and
+  why; what you chose; the mods your languages hide, by name. Long lists are cut and say so.
+- **Why.txt is never in the plan's way**: if it cannot be made, the plan stands, and the
+  one of an earlier plan is removed.
+- **A mod's text is cleaned**: no control characters, no marks that turn the reading. Where
+  it is cut, no part of a path is left: what takes the player's name out would not know it.
+- **Where it stopped is the last component begun**, unless that one is in; else the one WeiDU
+  gave up on, else the next one. The cause is that component's own errors, the last ones
+  before WeiDU undoes it: an earlier one may have been caught by the mod, and the undoing
+  prints the exception again without the file. With none, mod_installer's own last word.
+- **An install that ends with 0 did not stop**, but the sentence says how many planned
+  components are not in, and the first: mod_installer goes on past a tp2 WeiDU cannot read,
+  and ends with 0 (measured).
+- **The files in `install-plan/` are not cleaned of the player's name and folders**: they
+  are the player's own. The zip's copies are. The zip is what to attach, not the files.
+- **The diagnostic zip has both**, and `RESOLUTION.json`, through the same cleaning as the
+  rest (ADR-0073). **The report opens with one sentence**: where the install stopped, since
+  when, and why - or that why is not known.
+
+**Alternatives**: times on the lines of `output.log` - it is mod_installer's word for word,
+which the tests and the reports rely on. JSON lines - a player reads this before attaching
+it; `run.json` and `results.json` are there for programs. The program's own log (ADR-0080) -
+it holds everything of every project; this is of one install, and is in its folder.
+
+### Consequences
+
+- A component's end is known when WeiDU says so, or when the next one starts: with
+  mod_installer 16.0.0, which starts WeiDU once for each, at most a moment late.
+- `--batch-mode` is never on: mod_installer refuses it beside `--check-last-installed`,
+  which this program always gives. Tried by hand without that option: one WeiDU does several
+  components, told apart by their "Installing" lines and settled by WeiDU.log at its end.
+  What went in and what did not was right in four cases. One WeiDU passes over without a
+  word (`DEPRECATED`) takes the next one's start and duration, and would take its "skipped".
+- "Still at work or stuck" is not told apart: silence is all there is to see.
+- A program killed leaves no last line. The report then says what was going on, since when,
+  and when the last output came, not why it ended.
+- On the reference EET plan (796 components) why.txt is about 200 lines and 12 KB, and takes
+  1.7 s of the plan's worker.
+- The rules' data set is kept on each rule, and is not part of what makes two rules equal.
+
+### Validation
+
+`tests/test_timeline.py`, with a stand-in for mod_installer: outcomes in English, Italian,
+French, German, Polish and Russian; questions, silences, a resume, a file that cannot be
+written, a fault in each step, EET's two games, a program killed. `tests/test_why.py`.
+`tests/test_real_mod_installer.py`: EET's two games on made-up ones, to the end and stopped. By hand, with mod_installer 16.0.0 and WeiDU
+251 on made-up games: a failure, a kill during a component, a kill while a question waited,
+and a long silence. Not tried in an install on a real game.

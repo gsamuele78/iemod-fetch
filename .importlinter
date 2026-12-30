@@ -281,8 +281,10 @@ forbidden_modules =
     iemod_fetch.tp2
     iemod_fetch.tra
     iemod_fetch.urls
+    iemod_fetch.timeline
     iemod_fetch.versions
     iemod_fetch.weidu
+    iemod_fetch.why
     iemod_fetch.weidu_lex
     iemod_fetch.predicates
 # The api itself imports the rest: only the GUI's own imports are judged.

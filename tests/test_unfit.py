@@ -230,6 +230,9 @@ def test_the_command_line_says_it_and_takes_nothing_out(project, tmp_path, monke
         assert "#0 #1" in (tmp_path / "plan" / "WeiDU-BGEE.log").read_text(encoding="utf-8")
         return [line for line in out.getvalue().splitlines() if "will not work on patch 2.7" in line]
     line, *_ = warned(project.folder)
+    why = (tmp_path / "plan" / "why.txt").read_text(encoding="utf-8")
+    assert "MADE FOR ANOTHER PATCH OF THE GAME\n  in the plan: " in why
+    assert "patch 2.7" not in why.partition("RULES NOT USED")[2]
     assert line.startswith("warning: ") and "v1.1.0 or later works. Source: " in line
     assert warned(tmp_path) == []                         # no game named: nothing to say
     project.put("BaldursGateII", "", base="BG2EE")
@@ -509,3 +512,21 @@ def test_a_yes_to_the_install_is_written_down_as_put_back(project):
     assert entry.key == (EEEX.lower(), 1, "BG2EE") and entry.put_back
     api.forget_taken_out(project.folder, CHOSEN)
     assert project(CHOSEN)["unfit"][0]["kept"]
+
+
+def test_why_txt_says_what_became_of_it(project):
+    """ADR-0086's file, which the diagnostic zip carries: no folder of the player's."""
+    def why(chosen):
+        plan = api.write_install_plan("BG2EE", chosen, folder=project.folder, order_catalogue=KRION,
+                                      data_dir=os.path.join(project.folder, "no"))
+        with open(os.path.join(plan["plan_dir"], "why.txt"), encoding="utf-8") as fh:
+            text = fh.read()
+        assert os.path.dirname(project.folder) not in text
+        return next((line.strip() for line in text.splitlines() if "patch 2.7" in line), "")
+    assert why([(EEEX, 0)]) == ""
+    assert why(CHOSEN).startswith("in the plan; installing it asks you first: ")
+    api.take_out(project.folder, project(CHOSEN)["unfit"])
+    line = why([(EEEX, 0)])
+    assert line.startswith("taken out by this program: EEex #1, v1.0.0 [BG2EE]: ") and "Source: " in line
+    api.put_back(project.folder, project([(EEEX, 0)])["taken_out"])
+    assert why(CHOSEN).startswith("kept by your choice: ")

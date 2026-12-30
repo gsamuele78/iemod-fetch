@@ -53,9 +53,11 @@ MAX_SHOWN = 10                                  # order breaks named in the conf
 _LOG = logging.getLogger("iemod_fetch.page")
 
 
-def _plan(game: str, chosen: list, labels: dict, folder: str) -> dict:
+def _plan(game: str, chosen: list, labels: dict, folder: str,
+          hidden: list | None = None) -> dict:
     """The real plan writer: the order page's planner, written to the project."""
-    return api.write_install_plan(game, chosen, labels, folder=folder, fetch_metadata=True)
+    return api.write_install_plan(game, chosen, labels, folder=folder, fetch_metadata=True,
+                                  hidden=hidden)
 
 
 def _mods_dir(folder: str) -> str:
@@ -156,6 +158,7 @@ class InstallPage(QWidget):
         self.project_dir = project_dir
         self.services = services or Services()
         self.wanted: tuple[str, list, dict] | None = None
+        self.hidden: list | None = None
         self.given: dict[str, str | None] = {tool: None for tool, _name in TOOLS}
         self.found: dict[str, Any] = {}
         self.games: dict[str, str] = {}
@@ -339,11 +342,13 @@ class InstallPage(QWidget):
         return box, text, button
 
     # ------------------------------------------------------------ entering
-    def prepare(self, game: str, chosen: list, labels: dict) -> None:
+    def prepare(self, game: str, chosen: list, labels: dict,
+                hidden: list | None = None) -> None:
         """Entered with the selection to install: what it needs, looked at again."""
         if self.running():
             return
         self.wanted = (game, list(chosen), dict(labels))
+        self.hidden = hidden                 # by the languages, for the plan's why.txt
         self.refresh()
         self._judge()
 
@@ -825,8 +830,9 @@ class InstallPage(QWidget):
                   "the room they need)...")
         games = dict(self.games)
         weidu = self.found["weidu"].path if self.found.get("weidu") else None
+        hidden = self.hidden
         self._run(lambda: _plan_and_questions(services, game, chosen, labels, folder,
-                                              games, weidu),
+                                              games, weidu, hidden),
                   self._planned)
 
     def _planned(self, plan: dict) -> None:
@@ -1421,12 +1427,13 @@ def _offered(question: dict) -> bool:
 
 def _plan_and_questions(services: Services, game: str, chosen: list, labels: dict,
                         folder: str, games: dict | None = None,
-                        weidu: str | None = None) -> dict:
+                        weidu: str | None = None, hidden: list | None = None) -> dict:
     """On a worker thread: write the plan, then read the questions its mods
     will ask - every mod's files, too slow for the window's thread (review
     of #107) - whether there is room and the right WeiDU (item 49: it
     walks every game and staged mod), and what the games' patch breaks. A reading that fails says nothing."""
-    plan = services.plan(game, chosen, labels, folder)
+    plan = (services.plan(game, chosen, labels, folder) if hidden is None
+            else services.plan(game, chosen, labels, folder, hidden))
     try:
         mods = services.mods_dir(folder)
         plan["questions"] = services.questions(plan["plan_dir"], mods)

@@ -27,6 +27,7 @@ import stat
 import struct
 import sys
 import tempfile
+import time
 import urllib.error
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
@@ -45,6 +46,8 @@ from . import casing
 from . import datasync
 from . import diagnostics
 from . import gamelock
+from . import timeline
+from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
@@ -87,7 +90,7 @@ from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
                         selection_from_logs, selection_to_json)
-from .simulate import Refusal, simulate_install, steps_of
+from .simulate import Refusal, SimulationResult, simulate_install, steps_of
 from .tp2 import own_needs, read_mod_tp2
 from .weidu_lex import legacy_charset
 from .etagcache import ETagCache
@@ -2325,6 +2328,71 @@ def selection_refusals(game: str, chosen: Sequence[tuple[str, int]],
         return _refusals(plan, analysis, settings, chosen, folder)
 
 
+def _simulated(plan, constraints, games, without: Iterable[Refusal] = ()) -> SimulationResult:
+    """The plan walked as WeiDU will run it, `without` some of its components."""
+    gone = {(item.log, item.mod, item.component) for item in without}
+    return simulate_install(
+        {role: [step for step in steps_of(units) if (role, *step) not in gone]
+         for role, units in plan.logs.items()},
+        constraints.by_mod, games=games, eet_rules=constraints.eet)
+
+
+def _write_why(plan_dir: str, plan, ruleset, context, constraints, simulation, decided: dict,
+               own_order: bool = False, languages: Sequence[str] = (),
+               hidden: Sequence[str] | None = None, patch: Sequence[str] = ()) -> str | None:
+    """why.txt beside the planned logs (why.render); None when it cannot be
+    written: the plan stands without it."""
+    path = os.path.join(plan_dir, reasons.FILE)
+    try:
+        write_text(path, _why(plan, ruleset or RuleSet(), context, constraints, simulation, decided,
+                              own_order, languages, hidden, patch))
+    except Exception:
+        _LOG.warning("%s cannot be written", reasons.FILE, exc_info=True)
+        with contextlib.suppress(OSError):
+            os.remove(path)                     # an earlier plan's says nothing of this one
+        return None
+    return path
+
+
+def _why(plan, ruleset, context, constraints, simulation, decided, own_order, languages,
+         hidden, patch) -> str:
+    findings = {f.id: f for f in build_conflict_report(
+        plan.installs(), ruleset, context, plan).findings} if (
+            decided["choose"] or decided["accept"]) else {}
+
+    def named(finding_id: str) -> str:
+        found = findings.get(finding_id)
+        return (f"{finding_id}, {found.left.describe(3)}"
+                + (f" vs {found.right.describe(3)}" if found.right else "") if found
+                else f"{finding_id}, which this plan no longer has")
+    choices = ["your own order (install-order.txt) is used, over every source"] if own_order else []
+    for finding_id, option_id in sorted(decided["choose"].items()):
+        options = findings[finding_id].options if finding_id in findings else ()
+        what = next((o.description for o in options if o.id(finding_id) == option_id), option_id)
+        choices.append(f"decided: {named(finding_id)}: {what}")
+    choices += [f"accepted: {named(finding_id)}: {why}"
+                for finding_id, why in sorted(decided["accept"].items())]
+    choices += [f"left where it is: {unit}: {held['why']}"
+                for unit, held in sorted(decided["ignored_order"].items())]
+    return reasons.render(
+        plan, ruleset, context, when=timeline.stamp(time.time()), simulation=simulation,
+        constraints=constraints.summary() if constraints.by_mod else "", choices=choices,
+        languages=languages, hidden=hidden, patch=patch, plain=timeline.clean)
+
+
+def _patch_said(refusals: dict) -> list[str]:
+    """For why.txt: what cannot run on the game's patch, and what became of it
+    (ADR-0093)."""
+    out = [f"taken out by this program: {item['mod']} #{item['component']}"
+           + (f", {item['version']}" if item["version"] else "")
+           + f" [{item['game']}]: will not work on patch {item['patch']}: {item['why']}. "
+           f"Source: {item['source']}" for item in refusals["taken_out"]]
+    return out + [
+        ("kept by your choice" if item["kept"] else "in the plan; installing it asks you first")
+        + f": {item['mod']} #{item['component']} [{item['log']}]: {item['reason']}"
+        for item in refusals["unfit"]]
+
+
 def _refusals(plan, analysis, settings, chosen, folder=None) -> dict:
     """selection_refusals' answer, for a plan and what its analysis read. A
     check that fails is said, and stops neither the page nor the install."""
@@ -2434,14 +2502,6 @@ def _noted(folder: str, unfit: list[dict], chosen, target: str) -> dict:
 
 def _judged_plan(plan, constraints, games, chosen, unfit: Sequence[Refusal] = ()) -> dict:
     """What _refusals says when the check does not fail."""
-    logs = {role: steps_of(units) for role, units in plan.logs.items()}
-
-    def simulate(without: Iterable[Refusal] = ()):
-        gone = {(item.log, item.mod, item.component) for item in without}
-        return simulate_install({role: [step for step in steps if (role, *step) not in gone]
-                                 for role, steps in logs.items()},
-                                constraints.by_mod, games=games, eet_rules=constraints.eet)
-
     said = {(role, unit.key, number): (unit.mod_display, comment)
             for role, units in plan.logs.items() for unit in units
             for _path, _lang, number, comment in unit.lines}
@@ -2466,11 +2526,11 @@ def _judged_plan(plan, constraints, games, chosen, unfit: Sequence[Refusal] = ()
                         "chosen": picked(item.log, item.mod, item.component)})
         return out
 
-    result = simulate()
+    result = _simulated(plan, constraints, games)
     stops = [*result.stops, *result.no_such]
     known = {(r.log, r.mod, r.component) for r in result.refused}
     # what each button's components would take with them
-    then = {name: shown(r for r in simulate(without=taken).refused
+    then = {name: shown(r for r in _simulated(plan, constraints, games, taken).refused
                         if (r.log, r.mod, r.component) not in known)
             for name, taken in (("stops", stops), ("advised", result.advised),
                                 ("unfit", unfit)) if taken}
@@ -2492,13 +2552,16 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
                        target: str | None = None, data_dir: str | None = None,
                        rules: Sequence[str] = (), mod_db: str | None = None,
                        order_catalogue: str | None = None,
-                       fetch_metadata: bool = False) -> dict:
+                       fetch_metadata: bool = False,
+                       hidden: Sequence[str] | None = None) -> dict:
     """
     The planned WeiDU logs the install runs (GUI-AUDIT M4 item 22c): the
     order selection_plan shows - `folder`/install-order.txt, decisions.json -
     with the project's language preference applied, written to
     `folder`/install-plan/ as `--plan-order` writes them (WeiDU-BGEE.log
-    before EET, WeiDU.log). Logs of an earlier plan there are replaced.
+    before EET, WeiDU.log), and beside them why.txt, why the plan is so
+    (ADR-0086); `hidden`: the mods the language preference hides from the
+    list. Logs of an earlier plan there are replaced.
 
     Returns {"plan_dir", "logs": [paths], "languages": [notes], "violations":
     [the order rules the plan breaks, as selection_plan words them], "cycles":
@@ -2512,8 +2575,8 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
     target = target or project_settings(folder).target
     with _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                              order_catalogue, fetch_metadata, order_file if os.path.isfile(order_file)
-                             else None, load_decisions(folder)) as (
-                                 settings, analysis, _ruleset, plan):
+                             else None, decided := load_decisions(folder)) as (
+                                 settings, analysis, ruleset, plan):
         if plan is None or not plan.logs:
             raise ConfigError("no install order could be planned: refresh the community "
                               "data, and choose at least one component")
@@ -2537,6 +2600,15 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
                  for units in plan.logs.values() for unit in units
                  for _path, _lang, number, comment in unit.lines]
         refusals = _refusals(plan, analysis, settings, chosen, folder)
+        simulation = None
+        if refusals["problem"] is None:
+            simulation = _simulated(plan, analysis.constraints or ModConstraints(),
+                                    _phase_games(settings, _log_roles(settings.weidu_log)))
+        _write_why(plan_dir, plan, ruleset, analysis.context,
+                   analysis.constraints or ModConstraints(), simulation,
+                   decided, own_order=os.path.isfile(order_file),
+                   languages=project["language_preference"], hidden=hidden,
+                   patch=_patch_said(refusals))
     return {"plan_dir": plan_dir, "logs": logs, "languages": notes,
             "violations": violations, "cycles": cycles, "refusals": refusals, "names": names}
 
@@ -3603,8 +3675,8 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
     for warning in unread:
         print(f"warning: {warning}", file=stream)
     games = _phase_games(settings, specs)
-    for warning in _unfit_warnings(plan, settings):
-        plan.warnings.append(warning)
+    unfit = _unfit_warnings(plan, settings)
+    for warning in unfit:
         print(f"warning: {warning}", file=stream)
     resolution = None
     if settings.decisions or settings.resolve_conflicts:
@@ -3632,6 +3704,23 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         languages = apply_language_preference(plan, os.path.abspath(settings.target),
                                               settings.language_preference)
     written = plan.write(settings.plan_order)
+    simulation = None
+    try:
+        simulation = _simulated(plan, constraints, games)
+    except Exception as exc:
+        if settings.simulate:                   # asked for: no answer is not a yes
+            raise
+        _LOG.exception("the check of what WeiDU will accept failed")
+        print(f"[warning] which components WeiDU will accept could not be checked: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+    path = _write_why(
+        settings.plan_order, plan, ruleset, context, constraints, simulation,
+        {"choose": dict(decisions.choose), "accept": dict(decisions.accept),
+         "ignored_order": {unit: {"why": i.why} for unit, i in decisions.ignored_order.items()}}
+        if decisions is not None else {"choose": {}, "accept": {}, "ignored_order": {}},
+        own_order=plan.sorting_order, patch=[f"in the plan: {warning}" for warning in unfit])
+    if path is not None:
+        written.append(path)
     if resolution is not None:
         path = os.path.join(settings.plan_order, "RESOLUTION.json")
         with open(path, "w", encoding="utf-8") as fh:
@@ -3648,17 +3737,6 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
             print("\n" + resolution.render(), file=stream)
         if languages is not None:
             print("\n" + languages.render(), file=stream)
-    simulation = None
-    try:
-        simulation = simulate_install(
-            {role: steps_of(units) for role, units in plan.logs.items()},
-            constraints.by_mod, games=games, eet_rules=constraints.eet)
-    except Exception as exc:
-        if settings.simulate:                   # asked for: no answer is not a yes
-            raise
-        _LOG.exception("the check of what WeiDU will accept failed")
-        print(f"[warning] which components WeiDU will accept could not be checked: "
-              f"{type(exc).__name__}: {exc}", file=sys.stderr)
     if simulation is not None:
         if settings.simulate:
             plan.simulation = simulation        # what it refuses sets the exit status too
