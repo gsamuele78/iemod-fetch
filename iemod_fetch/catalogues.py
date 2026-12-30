@@ -55,6 +55,7 @@ class CatalogueEntry:
     conflicts: tuple = ()
     embedded_in: int | None = None
     origin: str = "catalogue"
+    languages: tuple = ()         # as the catalogue writes them (lcc-docs: "en", "cn")
 
     @property
     def github(self) -> str | None:
@@ -240,6 +241,8 @@ class SupplementaryCatalogue:
             requires=tuple((item.get("compatibilities") or {}).get("requires") or ()),
             conflicts=tuple((item.get("compatibilities") or {}).get("conflicts") or ()),
             origin=name,
+            languages=tuple(x for x in (item.get("languages") or [])
+                            if isinstance(x, str) and x),
         )
         self.by_key.setdefault(normalize_key(folder), []).append(entry)
         # A mod is also findable by the repository it lives in, which is how

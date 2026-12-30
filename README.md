@@ -346,7 +346,10 @@ version, ADR-0044 - and kinds disagree) above a
 mod -> component tree, details on
 the right - with krion64's notes on the mod and, from its daily scan, the
 repository's last push, whether it was archived and the release notes, as
-plain text with the day of krion64's data (ADR-0059). The list loads in a background thread and works offline from the
+plain text with the day of krion64's data (ADR-0059). With a language
+preference set on the first page, a mod offering none of its languages is
+hidden - counted, with a toggle to show them; a mod whose languages no source
+knows stays, marked so, and a chosen mod is never hidden (ADR-0024). The list loads in a background thread and works offline from the
 last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
 components WeiDU lists for 105 real mods (ADR-0035) - and each mod says which.
@@ -392,7 +395,16 @@ install them, planned by the same planner as `--plan-order`, one tab per
 install - for EET, *BG:EE before the conversion* and *EET*, as krion64's
 categories place each component (the selection is saved as those two
 installs). A mod a rule places is shown in bold; one an order rule still finds
-in the wrong place is red, with the rule below. Drag a mod to move it: the
+in the wrong place is red, with the rule below. The selected row's rules are
+in a panel that scrolls and folds, and say between which rows the rules let
+it go. Move rows by dragging, with *Up* / *Down* (Ctrl+Up / Ctrl+Down), or
+with *Move to...* - the top, the bottom, a row number, just after or before a
+mod; after each move - by drag, key or *Move to...* - the list keeps its
+selection, scroll and focus with the moved row in view, the rules on it are
+checked at once and one it breaks is said in one line. Where the plan puts a
+move back because a rule wins, the page says which rule, and that the order
+shown is the one the install uses while `install-order.txt` keeps yours until
+your next move, which saves the order shown. Drag a mod to move it: the
 whole order is saved as `install-order.txt`, a Project Infinity Sorting Order
 file, and the project's ini names it (read relative to the ini), so
 `iemod-fetch --config PROJECT/iemod-fetch.ini --selection PROJECT/selection.json

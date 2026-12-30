@@ -15,6 +15,17 @@ Python API, which is internal.
   command and its exit status, errors with their traceback. Local, rotating,
   your names removed as it is written; nothing is sent. *Open the log folder*
   opens it, failures say where it is, and the diagnostic zip holds it.
+- **The mods page offers the project's languages** (ADR-0024, amendment): with
+  a language preference set on the first page, a mod offering none of its
+  languages is hidden; the page says which preference it applies and how many
+  it hides, and *Show them* lists them. A mod whose languages are not known
+  stays, marked "languages unknown"; a mod with no text to translate is not
+  hidden; a chosen mod is never hidden, and is named; EET, EET_end, DLC
+  Merger and EE Fixpack are never hidden. Languages come from the mod's own
+  tp2 once downloaded, else from lcc-docs, krion64 and BWS-NG (whose `all`
+  is every language); lcc-docs' `cn`, `kr`, `cz`, `br`, `jp`, `se` and `ua`
+  are now read (92 of its mods had no known language). `--list-mods` gains
+  `languages`, `languages_from` and `any_language`.
 - **A diagnostic report to attach to a bug report** (ADR-0073): *Save
   diagnostic report...* on the wizard's install page, or `iemod-fetch
   --diagnostics OUT.zip --project DIR`. A zip with the plan, answers, logs,
@@ -26,6 +37,23 @@ Python API, which is internal.
   "not reached" (ADR-0077).
 
 ### Changed
+- **The install-order page is easier to move rows on.** The selected row's
+  rules are in a panel that scrolls and folds, at most 160 px high: with
+  cdtweaks selected in a real plan of 252 mods its 13 rules took 255 of 800
+  px and left the list 360; it now has 440. The panel opens with the rows
+  the rules allow ("Can go between X (row 222) and Y (row 228)"). After each
+  move the list keeps its selection, scroll and focus instead of starting
+  over at the top. *Up*, *Down* and *Move to...* (the top, the bottom, a row
+  number, just after or before a mod) join drag and Ctrl+Up / Ctrl+Down, and
+  a move that breaks a rule says which in one line, whichever way it is
+  made. *Move to...* takes a row only by its exact name (any part of it
+  offers the matches) and waits while none matches. Where the plan puts a
+  move back because a rule wins, the page says which rule, and that the
+  order shown is the one the install uses while `install-order.txt` keeps
+  yours until your next move, which saves the order shown (ADR-0038). At the window's default 960x640 the list shows 15 rows
+  with cdtweaks selected (9 before this change); the rules panel takes at
+  most a fifth of the page. *Move to...* on 850 rows took 0.5 s here; it
+  now takes 0.01 s.
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
   against 2 on arm64, measured over a day (ADR-0067). On main arm64 is asked for
   too. The macOS bundle is still built and started on arm64. The tests'

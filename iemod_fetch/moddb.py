@@ -52,6 +52,8 @@ class ModRecord:
     tags: list[str] = field(default_factory=list)
     # krion64's notes on the mod (GUI-AUDIT item 51), as text: (label, text)
     notes: list[tuple[str, str]] = field(default_factory=list)
+    # the languages it offers, as the source writes them (krion64's `langs`)
+    languages: list[str] = field(default_factory=list)
 
     @property
     def best_file(self) -> ModFile | None:
@@ -139,7 +141,10 @@ def _read(path: str, origin: str) -> ModRecord | None:
             homepage=raw.get("u"), origin=origin,
             install_category=raw.get("c") if isinstance(raw.get("c"), str) else None,
             tags=_strings(raw.get("tags")),
-            notes=_krion_notes(raw))
+            notes=_krion_notes(raw),
+            # {"en": 0, "pl": 1}: a language and its index in the mod's tp2
+            languages=([k for k in raw["langs"] if isinstance(k, str) and k]
+                       if isinstance(raw.get("langs"), dict) else []))
 
     files = []
     for entry in raw.get("files") or []:
@@ -157,7 +162,10 @@ def _read(path: str, origin: str) -> ModRecord | None:
         files=files,
         games=[g for g in (raw.get("games") or []) if isinstance(g, str)],
         homepage=links.get("homepage") if isinstance(links, dict) else None,
-        origin=origin, categories=_strings(raw.get("categories")))
+        origin=origin, categories=_strings(raw.get("categories")),
+        # {"it_IT": 4}: a language and its tp2 index; {"all": 0}, every language
+        languages=([k for k in raw["languages"] if isinstance(k, str) and k]
+                   if isinstance(raw.get("languages"), dict) else []))
 
 
 # krion64's record fields shown as notes; `in` and `rec` are left out: 17

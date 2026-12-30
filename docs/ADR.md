@@ -1176,6 +1176,38 @@ preference.
 - It needs the mods fetched first (it reads their tp2), so it belongs to the
   planning step after the fetch, as the guide's chapter 10 orders it.
 
+
+**Amendment (2026-12-27) - the mods page offers the project's languages.**
+The player's request: with only Italian and English chosen, do not propose
+mods that have neither. On the mods page a mod is hidden when a language it
+offers is known and none is in the project's `language_preference`; the page
+says which preference is applied, how many mods it hides, and a toggle shows
+them. What a mod offers comes from, in this order:
+- its own tp2 once it is staged: exact, and it wins (each LANGUAGE by its
+  directory, else its name). A tp2 with no LANGUAGE has no text: "no text",
+  never hidden;
+- else lcc-docs' `languages` (known for 1,847 of its 2,273 records),
+  krion64's `langs` keys and BWS-NG's `languages` keys (1,319 records),
+  together. BWS-NG's `all` (181 records) is every language: never hidden.
+
+Rules: unknown is not "does not have it" - a mod no source gives a language
+for, or only in a code no alias knows (`hr`, `fo`), stays, marked
+"languages unknown"; a mod with a component chosen (saved selection, preset,
+or ticked) is never hidden, and the page names five of them and counts the
+rest; a row once chosen stays when unticked, unnamed; a list for the same
+game is loaded again when the preference changed; EET, EET_end, DLC Merger
+and EE Fixpack are never hidden for their language. lcc-docs writes a country
+for some languages - `cn`, `kr`, `cz`, `br`, `jp`, `se`, `ua`, in 466 of its
+records - and canonical() did not know them: 92 records came out with no
+language at all. The same mods in krion64 say `zh-cn`, `ko`, `cs`, `pt`,
+`ja`, `sv` (Ascension, bg2fixpack, cdtweaks), so they are aliases now, with
+`uk`, `pt_PT` and a dash read as an underscore (`it-IT`, `zh-cn`). A tp2 with
+no component is not "no text": it says nothing. Measured on lcc-docs, BWS-NG
+and krion64 together (2,027 mods once merged): Italian and English show
+1,712, hide 195 and leave 120 unknown; Italian alone hides 1,486. On
+lcc-docs alone (1,939): 1,537, 197 and 205. `--list-mods` gains `languages`, `languages_from` and
+`any_language` (optional in mods-v1). The codes and the verdict are `langcodes.py`, pure, below the
+mod list in the layers.
 ---
 
 ## ADR-0025 — The mods' own tp2 constraints, and an install simulation
@@ -2157,6 +2189,27 @@ decisions.json holds (ADR-0033).
   amendment, 2026-10-22), so they do not stay in the file for ever - only
   those the current, finished check calls stale, and none when no rule was
   checked (with no community data every decision would look stale).
+
+**Amendment (2026-12-30) — a move the rules put back is said.** The review of
+#190 measured it: of 1,854 moves that break a rule, the plan put 1,128 back where the rule wants them, while `install-order.txt`
+kept the player's order and the one-line notice still quoted the move. Two
+ways out: show the saved order, or say that the rule won. The second is taken:
+the order shown is the plan, and the plan is what `--plan-order` and the
+install use from the same file (the Consequences above), so showing the saved
+order instead would show an order nobody installs. After each move the page
+compares the plan that comes back with the order it has just saved, names the
+rules the saved order broke and the plan keeps ("2 rule(s) changed your
+order: mod05 must come after mod02 (and 1 more)" - rules counted, not moves),
+and says that the order shown is the one the install uses and that
+`install-order.txt` keeps the player's until their next move. That next move
+saves the order shown, the plan's, with the move: the file keeps the player's
+order only while nothing else is moved. A plan that differs from the saved
+order with no rule to name (a row placed by its kind, a rule set aside) says
+it did not keep the order, in one generic line, rather than nothing (19 plans
+of 284 in the second review). Nothing is said once the order saved by hand is
+gone or replaced before the plan comes back ("Use the computed order", a fix,
+a new selection). Rows split into parts share a node and are not told apart,
+so for them nothing is said rather than something wrong.
 
 ---
 
