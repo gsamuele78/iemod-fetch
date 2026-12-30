@@ -7257,6 +7257,15 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): the window's place
+
+The log's folder also holds `window.ini`: the size of the wizard's window, its place as
+Qt writes it, and whether it was maximized. It is of this machine's screens, so not in the
+project; it names nobody and no folder; it is not in the diagnostic zip; deleted, the
+window opens as the first time. Read and written with `configparser`, not `QSettings`: a
+lock file another computer had left beside it, as in a home on the network, held each
+write for 32 s (measured; `setAtomicSyncRequired(False)` changes nothing).
+
 ### Amendment (2026-12-30): a crash
 
 A segfault ended the wizard with no line in the log. `faulthandler` now writes every

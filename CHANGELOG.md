@@ -29,6 +29,22 @@ Python API, which is internal.
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
 
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question in sight below; a question of
+  many lines is read in the text, which opens at its end. *Start over* and *Restore a
+  backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
+
 ### Fixed
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
@@ -74,6 +90,10 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- On macOS two confirmations - closing during an install, stopping a restore - did not
+  show their question: it was only in the title, which macOS does not show.
+- When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
 

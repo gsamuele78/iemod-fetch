@@ -31,7 +31,7 @@ def test_a_window_its_text_and_its_answer_are_logged(qtbot, tmp_path, monkeypatc
         dialog.accept()
     QTimer.singleShot(100, answer)
     try:
-        assert qtext.get_text(parent, "Where is WeiDU?", "Give its folder") == ("42", True)
+        assert QInputDialog.getText(parent, "Where is WeiDU?", "Give its folder") == ("42", True)
     finally:
         app.removeEventFilter(watcher)
     from PySide6.QtCore import QtMsgType

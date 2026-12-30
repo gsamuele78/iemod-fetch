@@ -10,11 +10,12 @@ import os
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QMessageBox, QPushButton, QStackedWidget,
+                               QMainWindow, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.opening import open_outside
 
@@ -37,7 +38,7 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
               "now (a few seconds to end, then they are killed): the component being "
               "installed may be left half done in the game folder. To get the game back "
               f"as it was, use \"{RESTORE}\" on this page.\n\nThe window "
-              "closes once they have stopped.")
+              "closes once they have stopped.\n\nCancel the install and close?")
 
 
 class MainWindow(QMainWindow):
@@ -65,14 +66,22 @@ class MainWindow(QMainWindow):
         self._made = (load, check, plan, preview, download, install)    # for new pages
 
         self.phases = QListWidget()
-        self.phases.setFixedWidth(200)
+        # the names may be cut in a narrow window: the numbers stay
+        self.phases.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.phases.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.phases.setMinimumWidth(20)     # a list's own least is 70: `_widths` says it
         for number, name in enumerate(PHASES, start=1):
-            self.phases.addItem(QListWidgetItem(f"{number}  {name}"))
+            step = QListWidgetItem(f"{number}  {name}")
+            step.setToolTip(qtext.plain_tip(name))
+            self.phases.addItem(step)
         self.phases.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.phases.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.stack = QStackedWidget()
+        self.stack = room.Stack()
         self._make_pages()
+        self.page_area = room.scrolled(self.stack)
+        room.Follow(self.page_area)
+        self.install.view = self.page_area
 
         self.back = QPushButton("< Back")
         self.next = QPushButton("Next >")
@@ -95,19 +104,32 @@ class MainWindow(QMainWindow):
         buttons.addStretch(1)
         buttons.addWidget(self.back)
         buttons.addWidget(self.next)
-        right = QVBoxLayout()
-        right.addWidget(self.stack, 1)
-        right.addLayout(buttons)
-        body = QHBoxLayout()
-        body.addWidget(self.phases)
-        body.addLayout(right, 1)
+        side = QWidget()
+        right = QVBoxLayout(side)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.addWidget(self.page_area, 1)
+        right.addLayout(buttons)        # outside what scrolls: always in sight
+        self.body = room.Body(self.phases, side, self._widths)
+        self.stack.currentChanged.connect(self._page_changed)
+        self.stack.grown.connect(self.body.share)
         central = QWidget()
-        central.setLayout(body)
+        QHBoxLayout(central).addWidget(self.body)
         self.setCentralWidget(central)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)      # paths
         self.statusBar().addWidget(self.status, 1)
         self._refresh()
+
+    def _widths(self) -> tuple[int, int, int]:
+        """For `room.Body`: the least of the steps, all of them, the page's need."""
+        frame = 2 * self.phases.frameWidth()
+        letter = self.phases.fontMetrics().averageCharWidth()
+        return (4 * letter + frame, self.phases.sizeHintForColumn(0) + 2 * letter + frame,
+                self.stack.minimumSizeHint().width() + room.bar_width(self))
+
+    def _page_changed(self, _index: int) -> None:
+        self.page_area.to_top()
+        self.page_area.horizontalScrollBar().setValue(0)
 
     def open_log_folder(self) -> None:
         where = api.log_folder()
@@ -128,6 +150,8 @@ class MainWindow(QMainWindow):
         self.install = InstallPage(folder, install)
         self.pages: list[QWidget] = [self.game, self.mods, self.order, self.download,
                                      self.install]
+        if hasattr(self, "page_area"):          # started over: the area is there already
+            self.install.view = self.page_area
         for page in self.pages:
             self.stack.addWidget(page)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
@@ -295,7 +319,8 @@ class MainWindow(QMainWindow):
         keep = box.addButton("Keep installing", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.setEscapeButton(keep)
-        box.exec()
+        room.hold(box, "The component being installed may be left half done in the "
+                       "game folder.").exec()
         return box.clickedButton() is cancel
 
     def _still_stopping(self) -> None:
