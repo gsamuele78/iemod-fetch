@@ -16,6 +16,8 @@ Python API, which is internal.
   an install log presumed.
   A name chosen that the downloaded mod has at another number is offered there;
   a number that now means something else is unticked and said.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -30,11 +32,40 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
+  at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
+  be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
+  taken out is listed with the reason, and *Put back* is remembered, in `selection-notes.json`
+  beside the selection. `--plan-order` only warns. Not tried on a real game.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, the rules not used, your choices, the mods your languages hide.
+
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question in sight below; a question of
+  many lines is read in the text, which opens at its end. *Start over* and *Restore a
+  backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
@@ -81,6 +112,10 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- On macOS two confirmations - closing during an install, stopping a restore - did not
+  show their question: it was only in the title, which macOS does not show.
+- When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
 

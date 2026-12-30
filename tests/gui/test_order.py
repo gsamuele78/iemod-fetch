@@ -1379,6 +1379,30 @@ def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path, in_window):
     assert bar.value() == min(20, bar.maximum()) > 5        # taller, it may end sooner
 
 
+def test_a_plan_that_comes_as_the_window_is_made_lower_keeps_the_row(qtbot, tmp_path):
+    """The resize had asked for the row at the bottom to be brought back into
+    view, and the new list dropped what was asked: the row was lost."""
+    widget, planner = page(qtbot, tmp_path, by_saved_order(NAMES))
+    widget.resize(960, 1000)
+    widget.show()
+    qtbot.waitExposed(widget)
+    view = settled_list(qtbot, widget)
+    last = view.indexAt(view.viewport().rect().bottomLeft()).row()
+    view.setCurrentRow((last if last >= 0 else view.count()) - 1)
+    settled_list(qtbot, widget)
+    assert widget._seen(view)
+    widget.resize(960, 560)
+    assert not widget._seen(view)               # and its request has not run yet
+    widget.show_result(planner("EET", [], {}, str(tmp_path)))
+    view = settled_list(qtbot, widget)
+    assert view.currentRow() > 5 and widget._seen(view)
+    # one that was dropped leaves nothing behind: scrolled away stays away
+    view.verticalScrollBar().setValue(0)
+    assert not widget._seen(view)
+    widget.show_result(planner("EET", [], {}, str(tmp_path)))
+    assert settled_list(qtbot, widget).verticalScrollBar().value() == 0
+
+
 def test_move_to_takes_the_row_chosen_among_two_of_the_same_name(qtbot):
     from iemod_fetch_gui.pages.order import MoveDialog
     dialog = MoveDialog(None, 1, [("ub", "x|ub|0"), ("ub", "x|ub|1")], 3)

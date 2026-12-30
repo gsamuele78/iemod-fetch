@@ -48,7 +48,7 @@ from collections.abc import Callable
 from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
                             Slot)
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
                                QPushButton, QSplitter, QStyledItemDelegate, QTabWidget,
                                QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -56,9 +56,10 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineE
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
-from .conflicts import ConflictsPanel, open_findings, refused_everywhere
+from .conflicts import ConflictsPanel, back_number, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
 Key = tuple[str, int]                     # (tp2, component number)
@@ -75,6 +76,7 @@ KIND_COLUMN = 3
 # the least of a name and of the details shown, in average letters
 NAME_LETTERS, DETAILS_LETTERS = 24, 26
 # as wide as a kind gets: a longer one may be cut, and does not hold the window wide
+LEAST_ROWS = 6              # of the list, in the smallest window: the page scrolls instead
 WIDEST_KIND = "portraits and sound (1000)"
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
@@ -393,7 +395,7 @@ def _in_thread(call: Callable[[], Any], done: Callable, failed: Callable,
 
 # The project's own files: a preset saved under one of these names would
 # replace it (decisions.json holds the player's answers).
-PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FILE,
+PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.NOTES_FILE, api.DECISIONS_FILE,
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 
@@ -457,7 +459,7 @@ class ModsPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search mods and components")
         self.search.textChanged.connect(lambda _text: self.apply_filter())
-        self.filter = QComboBox()
+        self.filter = room.Choice()
         self.filter.addItems(FILTERS)
         self.filter.currentIndexChanged.connect(lambda _index: self.apply_filter())
 
@@ -481,6 +483,7 @@ class ModsPage(QWidget):
         self.panel.name_of = self._component_name
         self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
+        self.panel.put_back.connect(self.put_back)
         self.panel.choose.connect(self._choose_in)
         self.panel.whole = self._whole
         self.panel.find.connect(self._find)
@@ -560,6 +563,7 @@ class ModsPage(QWidget):
         self.both.setVisible(False)
         self.both.toggled.connect(self._both_toggled)
         middle_layout.addWidget(self.both)
+        room.least_rows(self.tree, LEAST_ROWS)
         split = _Split(self._share_room)
         split.addWidget(self.categories)
         split.addWidget(middle)
@@ -641,6 +645,7 @@ class ModsPage(QWidget):
         self.categories.setMinimumWidth(min(
             kinds, self.categories.fontMetrics().horizontalAdvance(WIDEST_KIND)
             + 2 * letter + beside))
+        room.least_rows(self.tree, LEAST_ROWS)
         self._shown = (kinds, others)
 
     def _share_room(self) -> None:
@@ -1268,7 +1273,7 @@ class ModsPage(QWidget):
         everything = box.addButton("Untick those too", QMessageBox.ButtonRole.AcceptRole)
         keep = box.addButton("Keep it", QMessageBox.ButtonRole.RejectRole)
         box.addButton("Untick it alone", QMessageBox.ButtonRole.DestructiveRole)
-        box.exec()
+        room.hold(box).exec()
         clicked = box.clickedButton()
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 
@@ -1402,6 +1407,8 @@ class ModsPage(QWidget):
         """Choose exactly `chosen` (each as a click would: its SUBCOMPONENT
         cleared, what it needs chosen too); returns what the list cannot."""
         skipped = []
+        api.note_chosen_again(self.project_dir, self.chosen())   # the player's word, before it goes
+        api.forget_taken_out(self.project_dir, chosen)           # a list's choice is not
         self._updating = True
         try:
             for item in self.items.values():
@@ -1529,6 +1536,7 @@ class ModsPage(QWidget):
                 for key, item in self.items.items()}
 
     def save(self) -> str:
+        api.note_chosen_again(self.project_dir, self.chosen())
         return api.save_selection(self.project_dir, self.game, self.chosen(), self.labels())
 
     # ---------------------------------------------------------- conflicts
@@ -1620,6 +1628,32 @@ class ModsPage(QWidget):
         finally:
             self._updating = False
         self._count()
+
+    def put_back(self, items: list) -> bool:
+        """Choose again what the program took out (ADR-0093), and have it
+        remembered; if that cannot be written, being chosen says the same.
+        False, said and nothing written, when a component is not on this page:
+        its mod's files may have changed since. The case of a path is not
+        looked at: the mods folder may have been lower-cased."""
+        here: dict[tuple[str, int | None], QTreeWidgetItem] = {
+            (tp2.lower(), number): item for (tp2, number), item in self.items.items()
+            if not item.isDisabled()}
+        found = [here.get((entry["tp2"].lower(), back_number(entry))) for entry in items]
+        missing = [f"{entry['mod']} #{entry['component']}"
+                   for entry, item in zip(items, found, strict=True) if item is None]
+        if missing:
+            qtext.critical(self, "Cannot put it back", (
+                f"{', '.join(missing)}: not among the components that can be chosen now. "
+                "Choose what you want of the mod on the mods page."))
+            return False
+        try:
+            api.put_back(self.project_dir, items)
+        except Exception:
+            _LOG.exception("what was put back could not be written down")
+        for item in filter(None, found):
+            item.setCheckState(0, Qt.CheckState.Checked)
+        self._count()
+        return True
 
     def _mod_items(self, key: str, numbers: list[int] | None) -> dict[int, QTreeWidgetItem]:
         """
@@ -1812,6 +1846,13 @@ class ModsPage(QWidget):
                     any_language=bool(mod.get("any_language")),
                     chosen=mod["key"] in chosen, key=mod["key"])
                 for mod in self.mods}
+
+    def hidden_by_language(self) -> list[str]:
+        """The mods the project's languages hide from the list, by name."""
+        verdicts = self._language_verdicts()
+        return sorted(str(mod.get("name") or mod["key"]) for mod in self.mods
+                      if verdicts.get(mod["key"]) == "hidden"
+                      and mod["key"] not in self._kept_once)
 
     def _top_items(self) -> dict[str, QTreeWidgetItem]:
         out = {}

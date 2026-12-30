@@ -1347,6 +1347,44 @@ def test_one_games_copy_refused_is_said_and_unticked_alone(qtbot, tmp_path):
     assert widget.chosen() == [(FIXPACK, 0)]
 
 
+def test_a_preset_has_what_was_taken_out_judged_anew(qtbot, tmp_path, monkeypatch):
+    """ADR-0093: chosen again by a list, not by the player's own word."""
+    widget = page(qtbot, tmp_path)
+    asked = []
+    monkeypatch.setattr(api, "forget_taken_out", lambda *args: asked.append(args))
+    widget.apply_preset([(TP2, 0)])
+    assert asked == [(str(tmp_path), [(TP2, 0)])]
+
+
+def test_one_ticked_again_by_hand_is_written_down_as_put_back(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    entry = api.notes.TakenOut(TP2.upper().replace(".TP2", ".tp2"), 0, "BG2EE", "patch", "2.7")
+    (tmp_path / api.NOTES_FILE).write_text(api.notes.render(api.notes.take_out(
+        api.notes.empty(), [entry])), encoding="utf-8")
+    widget.items[(TP2, 0)].setCheckState(0, Qt.CheckState.Checked)
+    widget.apply_preset([(TP2, 0)])
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert entry.put_back
+
+
+def test_put_back_does_not_look_at_the_case_of_a_path(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda *_args: None)
+    widget = page(qtbot, tmp_path)
+    widget.items[(TP2.upper(), 0)] = item = widget.items.pop((TP2, 0))
+    assert widget.put_back([{"tp2": TP2, "component": 0, "game": "BG2EE", "mod": "x"}])
+    assert item.checkState(0) == Qt.CheckState.Checked
+
+
+def test_saving_writes_down_what_was_ticked_again(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    (tmp_path / api.NOTES_FILE).write_text(api.notes.render(api.notes.take_out(
+        api.notes.empty(), [api.notes.TakenOut(TP2, 0, "BG2EE", "patch", "2.7")])), encoding="utf-8")
+    widget.items[(TP2, 0)].setCheckState(0, Qt.CheckState.Checked)
+    widget.save()
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert entry.put_back
+
+
 # ------------------------------------------------ the EET list (ADR-0084)
 def eet_mods():
     mods = json.loads(json.dumps(MODS))
@@ -1454,3 +1492,13 @@ def test_eeex_on_the_native_linux_game_is_said_at_the_choice(qtbot, tmp_path, mo
     widget = page(qtbot, tmp_path, both_mods())
     check(widget, (FIXPACK, 0))
     assert widget.loader.isVisibleTo(widget) and "native Linux" in widget.loader.text()
+
+
+def test_one_that_cannot_be_chosen_is_not_put_back(qtbot, tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, _t, text: said.append(text))
+    widget = page(qtbot, tmp_path)
+    item = widget.items[(TP2, 0)]
+    item.setDisabled(True)
+    assert not widget.put_back([{"tp2": TP2, "component": 0, "game": "BG2EE", "mod": "x"}])
+    assert said and item.checkState(0) == Qt.CheckState.Unchecked

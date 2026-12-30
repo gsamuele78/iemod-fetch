@@ -66,6 +66,16 @@ def _for(choices: dict[str, str], platform: str) -> str:
                  if prefix and platform.startswith(prefix)), choices.get("", ""))
 
 
+def eeex_never(names: Collection[str]) -> str:
+    """Why EEex, and what needs it, starts with no version in a game folder with
+    these `names`: it has the native Linux program and not the Windows one.
+    "" when that is not so, or not known."""
+    lower = {name.lower() for name in names}
+    if lower & {name.lower() for name in WINDOWS_GAME} or not any(map(_NATIVE.fullmatch, lower)):
+        return ""
+    return LOADERS["eeex.tp2"].notes["linux"]
+
+
 def launch_advice(logs: dict[str, str], platform: str) -> list[dict]:
     """
     For each planned log ({label: text}) that installs a component which
@@ -97,6 +107,7 @@ def launch_advice(logs: dict[str, str], platform: str) -> list[dict]:
 IEX_WINDOWS, IEX_LINUX = "bin/win64/IEXLauncher.exe", "bin/linux64/iex-launch.sh"
 WINDOWS_GAME = ("Baldur.exe", "BaldurII.exe", "SiegeOfDragonspear.exe")
 LINUX_GAME = ("BaldursGateII",)
+_NATIVE = re.compile(r"baldursgate(ii)?(64)?", re.IGNORECASE)      # BG:EE's and BG2:EE's
 _PRE_RELEASE = ("IEX is a pre-release: its author asks for a copy of the game or a save you can "
                 "lose, and wrote of several versions that they were not tested with EET. It is for "
                 "BG2:EE and EET at patch 2.7.3 only.")

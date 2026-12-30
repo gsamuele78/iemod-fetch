@@ -488,8 +488,34 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
   (ADR-0092). Nothing is broken by it.
+- **A component is gone from your choice, and the page says "Taken out by the program"**: the
+  game is at patch 2.7 and the copy of that mod (EEex, StickLuaFunctions or StickMultiKit) is
+  made for 2.6 alone. Take the release the page names, then *Put back*: the page says it if the
+  component has another number there. *Put back* works without it too: the program does not
+  take it out again, and asks before installing. It is written in the project's
+  `selection-notes.json`; if that cannot be read or written, nothing is taken out and the page
+  only warns (ADR-0093). On the native Linux game no version of EEex works: it needs the
+  Windows game, through Proton or Wine. For the other two, which ask for EEex, the page
+  promises none there.
 - **A component its author does not offer with what you chose** is tried, and may do either.
   Better to take it out before installing: if it fails, it stops all the rest.
+
+To see where it is, or where it stopped, open `install-plan/timeline.log` in the project's
+folder (ADR-0086). Its last lines are the latest:
+
+- `start` with no `done` after it: that component is being installed, since that time.
+- `question` ... `waiting for the player`: it waits for you. Look for the window that asks.
+- `quiet`: no output for that long. A large mod may work for many minutes in silence;
+  nothing tells that from being stuck but the time and the processor's use. *Cancel* stops
+  it; what is in stays, and the next *Install* resumes, or says why it cannot.
+- `FAILED`: with WeiDU's own error.
+- `!!! This file stops here`: a fault of this program's; the install went on. Please report it.
+
+These files may have your name and folders in them. To ask for help, attach the diagnostic
+report's zip, which has them with those taken out, not the files themselves.
+
+`install-plan/why.txt` says why each mod is where it is, by which rule and whose, what was
+left out, and which rules were not used.
 
 ## Going back to the game without mods, in the wizard
 
@@ -570,7 +596,9 @@ own text) may remain, so read it before attaching it. Nothing is sent.
 *Open the log folder* in the wizard opens it; a failed command line run prints
 where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
 `~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on
-Linux (`IEMOD_FETCH_LOG_DIR` chooses another). Attach `iemod-fetch.log` when
+Linux (`IEMOD_FETCH_LOG_DIR` chooses another). `window.ini` there holds the size
+and place of the wizard's window, nothing else: delete it to open the window as
+the first time. Attach `iemod-fetch.log` when
 there is no install to report on.
 
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save
@@ -579,7 +607,8 @@ replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
 the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
 game. If it says *something that names you is still in it*, it wrote nothing:
 report the file and rule names it prints (they hold no value). Check the zip
-before you attach it.
+before you attach it. Its `report.md` opens with one sentence: where the install stopped,
+since when, and why when that is known.
 
 ---
 
@@ -846,7 +875,9 @@ another version of the mod than the one the log was made with.
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
 WeiDU makes of them is not known. Components listed as *against their author's word* are
-tried all the same, and may fail or spoil something (ADR-0092).
+tried all the same, and may fail or spoil something (ADR-0092). In a project's folder, or with
+`--bgee-dir` and `--bg2ee-dir`, it also warns of a copy that cannot run on the game's patch
+2.7; the command line takes nothing out (ADR-0093).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be

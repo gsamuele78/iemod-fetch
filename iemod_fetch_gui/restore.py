@@ -26,12 +26,13 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QComboBox, QDialog, QGridLayout, QGroupBox, QLabel,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QVBoxLayout, QWidget)
 
 from iemod_fetch import api
 
+from . import room
 from .pages.install import _Bridge, _plain, _size
 from .pages.mods import _in_thread
 
@@ -74,6 +75,11 @@ def describe(backup: dict, checked: str = "not checked yet") -> str:
                    if backup.get("interrupted") else "")
 
 
+# below the question's text, always in sight, by the button that says yes
+WARNINGS = {"Restore": "Every mod installed since that backup will be gone from the game.",
+            "Forget it": "Forgetting repairs nothing: the game may be incomplete."}
+
+
 class RestoreDialog(QDialog):
     restored = Signal(dict)              # {game folder: the backup it was brought back to}
 
@@ -82,7 +88,6 @@ class RestoreDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(TITLE)
         self.setModal(True)
-        self.resize(720, 520)
         self.services = services or RestoreServices()
         self.games: dict[str, str] = {}
         self.offered: dict[str, dict] = {}
@@ -92,6 +97,7 @@ class RestoreDialog(QDialog):
         self._cancel = threading.Event()
         self._writing = False            # files are being moved: closing would cut it
         self._closing = self._again = False
+        self._closed = ""                # said with the question, when it could not be seen
         self._last = 0.0
         self._bridge = _Bridge()
         self._bridge.progress.connect(self._show_progress)
@@ -121,14 +127,10 @@ class RestoreDialog(QDialog):
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setAccessibleName("What the restore changes")
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.plan_button)
-        buttons.addWidget(self.restore_button)
-        buttons.addWidget(self.forget_button)
-        buttons.addWidget(self.cancel_button)
-        buttons.addStretch(1)
-        buttons.addWidget(self.close_button)
-        layout = QVBoxLayout(self)
+        self.details.setMinimumHeight(6 * self.fontMetrics().lineSpacing())
+        self.inside = inside = QWidget()    # all but the buttons scrolls
+        layout = QVBoxLayout(inside)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_plain(
             "Brings a game folder back to how it was when it was backed up. Nothing is "
             "deleted: what was added or changed since is moved into the backup's folder. "
@@ -137,7 +139,13 @@ class RestoreDialog(QDialog):
         layout.addWidget(self.status)
         layout.addWidget(self.bar)
         layout.addWidget(self.details, 1)
-        layout.addLayout(buttons)
+        whole = QVBoxLayout(self)
+        area = room.scrolled(inside)
+        room.Follow(area)
+        whole.addWidget(area, 1)
+        whole.addWidget(room.Buttons([self.plan_button, self.restore_button, self.forget_button,
+                                      self.cancel_button, self.close_button]))
+        room.fit(self, 720, 520, self.inside)
 
         self.project_dir = project_dir
         self.damaged: set[str] = set()   # the backups a check found to be
@@ -163,7 +171,7 @@ class RestoreDialog(QDialog):
             if not offered["backups"]:
                 self.rows.addWidget(_plain("no backup of this folder"), row * 2 + 1, 1)
                 continue
-            box = QComboBox()
+            box = room.short(room.Choice())
             box.setAccessibleName(f"Backup of {name} to restore")
             for backup in offered["backups"]:
                 box.addItem(describe(backup), backup["path"])
@@ -173,6 +181,8 @@ class RestoreDialog(QDialog):
             box.currentIndexChanged.connect(self._changed)
             self.pick[name] = box
             self.rows.addWidget(box, row * 2 + 1, 1)
+        if self.pick and self.focusWidget() in (None, self.details):    # not moved by the player
+            next(iter(self.pick.values())).setFocus()
         self._say("Choose what to go back to." if self.pick else
                   "No backup of these game folders: there is nothing to restore. Backups are "
                   "made on the installation page, before installing.")
@@ -185,6 +195,7 @@ class RestoreDialog(QDialog):
                    "(--restore-backup with --restore-to)." if one["of"] else
                    "cannot be read any more.") for name, one in stuck)
                 + "\nRestore another one, or forget it.")
+        room.fit(self, 720, 520, self.inside)          # what there is has come
 
     def _changed(self, _index: int) -> None:
         self.planned = None                       # it was of another choice
@@ -256,6 +267,7 @@ class RestoreDialog(QDialog):
             self.planned = plan
             self._say("Nothing was changed yet. \"Restore...\" does this:")
         self.details.setPlainText("\n".join(lines))
+        room.fit(self, 720, 520, self.inside)
 
     # ------------------------------------------------------------ 3. the restore
     def confirm(self, text: str, yes_text: str = "Restore") -> bool:
@@ -266,7 +278,7 @@ class RestoreDialog(QDialog):
         no = box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(no)
         box.setEscapeButton(no)
-        box.exec()
+        room.hold(box, WARNINGS.get(yes_text, "") + self._closed).exec()
         return box.clickedButton() is yes
 
     def restore(self) -> None:
@@ -278,6 +290,7 @@ class RestoreDialog(QDialog):
         except Exception:
             _LOG.exception("whether the game runs could not be seen")
             unseen = "this program could not tell whether it can see the game running"
+        self._closed = " Going on confirms that the game is closed." if unseen else ""
         folders = "\n".join(f"  {name}: {self.games[name]}" for name in picks)
         both = ("" if not (len(self.pick) > len(picks)) else
                 "The other game is left as it is: for EET, both normally go back together.\n\n")
@@ -323,6 +336,7 @@ class RestoreDialog(QDialog):
         if self.working():
             return
         games, names, forget = dict(self.games), self.unfinished(), self.services.forget
+        self._closed = ""
         sure = all(self._hopeless(name) for name in names)
         what = ", ".join(names)
         why = (f"The restore of {what} was interrupted and its backup is damaged: it cannot be "
@@ -450,12 +464,13 @@ class RestoreDialog(QDialog):
         box = QMessageBox(QMessageBox.Icon.Warning, "Stop the restore?",
                           "The game is being restored. Stopping leaves it half done: not to be "
                           "played or installed into until the same backup is restored again, "
-                          "which finishes it.", parent=self)
+                          "which finishes it.\n\nStop the restore?", parent=self)
         stop = box.addButton("Stop and close", QMessageBox.ButtonRole.DestructiveRole)
         keep = box.addButton("Keep restoring", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.setEscapeButton(keep)
-        box.exec()
+        room.hold(box, "Stopped, the game is half restored: not to be played or installed "
+                       "into.").exec()
         return box.clickedButton() is stop
 
     def reject(self) -> None:

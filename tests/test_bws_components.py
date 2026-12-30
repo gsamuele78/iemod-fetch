@@ -354,3 +354,43 @@ def test_a_long_choice_reads_each_file_once(tmp_path, monkeypatch):
                         lambda folder, path: read.append(path) or real(folder, path))
     assert checked(given, {10 + i: title for i, title in enumerate(titles)}) == {}
     assert len(read) == len(set(read)) <= 2
+
+
+def native(tmp_path):
+    game = tmp_path / "game"
+    game.mkdir(exist_ok=True)
+    (game / "BaldursGateII64").write_bytes(b"")
+    api.save_project(str(tmp_path), "BG2EE", None, str(game))
+    return game
+
+
+def test_eeex_own_number_is_read_from_the_copy_that_came(tmp_path):
+    """#0 was EEex itself until v0.11; from v1.0.0 it is a menu."""
+    native(tmp_path)
+    assert api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 0)], []) == ""
+    folder = Path(api.project_settings(str(tmp_path)).target) / "EEex"
+    folder.mkdir(parents=True)
+    (folder / "EEex.tp2").write_text(
+        "BACKUP ~EEex/backup~\nAUTHOR ~a~\nBEGIN ~EEex~ DESIGNATED 0\n"
+        "COPY ~EEex/loader~ ~.~\n")
+    assert "needs EEex" in api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 0)], [])
+    assert api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 1)], []) == ""
+
+
+@pytest.mark.parametrize("rule, optional, number, said", [
+    ("lantern(10):eeex(0)", True, 10, True),
+    ("lantern(-):eeex(1)", True, 11, True),
+    ("lantern(10):eeex(0)", True, 11, False),       # another component
+    ("lantern(10):other(0)", True, 10, False),
+    ("lantern(10):eeex(0)", False, 10, False),      # needed: the findings say it
+])
+def test_a_mod_that_can_use_eeex_is_said_on_native_linux(tmp_path, rule, optional, number,
+                                                         said):
+    """plaguewielder and poisoned_pathways, which BWS-NG only advises."""
+    native(tmp_path)
+    records = tmp_path / "mods-db"
+    records.mkdir()
+    (records / "lantern.json").write_text(json.dumps(
+        {"tp2": "lantern", "rules": {"dependencies": [{"rule": rule, "optional": optional}]}}))
+    note = api.loader_note(str(tmp_path), [(GUESS, number)], [], str(records))
+    assert ("lantern can also use EEex" in note) == said and bool(note) == said
