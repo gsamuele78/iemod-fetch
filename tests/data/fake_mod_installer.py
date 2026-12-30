@@ -24,6 +24,8 @@ FAKE_BEFORE_FAIL: "tp2.tp2#n" - the "question" is raised while it works, and
   with FAKE_FAIL_WHEN, once that file exists.
 FAKE_CONTINUE: "tp2.tp2#n" - that component fails and WeiDU goes on with the
   batch, as 251/252 do; FAKE_QUIETLY: without the next "Installing" line.
+FAKE_CAUGHT: "tp2.tp2#n" - that component catches an error (ACTION_TRY): the
+  stop's line is printed, it goes on, and its question's window repeats it.
 FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
 
 A question is sent as the real one sends it (src/parser.rs; review of #98):
@@ -105,6 +107,10 @@ def install(game, log_file, questions, transcript, fail, slow):
                       "    Copying 1 file ...", "    "]
             if failed and not os.environ.get("FAKE_QUIETLY"):
                 log("INFO", "parser", f"Installing [{tp2} component {number}] [{version}]")
+            if key == os.environ.get("FAKE_CAUGHT"):
+                for text in ("Stopping installation because of error.", "Copying 1 file ..."):
+                    log("INFO", "parser", text)
+                    weidu += [f"    {text}"]
             for question in questions.get(key, []):
                 log("INFO", "runner", "User Input required")
                 log("INFO", "runner", "Question is")

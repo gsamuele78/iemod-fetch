@@ -234,11 +234,6 @@ def _size(path: str) -> int:
         return 0
 
 
-def _says_stopped(line: str) -> bool:
-    """WeiDU's own words, in no mod's translation: the batch has failed."""
-    return verdicts.STOPPED in line or "Automatically Skipping [" in line
-
-
 def _within(folder: str, name: str) -> str:
     """`name` in `folder` as it is written there, whatever its case; else ""."""
     try:
@@ -565,7 +560,7 @@ class InstallRun:
             return False
         with lines.mutex:
             waiting = list(lines.queue)
-        return self._failures + sum(_says_stopped(w) for w in waiting if w) > since
+        return self._failures + sum(verdicts.says_stopped(w) for w in waiting if w) > since
 
     def describe(self, text: str, batch: tuple) -> dict:
         """What to show for a question: {"question", "recognised",
@@ -787,7 +782,7 @@ class InstallRun:
                 close_batch()
                 return
             events = reader.feed(line)
-            if _says_stopped(line):
+            if verdicts.says_stopped(line):
                 self._failures, self._failed = self._failures + 1, True
             elif self._failed and not reader.asking and self._words.goes_on(line):
                 self._failed = False              # the next component is at work
