@@ -38,6 +38,8 @@ Python API, which is internal.
   real question comes first in its window, with its component and choices, the
   output folded away. A text not recognised waits a few seconds before it is
   asked.
+- **Resume works after a component WeiDU skipped**: the plan no longer reads as
+  "not this plan's install".
 - **Closing the wizard during an install asks first, and never leaves WeiDU
   writing on its own** (ADR-0074). *Cancel the install and close* stops
   mod_installer and WeiDU as *Cancel* does and waits for them; *Keep

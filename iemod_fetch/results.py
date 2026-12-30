@@ -45,16 +45,26 @@ _SKIPPING = re.compile(r"^SKIPPING: \[(?P<name>.*?)\]")       # REQUIRE_PREDICAT
 _SAVED = re.compile(r"^(?P<tp2>\S+\.tp2)\s+\d+\s+(?P<number>\d+)\s+Installed\s+~(?P<name>.*)~\s*$",
                     re.IGNORECASE)
 STOPPED = "Stopping installation because of error."
-_ERROR_LINE = re.compile(r"^(?:ERROR\b|Resource \[|Shell command failed)")
+_ERROR_LINE = re.compile(r"^(?:ERROR\b|ABORT:|Resource \[|Shell command failed)")
+# WeiDU goes on with the batch and names each component it gave up on
+# (tpwork.ml; 251 and 252)
+_GIVEN_UP = re.compile(r"^Automatically [Ss]kipping \[(?P<name>.*)\] because "
+                       r"(?:of error|it was aborted)\.")
+# what WeiDU prints while it undoes a failed component and sums the run up
+_AFTERMATH = re.compile(r"^(?:ERROR\b|ABORT:|PARSE ERROR|Stopping installation|"
+                        r"Automatically [Ss]kipping|Will uninstall|Uninstall(?:ed|ing)\b|"
+                        r"Please make (?:a )?backup|Using Language|Saving This Log|"
+                        r"Resource \[|Shell command failed)")
+_OUTPUT = re.compile(r"mod_installer::(?:parser|weidu)\]\s?(?P<text>.*)$")
 # a program a mod runs: the shell says why on standard error, which the debug
 # file does not hold - read from the run's output
 _SHELL_LINE = re.compile(r"^(?:\[[^\]]*\]\s?)?(?P<said>(?:/bin/sh: |sh: |Shell command failed"
                          r"|.*is not recognized as an internal or external).*)$")
 MAX_ERRORS = 8
 # WeiDU's strings a mod may translate (src/tphelp.ml): Installing, the verdicts
-_TRA = re.compile(r'@\s*-(1016|1019|1032|1033)\s*=\s*'
+_TRA = re.compile(r'@\s*-(1004|1016|1017|1019|1032|1033)\s*=\s*'
                   r'(?:~~~~~(.*?)~~~~~|~(.*?)~|"(.*?)"|%(.*?)%)', re.DOTALL)
-_TRA_FIELDS = {"1016": "installing", "1019": "ok", "1032": "errors", "1033": "warnings"}
+_TRA_FIELDS = {"1004": "failing", "1017": "failing", "1016": "installing", "1019": "ok", "1032": "errors", "1033": "warnings"}
 _LOG_LINE = re.compile(r"^\s*~(?P<path>[^~]+)~\s+#\d+\s+#(?P<number>\d+)")
 
 
@@ -66,6 +76,18 @@ class Words:
     ok: tuple[str, ...] = ("SUCCESSFULLY INSTALLED",)
     warnings: tuple[str, ...] = ("INSTALLED WITH WARNINGS",)
     errors: tuple[str, ...] = ("NOT INSTALLED DUE TO ERRORS",)
+    failing: tuple[str, ...] = ("ERROR Installing [",)
+
+    def goes_on(self, line: str) -> bool:
+        """This line of mod_installer's output is WeiDU at other work: not
+        the undoing or the summing up of a failure."""
+        match = _OUTPUT.search(line.rstrip())
+        text = match["text"].strip() if match else ""
+        # a verdict in a language not read here is still in capitals
+        verdict = [word.isupper() for word in text.split()[:2]] == [True, True]
+        return bool(text) and not (verdict or _AFTERMATH.match(text) or shell_line(text) or
+                                   text.startswith((*self.failing, *self.errors,
+                                                    *self.ok, *self.warnings)))
 
     def with_tra(self, texts: Iterable[str]) -> Words:
         found: dict[str, list[str]] = {name: list(getattr(self, name))
@@ -104,7 +126,8 @@ class _Run:
     verdicts: dict[int, tuple[str, str]] = field(default_factory=dict)
     skipped: dict[int, tuple[str, str]] = field(default_factory=dict)   # name, reason
     stopped: bool = False                                  # it failed
-    errors: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)      # of the last failure
+    failures: dict[int, list[str]] = field(default_factory=dict)   # those WeiDU named
 
 
 def _runs(text: str, words: Words) -> list[_Run]:
@@ -132,7 +155,10 @@ def _runs(text: str, words: Words) -> list[_Run]:
         reasons: dict[int, str] = {}
         rulings: list[tuple[str, str]] = []
         exact: dict[str, int] = {}
-        stopped, errors, after_skip = False, [], None
+        stopped, after_skip, undoing = False, None, False
+        errors: list[str] = []                   # since the step that is running
+        seen: set[str] = set()
+        given_up: list[tuple[str, list[str]]] = []
         for line in block:
             if run is None and (command := _COMMAND.search(line)):
                 run = _Run(tp2_name(command["tp2"]), [])
@@ -144,6 +170,7 @@ def _runs(text: str, words: Words) -> list[_Run]:
                     reasons[after_skip] = line.strip()
                 after_skip = None
             if (step := installing.match(line)) or (step := _SKIPPING.match(line)):
+                errors, seen, undoing = [], set(), False
                 if len(taken) < len(numbers):
                     number = numbers[len(taken)]
                     skip = line.startswith("SKIPPING")
@@ -156,8 +183,12 @@ def _runs(text: str, words: Words) -> list[_Run]:
             elif (saved := _SAVED.match(line)) and run and tp2_name(saved["tp2"]) == run.tp2:
                 exact[saved["name"]] = int(saved["number"])
             elif line.startswith(STOPPED):
-                stopped = True
-            if _ERROR_LINE.match(line) and line not in errors:
+                stopped, undoing = True, True    # what follows is the undoing
+            if gave := _GIVEN_UP.match(line):
+                given_up.append((gave["name"], errors[-MAX_ERRORS:]))
+                errors, seen, undoing = [], set(), False
+            elif not undoing and _ERROR_LINE.match(line) and line not in seen:
+                seen.add(line)
                 errors.append(line)
         if run is None:
             return
@@ -177,7 +208,14 @@ def _runs(text: str, words: Words) -> list[_Run]:
                         or any(installs for _n, _name, installs in taken)):
             run.skipped = {number: (name, reasons.get(number, ""))
                            for number, name, installs in taken if not installs}
-        run.stopped, run.errors = stopped, errors[:MAX_ERRORS]
+        left = [(number, name) for number, name, installs in taken if installs]
+        for name, said_of_it in given_up:
+            match = next((p for p in left if p[1] == name), None) if ordered else None
+            if match is not None:
+                left.remove(match)
+                run.failures[match[0]] = said_of_it
+        run.stopped = stopped or bool(given_up)
+        run.errors = errors[-MAX_ERRORS:] or (given_up[-1][1] if given_up else [])
         out.append(run)
 
     for line in text.splitlines():
@@ -225,7 +263,8 @@ def results(planned: list[Key], log_before: str, log_after: str,
             verdicts[(run.tp2, number)] = said
             skipped.pop((run.tp2, number), None)
         skipped.update({(run.tp2, n): said for n, said in run.skipped.items()})
-        if run.stopped:
+        failed.update({(run.tp2, n): said for n, said in run.failures.items()})
+        if run.stopped and not run.failures:
             left = next(((run.tp2, n) for n in run.numbers
                          if (run.tp2, n) not in after and n not in run.skipped), None)
             if left is not None:
@@ -270,10 +309,30 @@ def shell_line(line: str) -> str:
 
 
 def with_shell(found: list[Result], shell: list[str]) -> None:
-    """Put the run's shell lines first in what a failed component said."""
-    for result in found:
-        if result.status == ERRORS and shell:
-            result.errors = [*shell, *(e for e in result.errors if e not in shell)][:MAX_ERRORS]
+    """Put the batch's shell lines first in what its failed component said;
+    of several, in those whose own lines name a shell command."""
+    failed = [result for result in found if result.status == ERRORS]
+    if len(failed) > 1:
+        failed = [r for r in failed if any(shell_line(e) for e in r.errors)]
+    for result in failed if shell else []:
+        rest = [e for e in result.errors if e not in shell]
+        result.errors = [*shell, *rest[-(MAX_ERRORS - len(shell)):]]
+
+
+def shown_errors(errors: list[str], room: int = 3) -> list[str]:
+    """The few lines to show: the shell's last ones, and always the last
+    errors before WeiDU stopped."""
+    said = [e for e in errors if e.startswith(("ERROR", "ABORT"))]
+    if not said:
+        return errors[-room:]
+    others = [e for e in errors if e not in said][-(room - 1):]
+    return [*others, *said[-(room - len(others)):]]
+
+
+def skipped_keys(debug_text: str, words: Words | None = None) -> set[Key]:
+    """The components a WSETUP.DEBUG says WeiDU skipped."""
+    return {(run.tp2, number) for run in _runs(debug_text, words or Words())
+            for number in run.skipped}
 
 
 # what an error line usually means, for the player; "" when it is not known

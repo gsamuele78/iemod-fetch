@@ -21,6 +21,8 @@ FAKE_AFTER_FAIL: "tp2.tp2#n" - that component fails and only then, as the
   real one does (measured), a "question" is raised: the last lines of output.
 FAKE_BEFORE_FAIL: "tp2.tp2#n" - the "question" is raised while it works, and
   its failure is printed FAKE_PAUSE seconds later (default 1), no answer read.
+FAKE_CONTINUE: "tp2.tp2#n" - that component fails and WeiDU goes on with the
+  batch, as 251/252 do; FAKE_QUIETLY: without the next "Installing" line.
 FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
 
 A question is sent as the real one sends it (src/parser.rs; review of #98):
@@ -95,10 +97,13 @@ def install(game, log_file, questions, transcript, fail, slow):
                 os.remove(until)
         version = os.environ.get("FAKE_VERSION", "v1")
         weidu = ["[weidu] WeiDU version 25100", "    "]        # one WeiDU per batch
+        failed = False
         for tp2, _folder, _lang, number, line in batch:
             key = f"{tp2.lower()}#{number}"
             weidu += [f"    Installing [{tp2} component {number}] [{version}]",
                       "    Copying 1 file ...", "    "]
+            if failed and not os.environ.get("FAKE_QUIETLY"):
+                log("INFO", "parser", f"Installing [{tp2} component {number}] [{version}]")
             for question in questions.get(key, []):
                 log("INFO", "runner", "User Input required")
                 log("INFO", "runner", "Question is")
@@ -133,11 +138,23 @@ def install(game, log_file, questions, transcript, fail, slow):
                     fh.write(f"owed:{answer!r}\n")
                 log("ERROR", "main", "Weidu command failed with exit status: 2")
                 return 2
+            if key == os.environ.get("FAKE_CONTINUE"):
+                for text in (*failing[2:4], f"ERROR Installing [{tp2}], rolling back",
+                             f"Will uninstall   0 files for [{tp2}] component {number}.",
+                             f"Uninstalled      0 files for [{tp2}] component {number}.",
+                             f"Automatically Skipping [{tp2} component {number}] because of error.",
+                             "Using Language [English]", failing[4]):
+                    log("INFO", "parser", text)
+                failed = True
+                continue
             if key == fail:
                 log("ERROR", "installers", f"{tp2} #{number} not installed due to errors")
                 return 1
             with open(os.path.join(game, "WeiDU.log"), "a", encoding="utf-8") as fh:
                 fh.write(line.split(" // @wlb-inputs:")[0] + "\n")
+        if failed:
+            log("ERROR", "main", "Weidu command failed with exit status: 2")
+            return 2
         log("INFO", "installers", f"Installed mod WeiduBatchedComponents([{listed}])")
     return 0
 

@@ -210,3 +210,50 @@ def test_a_skip_with_no_reason_and_a_quoted_name_is_a_skip():
     found = r.results([("eefixpack.tp2", 1), ("eefixpack.tp2", 10)], "", "", debug)
     assert [(x.status, x.note) for x in found] == [
         (r.SKIPPED, ""), (r.SKIPPED, "Language selection fix not needed.")]
+
+
+def _debug(*lines):
+    return "WeiDU v 25200 Log\n/g/weidu m/m.tp2 --force-install-list 0 1 2 3\n" + "".join(
+        line + "\n" for line in lines)
+
+
+def test_each_failed_component_of_a_batch_is_named_with_its_own_errors():
+    debug = _debug("SKIPPING: [Zero]", "Installing [One] [v1]", "ERROR: one broke",
+                   r.STOPPED, "ERROR: Unix.Unix_error(ENOENT) while rolling back",
+                   "Automatically Skipping [One] because of error.",
+                   "Installing [Two] [v1]", "SUCCESSFULLY INSTALLED      Two",
+                   "Installing [Three] [v1]", "ABORT: no",
+                   "Automatically skipping [Three] because it was aborted.")
+    found = r.results([("m.tp2", n) for n in range(4)], "",
+                      "~M/M.TP2~ #0 #2 // Two\n", debug)
+    assert [(x.status, x.errors) for x in found] == [
+        (r.SKIPPED, []), (r.ERRORS, ["ERROR: one broke"]), (r.OK, []),
+        (r.ERRORS, ["ABORT: no"])]
+
+
+def test_the_last_errors_before_the_stop_are_the_ones_kept_and_shown():
+    noise = [f"ERROR: caught {n}" for n in range(20)]
+    debug = _debug("Installing [Zero] [v1]", *noise, "ERROR: the decisive one", r.STOPPED,
+                   "Automatically Skipping [Zero] because of error.")
+    failed = r.results([("m.tp2", 0)], "", "", debug)[0]
+    assert failed.errors[-1] == "ERROR: the decisive one" and len(failed.errors) == r.MAX_ERRORS
+    shell = ["/bin/sh: 1: a: not found", "Shell command failed to execute: a",
+             "/bin/sh: 1: b: not found"]
+    r.with_shell([failed], shell)
+    shown = r.shown_errors(failed.errors)
+    assert len(shown) == 3 and "ERROR: the decisive one" in shown
+    assert shown[0] == shell[-2] or shown[0] == shell[0]
+    assert r.shown_errors(shell) == shell[-3:] and r.shown_errors([]) == []
+
+
+def test_the_real_outputs_aftermath_is_not_work_going_on():
+    """mod_installer 16.0.0 with WeiDU 252 in Italian: every line after the
+    stop is the failure's; the next component's is not."""
+    from pathlib import Path
+    italian = Path(ITALIAN)
+    words = r.Words().with_tra([(italian / "setup.tra").read_text()])
+    lines = (italian / "mod_installer_late_question.log").read_text().splitlines()
+    start = next(n for n, line in enumerate(lines) if r.STOPPED in line)
+    assert [line for line in lines[start:] if words.goes_on(line)] == []
+    head = "[2026-12-27T00:00:00Z INFO  mod_installer::parser] "
+    assert words.goes_on(head + "Installazione [Dopo]") and words.goes_on(head + "Copying 1 file ...")

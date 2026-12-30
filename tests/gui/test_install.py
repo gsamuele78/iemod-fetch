@@ -979,3 +979,13 @@ def test_the_question_window_goes_when_weidu_has_failed(qtbot):
     QTimer.singleShot(300, lambda: failed.append(True))
     QTimer.singleShot(10000, dialog.accept)                 # never, if it works
     assert dialog.exec() == QDialog.DialogCode.Rejected
+
+
+def test_an_unrecognised_question_shows_the_output_open(qtbot):
+    from PySide6.QtWidgets import QWidget
+    from iemod_fetch_gui.pages.install import _Ask
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _Ask(parent, "a\nb?", {"question": "b?", "recognised": False, "choices": [],
+                                    "components": []})
+    assert not dialog.details.isHidden() and dialog.toggle.isChecked()
