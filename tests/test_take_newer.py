@@ -502,3 +502,25 @@ def test_components_changed_by_the_take_are_said(tmp_path, monkeypatch):
     detail = record(tmp_path)["detail"]
     assert 'component 0 was "Portraits", is now "Delete all NPCs"' in detail
     assert 'component 1 ("Banters") is gone' in detail
+
+
+def test_the_components_changed_reach_the_wizards_record(tmp_path, monkeypatch):
+    stub = DiscoveryStub(owners={}, releases={}, blobs={
+        FORUM: mod_with("v1.5 BETA", "Portraits")})
+    setup(tmp_path, monkeypatch, stub)
+    assert run(ARGS)[0] == 0
+    stub.releases = {"Gibberlings3/EndlessBG1": {"tag_name": "v2.0", "assets": [
+        {"name": "m.zip", "browser_download_url": ASSET}]}}
+    stub.blobs[ASSET] = mod_with("v2.0", "Delete all NPCs")
+    assert run([*ARGS, "--take-newer", "EndlessBG1"])[0] == 0
+    from iemod_fetch.runner import changed_components_of
+    assert "Delete all NPCs" in changed_components_of(record(tmp_path)["detail"])
+
+
+@pytest.mark.parametrize("before, after", [
+    ({0: "Portraits v1.5"}, {0: "Portraits v2.0"}),        # its version in the title
+    ({0: "Café tweaks"}, {0: "CAFE Tweaks"}),               # accents and capitals
+])
+def test_a_title_spelled_otherwise_is_not_a_changed_component(before, after):
+    from iemod_fetch.runner import _changed_components
+    assert _changed_components(before, after) == ""

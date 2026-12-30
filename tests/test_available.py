@@ -140,7 +140,7 @@ def test_the_release_seen_and_krion64s_notes_reach_the_mod_not_the_cli():
     (mod,) = available_mods(None, None, db, releases=releases)
     assert mod.release == {"repo": "pocket-plane-group/bg1ub", "tag": "v17", "name": "v17",
                            "date": "2025-01-01", "notes": "Fixes", "pushed": "2025-02",
-                           "archived": True}
+                           "archived": True, "offered": False}       # archived: shown only
     assert mod.notes == [("Notes", "Restores cut content.")]
     assert "release" not in mod.as_dict() and "notes" not in mod.as_dict()   # mods-v1
 
@@ -170,10 +170,12 @@ def test_bws_ngs_all_means_every_language():
     assert mod.as_dict()["any_language"] is True
 
 
-def test_a_repository_named_otherwise_gives_no_release_as_in_the_run():
-    """Review of #192: the wizard knew a version for 527 mods, the run for 348 -
-    179 from a repository not named like the mod (a fork, CTB's for its
-    sub-mods). One lookup for both (ADR-0079)."""
+def test_a_repository_named_otherwise_is_shown_but_never_offered():
+    """Review of #192: the wizard knew a version for 527 mods, the run for 348.
+    Offers stay strict (release_for); what is shown keeps a repository named
+    otherwise when it is the mod's only name and no other mod links it - the
+    second review: 169 of 176 such repositories hold the mod's tp2 (bgqe,
+    cdtweaks, ub)."""
     from iemod_fetch.available import available_mods, release_for
     from iemod_fetch.freshness import Release
     db = ModDatabase(records={"bgqe": ModRecord(
@@ -181,8 +183,27 @@ def test_a_repository_named_otherwise_gives_no_release_as_in_the_run():
         origin="krion64")
     releases = {"someone/questpack": Release("v2.0", "2025-01-01", None)}
     (mod,) = available_mods(None, None, db, releases=releases)
-    assert mod.release is None and mod.latest is None
+    assert mod.release["tag"] == "v2.0" and mod.release["offered"] is False
+    assert mod.latest.version == "v2.0"
     assert release_for("bgqe", ["someone/questpack"], releases) is None
+
+
+def test_a_repository_two_mods_link_or_two_names_is_not_shown_for_either():
+    from iemod_fetch.available import available_mods
+    from iemod_fetch.freshness import Release
+    db = ModDatabase(records={
+        "finchnpc": ModRecord(key="finchnpc", name="Finch",
+                              homepage="https://github.com/RoxanneSHS/Finch"),
+        "finchtweaks": ModRecord(key="finchtweaks", name="Finch tweaks",
+                                 homepage="https://github.com/RoxanneSHS/Finch"),
+        "twonames": ModRecord(key="twonames", name="Two",
+                              homepage="https://github.com/a/One",
+                              files=[ModFile(download="https://github.com/b/Other/x.zip")])},
+        origin="krion64")
+    releases = {"roxanneshs/finch": Release("v53", None, None),
+                "a/one": Release("v1", None, None), "b/other": Release("v2", None, None)}
+    mods = {m.key: m for m in available_mods(None, None, db, releases=releases)}
+    assert all(m.release is None for m in mods.values())
 
 
 def test_the_lookup_takes_the_exact_name_then_one_holding_it_and_skips_archived():

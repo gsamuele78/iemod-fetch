@@ -42,6 +42,7 @@ from . import childenv
 from .childenv import child_env
 from .errors import ConfigError
 from .tp2 import read_mod_tp2
+from .versions import compare_published
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
 
@@ -1269,7 +1270,8 @@ def _shown(path: str) -> str:
 
 
 def known_issues(games: dict[str, str], mods_dir: str,
-                 documents: Callable[[], str | None] | None = None) -> list[str]:
+                 documents: Callable[[], str | None] | None = None,
+                 plan_dir: str | None = None) -> list[str]:
     """
     Known upstream faults this install will meet, in words; [] when none.
     Not refusals: the player decides, knowing (GUI-AUDIT M8 item 65).
@@ -1307,7 +1309,8 @@ def known_issues(games: dict[str, str], mods_dir: str,
                     f"GET_USER_DIRECTORY) keeps it only up to the first space. A known EET "
                     f"bug on Windows; your saves are not affected. Until EET fixes it, a "
                     f"Documents folder whose path has no space avoids it.")
-    issues += _older_in_game(games, mods_dir)
+    if plan_dir:
+        issues += _older_in_game(games, mods_dir, plan_dir)
     return issues
 
 
@@ -1326,13 +1329,15 @@ def _tp2_version(folder: str) -> str | None:
     return None
 
 
-def _older_in_game(games: dict[str, str], mods_dir: str) -> list[str]:
+def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[str]:
     """
-    A mod whose folder the game already has, at another VERSION than the
-    mods folder's: mod_installer copies no mod over its folder in the game
-    (this tool passes no --overwrite, which would delete WeiDU's backups in
-    it too), so the game's copy is what WeiDU runs (review of #192:
-    reproduced, v1 in the game and v2 in Mods ran v1).
+    A mod of the plan whose folder the game it goes into already has, at
+    another VERSION than the mods folder's: mod_installer copies no mod over
+    its folder in the game (this tool passes no --overwrite, which would
+    delete WeiDU's backups in it too), so the game's copy is what WeiDU runs
+    (review of #192: reproduced, v1 in the game and v2 in Mods ran v1). Two
+    spellings of one release (v1.0, 1.0.0) are not told; two versions that
+    cannot be ranked are (second review of #192).
     """
     try:
         staged = {name.lower(): name for name in os.listdir(mods_dir)
@@ -1340,24 +1345,38 @@ def _older_in_game(games: dict[str, str], mods_dir: str) -> list[str]:
     except OSError:
         return []
     out = []
-    for game in dict.fromkeys(games.values()):
+    for log, game in phases(plan_dir, games):
         try:
-            present = [n for n in os.listdir(game) if os.path.isdir(os.path.join(game, n))]
+            with open(log, encoding="utf-8", errors="replace") as fh:
+                planned = resume.components(fh.read())
+            present = {n.lower(): n for n in os.listdir(game)
+                       if os.path.isdir(os.path.join(game, n))}
         except OSError:
             continue
-        for name in sorted(present, key=str.lower):
-            mine = staged.get(name.lower())
-            if mine is None:
+        folders = dict.fromkeys(line[0].split("/", 1)[0] for line, _text in planned)
+        for folder in sorted(folders):
+            name, mine = present.get(folder), staged.get(folder)
+            if name is None or mine is None:
                 continue
             there = _tp2_version(os.path.join(game, name))
             here = _tp2_version(os.path.join(mods_dir, mine))
-            if there and here and there != here:
-                out.append(
-                    f"{game} already has {name}'s folder, at {there}; the mods folder has "
-                    f"{here}. mod_installer does not copy a mod over its folder in the game, "
-                    f"so {there} is what would be installed. To install {here}, restore the "
-                    f"game's clean backup (Restore a backup...) first, or uninstall {name} "
-                    f"with WeiDU and then remove its folder from the game.")
+            if not there or not here:
+                continue
+            ranked = compare_published(here, there)
+            if ranked == 0:
+                continue
+            fix = (f"To install {here}, restore the game's clean backup (Restore a "
+                   f"backup...) first, or uninstall {name} with WeiDU and then remove its "
+                   f"folder from the game.")
+            if ranked is None:
+                out.append(f"{game} already has {name}'s folder, at {there}; the mods folder "
+                           f"has {here}, and the two cannot be compared. mod_installer does "
+                           f"not copy a mod over its folder in the game, so the game's copy "
+                           f"is what would be installed. {fix}")
+            else:
+                out.append(f"{game} already has {name}'s folder, at {there}; the mods folder "
+                           f"has {here}. mod_installer does not copy a mod over its folder in "
+                           f"the game, so {there} is what would be installed. {fix}")
     return out
 
 

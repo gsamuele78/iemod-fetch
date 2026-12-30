@@ -6629,14 +6629,22 @@ nothing at all.
   WeiDU.log said it. A copy put there by hand is not judged: nothing says
   where it came from.
 
-- One lookup for the release, `available.release_for`, used by the run,
-  the wizard and `--list-mods`: a repository named exactly like the mod,
-  then one whose name holds it, never one named otherwise; an archived one
-  is shown, never offered. Before it the wizard knew a release for 527 mods
-  and the run for 348 (179 from repositories named otherwise, 17 naming
-  different ones); on the community data measured both find 348. For a copy from
-  GitHub, the repository it came from is the one compared, when the scan
-  has it.
+- One lookup for what is offered, `available.release_for`, used by the
+  run, the wizard and `--list-mods`: a repository named exactly like the
+  mod, then one whose name holds it, never one named otherwise, never an
+  archived one. Before it the wizard offered releases the run could not
+  take (it knew 527 mods, the run 348; 17 named different repositories).
+  On the community data measured both offer 348. For a copy from GitHub,
+  the repository it came from is the one compared, when the scan has it.
+- What is shown is wider than what is offered (the second review of #192:
+  the strict lookup alone took the version, the notes and "archived" away
+  from 176 mods whose repositories, 169 of them, do hold the mod's tp2 -
+  bgqe, backbrynnlaw, cdtweaks, ub). A repository named otherwise is shown
+  when every repository the mod links has that one name and no other mod
+  links it: 496 mods show a release, 148 of them shown only; finchnpc,
+  whose repository a fork shares, and impasylum stay out. The release
+  carries `offered`, and the mods page says of one shown only that a
+  download never offers it - no box to tick, as there is none.
 - A copy is judged as it is on disk: a record whose tp2 VERSION the copy no
   longer declares (a release unpacked over it by hand) is not that copy's,
   in the run as in the wizard - `--take-newer all` brought v2.0 back over a
@@ -6681,6 +6689,15 @@ store; a take asks a URL no earlier run asked (the first download asked
   hour) it fits.
 - The wizard's filter reads only copies downloaded into the project: a mod
   not downloaded yet has no version to compare and is not listed.
+- The warning before an install compares VERSIONs: an update that keeps
+  the same VERSION in its tp2 is not seen - 8 of 81 real updates do (the
+  second review of #192). It reads only the plan's mods, for the game the
+  plan puts each in; two spellings of one release (v1.0, 1.0.0) are not
+  told, two that cannot be ranked are. It runs in the window's thread:
+  about 2 s for 200 mods, not yet moved to a worker.
+- What a take changed of the components is compared by title, in English
+  where the mod has it, without a version in the title, accents or case; it
+  is said in the record and in the download page's summary.
 
 ---
 

@@ -462,6 +462,13 @@ class DownloadPage(QWidget):
         if offers:
             text += (f". GitHub has a newer release of {offers} mod(s): tick it under "
                      f"\"Newer release\" to install it")
+        changed = [(record["folder"], record["components_changed"])
+                   for record in result["records"] if record.get("components_changed")]
+        if changed:                 # it may install another thing (review of #192)
+            text += (". The new release changed the components of "
+                     + "; ".join(f"{folder} ({what})" for folder, what in changed[:5])
+                     + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+                     + ": check what your selection installs before installing")
         said = (result.get("releases") or {}).get("line")
         if said:                    # no offer is not "up to date" (review of #192)
             text += f". Newer releases: {said}"

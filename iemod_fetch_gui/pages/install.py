@@ -72,7 +72,7 @@ class Services:
     mods_dir: Callable[[str], str] = _mods_dir
     restore_plan: Callable[[str, str], dict] = api.plan_restore
     progress: Callable[[str, dict], dict] = api.install_progress
-    known_issues: Callable[[dict, str], list] = api.install_known_issues
+    known_issues: Callable[..., list] = api.install_known_issues
     unseen: Callable[[], str | None] = api.games_unseen   # a sandbox (ADR-0063)
     # the mods lower-cased for mod_installer on Linux (ADR-0022)
     not_lowercase: Callable[[str], list] = api.mods_not_lowercase
@@ -463,10 +463,12 @@ class InstallPage(QWidget):
         self.given[tool] = path or None
         self.refresh()
 
-    def confirm(self, title: str, text: str) -> bool:
-        """Yes or no, asked of the player (a test answers instead)."""
+    def confirm(self, title: str, text: str, details: str = "") -> bool:
+        """Yes or no, asked of the player (a test answers instead). With
+        `details`, the long list scrolls there and No is the default."""
         # known issues, readiness, mods' names and paths: shown as written
-        answer = qtext.question(self, title, text)
+        answer = (qtext.question_with_details(self, title, text, details) if details
+                  else qtext.question(self, title, text))
         return bool(answer == QMessageBox.StandardButton.Yes)
 
     def offer_weidu(self) -> None:
@@ -616,12 +618,19 @@ class InstallPage(QWidget):
             ("Resume" if resuming else "Install")
         try:                              # what is known to go wrong (item 65)
             issues = self.services.known_issues(dict(self.games),
-                                                self.services.mods_dir(self.project_dir))
+                                                self.services.mods_dir(self.project_dir),
+                                                plan["plan_dir"])
         except Exception:                 # a check that cannot run says nothing
             issues = []
+        # at most MAX_SHOWN in the question, every one in its details: one per
+        # mod the game already has made 200 a 21102 px box (review of #192)
+        listed = [f"  - {issue}" for issue in issues[:MAX_SHOWN]]
+        if len(issues) > MAX_SHOWN:
+            listed.append(f"  ... and {len(issues) - MAX_SHOWN} more (Show Details...)")
         known = ("" if not issues else
-                 "Known issue(s) this install will meet:\n"
-                 + "\n".join(f"  - {issue}" for issue in issues) + "\n\n")
+                 "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
+        details = ("\n".join(f"- {issue}" for issue in issues)
+                   if len(issues) > MAX_SHOWN else "")
         room = plan.get("readiness") or []           # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
@@ -642,10 +651,11 @@ class InstallPage(QWidget):
                    f"The last run was cancelled while it installed {self.cancelled_in}: "
                    f"if that left files in the game, \"{RESTORE}\" is the safe "
                    f"way.\n\n")
-        if not self.confirm(title, (
-                f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
-                f"mod_installer and WeiDU change these folders. Nothing is undone by "
-                f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")):
+        question = (f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
+                    f"mod_installer and WeiDU change these folders. Nothing is undone by "
+                    f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")
+        if not (self.confirm(title, question, details) if details
+                else self.confirm(title, question)):
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return

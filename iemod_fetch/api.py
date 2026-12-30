@@ -76,7 +76,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
                          resolve_conflicts, resolve_refusals)
 from .rules import DEPENDS, ORDER, Context, Install, RuleSet, check_all, load_suppressions
 from .results import UNPLANNED, known_cause, shown_errors
-from .runner import Options, Runner
+from .runner import Options, Runner, changed_components_of
 from .selection import Install as SelectionInstall
 from .selection import one_line_label, tp2_problem
 from .selection import (Choice, Selection, parse_selection,
@@ -531,8 +531,10 @@ def _components_of(target: str, folder: str, tp2_file: str) -> dict:
         if text is None:
             text = _text_under(target, tp2_file) if name == folder else None
         if text is not None:
+            # in one language on both sides: a release that reorders its
+            # LANGUAGEs would otherwise read as every title changed
             described = tra.describe(text, lambda p: _text_under(target, p),
-                                     weidu_os=_WEIDU_OS)
+                                     ["en_US"], weidu_os=_WEIDU_OS)
             # the title, with its subgroup: the name WeiDU prints ends in the
             # version, which every release changes
             return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
@@ -1615,7 +1617,8 @@ def games_unseen() -> str | None:
     return running.reason if isinstance(running, gamelock.Unverifiable) else None
 
 
-def install_known_issues(games: dict[str, str], mods_dir: str) -> list[str]:
+def install_known_issues(games: dict[str, str], mods_dir: str,
+                         plan_dir: str | None = None) -> list[str]:
     """
     Known upstream faults the install of `games` with the mods in `mods_dir`
     will meet, each in words (GUI-AUDIT M8 item 65): said before installing,
@@ -1623,7 +1626,7 @@ def install_known_issues(games: dict[str, str], mods_dir: str) -> list[str]:
     with a space, on Windows (EET's settings would go to a folder the game
     never reads).
     """
-    return install_run.known_issues(games, mods_dir)
+    return install_run.known_issues(games, mods_dir, plan_dir=plan_dir)
 
 
 def install_launch_advice(plan_dir: str, platform: str | None = None) -> list[dict]:
@@ -2334,7 +2337,10 @@ def download_selection(folder: str, on_event=None, cancel=None,
         raise ConfigError("the download run produced no report")
     records = [{"folder": r.folder, "status": r.status.value, "detail": r.detail,
                 "url": r.url, "version": r.version, "bytes": r.bytes,
-                "error_code": r.error_code, "newer": r.newer} for r in report.records]
+                "error_code": r.error_code, "newer": r.newer,
+                # what a take changed of the components (review of #192)
+                "components_changed": changed_components_of(r.detail) or None}
+               for r in report.records]
     # with no catalogue to fall back on, a mod the manifest lacks is not tried
     records += [{"folder": u["folder"], "status": "manual", "detail": u["detail"],
                  "url": None, "version": None, "bytes": 0, "error_code": "unresolved",

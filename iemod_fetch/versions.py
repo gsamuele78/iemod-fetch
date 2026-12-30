@@ -72,8 +72,13 @@ def compare(left: str | None, right: str | None) -> int | None:
         if isinstance(x, Revision) or isinstance(y, Revision):
             if isinstance(x, Revision) and isinstance(y, Revision):
                 return -1 if x < y else 1
-            # a revision against a word, a number or a pre-release marker
-            # (`1.7a` against `1.7.1`, `1.7-rc`): not rankable here
+            # a revision of 1.5 comes before 1.5.1 (second review of #192)
+            if isinstance(y, int):
+                return -1
+            if isinstance(x, int):
+                return 1
+            # a revision against a word or a pre-release marker (`1.7-rc`):
+            # not rankable here
             return None
         if isinstance(x, int) and isinstance(y, int):
             return -1 if x < y else 1

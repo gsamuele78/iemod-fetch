@@ -1,9 +1,11 @@
 """Per-mod pipeline and concurrent orchestration."""
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -48,6 +50,24 @@ _WRONG = "it is not this mod"
 _IN_THE_GAME = ("A game that already has the mod's folder keeps running its own copy: mod_installer does not copy a mod over its folder in the game. To use the new version there, restore the game's clean backup (Restore a backup...) and install again, or uninstall the mod with WeiDU and then remove its folder from the game")
 
 
+CHANGED = "the new release changed its components: "
+# a version in a title (`Portraits v1.5`) is not the component changing
+_VERSION_WORD = re.compile(r"\s*\(?\bv?\d+(?:\.\d+)+[a-z]?\)?|\s*\(?\bv\d+[a-z]?\)?",
+                           re.IGNORECASE)
+
+
+def _title(text: str) -> str:
+    """A component's title as compared: no version in it, no accents, no case."""
+    plain = unicodedata.normalize("NFKD", _VERSION_WORD.sub("", text or ""))
+    return " ".join("".join(c for c in plain if not unicodedata.combining(c)).lower().split())
+
+
+def changed_components_of(detail: str | None) -> str:
+    """What a take's detail says it changed of the components, or ''."""
+    head, _, rest = (detail or "").partition(CHANGED)
+    return rest.split(" - check what your selection installs", 1)[0] if _ else ""
+
+
 def _changed_components(before: dict, after: dict) -> str:
     """
     What a newer release changed of the components a selection names by
@@ -57,14 +77,13 @@ def _changed_components(before: dict, after: dict) -> str:
     if not before or not after:
         return ""
     lines = [f'component {n} was "{before[n]}", is now "{after[n]}"'
-             for n in sorted(before) if n in after and after[n] != before[n]]
+             for n in sorted(before) if n in after and _title(after[n]) != _title(before[n])]
     lines += [f'component {n} ("{before[n]}") is gone' for n in sorted(before)
               if n not in after]
     if not lines:
         return ""
     shown = ", ".join(lines[:5]) + (f" and {len(lines) - 5} more" if len(lines) > 5 else "")
-    return (f"the new release changed its components: {shown} - check what your "
-            "selection installs")
+    return f"{CHANGED}{shown} - check what your selection installs"
 
 
 @dataclass(frozen=True)

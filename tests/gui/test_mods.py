@@ -967,3 +967,15 @@ def test_a_downloaded_copy_with_a_newer_release_is_an_update_and_says_so(qtbot, 
     hidden = {widget.tree.topLevelItem(i).data(0, ROLE)[1]: widget.tree.topLevelItem(i).isHidden()
               for i in range(widget.tree.topLevelItemCount())}
     assert hidden == {"bg1ub": False, "unknown": True}
+
+
+def test_a_release_shown_only_says_the_run_cannot_offer_it():
+    """Second review of #192: a release from a repository named otherwise is
+    shown, and the row must not read as one to tick on the Download page."""
+    from iemod_fetch_gui.pages.mods import _krion_lines
+    release = {"repo": "someone/questpack", "tag": "v2.0", "offered": False}
+    said = " ".join(_krion_lines({"release": release, "krion_date": "2026-12-28"}))
+    assert "v2.0" in said and "not named like the mod" in said
+    assert "Newer release" not in said
+    assert "not named like" not in " ".join(_krion_lines(
+        {"release": dict(release, offered=True)}))

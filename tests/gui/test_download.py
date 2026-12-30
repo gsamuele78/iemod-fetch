@@ -536,3 +536,26 @@ def test_the_real_confirmation_keeps_the_list_in_its_details(qtbot):
     qtbot.addWidget(box)
     assert box.detailedText().count("\n") == 199 and "mod199" not in box.text()
     assert box.standardButtons() & QMessageBox.StandardButton.Yes
+
+
+class Changed(Offering):
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only, take_newer)
+        if take_newer:
+            for rec in result["records"]:
+                if rec["folder"] == "ascension":
+                    rec["components_changed"] = (
+                        'component 0 was "Portraits", is now "Delete all NPCs"')
+        return result
+
+
+def test_components_a_take_changed_are_said_in_the_summary(qtbot, tmp_path):
+    """Second review of #192: said only in a 320 px column, while the summary
+    said "1 done." - it may install the wrong thing."""
+    widget = page(qtbot, tmp_path, Changed())
+    run(qtbot, widget)
+    widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.newer_button.click()
+    said = widget.summary.text()
+    assert "ascension" in said and "Delete all NPCs" in said and "selection" in said

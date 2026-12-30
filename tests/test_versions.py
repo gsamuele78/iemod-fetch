@@ -153,3 +153,10 @@ def test_a_letter_after_a_number_is_a_revision(newer, older):
     from iemod_fetch.versions import compare_published, newer_release
     assert compare_published(newer, older) == 1 and compare_published(older, newer) == -1
     assert newer_release(newer, older) and not newer_release(older, newer)
+
+
+def test_a_revision_comes_before_the_next_number():
+    """Second review of #192: 1.5a is a revision of 1.5, older than 1.5.1."""
+    from iemod_fetch.versions import compare_published
+    assert compare_published("1.5a", "1.5.1") == -1
+    assert compare_published("1.5.1", "1.5a") == 1

@@ -235,8 +235,15 @@ def available_mods(manifest: Manifest | None = None,
                 _record_versions(found[record.key], record, extra.origin)
                 _record_kinds(found[record.key], record, extra.origin)
 
+    linked: dict[str, set[str]] = {}            # repo -> the mods that link it
+    for mod in found.values():
+        for repo in mod.repos:
+            linked.setdefault(repo.lower(), set()).add(mod.key)
     for mod in found.values():
         hit = release_for(mod.key, mod.repos, releases or {}, archived=True)
+        offered = hit is not None and not hit[1].archived
+        if hit is None:
+            hit = _shown_only(mod, releases or {}, linked)
         if hit:
             repo, release = hit
             mod.candidates.insert(0, Candidate(release.tag, RELEASE, release.date,
@@ -246,6 +253,9 @@ def available_mods(manifest: Manifest | None = None,
                 ("date", release.date), ("notes", release.notes),
                 ("pushed", release.pushed), ("archived", release.archived),
                 ("checked", (release.checked or "")[:10])) if v}
+            # shown, and whether a run can offer it (review of #192): one
+            # named otherwise is shown only, never offered
+            mod.release["offered"] = offered
         mod.latest = latest(mod.candidates)
         mod.installed = (installed or {}).get(mod.key)
         mod.update_available = update_available(mod.installed, mod.latest)
@@ -262,6 +272,25 @@ def ranked_repos(key: str, repos: Iterable[str]) -> list[str]:
     named = [(normalize_key(repo.split("/", 1)[-1]), repo) for repo in repos]
     return ([r for n, r in named if n == key]
             + [r for n, r in named if key and n != key and key in n])
+
+
+def _shown_only(mod: AvailableMod, cache: Mapping[str, Release],
+                linked: dict[str, set[str]]) -> tuple[str, Release] | None:
+    """
+    For what is shown, never offered: a repository not named like the mod,
+    when every repository the mod links has that one name (punctuation and
+    case aside) and no other mod links it. The second review of #192: 169 of
+    176 such repositories hold the mod's tp2 (bgqe, backbrynnlaw, cdtweaks,
+    ub); finchnpc's, which a fork shares, and two names stay out.
+    """
+    names = {normalize_key(repo.split("/", 1)[-1]) for repo in mod.repos}
+    if len(names) != 1:
+        return None
+    for repo in mod.repos:
+        release = cache.get(repo.lower())
+        if release and linked.get(repo.lower()) == {mod.key}:
+            return repo, release
+    return None
 
 
 def release_for(key: str, repos: Iterable[str], cache: Mapping[str, Release], *,
