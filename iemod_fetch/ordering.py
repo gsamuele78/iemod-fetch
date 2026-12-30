@@ -32,7 +32,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from .errors import ConfigError
 from .kinds import KindHint, place
 from .naming import normalize_key
-from .rules import SORTING_ORDER, Install, RuleSet, check_all, order_rules_for
+from .rules import SORTING_ORDER, Install, RuleSet, check_all, core_first, order_rules_for
 from .weidu import IEX_CORE, STOOD_FOR
 
 # The two logs an EET install is described by.
@@ -837,8 +837,12 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         there: dict[str, set[int]] = {}
         for unit in members:
             there.setdefault(unit.key, set()).update(_numbers(unit))
-        rules = order_rules_for(every_rule, there, whole=True)
-        members = _split(members, rules, index)
+        # What cuts a mod in parts, then what orders them: standing for EEex does
+        # not cut IEX, and only its core has to be there for what needs EEex.
+        members = _split(members, order_rules_for(every_rule, there, whole=True), index)
+        rules = order_rules_for(every_rule, there)
+        if rules is not every_rule:
+            rules = [*rules, *core_first(there)]
         units += members
         found, count = _edges(members, rules)
         edges.update(found)                     # a node is of one log

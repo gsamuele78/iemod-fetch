@@ -922,10 +922,10 @@ def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]]
     EEex is one on IEX, which has to be there as early (ADR-0088). `components`:
     what there is, {mod: numbers}.
 
-    Read against a log, it is a rule on IEX's core: that is what stands for
-    EEex. Making a plan (`whole`), it is one on all of IEX: on the core alone
-    IEX was cut in two, and its other components, which need the core, could
-    come before it. Between IEX and EEex it says nothing once one is the other.
+    It is a rule on IEX's core: that is what stands for EEex. With `whole` it is
+    one on all of IEX: for what decides where a mod is cut in parts, since
+    standing for EEex is no reason to cut it. Between IEX and EEex it says
+    nothing once one is the other.
     """
     mod, number = IEX_CORE
     if number not in components.get(mod, ()) or components.get(STOOD_FOR[0]):
@@ -945,6 +945,15 @@ def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]]
         else:
             out.append(rule)
     return out
+
+
+def core_first(components: Mapping[str, Collection[int]]) -> list[Rule]:
+    """IEX's other components need its core: its tp2 may not be here to say so."""
+    mod, number = IEX_CORE
+    rest = frozenset(components.get(mod, ())) - {number}
+    return [Rule(ORDER, ModSpec(mod, "IEX", frozenset({number})), (ModSpec(mod, "IEX", rest),),
+                 "error", "before", "IEX's other components need its core",
+                 "IEX")] if rest else []
 
 
 def check(install: Install, ruleset: RuleSet,

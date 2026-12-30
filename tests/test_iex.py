@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from iemod_fetch import api, bio, casing, install_run, launch, resume, results
+from iemod_fetch import api, bio, casing, install_run, launch, resume, results, sortorder
 from iemod_fetch.limits import engine_limits
 from iemod_fetch.constraints import ModConstraints, tp2_rules
 from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG, OrderIndex, plan_order, tp2_key
@@ -215,6 +215,40 @@ def test_an_order_rule_on_eeex_does_not_cut_iex_up(tmp_path, named, way, text):
     core = order.index(("iex", 0))
     assert order[core:core + 3] == [("iex", 0), ("iex", 4), ("iex", 6)]
     assert (order.index(("zzz", 0)) < core) is (way == "before")
+
+
+def test_what_needs_the_core_may_come_before_the_rest_of_iex(tmp_path):
+    """The player's own order, which is possible: it was said to contradict
+    itself (third review of #201)."""
+    text = "~iex/iex.tp2~ #0 #0 // x\n~iex/iex.tp2~ #0 #4 // x\n" + ZZZ
+    path = tmp_path / "in.log"
+    path.write_text(HEADER + text, encoding="utf-8")
+    rules = RuleSet()
+    rules.rules = tp2_rules(ModConstraints(by_mod={
+        "zzz": {0: Tp2Component(0, requires=[("eeex", 0)])}}))
+    rules.rules += sortorder.rules(sortorder.parse("iex 0\nzzz *\niex 4\n"),
+                                   {"iex": {0, 4}, "zzz": {0}})
+    index = OrderIndex.load(os.path.join(os.path.dirname(__file__), "data", "krion"))
+    plan = plan_order([(str(path), EET_LOG)], index, rules)
+    assert plan.verified and not plan.cycles
+    assert [(u.key, line[2]) for u in plan.logs[EET_LOG] for line in u.lines] == [
+        ("iex", 0), ("zzz", 0), ("iex", 4)]
+
+
+@pytest.mark.parametrize("first", [ZZZ, ""])
+def test_a_rule_on_another_component_of_iex_is_kept(tmp_path, first):
+    iex = "~iex/iex.tp2~ #0 #0 // x\n" + MORE
+    order = arranged(tmp_path, first + iex + ("" if first else ZZZ),
+                     [("zzz(-):eeex(-)", "after"), ("zzz(-):iex(4)", "before")])[EET_LOG]
+    assert order.index(("iex", 0)) < order.index(("zzz", 0)) < order.index(("iex", 4))
+    assert order[0] == ("iex", 0)
+
+
+def test_iexs_core_is_before_its_rest_when_a_rule_cuts_it(tmp_path):
+    """Nothing else says so: `zzz` only has to follow #0 and #4."""
+    iex = "~iex/iex.tp2~ #0 #4 // x\n~iex/iex.tp2~ #0 #0 // x\n"
+    order = arranged(tmp_path, iex + ZZZ, [("zzz(-):iex(4)", "after")])[EET_LOG]
+    assert order[0] == ("iex", 0)
 
 
 @pytest.mark.parametrize("rule", ["iex(-):eeex(-)", "eeex(-):iex(-)", "iex(4):eeex(0)"])

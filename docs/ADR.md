@@ -6794,9 +6794,9 @@ archives:
   install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
 - **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
   on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
-  verified, and WeiDU would have refused every mod before it. In a plan the rule is on
-  all of IEX, which stays together: on its core alone, IEX was cut in two and its other
-  components could come before the core they need. Between IEX and EEex a rule then says
+  verified, and WeiDU would have refused every mod before it. The rule is then on
+  IEX's core, and does not cut IEX in two; where something else does, the core comes before
+  its other components, which need it. Between IEX and EEex a rule then says
   nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
 - **The limits stay as without an extender.** Nothing in its documents says that it
   lifts the 256 spell states as EEex does: said as not known. It does lift the

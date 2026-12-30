@@ -92,7 +92,7 @@ def test_a_compound_predicate_is_counted_not_half_read():
 
 # --------------------------------------- forms seen in the real tp2s (2026-10)
 # Written for this test, in the forms those of SCS, Tweaks Anthology, Ascension,
-# EE Fixpack, DlcMerger and EET use: no line of theirs. The mods named are real.
+# EE Fixpack, DlcMerger and EET use. The mods named are real, the lines are not theirs.
 REAL = r"""
 BEGIN ~mock a~ DESIGNATED 4100 GROUP ~mock g~                 // quotes, a bare number
 FORBID_COMPONENT "setup-cdtweaks.tp2" 2370 ~mock: one of the two~
@@ -154,9 +154,9 @@ def test_a_begin_inside_an_inlined_file_is_not_a_component():
     the one requiring the EET core - is #0. Found by running the real WeiDU."""
     text = ("<<<<<<<< .../blank.d\nBEGIN ~%file%~\n>>>>>>>>\n"
             "LANGUAGE ~English~ ~english~ ~EET/lang/en_US/setup.tra~\n"
-            "BEGIN @910002 //Standard installation\nSUBCOMPONENT @910000\n"
-            "REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ @910001\n"
-            "BEGIN @910003\nSUBCOMPONENT @910000\n")
+            "BEGIN ~mock: new~ // the usual one\nSUBCOMPONENT ~mock: how~\n"
+            "REQUIRE_COMPONENT ~EET/EET.tp2~ ~0~ ~mock: EET first~\n"
+            "BEGIN ~mock: old~\nSUBCOMPONENT ~mock: how~\n")
     first, second = parse_components(text)
     assert (first.number, first.requires) == (0, [("eet", 0)])
     assert second.number == 1
