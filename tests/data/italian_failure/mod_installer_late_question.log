@@ -1,0 +1,62 @@
+[2026-12-27T01:52:45Z INFO  mod_installer::installers] Beginning normal install process
+[2026-12-27T01:52:45Z INFO  mod_installer::weidu::batched_components] Number of mods found: 1, Number of mods to be installed: 1
+[2026-12-27T01:52:45Z INFO  mod_installer::installers] Copying mod directory, from "mods/fail" to, "game/FAIL"
+[2026-12-27T01:52:45Z INFO  mod_installer::installers] Installing mod WeiduBatchedComponents([WeiduComponent { tp_file: "FAIL.TP2", name: "FAIL", lang: "0", component: "2", component_name: "c", sub_component: "", version: "" }])
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] [weidu] WeiDU version 25201
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] This is a version under development. New features may be incomplete or subject to change.
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] Using Language [Italiano]
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] 
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] Installazione [Componente che fallisce]
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] 
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] Please enter the value: choose this, do you want it
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] 
+    
+[2026-12-27T01:52:45Z INFO  mod_installer::parser] Copying 120 files ...
+    
+[2026-12-27T01:52:47Z INFO  mod_installer::runner] User Input required
+[2026-12-27T01:52:47Z INFO  mod_installer::runner] Question is
+[2026-12-27T01:52:47Z INFO  mod_installer::runner] [weidu] WeiDU version 25201
+    This is a version under development. New features may be incomplete or subject to change.
+    Using Language [Italiano]
+    
+    Installazione [Componente che fallisce]
+    
+    Please enter the value: choose this, do you want it
+    
+    Copying 120 files ...
+    
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Copying 1 file ...
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] ERROR: error loading [fail/missing.file]
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Stopping installation because of error.
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] 
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] ERRORE durante l'installazione di [Componente che fallisce], ripristino della situazione precedente
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Will uninstall   0 files for [FAIL/fail.tp2] component 2.
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Uninstalled      0 files for [FAIL/fail.tp2] component 2.
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] ERROR: Unix.Unix_error(Unix.ENOENT, "stat", "./FAIL/missing.file")
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Please make a backup of the file: WSETUP.DEBUG and look for support at: test
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Automatically Skipping [Componente che fallisce] because of error.
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] Using Language [Italiano]
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] 
+    
+[2026-12-27T01:52:53Z INFO  mod_installer::parser] NON INSTALLATO A CAUSA DI ERRORI Componente che fallisce
+    
+[2026-12-27T01:53:10Z ERROR mod_installer] Weidu command failed with exit status: exit status: 2

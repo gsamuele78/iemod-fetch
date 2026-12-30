@@ -16,6 +16,8 @@ Python API, which is internal.
   name and computer name replaced by placeholders. It is looked through again
   and not written if something is left; nothing is sent. The wizard now keeps
   each install's output and record in `install-plan/` (bounded).
+- **A component WeiDU skipped is said as skipped, with WeiDU's reason**, not as
+  "not reached" (ADR-0077).
 
 ### Changed
 - **The macOS tests run on Intel**, where GitHub has runners: 8 times of 11
@@ -29,6 +31,13 @@ Python API, which is internal.
   Intel macOS, and tells the machine's stops and the processor time in each gap.
 
 ### Fixed
+- **A failed install says so, in any language** (ADR-0077): the failed component,
+  WeiDU's error lines (the shell's too), a known cause and the next step, also
+  when the mod translates WeiDU's messages.
+- **Output printed after a failure is no longer put to you as a question.** A
+  real question comes first in its window, with its component and choices, the
+  output folded away. A text not recognised waits a few seconds before it is
+  asked.
 - **Closing the wizard during an install asks first, and never leaves WeiDU
   writing on its own** (ADR-0074). *Cancel the install and close* stops
   mod_installer and WeiDU as *Cancel* does and waits for them; *Keep

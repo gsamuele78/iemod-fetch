@@ -17,6 +17,10 @@ FAKE_GRANDCHILD: a file the pid of a sleeping child is written to - WeiDU's
 FAKE_EXIT_EARLY: with FAKE_GRANDCHILD, exit 0 right after starting it,
   leaving it to hold the output.
 FAKE_ECHO_ENV: the name of a variable whose value is logged at the start.
+FAKE_AFTER_FAIL: "tp2.tp2#n" - that component fails and only then, as the
+  real one does (measured), a "question" is raised: the last lines of output.
+FAKE_BEFORE_FAIL: "tp2.tp2#n" - the "question" is raised while it works, and
+  its failure is printed FAKE_PAUSE seconds later (default 1), no answer read.
 FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
 
 A question is sent as the real one sends it (src/parser.rs; review of #98):
@@ -107,6 +111,28 @@ def install(game, log_file, questions, transcript, fail, slow):
                     return 1
                 with open(transcript, "a", encoding="utf-8") as fh:
                     fh.write(answer)
+            failing = ["Please enter the value: choose this",
+                       "/bin/sh: 1: x/weidu: not found",
+                       "ERROR: error loading [fail/missing.file]",
+                       "Stopping installation because of error.",
+                       f"NON INSTALLATO A CAUSA DI ERRORI {tp2} component {number}"]
+            if key in (os.environ.get("FAKE_AFTER_FAIL"), os.environ.get("FAKE_BEFORE_FAIL")):
+                early = key == os.environ.get("FAKE_BEFORE_FAIL")
+                if not early:
+                    for text in failing:
+                        log("INFO", "parser", text)
+                log("INFO", "runner", "User Input required")
+                log("INFO", "runner", "Question is")
+                log("INFO", "runner", "\n".join(weidu[-LOOKBACK:] + failing[:1]))
+                if early:
+                    time.sleep(float(os.environ.get("FAKE_PAUSE", "1")))
+                    for text in failing:
+                        log("INFO", "parser", text)
+                answer = sys.stdin.readline()          # it waits, like the real one
+                with open(transcript, "a", encoding="utf-8") as fh:
+                    fh.write(f"owed:{answer!r}\n")
+                log("ERROR", "main", "Weidu command failed with exit status: 2")
+                return 2
             if key == fail:
                 log("ERROR", "installers", f"{tp2} #{number} not installed due to errors")
                 return 1

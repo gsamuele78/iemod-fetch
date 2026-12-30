@@ -87,6 +87,9 @@ class OutputReader:
     """
     _asking: list[str] | None = None        # a question's lines, once announced
     _announced: bool = False                # "User Input required" seen
+    # a question was followed by more output before it went quiet:
+    # mod_installer still waits for its line (ADR-0077)
+    overtaken: bool = False
     batch: tuple[Key, ...] = ()
 
     def feed(self, raw: str) -> list[Event]:
@@ -100,6 +103,7 @@ class OutputReader:
         if self._asking is not None and self._asking:
             # a new record after a question: WeiDU answered it itself
             self._asking = None
+            self.overtaken = self.overtaken or not _TICK.fullmatch(record["text"])
         text = record["text"]
         if _TICK.fullmatch(text):
             return []                              # waiting, nothing said
@@ -120,6 +124,11 @@ class OutputReader:
     def asking(self) -> bool:
         """A question is being collected."""
         return self._asking is not None
+
+    @property
+    def pending(self) -> str:
+        """The question being collected, as far as it came."""
+        return "\n".join(self._asking or ()).strip("\n")
 
     def question(self) -> Event | None:
         """The question collected so far, once the output went quiet."""
@@ -151,6 +160,10 @@ class Answers:
             names = self.keys.get(key, [])
             for i, answer in enumerate(self.recorded.get(key, ())):
                 self._queue.append((key, names[i] if i < len(names) else None, answer))
+
+    def waiting(self) -> bool:
+        """The batch has a recorded answer not yet given."""
+        return bool(self._queue)
 
     def next(self) -> str | None:
         """The next recorded answer of the batch, None when there is none."""
@@ -258,6 +271,23 @@ def question_line(text: str) -> str:
     item 48's expected texts will say."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else ""
+
+
+# "1] classic", "[2] new", "a) yes": a line that offers one answer
+_CHOICE_LINE = re.compile(r"^(\[\w{1,3}\]|\w{1,3}[\])])\s*\S")
+
+
+def split_question(window: str) -> tuple[str, list[str]]:
+    """The question and the choices of an unrecognised window: the choice
+    lines it ends with, and the line before them (ADR-0077). A guess, shown
+    with the whole output beside it."""
+    lines = [line.strip() for line in window.splitlines() if line.strip()]
+    at = len(lines)
+    while at and _CHOICE_LINE.match(lines[at - 1]):
+        at -= 1
+    if not at:
+        return question_line(window), []
+    return lines[at - 1], lines[at:]
 
 
 def writable(answer: str) -> bool:

@@ -4,6 +4,10 @@ WeiDU's own verdicts in WSETUP.DEBUG, held to WeiDU.log before and after.
 The debug text below is the shape the real mod_installer 16.0.0 and WeiDU
 v251 write (measured; test_real_mod_installer.py checks it against them).
 """
+import os
+
+import pytest
+
 from iemod_fetch import results as r
 
 WEIDU = "/opt/weidu/weidu"
@@ -96,7 +100,7 @@ def test_a_component_skipped_by_its_predicate_does_not_shift_the_others():
                                       ("skip.tp2", 2): (r.OK, "Last")}
     found = r.results([("skip.tp2", 0), ("skip.tp2", 1), ("skip.tp2", 2)], "",
                       "~SKIP/SKIP.TP2~ #0 #0 // First\n~SKIP/SKIP.TP2~ #0 #2 // Last\n", text)
-    assert [(x.status, x.note) for x in found] == [(r.OK, ""), (r.NOT_REACHED, ""), (r.OK, "")]
+    assert [(x.status, x.note) for x in found] == [(r.OK, ""), (r.SKIPPED, ""), (r.OK, "")]
 
 
 def test_a_component_passed_over_without_a_word_keeps_only_exact_numbers():
@@ -130,3 +134,79 @@ def test_capitals_in_the_log_are_the_planned_component():
     found = r.results([("setup-cdtweaks.tp2", 100)], "",
                             "~CDTWEAKS/SETUP-CDTWEAKS.TP2~ #0 #100 // x\n", "")
     assert [(x.status, x.key) for x in found] == [(r.OK, ("setup-cdtweaks.tp2", 100))]
+
+
+# ------------------------------------ a mod installed in Italian (4.3.0, a real EET)
+ITALIAN = os.path.join(os.path.dirname(__file__), "data", "italian_failure")
+
+
+def _italian(name):
+    with open(os.path.join(ITALIAN, name), encoding="utf-8") as fh:
+        return fh.read()
+
+
+PLAN = [("fail.tp2", 1), ("fail.tp2", 2), ("fail.tp2", 3)]   # skipped, fails, after
+
+
+@pytest.mark.parametrize("words", [r.Words(), r.Words().with_tra([_italian("setup.tra")])],
+                         ids=["no translation read", "the mod's own words"])
+def test_a_failure_said_in_italian_is_a_failure(words):
+    """WeiDU 252 speaks the words of the mod's .tra: "Installazione [...]",
+    "NON INSTALLATO A CAUSA DI ERRORI" - never the English ones."""
+    found = {x.key: x for x in r.results(PLAN, "", "", _italian("WSETUP.DEBUG"), words)}
+    failed = found[("fail.tp2", 2)]
+    assert failed.status == r.ERRORS
+    assert "ERROR: error loading [fail/missing.file]" in failed.errors
+    assert found[("fail.tp2", 3)].status == r.NOT_REACHED
+
+
+def test_a_component_weidu_skipped_says_why_and_is_not_a_failure():
+    words = r.Words().with_tra([_italian("setup.tra")])
+    skipped = r.results(PLAN, "", "", _italian("WSETUP.DEBUG"), words)[0]
+    assert (skipped.status, skipped.note) == (r.SKIPPED, "Language selection fix not needed.")
+    assert skipped.name == "Selezione lingua" and not skipped.errors
+
+
+def test_the_mods_words_are_read_from_its_tra_whatever_its_form():
+    words = r.Words().with_tra(['@-1016 = "Installation"\n@-1019=~OK ~ [SND]\n',
+                                "@ -1032 = ~~~~~KO~~~~~\n@5 = ~not ours~\n"])
+    assert "Installation" in words.installing and "Installing" in words.installing
+    assert "OK" in words.ok and "KO" in words.errors and "not ours" not in str(words)
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("Resource [nofile.xyz] not found in KEY file:", "not in the game"),
+    ("ERROR: error loading [fail/missing.file]", "of the mod is missing"),
+    ('ERROR: Unix.Unix_error(Unix.EACCES, "open", "./x")', "cannot be written"),
+    ('ERROR: Sys_error("No space left on device")', "disk is full"),
+    ("ERROR: Failure(something else)", "")])
+def test_a_known_cause_is_said(line, said):
+    cause = r.known_cause([line])
+    assert (said in cause) if said else cause == ""
+
+
+def test_the_shell_line_before_the_error_is_part_of_what_failed():
+    """A player's EET install: the cause was two lines before the first ERROR,
+    one of them on standard error, which WeiDU's debug file does not hold."""
+    shell = ["/bin/sh: riga 1: weidu_external/data/eet/weidu: File o directory non esistente",
+             "Shell command failed to execute: weidu_external/data/eet/weidu x"]
+    said = [shell[1], "ERROR: error loading [weidu_external/temp/EET/bgee.tra]"]
+    failed = r.Result(("eet.tp2", 0), "EET core", r.ERRORS, errors=list(said))
+    fine = r.Result(("x.tp2", 0), "", r.OK)
+    r.with_shell([fine, failed], shell)
+    assert failed.errors == [*shell, said[1]] and fine.errors == []
+    assert "a program the mod runs" in r.known_cause(failed.errors)
+    assert [line for line in shell if r.shell_line(line)] == shell
+    assert r.shell_line("[2026-12-27T00:00:00Z INFO  mod_installer::parser] " + shell[0])
+    assert not r.shell_line("Copying 1 file ...")
+
+
+def test_a_skip_with_no_reason_and_a_quoted_name_is_a_skip():
+    debug = ('WeiDU v 25200 Log\n'
+             '/g/weidu eefixpack/eefixpack.tp2 --force-install-list 1 10\n'
+             'SKIPPING: [Beta Core Fixes]\n'
+             'SKIPPING: ["Siege of Dragonspear" language selection fix]\n'
+             '\tLanguage selection fix not needed.\n')
+    found = r.results([("eefixpack.tp2", 1), ("eefixpack.tp2", 10)], "", "", debug)
+    assert [(x.status, x.note) for x in found] == [
+        (r.SKIPPED, ""), (r.SKIPPED, "Language selection fix not needed.")]

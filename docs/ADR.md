@@ -6234,3 +6234,63 @@ takes no such request; only its process can be stopped.
 `tests/gui/test_close.py`: the question, both answers, a question of WeiDU's
 waiting at the end, and on Linux the whole program closed and signalled, with a
 stand-in WeiDU that ignores a polite stop: exit 0, the stand-in gone.
+
+---
+
+## ADR-0077 — What an install says when it fails
+
+**Status:** accepted
+**Date:** 2026-12-27
+
+### Context
+
+A player's EET install failed (4.3.0, mod_installer 16.0.0, WeiDU 252, Italian).
+
+- The verdicts were read in English only. EET translates WeiDU's `Installing`
+  and `NOT INSTALLED DUE TO ERRORS` in its own `.tra`, so the failed component
+  read "not reached".
+- A component WeiDU skipped (`SKIPPING: [..]`) read "not reached" too.
+- mod_installer takes output for a question: any line with "enter", "choose"
+  or a similar word, outside its `Installing` lines, then a few seconds of
+  silence. It sends the last 10 lines and waits for a line, also when WeiDU has
+  failed or fails next. Reproduced with the real 16.0.0 and a mock mod
+  (`tests/data/italian_failure/`). The wizard showed those lines in an input box.
+
+### Decision
+
+- **Failure is read from what no mod translates:** `Stopping installation
+  because of error.`, WeiDU.log before and after, `ERROR` lines and `SKIPPING`.
+  In a stopped run the first component neither installed nor skipped is the one
+  that failed. The mod's own words for `@-1016/-1019/-1032/-1033` are read from
+  its `.tra` as well.
+- **`skipped` is a status of its own,** with WeiDU's reason; not a failure.
+- **After a failure nothing is asked:** Enter is sent so that mod_installer can
+  end. A window already open closes.
+- **A text nothing recorded or recognised waits 8 times longer** (4 s) before
+  it is asked, so that a failure that follows is seen first.
+- **The question window:** the question, its component and choices; the output
+  folded. Recognised questions show their expected text.
+- **The failure message:** component, up to three of WeiDU's lines (the shell's
+  first), a cause from a short table when one matches, the next step, the path
+  of `output.log`.
+
+**Alternatives**: a longer word list for what is a question - mod_installer
+decides that, and it waits whatever we think of the text. Never asking about
+unrecognised text - real questions of mods nothing knows would hang.
+
+### Consequences
+
+- An unrecognised real question appears about 4 s later than before.
+- A failure slower than that still opens the window; it closes by itself.
+- A question followed by more output, with no failure, is still not put to
+  anyone: the watchdog says the silence, as before.
+- The cause table is short and matches English lines only.
+- A `.tra` in an encoding other than UTF-8 or cp1252 does not give its words;
+  the language-independent signals still find the failure.
+
+### Validation
+
+`tests/test_results.py` (the Italian debug file of a real run),
+`tests/test_install_run.py` (the late question, before and after the failure
+lines, and an open window), `tests/gui/test_install.py`.
+

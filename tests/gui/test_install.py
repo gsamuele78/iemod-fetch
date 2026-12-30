@@ -16,6 +16,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+from PySide6.QtCore import QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
@@ -930,3 +931,51 @@ def test_a_backup_refused_is_said_and_nothing_can_be_installed(qtbot, world):
         page.back_up(str(world["game"]))
     assert "no backup made" in page.summary.text()
     assert not page.install_button.isEnabled()
+
+
+# ------------------------------------------ what a failure says (4.3.0, ADR-0077)
+def test_a_failed_install_names_the_component_weidus_words_and_the_next_step(qtbot, world):
+    from types import SimpleNamespace
+    backed_up(world)
+    page = page_of(qtbot, world)
+    page._installing = {"plan_dir": str(world["tmp"] / "install-plan")}
+    failed = SimpleNamespace(key=("eet.tp2", 0), name="EET core", note="",
+                             status="not installed (errors)",
+                             errors=["ERROR: [x.2da] -> [override] Patching Failed",
+                                     "ERROR: resource not found in KEY file: [X.2DA]"])
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=2,
+                                    results=[failed]))
+    said = page.summary.text()
+    assert "eet.tp2 #0 (EET core)" in said and "Patching Failed" in said
+    assert "Likely cause" in said and "Install starts it again" in said
+    assert "output.log" in said and "exit status 2" in said
+
+
+def test_the_question_window_shows_the_question_first_and_folds_the_output(qtbot):
+    from PySide6.QtWidgets import QLabel
+    from iemod_fetch_gui.pages.install import _Ask
+    from PySide6.QtWidgets import QWidget
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    output = "Copying 1 file ...\nWhich portraits?\n1] classic\n2] new"
+    dialog = _Ask(parent, output, {"question": "Which portraits?", "recognised": True,
+                                   "choices": ["1] classic", "2] new"],
+                                   "components": ["setup-ub.tp2 #0"]})
+    texts = [label.text() for label in dialog.findChildren(QLabel)]
+    assert texts[0] == "Which portraits?" and "1] classic\n2] new" in texts
+    assert "Asked while installing setup-ub.tp2 #0" in texts
+    assert dialog.details.isHidden() and "Copying 1 file" in dialog.details.toPlainText()
+    dialog.toggle.setChecked(True)
+    assert not dialog.details.isHidden()
+
+
+def test_the_question_window_goes_when_weidu_has_failed(qtbot):
+    from PySide6.QtWidgets import QDialog, QWidget
+    from iemod_fetch_gui.pages.install import _Ask
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    failed = []
+    dialog = _Ask(parent, "choose", None, lambda: bool(failed))
+    QTimer.singleShot(300, lambda: failed.append(True))
+    QTimer.singleShot(10000, dialog.accept)                 # never, if it works
+    assert dialog.exec() == QDialog.DialogCode.Rejected
