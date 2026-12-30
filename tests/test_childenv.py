@@ -3,6 +3,7 @@ A program the bundle starts gets the system's libraries, not the bundle's
 (review of #70): PyInstaller's bootloader puts `_internal` first on
 LD_LIBRARY_PATH, and git, gh, 7-Zip and unrar would inherit it.
 """
+import os
 import subprocess
 import sys
 
@@ -206,3 +207,15 @@ def test_spawning_nests_without_a_deadlock(monkeypatch):
     with childenv.spawning(), childenv.spawning():
         assert fake.value is None
     assert fake.value == "C:\\iemod-fetch\\_internal"
+
+
+def test_a_child_gets_no_qt_plugins_of_the_bundle(monkeypatch, tmp_path):
+    """PyInstaller's Qt hook points QT_PLUGIN_PATH into the bundle; a KDE
+    program started with it loads plugins of another Qt."""
+    inside, own = tmp_path / "_internal", tmp_path / "_internal-of-the-player"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(inside), raising=False)
+    monkeypatch.setenv("QT_PLUGIN_PATH", str(inside / "plugins"))
+    assert "QT_PLUGIN_PATH" not in childenv.child_env()
+    monkeypatch.setenv("QT_PLUGIN_PATH", os.pathsep.join([str(inside / "plugins"), str(own)]))
+    assert childenv.child_env()["QT_PLUGIN_PATH"] == str(own)

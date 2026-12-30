@@ -413,8 +413,9 @@ install's confirmation then says it is missing (ADR-0075).
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options
 as buttons. *Deselect* unchooses that side in the tree (for EET, the tp2 the
-rule names, not every tp2 in the folder); *Choose* adds a missing prerequisite
-when the list knows its components; *Accept...* (you give the reason) is
+rule names, not every tp2 in the folder), *Deselect all* everything WeiDU would
+leave out; *Choose* adds a missing prerequisite when the list knows its components,
+and *Show ... in the list* leads to it when which component is yours to say; *Accept...* (you give the reason) is
 written to `decisions.json` in the project, which the CLI applies with
 `--decisions` - the ids are the ones a planned run reports, even before the
 order data is downloaded, so the wizard and the command line agree on what was
