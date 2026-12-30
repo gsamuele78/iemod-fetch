@@ -24,7 +24,7 @@ release cadence.
 import json
 import os
 from dataclasses import dataclass, field
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
 from .errors import ConfigError
 from .urls import repo_from_url
@@ -52,7 +52,8 @@ class CatalogueEntry:
     games: tuple = ()
     categories: tuple = ()
     requires: tuple = ()
-    conflicts: tuple = ()
+    conflicts: tuple = ()      # ids of other records (lcc-docs), or a few words
+    ident: int | None = None   # the record's id, which `conflicts` refers to
     embedded_in: int | None = None
     origin: str = "catalogue"
     languages: tuple = ()         # as the catalogue writes them (lcc-docs: "en", "cn")
@@ -145,6 +146,8 @@ class CatalogueEntry:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[0]}'")
         elif self.safe == 1:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[1]}'")
+        notes.extend(f"{self.origin}: does not work with {what}"
+                     for what in self.conflicts if isinstance(what, str))
         flagged = sorted(set(self.status) & NOTABLE_STATUS)
         if flagged:
             notes.append(f"{self.origin} status: {', '.join(flagged)}"
@@ -240,6 +243,7 @@ class SupplementaryCatalogue:
                          if isinstance(item.get("embedded_in"), int) else None),
             requires=tuple((item.get("compatibilities") or {}).get("requires") or ()),
             conflicts=tuple((item.get("compatibilities") or {}).get("conflicts") or ()),
+            ident=item.get("id") if isinstance(item.get("id"), int) else None,
             origin=name,
             languages=tuple(x for x in (item.get("languages") or [])
                             if isinstance(x, str) and x),
@@ -255,6 +259,31 @@ class SupplementaryCatalogue:
 
     def __len__(self) -> int:
         return sum(len(v) for v in self.by_key.values())
+
+    def conflicting_pairs(self, present: Collection[str]) -> list[tuple]:
+        """
+        ((key, name), (key, name)) for two mods among `present` (normalised
+        tp2 keys) that this catalogue lists as not working together. It says
+        so of the mod, not of a component, and gives no reason. Two records
+        that share a tp2 are one mod listed twice, and no pair.
+        """
+        records: dict[int, tuple[set, CatalogueEntry]] = {}
+        for key, entries in self.by_key.items():
+            for entry in entries:
+                if entry.ident is not None:
+                    records.setdefault(entry.ident, (set(), entry))[0].add(key)
+        pairs: dict[tuple, tuple] = {}
+        for ident, (keys, entry) in records.items():
+            mine = sorted(keys.intersection(present))
+            for other in entry.conflicts if mine else ():
+                if other not in records or keys & records[other][0]:
+                    continue
+                theirs = sorted(records[other][0].intersection(present))
+                if theirs:
+                    both = sorted([(ident, (mine[0], entry.name)),
+                                   (other, (theirs[0], records[other][1].name))])
+                    pairs[(both[0][0], both[1][0])] = (both[0][1], both[1][1])
+        return [pairs[k] for k in sorted(pairs)]
 
     # ------------------------------------------------------------- lookup
     def lookup(self, *candidates: str | None) -> CatalogueEntry | None:
@@ -301,6 +330,14 @@ class CatalogueSet:
 
     def __len__(self) -> int:
         return sum(len(c) for c in self.catalogues)
+
+    def conflicting_pairs(self, present: Collection[str]) -> list[tuple]:
+        """Each catalogue's conflicting_pairs, as (catalogue name, a, b)."""
+        found: dict[frozenset, tuple] = {}
+        for catalogue in self.catalogues:
+            for a, b in catalogue.conflicting_pairs(present):
+                found.setdefault(frozenset((a[0], b[0])), (catalogue.name, a, b))
+        return list(found.values())
 
     def lookup(self, *candidates: str | None) -> CatalogueEntry | None:
         for catalogue in self.catalogues:

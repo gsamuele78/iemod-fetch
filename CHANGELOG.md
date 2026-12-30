@@ -20,6 +20,13 @@ Python API, which is internal.
   by its own repository's tags. A GitLab copy pinned to a tag's archive (with
   its sha256) is read the same way; the plain GitLab links of today are "not
   compared".
+- **The pairs lcc-docs lists as not working together are now shown**: its
+  `conflicts` were read and never used. Two installed mods of a listed pair
+  are a warning in the conflict report and the wizard, naming lcc-docs - never
+  an error and never removed, since the list names whole mods and no reason. A
+  pair that BWS-NG, krion64 or a tp2 already calls incompatible is left to that
+  rule. On a 146-mod EET log it adds none; on BWS-NG's 365-mod sequence, 4.
+  Its few conflicts written as words ("ToB") are a note on the mod.
 - **A file downloaded off GitHub that changed on its site is said** (ADR-0083):
   the download records the file's ETag, date and size; a later run asks the
   site again and says "the file on the site has changed since your download",
