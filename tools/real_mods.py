@@ -228,15 +228,21 @@ def _always(text: str) -> str:
     return text[found.start():start.start() if start else len(text)]
 
 
+def labels_of(tp2: str, components: Iterable[Tp2Component]) -> dict[tuple[str, str], int]:
+    """A tp2's LABELs, as the simulator keys them: (mod, label) -> number."""
+    mod = tp2_identity(tp2)
+    return {(mod, c.label.lower()): c.number for c in components if c.label}
+
+
 def our_verdict(component: Tp2Component, game: str,
-                installed: Iterable[tuple[str, int]] = (), reads_files: bool = False
-                ) -> tuple[str, str]:
+                installed: Iterable[tuple[str, int]] = (), reads_files: bool = False,
+                labels: dict[tuple[str, str], int] | None = None) -> tuple[str, str]:
     """(refused / accepted / WeiDU decides, our reason) - the program's own
-    check of a component on `game`, with `installed` already in. A
-    REQUIRE_FILE, which we do not read, leaves it to WeiDU."""
-    reason = _check(component, game, set(installed))
-    if reason:
-        return REFUSED, reason
+    check of a component on `game`, with `installed` already in and the
+    tp2's `labels`. A REQUIRE_FILE, which we do not read, leaves it to WeiDU."""
+    refusal = _check(component, game, set(installed), labels or {})
+    if refusal:
+        return REFUSED, refusal[0]
     if component.unread or reads_files:
         return DECIDES, ("a file it needs, which only WeiDU looks for" if reads_files else
                          f"{component.unread} condition(s) only WeiDU can read")
@@ -893,6 +899,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
         readers = game_readers(text)
+        labels = labels_of(tp2, ours.values())
         listed, _late = weidu_call(weidu, mod_dir, ["--nogame", "--list-components", tp2, "0"])
         out["calls"] += 1
         theirs = listed_names(listed)
@@ -928,7 +935,8 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                     out["verdicts"][f"{game}: {NOT_OFFERED}"] += 1
                     continue
                 component = ours.get(number)
-                mine = (our_verdict(component, game, reads_files=number in readers)
+                mine = (our_verdict(component, game, reads_files=number in readers,
+                                    labels=labels)
                         if component else (NOT_TRIED, "we do not read it"))
                 out["ours"][f"{game}: {mine[0]}"] += 1
                 output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
@@ -1058,7 +1066,8 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
         component = ours.get(number)
-        mine = (our_verdict(component, game, _installed(folder), number in game_readers(text))
+        mine = (our_verdict(component, game, _installed(folder), number in game_readers(text),
+                            labels_of(tp2, ours.values()))
                 if component
                 else (NOT_TRIED, ""))
         output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
