@@ -60,7 +60,7 @@ def open_findings(result: dict) -> list[dict]:
 
 def refused(result: dict, which: str = "refused") -> list[dict]:
     """The chosen components WeiDU will leave out of the install (ADR-0092);
-    "advised": those it installs though their author does not offer them."""
+    "advised": those it tries though their author does not offer them."""
     return list((result.get("refusals") or {}).get(which) or [])
 
 
@@ -169,7 +169,8 @@ class ConflictsPanel(QWidget):
         if advised:
             self.rows.insertWidget(self.rows.count() - 1, self._left_out(
                 advised, f"Warning: {len(advised)} component(s) not meant for this install",
-                "WeiDU installs them all the same: only their author's word is against it."))
+                "Their author does not offer them with what you chose. WeiDU tries them all "
+                "the same: they may fail, and stop the install, or spoil something."))
         order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
             f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
         for finding in order + notes + decided:

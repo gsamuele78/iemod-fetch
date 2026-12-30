@@ -89,7 +89,8 @@ class Services:
     refusals: Callable[..., dict] = api.selection_refusals
     questions: Callable[[str, str], dict] = api.install_questions
     load_answers: Callable[[str], dict] = api.load_install_answers
-    save_answers: Callable[[str, dict], Any] = api.save_install_answers
+    save_answers: Callable[..., Any] = api.save_install_answers
+    outdated_answers: Callable[[str, list], dict] = api.outdated_answers
     write_answers: Callable[..., dict] = api.write_install_answers
     # the diagnostic zip (ADR-0073)
     diagnostics: Callable[..., dict] = api.write_diagnostics
@@ -360,8 +361,8 @@ class InstallPage(QWidget):
                  (f"WeiDU will leave out {len(refused)} of the components you chose. The install "
                  "goes on without them, and does not stop for it:"), rest),
                 (advised, self.advised_box, self.advised_text, self.remove_advised,
-                 ("WeiDU installs these all the same, but the mod's author does not offer them "
-                 "with what you chose:"), [])):
+                 ("The mod's author does not offer these with what you chose. WeiDU tries them "
+                 "all the same: they may fail, and stop the install, or spoil something:"), [])):
             lines = [f"  - {refused_text(item)}" for item in items[:LEFT_OUT_SHOWN]]
             if len(items) > LEFT_OUT_SHOWN:
                 lines.append(f"  ... and {len(items) - LEFT_OUT_SHOWN} more (the button lists all)")
@@ -890,8 +891,26 @@ class InstallPage(QWidget):
         if not coverage:                  # could not be read: nothing to say
             return {}
         kept = services.load_answers(folder)
+        # an answer to the question as it read then - in another language, in
+        # another version of the mod - is not one to the question as it is now
+        outdated = services.outdated_answers(folder, coverage["components"])
+        # the questions shown, by component: only their text goes with an answer
+        shown = [{**c, "questions": [q for q in c["questions"] if _offered(q)]}
+                 for c in coverage["components"]]
+        offered = {(api.answer_key(c), q["key"]) for c in shown for q in c["questions"]}
+        aside: dict[str, dict] = {}       # not used, not lost: shown when it can be
+        for name, given in outdated.items():
+            for key, was in given.items():
+                if was["text"] is not None:
+                    answer = kept[name].pop(key)
+                    if (name, key) not in offered:
+                        aside.setdefault(name, {})[key] = answer
+        for c in coverage["components"]:
+            for q in c["questions"]:
+                q["was"] = outdated.get(api.answer_key(c), {}).get(q["key"])
         open_ = [c for c in coverage["components"]
-                 if any(_offered(q) and q["key"] not in kept.get(api.answer_key(c), {})
+                 if any(_offered(q) and (q["was"] or
+                                         q["key"] not in kept.get(api.answer_key(c), {}))
                         for q in c["questions"])]
         if open_:
             given = self.answer_questions(
@@ -903,7 +922,9 @@ class InstallPage(QWidget):
                 return None
             kept = given
             try:
-                services.save_answers(folder, kept)
+                services.save_answers(
+                    folder, {name: {**aside.get(name, {}), **kept.get(name, {})}
+                             for name in [*kept, *(n for n in aside if n not in kept)]}, shown)
             except OSError as exc:
                 _LOG.exception("shown to the player")
                 self._append(f"The answers could not be kept in the project: {exc}")
@@ -1310,6 +1331,11 @@ class _Questionnaire(QDialog):
                 # that says what 1 and 2 mean (item 64)
                 said = question.get("context") or ""
                 label = f"{said}\n{question['text']}" if said else question["text"]
+                was = question.get("was") or {}
+                if was.get("text"):
+                    label += f"\n(you answered \"{was['answer']}\" when it read: {was['text']})"
+                elif was:
+                    label += "\n(answered with an earlier version: check that it still fits)"
                 edit.setAccessibleName(label)
                 form.addRow(_plain(label + hint), edit)
                 self.fields.append((name, question["key"], edit))

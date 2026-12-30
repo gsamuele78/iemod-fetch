@@ -494,3 +494,80 @@ def test_windows_in_a_mods_own_name_is_not_its_platform():
     from iemod_fetch.resolvers import _asset_platforms
     name = "Classic-gameplay-windows-for-BGEE-v1.0.7z"
     assert _asset_platforms([name]) == {name: None}
+
+
+# -------------------------------------------- a package of sources is not the mod
+def picked(names, platform="linux", **source):
+    source.setdefault("key", "m")
+    source.setdefault("name", "m")
+    assets = [{"name": n, "browser_download_url": f"https://x.example/{n}"} for n in names]
+    return GitHubResolver(None, platform=platform)._pick_asset(ModSource(**source), assets, "v1")
+
+
+@pytest.mark.parametrize("names,expected", [
+    (["m.rar", "m-source.zip"], "m.rar"),
+    (["m-v1.2.7z", "m-src-v1.2.zip"], "m-v1.2.7z"),
+    (["m.tar.gz", "Source code.zip"], "m.tar.gz"),
+    (["m.7z", "m_sources.zip"], "m.7z"),
+    (["m.7z", "m (source) 1.0.zip"], "m.7z"),
+    (["win-m.zip", "m-source.zip"], "win-m.zip"),       # the mod, for another system: warned
+    (["m-longer-name.zip", "m-src.zip"], "m-longer-name.zip"),     # not the shorter name
+])
+def test_a_package_of_sources_gives_way_to_the_mods_own(names, expected):
+    assert picked(names).candidate.filename == expected
+
+
+def test_a_package_of_sources_alone_is_taken_and_said():
+    got = picked(["m-source.zip"])
+    assert got.candidate.filename == "m-source.zip"
+    assert any("named as its source code" in w for w in got.warnings)
+    got = picked(["m-source.zip", "m.exe"])                  # an .exe is not run here
+    assert got.candidate.filename == "m-source.zip"
+
+
+@pytest.mark.parametrize("names,source,expected", [
+    (["TheSource.zip", "extras.rar"], {}, "TheSource.zip"),
+    (["Source-of-Magic-v2.zip", "extras.rar"], {}, "Source-of-Magic-v2.zip"),
+    (["dark-source-v2.zip", "extras.rar"], {"key": "dark_source"}, "dark-source-v2.zip"),
+    (["dark-source.zip", "extras.rar"], {"github": "someone/dark-source"}, "dark-source.zip"),
+    (["dark-source.rar", "dark-source-source.zip"], {"key": "dark-source"}, "dark-source.rar"),
+])
+def test_source_in_a_mods_own_name_is_its_name(names, source, expected):
+    got = picked(names, **source)
+    assert got.candidate.filename == expected
+    assert not any("may not be ready" in w for w in got.warnings)
+
+
+# ---------------------------------------------------- the review of #194
+@pytest.mark.parametrize("names", [
+    ["m-source.zip", "manual.7z"], ["m-src.zip", "m-translation.rar"],
+    ["m-source.zip", "extras.rar", "README.zip"], ["m-source.zip", "m-docs.zip"],
+    ["m-src.zip", "m-russian-translation.7z"], ["m-source.zip", "m-changelog.zip"],
+    ["m-source.zip", "screenshots.rar"]])
+def test_sources_give_way_to_the_mod_not_to_what_goes_with_it(names):
+    got = picked(names)
+    assert got.candidate.filename == names[0]
+    assert any("source code" in w for w in got.warnings)
+
+
+@pytest.mark.parametrize("names,source", [
+    (["The-Source-v1.zip", "extras.rar"], {"github": "someone/TheSource"}),
+    (["the_source.zip", "TheSource-extras.rar"], {"key": "thesource"}),
+    (["Dark Source v2.zip", "dark.rar"], {"key": "DarkSource"})])
+def test_the_mods_own_name_is_known_however_it_is_parted(names, source):
+    got = picked(names, **source)
+    assert got.candidate.filename == names[0] and not any("source code" in w for w in got.warnings)
+
+
+@pytest.mark.parametrize("sources", ["m-source-linux.zip", "m-1.2-src-final.zip",
+                                     "m-source-v1.0-beta2.zip", "win-m-source.zip"])
+def test_sources_are_known_with_a_system_or_a_version_after(sources):
+    got = picked([sources, "m.rar"])
+    assert got.candidate.filename == "m.rar"
+    assert any(sources in w and "passed over" in w for w in got.warnings)
+
+
+def test_two_packages_of_sources_are_not_called_the_only_one():
+    got = picked(["m-source.zip", "m-src.7z"])
+    said = next(w for w in got.warnings if "source code" in w)
+    assert "only package" not in said

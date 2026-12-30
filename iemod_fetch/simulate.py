@@ -53,8 +53,8 @@ class SimulationResult:
     # (log, mod, component, what it asks) that a plan cannot tell: a file, a
     # variable. Not refused
     not_known: list[tuple[str, str, int, str]] = field(default_factory=list)
-    # installed though their author does not offer them there: WeiDU does not
-    # stop it (ADR-0092)
+    # tried though their author does not offer them there: WeiDU does not
+    # look at that, and they may fail or spoil something (ADR-0092)
     advised: list[Refusal] = field(default_factory=list)
 
     def render(self) -> str:
@@ -74,7 +74,7 @@ class SimulationResult:
                 lines.append(f"    [{item.log}] {item.mod} #{item.component}: "
                              f"{item.reason}")
         if self.advised:
-            lines.append("  AGAINST THEIR AUTHOR'S WORD - WeiDU installs these all the same:")
+            lines.append("  AGAINST THEIR AUTHOR'S WORD - WeiDU tries these all the same, and they may fail:")
             lines += [f"    [{item.log}] {item.mod} #{item.component}: {item.reason}"
                       for item in self.advised]
         if self.not_known:
@@ -282,7 +282,7 @@ def _against_the_author(component: Tp2Component, state: State) -> str | None:
         said = "without " + " and ".join(asks(part) for part in parts)
     else:
         said = f"on {state.game}"
-    return f"its author does not offer it {said}; WeiDU will not stop it (SUBCOMPONENT)"
+    return f"its author does not offer it {said}; WeiDU tries it all the same, and it may fail or spoil something (SUBCOMPONENT)"
 
 
 def steps_of(units: Iterable) -> list[Step]:

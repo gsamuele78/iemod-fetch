@@ -139,6 +139,16 @@ def test_the_window_builds_the_tls_context_before_it_is_shown(qtbot, tmp_path, m
     assert net._HTTPS_CONTEXT is not None
 
 
+def test_a_warning_on_the_folders_is_shown_and_does_not_stop_the_wizard(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "check_game_folders", lambda *_a: {
+        "ok": True, "problems": [], "warnings": ["BG:EE is <2.6>"], "notes": []})
+    window = MainWindow(str(tmp_path / "project"))
+    qtbot.addWidget(window)
+    window.game.check()
+    assert "<b>Warning:</b> BG:EE is &lt;2.6&gt;" in window.game.findings.text()
+    assert window.game.is_complete()
+
+
 def test_what_weidu_would_leave_out_is_unticked_from_the_install_page(qtbot, tmp_path):
     """The button's answer reaches the mods page, the saved selection and the
     install page, which looks again (ADR-0092)."""

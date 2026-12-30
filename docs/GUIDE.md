@@ -773,8 +773,8 @@ INSTALL SIMULATION (each component's own tp2 constraints, in plan order)
 
 `--plan-order` alone says it too when there is anything to say; `--simulate` always
 prints it, and makes the exit status 1. Mods whose files are not here are named: what
-WeiDU makes of them is not known. Components listed as *against their author's word* go in
-all the same (ADR-0092).
+WeiDU makes of them is not known. Components listed as *against their author's word* are
+tried all the same, and may fail or spoil something (ADR-0092).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
 is installed by then`. `--resolve-conflicts` moves a refused component where it would be
@@ -922,8 +922,10 @@ EET) - and held to what EET's readme asks for:
 | BG:EE without Siege of Dragonspear | EET needs BG:EE + SoD (`movies/sodcin05.wbm`) |
 | SoD still a `sod-dlc` archive and no DlcMerger in the plan | GOG/Steam ship SoD as a DLC WeiDU cannot see until DlcMerger merges it |
 
-Not checked, and printed as such: the patch level (EET v15 wants v2.7.3.0 of
-both games, v14.1 v2.6.6.0) and whether the game data is intact.
+Two games at different patches (2.6 and 2.7, read from `chitin.key`) are warned of, not
+refused: on real games the rule is confirmed only by their files' names. Not checked, and printed as such:
+the patch's last number (EET v15 wants v2.7.3.0 of both games, v14.1 v2.6.6.0) and
+whether the game data is intact.
 
 **Does everything end up in BG2:EE?** Yes. The EET core imports BG:EE + SoD into
 the BG2:EE folder and marks it `override/EET.flag`; from then on WeiDU calls

@@ -75,7 +75,7 @@ def test_one_its_author_does_not_offer_there_is_said_apart(tmp_path):
         assert found["refused"] == [] and [(i["component"], i["chosen"]) for i in found["advised"]] == [
             (4030, [[UI, 4030]])]
         assert found["advised"][0]["reason"] == (
-            "its author does not offer it with leui #0; WeiDU will not stop it (SUBCOMPONENT)")
+            "its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something (SUBCOMPONENT)")
     assert api.selection_refusals("BG2EE", [(UI, 4030)], **extra)["advised"] == []
     assert api.selection_conflicts("BG2EE", [leui, (UI, 4030)], **extra)["refusals"]["advised"]
 

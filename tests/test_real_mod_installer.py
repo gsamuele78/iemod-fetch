@@ -683,3 +683,24 @@ def test_a_refused_component_is_left_out_and_the_exit_status_does_not_say_it(tmp
     assert outcome.ok and outcome.returncode == 0
     assert [(r.key[1], r.status, r.note) for r in outcome.results] == [
         (0, "skipped", "This component needs PSTEE"), (1, "installed", ""), (2, "installed", "")]
+
+
+def test_a_component_that_fails_stops_the_install_and_is_named(tmp_path):
+    """ADR-0092: an error is not a refusal. What comes after is not tried."""
+    from test_real_weidu import make_game
+    game, mods, plan = tmp_path / "bg2ee", tmp_path / "mods", tmp_path / "plan"
+    make_game(str(game), "BG2EE")
+    (mods / "fails").mkdir(parents=True)
+    (mods / "fails" / "fails.tp2").write_text(
+        LOWER.split("BEGIN")[0].replace("{mod}", "fails")
+        + "BEGIN ~Before~\nPRINT ~x~\nBEGIN ~Fails~\nCOPY ~fails/missing.bam~ ~override~\n"
+          "BEGIN ~After~\nPRINT ~z~\n")
+    plan.mkdir()
+    (plan / "WeiDU.log").write_text("".join(
+        f"~fails\\fails.tp2~ #0 #{n} // x\n" for n in range(3)))
+    outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
+                                WEIDU, ask=lambda q, b: None).run()
+    assert not outcome.ok and outcome.returncode == 1
+    assert [(r.key[1], r.name, r.status) for r in outcome.results] == [
+        (0, "Before", "installed"), (1, "Fails", "not installed (errors)"), (2, "", "not reached")]
+    assert "missing.bam" in outcome.results[1].errors[0]
