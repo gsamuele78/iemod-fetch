@@ -387,7 +387,8 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     area.setReadOnly(True)
     area.setTabChangesFocus(True)
     area.setAccessibleName("The whole message")
-    area.setFixedHeight(max(least, space - _high(below)))
+    # two lines where there is room, one on the smallest screen with a large font
+    area.setFixedHeight(max(metrics.lineSpacing() + 12, space - _high(below)))
     inside = QWidget()
     inside.setFixedWidth(width)
     column = QVBoxLayout(inside)
