@@ -984,3 +984,40 @@ def test_a_release_shown_only_says_only_what_is_true(copy_from, said):
     text = " ".join(_krion_lines({"release": release, "copy_from": copy_from}))
     assert "v2.0" in text and "never offers" not in text and "by hand" not in text
     assert (said in text) if said else ("offered only" not in text)
+
+
+# ------------------------------------- EE Fixpack on both games (ADR-0091)
+FIXPACK = "eefixpack/setup-eefixpack.tp2"
+
+
+def both_mods():
+    mods = json.loads(json.dumps(MODS))
+    mods.append({"key": "eefixpack", "name": "EE Fixpack", "games": ["EET"], "categories": [],
+                 "status": [], "advisories": [], "bg2ee_too": True,
+                 "tp2s": [{"tp2": FIXPACK, "origin": "krion64",
+                           "components": [component(0, "Core"), component(2, "Text")]}]})
+    return mods
+
+
+def test_the_fixpack_goes_on_bg2ee_only_when_asked(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    assert widget.both.isVisibleTo(widget) and not widget.both.isChecked()
+    widget.items[(FIXPACK, 0)].setCheckState(0, Qt.CheckState.Checked)
+    assert widget.chosen() == [(FIXPACK, 0)]
+    widget.both.setChecked(True)
+    assert widget.chosen() == [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0)]
+    assert "in 1 mod(s)" in widget.status.text()
+
+
+def test_without_the_fixpack_there_is_no_box(qtbot, tmp_path):
+    assert not page(qtbot, tmp_path).both.isVisibleTo(page(qtbot, tmp_path))
+
+
+def test_a_preset_asking_for_both_ticks_the_box_and_keeps_its_own_components(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    wanted = [(FIXPACK, 0), ("bg2ee:" + FIXPACK, 0), ("bg2ee:" + FIXPACK, 2)]
+    assert widget.apply_preset([(FIXPACK, 0), (FIXPACK, 2), *wanted[1:]]) == []
+    assert widget.both.isChecked() and len(widget.chosen()) == 4
+    assert widget.apply_preset(wanted) == []
+    assert widget.both.isChecked()
+    assert widget.chosen() == wanted             # BG:EE is given nothing it did not ask

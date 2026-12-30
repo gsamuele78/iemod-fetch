@@ -6822,3 +6822,42 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0091 — The EE Fixpack on both games of an EET build
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
+page has one box per component, and an EET build's choice went to the phase the
+catalogue files the mod under (BG:EE only). Primary sources, read on
+2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
+Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
+`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
+only before the merge. It is the only mod krion64 asks for on both games.
+
+### Decision
+
+- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
+  before EET". The components ticked are then installed on both games.
+- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
+  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
+  No schema changes.
+- A preset or a saved choice with two installs that asks for it in the EET one
+  ticks the box, with that install's own components where they differ. A preset
+  of one install is read as before.
+- The planner puts it before EET's core, where the readme allows it.
+
+### Consequences
+
+- Only the Fixpack: no general "both games" rule.
+- A choice of the copy alone, with nothing else for BG:EE, is saved as one
+  install and read back as an ordinary tick.
+
+### Validation
+
+`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
