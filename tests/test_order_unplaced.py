@@ -10,7 +10,7 @@ import json
 import pytest
 
 from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG, OrderIndex, plan_order
-from iemod_fetch.rules import RuleSet
+from iemod_fetch.rules import ORDER, ModSpec, Rule, RuleSet
 
 CATEGORIES = ("PRE EET BGEE MODS", "EET STARTS HERE", "QUEST MODS BG2", "NEW NPC MODS",
               "PRE-TACTICAL TWEAKS", "TACTICAL MODS", "PORTRAITS", "EET FINALIZATION",
@@ -357,3 +357,31 @@ def test_a_bgee_log_has_no_core_to_keep_early(tmp_path, index):
     plan, order = planned(tmp_path, index, ["quest", "alora", "eet"], ruleset,
                           role=PRE_EET_LOG)
     assert plan.early == [] and order.index("quest") == 0
+
+
+def either(left, *rights):
+    """`left` goes after any one of `rights` (ADR-0082's "A or B")."""
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(ORDER, ModSpec(left, left),
+                              tuple(ModSpec(r, r) for r in rights),
+                              direction="after", severity="error", any_of=True))
+    return ruleset
+
+
+# `quest` is placed early, `scs` late; "mystery" is placed by nothing, so it is
+# moved from where it was chosen (before the core) to before the tweaks
+@pytest.mark.parametrize("left, rights", [
+    ("quest", ("mystery",)),                 # the only alternative chosen
+    ("quest", ("mystery", "absent")),
+    ("npcmod", ("mystery", "scs")),          # picked by its place before the move
+    ("scs", ("mystery", "quest")),
+    ("eetend", ("mystery", "quest")),
+])
+def test_an_unplaced_alternative_is_still_before_what_needs_one_of_them(
+        tmp_path, index, left, rights):
+    mods = ["mystery", "eet", "quest", "npcmod", "cdtweaks", "scs", "eetend"]
+    plan, order = planned(tmp_path, index, mods, either(left, *rights))
+    assert plan.residual == [] and plan.cycles == []
+    assert any(order.index(r) < order.index(left) for r in rights if r in order)
+    assert order.index("eet") < order.index("mystery") and order[-1] == "eetend"
+    assert sorted(order) == sorted(mods)
