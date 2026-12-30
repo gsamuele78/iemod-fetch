@@ -13,6 +13,10 @@ Python API, which is internal.
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
 
+### Fixed
+- **The diagnostic report says which component failed**: its table had `#None`
+  for every number. The zip's `results.json` had them right.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says
