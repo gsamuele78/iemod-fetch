@@ -4,6 +4,7 @@ api on small games: what is offered, what is shown before anything, the
 confirmation, both of EET's games in one go, what stops it, a cancel and its
 end, closing the window meanwhile, and the installation page afterwards.
 """
+import json
 import os
 import threading
 from pathlib import Path
@@ -43,7 +44,7 @@ def open_on(qtbot, games, **services):
     dialog = RestoreDialog(None, "project", RestoreServices(games=lambda _p: games, **services))
     qtbot.addWidget(dialog)
     dialog.asked = []
-    dialog.confirm = lambda text: dialog.asked.append(text) or True
+    dialog.confirm = lambda text, *_yes: dialog.asked.append(text) or True
     dialog.show()
     idle(qtbot, dialog)
     return dialog
@@ -328,3 +329,127 @@ def test_the_installation_page_does_not_install_over_a_half_restored_game(qtbot,
     said = page.backup_state[str(world["game"])].text()
     assert "stopped half-way" in said and '"Restore a backup..."' in said
     assert not page.install_button.isEnabled()
+
+
+# ---------------------------------------------------- the review of #187
+@pytest.fixture
+def stopped_world(tmp_path):
+    """An install that stopped after a component: Install would resume it."""
+    from .test_install import make_world
+    world = make_world(tmp_path)
+    folder = world["game"]
+    write(folder / "Baldur.exe", b"MZ")
+    clean = backup.create(str(folder), api.backups_dir(str(folder)), name="clean")
+    write(folder / "Baldur.exe", b"MZ patched")
+    write(folder / "WeiDU.log", b"~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #0 // x", "~UB/SETUP-UB.TP2~ #0 #1 // y"]
+    world["services"].plan("BG2EE", [], {}, "")
+    world["services"].backups = api.list_backups
+    world["services"].restore_plan = api.plan_restore
+    return world, str(folder), clean
+
+
+def test_install_is_off_once_a_cancelled_restores_window_is_closed(qtbot, stopped_world):
+    from .test_install import CHOSEN
+    world, folder, clean = stopped_world
+    gate = {"at_work": threading.Event(), "go": threading.Event()}
+    made = MainWindow(str(world["tmp"]), load=lambda game, project: [], install=world["services"],
+                      restore=RestoreServices(games=lambda _p: {"BG2EE": folder},
+                                              restore=held_restore(gate)))
+    qtbot.addWidget(made)
+    page = made.install
+    page.prepare("BG2EE", CHOSEN, {})
+    qtbot.waitUntil(lambda: page._checking is None, timeout=20000)
+    assert page.install_button.isEnabled()                       # it would resume
+    made.open_restore()
+    dialog = made.restoring
+    dialog.confirm = lambda text: True
+    idle(qtbot, dialog)
+    dialog.show_plan()
+    idle(qtbot, dialog)
+    dialog.restore()
+    qtbot.waitUntil(gate["at_work"].is_set, timeout=20000)
+    dialog.stop()
+    gate["go"].set()
+    idle(qtbot, dialog)
+    assert backup.interrupted(clean, folder)
+    page.install()                                               # before it is even closed
+    assert not page.running() and "stopped half-way" in page.summary.text()
+    dialog.close()
+    qtbot.waitUntil(lambda: made.restoring is None and page._checking is None, timeout=20000)
+    assert not page.install_button.isEnabled()
+    assert "stopped half-way" in page.backup_state[folder].text()
+
+
+def test_a_mark_with_nothing_left_to_do_has_a_finish_button(qtbot, eet):
+    path = os.path.join(api.backups_dir(eet["EET"]), "clean")
+    api.restore_backups(eet, {"EET": path})
+    Path(backup._journal_path(path, eet["EET"])).write_text(
+        json.dumps({"game": os.path.realpath(eet["EET"])}) + "\n", encoding="utf-8")
+    dialog = open_on(qtbot, {"EET": eet["EET"]})
+    click(qtbot, dialog.plan_button)
+    idle(qtbot, dialog)
+    assert dialog.restore_button.isEnabled() and dialog.restore_button.text() == "Finish"
+    click(qtbot, dialog.restore_button)
+    idle(qtbot, dialog)
+    assert not backup.interrupted(path, eet["EET"]) and dialog.asked == []    # nothing changes
+
+
+def test_a_marked_backup_that_is_damaged_offers_the_way_out(qtbot, eet, held):
+    dialog, gate = held
+    click(qtbot, dialog.cancel_button)
+    gate["go"].set()
+    idle(qtbot, dialog)
+    path = os.path.join(api.backups_dir(eet["BGEE"]), "clean")
+    write(Path(path) / "files" / "chitin.key", b"broken")
+    again = open_on(qtbot, {"BGEE": eet["BGEE"]})
+    assert again.forget_button.isHidden()
+    click(qtbot, again.plan_button)
+    idle(qtbot, again)
+    assert not again.forget_button.isHidden()
+    click(qtbot, again.forget_button)
+    idle(qtbot, again)
+    assert "repair the game" in again.asked[0] and not backup.interrupted(path, eet["BGEE"])
+
+
+def test_a_backup_with_traces_of_mods_says_so_in_the_list():
+    from iemod_fetch_gui.restore import describe
+    one = {"created": "2026-12-01T10:00", "bytes": 5, "components": 0, "traces": ["WSETUP.DEBUG"],
+           "unlike": None}
+    assert "NOT CLEAN" in describe(one) and "WSETUP.DEBUG" in describe(one)
+    other = {**one, "traces": [], "unlike": {"created": "2026-11-01T10:00", "files": 3}}
+    assert "3 file(s) unlike the older one of 2026-11-01" in describe(other)
+    assert "before any mod" not in describe(one)
+
+
+def test_the_games_that_were_finished_are_said_and_passed_on_when_the_next_stops(qtbot, eet):
+    def restore(games, picks, **_more):
+        return {"games": {"BGEE": api.restore_backups(games, {"BGEE": picks["BGEE"]})["games"]["BGEE"]},
+                "stopped": {"game": "EET", "why": "cancelled", "cancelled": True, "half": False},
+                "left": []}
+    dialog = open_on(qtbot, eet, restore=restore)
+    got = []
+    dialog.restored.connect(got.append)
+    click(qtbot, dialog.plan_button)
+    idle(qtbot, dialog)
+    click(qtbot, dialog.restore_button)
+    idle(qtbot, dialog)
+    assert list(got[0]) == [eet["BGEE"]]
+    said = dialog.status.text()
+    assert "EET was not touched" in said and "half" not in said
+    assert "BGEE" in dialog.details.toPlainText()
+
+
+def test_a_mark_in_a_backup_that_cannot_be_read_can_be_forgotten_too(qtbot, eet, held):
+    dialog, gate = held
+    click(qtbot, dialog.cancel_button)
+    gate["go"].set()
+    idle(qtbot, dialog)
+    path = os.path.join(api.backups_dir(eet["BGEE"]), "clean")
+    write(Path(path) / backup.MANIFEST, b"{")
+    again = open_on(qtbot, {"BGEE": eet["BGEE"]})
+    assert not again.pick and "cannot be read any more" in again.status.text()
+    assert api.half_restored([eet["BGEE"]]) == [eet["BGEE"]]
+    click(qtbot, again.forget_button)
+    idle(qtbot, again)
+    assert api.half_restored([eet["BGEE"]]) == [] and again.forget_button.isHidden()

@@ -91,7 +91,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "install_questions",
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
            "start_over_look", "start_over",
-           "restore_choices", "plan_restores", "restore_backups",
+           "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
            "backups_dir", "backups_note", "sandbox_data", "UNPLANNED",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages",
@@ -1318,6 +1318,7 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
     the running programs cannot be seen (games_unseen() says why, ADR-0063)
     the install is refused without it; elsewhere it changes nothing.
     """
+    _not_half_restored(list(games.values()))
     if questions is None:
         try:
             questions = install_questions(plan_dir, mods_dir)
@@ -2365,6 +2366,7 @@ def backups_note(games: Sequence[str]) -> str:
 def backup_game(game_dir: str, backups: str | None = None, name: str | None = None,
                 on_event=None, cancel=None) -> str:
     """Back a game folder up before installing (ADR-0042); the backup's path."""
+    _not_half_restored([game_dir], backups)
     advice = ("In a sandbox, only its own data and the folders it was given are on the "
               "disk: keep the backup in one of those") if sandbox() else ""
     return backup.create(game_dir, backups or backups_dir(game_dir), name=name,
@@ -2385,9 +2387,26 @@ def restore_backup(path: str, game_dir: str | None = None, on_event=None,
     """Bring a game folder back to a backup; deletes nothing (ADR-0042).
     Naming game_dir is what allows restoring into another folder than the
     one backed up."""
-    return backup.restore(path, game_dir or backup.read_manifest(path)["game_dir"],
-                          on_progress=on_event, cancel=cancel,
-                          other_folder=game_dir is not None)
+    folder = game_dir or backup.read_manifest(path)["game_dir"]
+    result = backup.restore(path, folder, on_progress=on_event, cancel=cancel,
+                            other_folder=game_dir is not None)
+    # a restore cut short from another backup is over too (ADR-0078)
+    backup.supersede(folder, [os.path.dirname(os.path.abspath(path)), backups_dir(folder)])
+    return result
+
+
+def half_restored(folders: Sequence[str], backups: str | None = None) -> list[str]:
+    """Which of these game folders a restore was cut short in (ADR-0078):
+    neither to be played, nor installed into, nor backed up until finished."""
+    return [folder for folder in folders if folder and backup.unfinished(
+        folder, [backups_dir(folder)] + ([backups] if backups else []))]
+
+
+def _not_half_restored(folders: Sequence[str], backups: str | None = None) -> None:
+    half = half_restored(folders, backups)
+    if half:
+        raise ConfigError(f"a restore of {', '.join(half)} stopped half-way: "
+                          f"restore the same backup again first, to finish it")
 
 
 def list_backups(game_dir: str, backups: str | None = None) -> list[dict]:
@@ -2412,6 +2431,12 @@ def restore_backups(games: dict[str, str], picks: dict[str, str], on_event=None,
     """Do it, one game after the other, deleting nothing; refused while a game
     or an installation is running (restoring.restore_games)."""
     return restoring.restore_games(games, picks, on_event, cancel, confirmed_closed, planned)
+
+
+def forget_restore(games: dict[str, str], name: str) -> None:
+    """The way out when the backup a restore of games[name] was cut short from
+    is damaged: the mark goes, the game stays as it is (restoring.forget)."""
+    restoring.forget(games[name], backups_dir(games[name]))
 
 
 # What starting over moves aside: all the wizard writes in a project but the

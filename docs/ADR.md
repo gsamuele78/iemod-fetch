@@ -6260,8 +6260,13 @@ from the beginning, its files had to be known by name and removed by hand.
 - **What is offered**: each game's own backups with date, size, whether it was checked,
   and how many components the backed-up WeiDU.log had. The newest **before any mod**
   is chosen already, not the newest: a backup made between two installs has mods in it.
+  The log alone does not say so: a backup that also holds what WeiDU and mods leave (its
+  debug files, `setup-*`, a `.tp2`) is shown NOT CLEAN and not chosen. One with neither,
+  but unlike the oldest such backup, says how many files differ: a store's update or
+  something else, the program cannot tell which.
 - **Both of an EET install's games in one go**, one after the other; one can be left as
-  it is, which the confirmation then says.
+  it is, which the confirmation then says. Each game's outcome is its own: when the second
+  stops, the first is restored and said so, and the second is untouched or half restored.
 - **The plan first, always**: every copy checked against its sha256, how many files come
   back, how many are moved aside, which cannot come back. Then a confirmation whose
   default, and Escape, is Cancel.
@@ -6269,13 +6274,20 @@ from the beginning, its files had to be known by name and removed by hand.
   put back, and on another drive what is moved aside there, with the margin of a
   backup); a program running from the game folder or holding its `dialog.tlk`
   (ADR-0051); a mod_installer or WeiDU at work anywhere, which is also how one left
-  behind by a killed program is seen. In a sandbox the player confirms the game is
+  behind by a killed program is seen. What runs is looked at again right before each
+  game's first change: checking a backup takes minutes. In a sandbox the player confirms the game is
   closed (ADR-0063).
 - **Nothing is deleted**: ADR-0042's rule and its code, unchanged.
 - **Cut short** by Cancel, a failure or the program's end, it says the game is half
   restored. The backup is then marked, offered first, and finishes it; the installation
   page installs nothing into such a game. A finished restore of another backup ends it
-  too, and removes the mark.
+  too, and removes the mark, from the command line as well.
+- **The mark** is ADR-0042's journal, written before the first change of any kind, so a
+  restore that stopped before it left the game as it was and is not called half done.
+  While it is there `api.start_install` and `api.backup_game` refuse the game, whatever a
+  window shows. It cannot lock the game for good: with every file back already, *Finish*
+  removes it and changes no file; when its backup is damaged or unreadable, *Forget the
+  interrupted restore...* removes it on the player's word, after saying to repair the game.
 - **Closing its window while it writes** asks, *Keep restoring* the default, then stops
   and waits; a session's end and signals do as for an install (ADR-0074).
 - Afterwards the installation page starts from the beginning, and counts the backup that
@@ -6316,7 +6328,10 @@ the others); restoring by itself after a failure (the player may want to resume)
 - `displaced-*` folders grow in the backup folder, and `before-start-over-*` ones in the
   project: both are the player's to prune.
 - `--restore-backup` on the command line is as it was: one folder at a time, and it does
-  not look at what is running.
+  not look at what is running. One cut short from a backup kept elsewhere (`--backup-to`)
+  leaves its mark there, where the wizard does not look.
+- A link of the game (EET's `data/eet`) is listed by a backup, never copied: one that is
+  gone or no longer a link is named among what cannot come back.
 
 ### Validation
 

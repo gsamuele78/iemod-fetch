@@ -216,6 +216,8 @@ class MainWindow(QMainWindow):
         if self.restoring is not None:
             self.restoring.deleteLater()
             self.restoring = None
+        if self.install.wanted is not None and not self.install.running() and not self.quitting:
+            self.install.refresh()       # finished or not, what it said may no longer hold
         if self.starting is not None:           # the game may have no mods now
             self.starting.look()
         self._refresh()

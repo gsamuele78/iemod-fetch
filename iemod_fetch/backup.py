@@ -501,6 +501,9 @@ def plan_restore(backup: str, game_dir: str, on_progress: Progress = None,
             cannot.append(f"{rel}: missing, and not in the backup")
         elif os.path.getsize(now) != size:
             cannot.append(f"{rel}: changed, and not in the backup")
+    still = {rel.lower() for rel in links_now + mounts_now}
+    cannot += [f"{rel}: a link when it was backed up, not one now: links are only listed"
+               for rel in sorted(known_links) if rel.lower() not in still]
     # a mount on, above or below a path to put back: a restore would have to
     # move or write through it (#48: shutil.move emptied a mounted folder)
     blocked = sorted({rel for rel in put_back for mount in mounts_now
@@ -559,8 +562,12 @@ def _new_aside(backup: str) -> str:
 
 
 def restore(backup: str, game_dir: str, on_progress: Progress = None,
-            cancel: threading.Event | None = None, other_folder: bool = False) -> dict:
+            cancel: threading.Event | None = None, other_folder: bool = False,
+            before: Callable[[dict], None] | None = None) -> dict:
     """Bring game_dir back to the backup, deleting nothing (module doc).
+
+    `before(plan)` is called once everything was checked and right before the
+    first change; what it raises stops the restore with nothing changed.
 
     A folder other than the one backed up is restored only with other_folder
     (the caller named it): a moved or edited manifest must not point a restore
@@ -606,6 +613,8 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
         moved.append(rel)
         _emit(on_progress, event="restore_displaced", file=rel)
 
+    if before is not None:
+        before(plan)
     _emit(on_progress, event="restore_started", displace=len(plan["displace"]),
           put_back=len(plan["put_back"]))
     # what was added first - a link where a folder was included - so every
@@ -615,6 +624,7 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
         move_aside(rel, on_disk[rel])
     for rel in plan["put_back"]:
         _check_cancel(cancel)
+        _journal_start(journal, game_dir)      # before any change, a copy too
         target = _join(game_dir, rel)
         if os.path.isdir(target) and not os.path.islink(target):
             # a folder where the backup has a file: its files and links were
@@ -726,10 +736,22 @@ def interrupted(backup: str, game_dir: str) -> bool:
     return os.path.isfile(_journal_path(backup, game_dir))
 
 
-def supersede(backups: list[str], game_dir: str) -> None:
-    """A finished restore of another backup ends what a cut one of these had
-    begun: its journal, of no use any more, goes. What it moved aside stays."""
-    for backup in backups:
+def unfinished(game_dir: str, backups_dirs: list[str]) -> list[str]:
+    """The backups in `backups_dirs` a restore into game_dir was cut short
+    from; the damaged ones too, which list_backups leaves out. Only names are
+    read: quick enough for a window's thread."""
+    found = []
+    for folder in dict.fromkeys(os.path.abspath(d) for d in backups_dirs):
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            found += [os.path.join(folder, name) for name in sorted(os.listdir(folder))
+                      if interrupted(os.path.join(folder, name), game_dir)]
+    return found
+
+
+def supersede(game_dir: str, backups_dirs: list[str]) -> None:
+    """A finished restore ends what a cut one of another backup had begun: its
+    journal, of no use any more, goes. What it moved aside stays."""
+    for backup in unfinished(game_dir, backups_dirs):
         with contextlib.suppress(FileNotFoundError):
             os.remove(_journal_path(backup, game_dir))
 
@@ -740,13 +762,18 @@ def path_digest(folder: str) -> str:
     return hashlib.sha256(os.fsencode(key)).hexdigest()[:16]
 
 
-def _journal_add(path: str, rel: str, game_dir: str) -> None:
-    """One moved path per line, appended before it is moved; the first line
-    names the game folder."""
-    new = not os.path.exists(path)
-    with open(path, "a", encoding="utf-8") as fh:
-        if new:
+def _journal_start(path: str, game_dir: str) -> None:
+    """The journal's first line, which names the game folder. From here on
+    the game counts as half restored, until the restore is finished."""
+    if not os.path.exists(path) or not os.path.getsize(path):    # none, or cut at its birth
+        with open(path, "w", encoding="utf-8") as fh:
             fh.write(json.dumps({"game": os.path.realpath(game_dir)}) + "\n")
+
+
+def _journal_add(path: str, rel: str, game_dir: str) -> None:
+    """One moved path per line, appended before it is moved."""
+    _journal_start(path, game_dir)
+    with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(rel) + "\n")
 
 

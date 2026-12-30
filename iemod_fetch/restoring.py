@@ -13,6 +13,7 @@ left as it is. A restore cut short is finished by running it again
 (ADR-0042): `interrupted` marks the backup it was of.
 """
 import os
+import re
 import shutil
 import threading
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from . import backup, gamelock, resume
 from .errors import ConfigError, ModFetchError
 
 LOG = "weidu.log"
+TRACE = re.compile(r"wsetup\.debug|setup-[^/]*\.(debug|exe|tp2)|[^/]+(/[^/]+)?\.tp2")
 
 Progress = Callable[[dict], None] | None
 
@@ -35,24 +37,78 @@ def _components(path: str) -> int:
     return 0
 
 
+def _traces(inventory: dict) -> list[str]:
+    """What WeiDU and mods leave in a game folder, among a backup's files: a
+    log may be missing, or empty, while an install that stopped was there."""
+    return sorted(rel for rel in inventory
+                  if TRACE.fullmatch(rel.lower()) and rel.count("/") <= 1)
+
+
+def _content(manifest: dict) -> dict[str, object]:
+    """What a backup says the game was, to compare with another's: names
+    without case (they may have been lower-cased since), WeiDU's own files out."""
+    copied = manifest["copied"]
+    return {rel.lower(): copied[rel]["sha256"] if rel in copied else size
+            for rel, size in manifest["inventory"].items()
+            if rel.lower() not in (LOG, "weidu.conf")}
+
+
 def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[str, dict]:
-    """{name: {"folder", "backups", "best"}}: the backups of that very folder,
-    newest first, each with `components` (0: the game had no mods) and
-    `interrupted`. `best` is the index offered first: the one a restore was
-    cut short from, else the newest of a game with no mods, else the newest;
-    None when there is none."""
+    """{name: {"folder", "backups", "best", "stuck"}}: the backups of that very
+    folder, newest first, each with
+
+    - `components`: how many its WeiDU.log has;
+    - `traces`: what mods left in it, whatever the log says;
+    - `unlike`: with neither, how it differs from the oldest such backup of
+      the folder ({"created", "files"}) - the store updated the game, or
+      something else changed it - or None;
+    - `interrupted`: a restore of it was cut short.
+
+    `best` is the index offered first: the interrupted one, else the newest
+    with no component and no trace, else the newest; None when there is none.
+    `stuck`: a restore was cut short from a backup that cannot be read now, so
+    is not in the list (forget_restore)."""
     found = {}
     for name, folder in games.items():
-        listed = []
-        for entry in backup.list_backups(backups_dir(folder)) if folder else []:
-            if _same(entry["game_dir"], folder):
-                listed.append({**entry, "components": _components(entry["path"])})
+        listed: list[dict] = []
+        oldest: tuple[str, dict] | None = None
+        entries = backup.list_backups(backups_dir(folder)) if folder else []
+        for entry in reversed([e for e in entries if _same(e["game_dir"], folder)]):
+            manifest = backup.read_manifest(entry["path"])
+            seen = {**entry, "components": _components(entry["path"]),
+                    "traces": _traces(manifest["inventory"]), "unlike": None}
+            if not seen["components"] and not seen["traces"]:
+                content = _content(manifest)
+                if oldest is None:
+                    oldest = entry["created"], content
+                else:
+                    differ = sum(oldest[1].get(rel) != content.get(rel)
+                                 for rel in oldest[1].keys() | content.keys())
+                    if differ:
+                        seen["unlike"] = {"created": oldest[0], "files": differ}
+            listed.insert(0, seen)
         best = next((i for i, b in enumerate(listed) if b["interrupted"]), None)
         if best is None:
-            best = next((i for i, b in enumerate(listed) if not b["components"]),
-                        0 if listed else None)
-        found[name] = {"folder": folder, "backups": listed, "best": best}
+            best = next((i for i, b in enumerate(listed)
+                         if not b["components"] and not b["traces"]), 0 if listed else None)
+        cut = backup.unfinished(folder, [backups_dir(folder)]) if folder else []
+        found[name] = {"folder": folder, "backups": listed, "best": best,
+                       "stuck": bool(set(cut) - {os.path.abspath(b["path"]) for b in listed})}
     return found
+
+
+def forget(folder: str, backups_dir: str) -> None:
+    """Drop the mark of a restore cut short from a backup that can no longer
+    finish it: damaged since. The game is left as it is, half restored, for
+    the player to repair; refused while one of the marked backups is whole."""
+    for path in backup.unfinished(folder, [backups_dir]):
+        try:
+            whole = backup.verify(path)["ok"]
+        except (ModFetchError, OSError):
+            whole = False
+        if whole:
+            raise ConfigError(f"{path} is whole: restoring it can still finish it")
+    backup.supersede(folder, [backups_dir])
 
 
 def _same(one: str, other: str) -> bool:
@@ -72,7 +128,8 @@ def plan_games(games: dict[str, str], picks: dict[str, str], on_event: Progress 
     """What restoring `picks` would do, each backup checked against its
     sha256s first: {"games": {name: plan_restore's}, "problems": what stops
     it, in words, "damaged": the backups that are, "steps": how many files it
-    moves and copies}. Where the
+    moves and copies, "unfinished": the games with a restore cut short, to
+    finish even with no step left}. Where the
     running programs cannot be seen, that is not a problem here: the restore
     asks for the player's word."""
     told = _counting(picks, on_event, checks=2)
@@ -99,7 +156,13 @@ def plan_games(games: dict[str, str], picks: dict[str, str], on_event: Progress 
     problems += _room(plans)
     problems += in_use({name: games[name] for name in picks}, confirmed_closed=True)
     return {"games": plans, "problems": problems, "damaged": damaged,
-            "steps": sum(len(p["put_back"]) + p["aside"] for p in plans.values())}
+            "steps": sum(map(_steps, plans.values())),
+            "unfinished": [name for name, path in picks.items()
+                           if backup.unfinished(games[name], [os.path.dirname(path)])]}
+
+
+def _steps(plan: dict) -> int:
+    return len(plan["put_back"]) + int(plan["aside"])
 
 
 def _room(plans: dict[str, dict]) -> list[str]:
@@ -109,7 +172,10 @@ def _room(plans: dict[str, dict]) -> list[str]:
     needs: dict[int, list] = {}                       # device: [bytes, a folder on it]
     for plan in plans.values():
         put_back, aside = plan["bytes"]["put_back"], plan["bytes"]["aside"]
-        here, there = os.stat(plan["game_dir"]).st_dev, os.stat(plan["backup"]).st_dev
+        try:
+            here, there = os.stat(plan["game_dir"]).st_dev, os.stat(plan["backup"]).st_dev
+        except OSError:                 # gone since: the restore says it, and changes nothing
+            continue
         if here == there:
             needs.setdefault(here, [0, plan["game_dir"]])[0] += put_back
         else:
@@ -155,12 +221,18 @@ def _counting(picks: dict[str, str], on_event: Progress, checks: int) -> Progres
 def restore_games(games: dict[str, str], picks: dict[str, str], on_event: Progress = None,
                   cancel: threading.Event | None = None, confirmed_closed: bool = False,
                   planned: dict | None = None) -> dict:
-    """Bring each picked game back to its backup, deleting nothing: {"games":
-    {name: backup.restore's}}. `planned`: what plan_games said of the same
-    picks; what is on the disk is looked at again all the same, by
-    backup.restore. ConfigError when something is in the way and nothing was
-    done; InterruptedError on a cancel: what was done stays, and running it
-    again finishes it, as after any other failure."""
+    """Bring each picked game back to its backup, deleting nothing.
+
+    {"games": {name: backup.restore's} of the ones finished, "stopped": None
+    or {"game", "why", "cancelled", "half"} of the one it stopped at, "left":
+    the ones after it, untouched}. `half`: that game is neither as it was nor
+    as it was then; running it again finishes it. A game that was finished is
+    finished whatever happens to the next.
+
+    `planned`: what plan_games said of the same picks; what is on the disk is
+    looked at again all the same, by backup.restore, and what runs right
+    before each game's first change. Before any game is begun, ConfigError
+    when something is in the way and InterruptedError on a cancel."""
     if not picks:
         raise ConfigError("no backup chosen: nothing to restore")
     if planned is None:
@@ -185,10 +257,27 @@ def restore_games(games: dict[str, str], picks: dict[str, str], on_event: Progre
                 on_event({"event": "restoring", "game": name, "file": event["file"],
                           "done": min(done[0], total), "total": total})
         return step
-    results = {}
-    for name, path in picks.items():
-        # the player's own folder: the backups offered are of that very one
-        results[name] = backup.restore(path, games[name], on_progress=told(name), cancel=cancel)
-        backup.supersede([b["path"] for b in backup.list_backups(os.path.dirname(path))
-                          if _same(b["game_dir"], games[name])], games[name])
-    return {"games": results}
+
+    def before(name: str) -> Callable[[dict], None]:
+        def look(plan: dict) -> None:
+            if not planned["steps"] and _steps(plan):
+                raise ConfigError("the game changed since it was checked: check again")
+            busy = in_use({name: games[name]}, confirmed_closed)
+            if busy:
+                raise ConfigError("; ".join(busy))
+        return look
+    results: dict[str, dict] = {}
+    names = list(picks)
+    for index, name in enumerate(names):
+        path, folder = picks[name], games[name]
+        try:
+            # the player's own folder: the backups offered are of that very one
+            results[name] = backup.restore(path, folder, on_progress=told(name),
+                                           cancel=cancel, before=before(name))
+            backup.supersede(folder, [os.path.dirname(path)])
+        except Exception as exc:     # whatever it is, the games before it are to be told
+            return {"games": results, "left": names[index + 1:],
+                    "stopped": {"game": name, "why": str(exc) or type(exc).__name__,
+                                "cancelled": isinstance(exc, InterruptedError),
+                                "half": bool(backup.unfinished(folder, [os.path.dirname(path)]))}}
+    return {"games": results, "stopped": None, "left": []}
