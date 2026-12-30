@@ -48,7 +48,7 @@ from collections.abc import Callable
 from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
                             Slot)
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
                                QPushButton, QSplitter, QStyledItemDelegate, QTabWidget,
                                QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineE
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 from .conflicts import ConflictsPanel, open_findings, refused_everywhere
@@ -75,6 +76,7 @@ KIND_COLUMN = 3
 # the least of a name and of the details shown, in average letters
 NAME_LETTERS, DETAILS_LETTERS = 24, 26
 # as wide as a kind gets: a longer one may be cut, and does not hold the window wide
+LEAST_ROWS = 6              # of the list, in the smallest window: the page scrolls instead
 WIDEST_KIND = "portraits and sound (1000)"
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
@@ -449,7 +451,7 @@ class ModsPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search mods and components")
         self.search.textChanged.connect(lambda _text: self.apply_filter())
-        self.filter = QComboBox()
+        self.filter = room.Choice()
         self.filter.addItems(FILTERS)
         self.filter.currentIndexChanged.connect(lambda _index: self.apply_filter())
 
@@ -552,6 +554,7 @@ class ModsPage(QWidget):
         self.both.setVisible(False)
         self.both.toggled.connect(self._both_toggled)
         middle_layout.addWidget(self.both)
+        room.least_rows(self.tree, LEAST_ROWS)
         split = _Split(self._share_room)
         split.addWidget(self.categories)
         split.addWidget(middle)
@@ -628,6 +631,7 @@ class ModsPage(QWidget):
         self.categories.setMinimumWidth(min(
             kinds, self.categories.fontMetrics().horizontalAdvance(WIDEST_KIND)
             + 2 * letter + beside))
+        room.least_rows(self.tree, LEAST_ROWS)
         self._shown = (kinds, others)
 
     def _share_room(self) -> None:
@@ -1147,7 +1151,7 @@ class ModsPage(QWidget):
         everything = box.addButton("Untick those too", QMessageBox.ButtonRole.AcceptRole)
         keep = box.addButton("Keep it", QMessageBox.ButtonRole.RejectRole)
         box.addButton("Untick it alone", QMessageBox.ButtonRole.DestructiveRole)
-        box.exec()
+        room.hold(box).exec()
         clicked = box.clickedButton()
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 

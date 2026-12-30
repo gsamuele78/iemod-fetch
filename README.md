@@ -209,7 +209,9 @@ libarchive opens 95, with unar 100 to 103; two archives need the official
 
 A desktop wizard on the same tool (milestone M3, released in 3.0.0; ADR-0031): a
 PySide6 app that reaches the tool only through `iemod_fetch.api`, in BWS-NG's
-phases. It is separate from the CLI, which stays one standard-library file.
+phases. It is separate from the CLI, which stays one standard-library file. Its
+window fits a small screen and opens where it was closed: the place is kept in
+`window.ini`, beside the log, and not in the project.
 
 ```bash
 pip install "iemod-fetch[gui] @ git+https://github.com/gsamuele78/iemod-fetch"

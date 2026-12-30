@@ -30,12 +30,12 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QFrame,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
@@ -270,10 +270,10 @@ class InstallPage(QWidget):
         installing = QGroupBox("3. The install")
         installing.setLayout(run)
 
-        # the page scrolls as a whole: in a small window what is wrong stays
-        # at the top at its full height, with its button (review of 2108050)
-        inside = QWidget()
-        layout = QVBoxLayout(inside)
+        # the window scrolls the page as a whole: in a small one what is wrong
+        # stays at the top at its full height, with its button (review of 2108050)
+        self.view: SteadyScrollArea | None = None       # the window's, once in it
+        layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
         for box in (self.stops_box, self.refused_box, self.advised_box, self.unknown_box):
             layout.addWidget(box)
@@ -285,12 +285,6 @@ class InstallPage(QWidget):
         layout.addWidget(programs)
         layout.addWidget(backups)
         layout.addWidget(installing, 1)
-        self.view = SteadyScrollArea()
-        self.view.setFrameShape(QFrame.Shape.NoFrame)
-        self.view.setWidget(inside)
-        whole = QVBoxLayout(self)
-        whole.setContentsMargins(0, 0, 0, 0)
-        whole.addWidget(self.view)
         self._buttons()
 
     def _warning_box(self, title: str, which: str) -> tuple[QGroupBox, QLabel, QPushButton]:
@@ -902,9 +896,9 @@ class InstallPage(QWidget):
 
         self._say("Resuming..." if resuming else "Installing...")
         self._why, self._in_install = "", True
-        self.view.ensureWidgetVisible(self.cancel_button)
-        self.view.ensureWidgetVisible(self.output)
         self._run(run, self._installed)
+        if self.view is not None:               # the buttons and what is said changed
+            self.view.ensure_laid_out(self.cancel_button, self.output)
 
     def _not_installed(self, refusals: dict, why: str) -> None:
         """The player said no to what the plan just written would meet: shown."""
@@ -912,7 +906,8 @@ class InstallPage(QWidget):
         self._judging = None
         self._show_refusals(refusals)
         self._say(f"Not installed: {why}.")
-        self.view.to_top()
+        if self.view is not None:
+            self.view.to_top()
 
     def _lowercased(self, plan: dict) -> bool | None:
         """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
@@ -1349,7 +1344,10 @@ class _Ask(QDialog):
         font.setBold(True)
         self.question.setFont(font)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.question)
+        asked = QWidget()               # as long as the mod's own words
+        words = QVBoxLayout(asked)
+        words.setContentsMargins(0, 0, 0, 0)
+        words.addWidget(self.question)
         parts = []
         if shown.get("choices"):
             parts.append("\n".join(shown["choices"]))
@@ -1359,7 +1357,9 @@ class _Ask(QDialog):
             parts.append("This question was not recognised among the mod's own: if it "
                          "does not read as one, see mod_installer's output.")
         for part in parts:
-            layout.addWidget(_plain(part))
+            words.addWidget(_plain(part))
+        words.addStretch(1)
+        layout.addWidget(room.scrolled(asked), 1)
         self.answer = QLineEdit()
         self.answer.setAccessibleName("Your answer")
         layout.addWidget(self.answer)
@@ -1372,7 +1372,7 @@ class _Ask(QDialog):
         self.toggle.setCheckable(True)
         self.toggle.toggled.connect(self.details.setVisible)
         layout.addWidget(self.toggle)
-        layout.addWidget(self.details)
+        layout.addWidget(self.details, 1)
         # not recognised: what is above is a guess, so all of it is in sight
         self.toggle.setChecked(not shown.get("recognised"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1382,6 +1382,7 @@ class _Ask(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        room.fit(self, 560, 0)
         self.answer.setFocus()
         if gone is not None:
             timer = QTimer(self)
@@ -1438,9 +1439,10 @@ class _Questionnaire(QDialog):
             "asks it again (the answer was refused), you are asked. A field left "
             "empty is asked during the install. A question marked \"asked only in "
             "some cases\" may not come at all."))
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, 1)
         layout.addWidget(self.problem)
         layout.addWidget(buttons)
+        room.fit(self, 640, 480)
 
     def _accept(self) -> None:
         bad = [edit.accessibleName() for _name, _key, edit in self.fields
