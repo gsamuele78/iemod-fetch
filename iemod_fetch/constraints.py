@@ -13,9 +13,8 @@ enforces it. Read here:
 * `FORBID_COMPONENT` / `NOT MOD_IS_INSTALLED`: the declaring component first,
   since WeiDU checks a FORBID only backwards, plus a warning that coexistence
   is not stated; a MUTUAL FORBID is an incompatibility;
-* `REQUIRE_PREDICATE a OR b` (ADR-0082): a dependency on any of them, and an
-  order rule when all are of one other mod - between two mods, it is not said
-  which of them must come first;
+* `REQUIRE_PREDICATE a OR b` (ADR-0082): a dependency on any of them. No order
+  rule: one is enough, and a rule would ask for all of them first;
 * EET's merge check, from the staged EET mod: the BG:EE mods it can import
   (`tbl/compatibility.tbl`) and the wrong options it fails on. A BG:EE mod not
   on that list makes the EET core refuse the merge - and with it every mod
@@ -27,7 +26,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable
 
 from .naming import normalize_key
-from .predicates import PLANNED, Node, State, leaves, reduce
+from .predicates import PLANNED, Node, State, evaluate, leaves, reduce
 from .rules import DEPENDS, INCOMPATIBLE, ORDER, ModSpec, Rule
 from .tp2 import Tp2Component, parse_components, tp2_identity
 
@@ -110,11 +109,16 @@ def load_constraints(mods_dir: str,
         components = parse_components(text)
         result.by_mod[key] = {c.number: c for c in components}
         result.unread += sum(c.unread for c in components)
-        result.undecided += sum(any(leaf.op == "unknown" for leaf in leaves(reduce(asked)))
+        result.undecided += sum(any(_not_known(leaf) for leaf in leaves(reduce(asked)))
                                 for c in components for asked in c.conditions)
         if key == "eet" and path:
             result.eet = eet_merge_rules(os.path.dirname(path))
     return result
+
+
+def _not_known(leaf: Node) -> bool:
+    return leaf.op == "unknown" or leaf.op in ("game", "not game") and any(
+        evaluate(leaf, State(game)) is None for game in PLANNED)
 
 
 def _any_of(condition: Node) -> tuple[list[tuple[str, int]], str] | None:
@@ -185,11 +189,11 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
                     message=(note := f"{mod} #{number}'s own tp2 requires {said} to be "
                              f"installed first" + (f", unless {unless} (not verifiable from here)"
                                                    if unless else ""))))
-                others = {other for other, _wanted in either}
-                if len(others) == 1 and mod not in others and not unless:
-                    other = others.pop()
+                # of several, even of one mod, no rule can say which goes first
+                if len(either) == 1 and either[0][0] != mod and not unless:
+                    other, wanted = either[0]
                     rules.append(Rule(
-                        ORDER, ModSpec(other, other, frozenset(n for _o, n in either)), (me,),
+                        ORDER, ModSpec(other, other, frozenset({wanted})), (me,),
                         severity="error", direction="before", message=note, origin=ORIGIN,
                         evidence="mechanism-verified"))
             for other, refused in component.forbids:

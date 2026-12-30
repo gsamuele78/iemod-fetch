@@ -466,3 +466,18 @@ def test_a_missing_one_of_several_offers_each_of_them(tmp_path):
     assert [(a["mod"], a["components"]) for a in said["alternatives"]] == [
         ("Alpha", [0]), ("Beta", [3])]
     assert len({o.id(finding.id) for o in finding.options}) == 3
+
+
+def test_two_requirements_of_one_component_are_two_findings_with_two_logs_too(tmp_path):
+    """With a pre-EET log beside the EET one, a finding's origin names the log."""
+    from iemod_fetch.rules import ModSpec, Rule
+    alpha, beta, gamma = (ModSpec(n, n, frozenset({0})) for n in ("alpha", "beta", "gamma"))
+    rules = RuleSet()
+    rules.rules.extend(Rule(DEPENDS, ModSpec("needy", "needy", frozenset({0})), (alpha, other),
+                            severity="note", origin="mod tp2", message="either")
+                       for other in (beta, gamma))
+    log = write_log(tmp_path, "WeiDU.log", [r"~needy\needy.tp2~ #0 #0 // x"])
+    for installs in ([install_of(log)], [install_of(log), install_of(log, "WeiDU-BGEE.log")]):
+        found = build_conflict_report(installs, rules).findings
+        assert len(found) == 2 * len(installs) == len({f.id for f in found})
+        assert {f.as_dict()["rule_origin"] for f in found} == {"mod tp2"}

@@ -181,7 +181,7 @@ def rules_of(tmp_path, predicate):
 
 def test_one_of_several_is_a_dependency_with_alternatives(tmp_path):
     _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~a.tp2~ 1")
-    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"]), (ORDER, "error", ["x(0)"])]
+    assert rules == [(DEPENDS, "error", ["a(0)", "a(1)"])]
     _found, rules = rules_of(tmp_path, "MOD_IS_INSTALLED ~a.tp2~ 0 OR MOD_IS_INSTALLED ~b.tp2~ 1")
     assert rules == [(DEPENDS, "error", ["a(0)", "b(1)"])]      # which goes first is not said
 
@@ -197,3 +197,16 @@ def test_what_a_game_or_a_file_may_excuse_is_no_rule(tmp_path):
     for asked in ("GAME_IS ~bg2ee~ OR MOD_IS_INSTALLED ~a.tp2~ 0",
                   "FILE_EXISTS ~x~ OR MOD_IS_INSTALLED ~a.tp2~ 0", "FILE_EXISTS ~x~"):
         assert rules_of(tmp_path, asked)[1] == []
+
+
+def test_either_component_of_one_mod_may_come_after(tmp_path):
+    """Any of them is enough: an order rule would ask for all of them first."""
+    for other in ("a", "b"):
+        _found, rules = rules_of(tmp_path, f"MOD_IS_INSTALLED ~a.tp2~ 0 OR "
+                                           f"MOD_IS_INSTALLED ~{other}.tp2~ 1")
+        assert [kind for kind, *_ in rules] == [DEPENDS]
+
+
+def test_a_game_test_that_depends_on_a_file_is_counted_as_such(tmp_path):
+    found, rules = rules_of(tmp_path, "NOT GAME_INCLUDES ~sod~")
+    assert rules == [] and "1 that ask for a file" in found.summary()

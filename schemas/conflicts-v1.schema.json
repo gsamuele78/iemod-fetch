@@ -65,6 +65,7 @@
               }
             ]
           },
+          "rule_origin": {"type": "string", "description": "the rule set, or 'mod tp2': `origin` without the log it puts before when there are two"},
           "alternatives": {
             "type": "array",
             "description": "kind depends: when any one of several would do, all of them",

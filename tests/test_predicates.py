@@ -92,3 +92,61 @@ def test_a_file_or_a_variable_never_refuses():
     for asked in ("FILE_EXISTS_IN_GAME ~x.itm~", "!FILE_EXISTS ~x~ AND 1",
                   "MOD_IS_INSTALLED ~a.tp2~ 0 || IS_AN_INT a_0_installed"):
         assert refused(f"BEGIN ~x~\nREQUIRE_PREDICATE {asked} @1\n") == []
+
+
+# ---------------------------------------------------- the review of #195
+NEEDS = "BEGIN ~x~\nREQUIRE_PREDICATE {} @1\n"
+
+
+def test_a_choice_by_game_says_what_is_missing_there():
+    tp2 = NEEDS.format("(GAME_IS ~eet~ ? MOD_IS_INSTALLED ~a.tp2~ 0 : MOD_IS_INSTALLED ~b.tp2~ 0) "
+                       "AND FILE_EXISTS ~f~")
+    said = "needs {} #0, which is not installed by then and the game is {} (REQUIRE_PREDICATE)"
+    assert refused(tp2) == [said.format("a", "EET")]
+    assert refused(tp2, game="BGEE") == [said.format("b", "BGEE")]
+    assert refused(tp2, ("a", 0)) == []
+    node, _ = parse("NOT (FILE_EXISTS ~f~ ? MOD_IS_INSTALLED ~a.tp2~ 0 : 0) @1")
+    assert asks(reduce(node, State("", identity=tp2_identity))) == \
+        "(FILE_EXISTS ~f~ and no a #0) or NOT FILE_EXISTS ~f~"
+
+
+def test_what_is_computed_and_not_so_is_said_without_guessing():
+    for asked in ("(MOD_IS_INSTALLED ~a.tp2~ 0 + MOD_IS_INSTALLED ~b.tp2~ 0) = 1 AND FILE_EXISTS ~f~",
+                  "(MOD_IS_INSTALLED ~a.tp2~ 0 + MOD_IS_INSTALLED ~b.tp2~ 0) = 1"):
+        assert refused(NEEDS.format(asked)) == [
+            "what it asks of a #0, b #0 is not so by then (REQUIRE_PREDICATE)"]
+        assert refused(NEEDS.format(asked), ("a", 0)) == []
+
+
+@pytest.mark.parametrize("asked", [
+    "GAME_IS ~bgee~ AND NOT GAME_INCLUDES ~sod~", "NOT GAME_INCLUDES ~sod~",
+    "GAME_INCLUDES ~sod~", "GAME_IS ~bgee a_game_to_come~ AND GAME_INCLUDES ~sod~"])
+def test_a_game_test_not_known_is_never_a_refusal(asked):
+    assert refused(NEEDS.format(asked), game="BGEE") == []
+
+
+def test_a_game_test_not_known_does_not_hide_one_that_is():
+    said, = refused(NEEDS.format("GAME_IS ~bgee~ AND NOT GAME_INCLUDES ~sod~"), game="BG2EE")
+    assert "needs game BGEE" in said
+
+
+def test_very_many_alternatives_are_read():
+    many = " OR ".join(f"MOD_IS_INSTALLED ~m{i}.tp2~ 0" for i in range(3000))
+    assert "needs m0 #0 or m1 #0" in refused(NEEDS.format(many))[0]
+    assert refused(NEEDS.format(many), ("m2999", 0)) == []
+
+
+@pytest.mark.parametrize("asked", [
+    " + ".join(["1"] * 3000), " = ".join(["1"] * 3000), "NOT " * 500 + "1",
+    " ".join(f"{i} ? 1 :" for i in range(3000)) + " 1", "9" * 5000,
+    "MOD_IS_INSTALLED ~a.tp2~ " + "9" * 5000])
+def test_one_too_long_to_work_out_is_not_read_and_does_not_fail(asked):
+    component = parse_components(NEEDS.format(asked))[0]
+    assert component.unread == 1 and component.conditions == []
+    assert refused(NEEDS.format(asked)) == []
+
+
+def test_a_number_too_long_elsewhere_does_not_fail_either():
+    found, = parse_components(f"BEGIN ~x~ DESIGNATED {'9' * 5000}\n"
+                              f"REQUIRE_COMPONENT ~a.tp2~ {'9' * 5000} @1\n")
+    assert found.requires == []

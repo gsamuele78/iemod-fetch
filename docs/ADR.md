@@ -6777,14 +6777,20 @@ Alora was said to install.
   (GPL: read, no code taken), then checked against its program.
 - **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
   installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
-  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file).
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file):
+  alone or beside other tests, it stays a condition and never one of the games refused.
 - **Not known is never a refusal.** It decides nothing unless the rest does alone:
   `file AND 0` is 0, `file OR 1` is 1.
+- **A choice, `test ? A : B`**, is read as "(test and A) or (not test and B)": what is
+  missing is named. A sum of tests is worked out but not taken apart: the refusal names
+  the components it asks about, not which would do.
+- **Not read, and counted**: an expression nested more than 100 deep, a number of more
+  than 100 digits. A row of ANDs or ORs is one level, however long.
 - **Parts that must each hold** become the flags they would be alone, so
   `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
   others stay conditions, evaluated by the simulation at the component's turn.
-- **"A or B"** is a dependency with alternatives, an error; an order rule too when both
-  are of one other mod. When a variable may stand for it (SCS's `|| IS_AN_INT
+- **"A or B"** is a dependency with alternatives, an error, and no order rule, even when
+  both are of one mod: one is enough, and a rule would ask for both first. When a variable may stand for it (SCS's `|| IS_AN_INT
   stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
   counted among the conflicts, never a reason to remove a component. When a game or a
   file may, it is no rule: a rule does not know the game.
@@ -6792,9 +6798,12 @@ Alora was said to install.
   names and a button to choose each. No choice is made among them, *Resolve for this
   component* included; with one of them chosen, nothing is said.
 - **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a component
-  refused for want of one planned after it goes after the first of those, or the first
-  place farther on, where it is met, nothing else becomes refused and no order rule is
-  newly broken. With no such place it is removed, and told so.
+  refused for want of others planned after it goes after the first of those, or the first
+  place farther on, where it is met, nothing else becomes refused and no pair of
+  components is newly on the wrong side of an order rule. Never past EET_end, unless what
+  it needs is after it already. Every refused one is tried, and only a round in which
+  none could be moved removes: a chain (`x` needs `y`, `y` needs `z`) is kept whole. With
+  no such place it is removed, and told so.
 
 What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
 keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
@@ -6806,7 +6815,11 @@ component. Community rules alone - they restate these by hand, for some mods.
 
 ### Consequences
 
-- A move tries each later place with a simulation, about 5 ms each on 796 components.
+- Where a component may go is read in one walk of the log and one of the order rules; at
+  most 20 of those places are then simulated in full. The limit could miss a place that
+  exists: none was missed in 9,000 random plans of 7 mods compared with trying them all.
+  850 components, one with no place: 6.4 s before, 0.01 now; five, 25.8 and 0.03; with
+  4,000 order rules more, 9.8 and 0.01, 41.9 and 0.04.
 - `SUBCOMPONENT` and `GROUP` conditions, and `REQUIRE_FILE`, are still not read.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
 - Two mods whose names differ only in signs are one to the rules, not to WeiDU
@@ -6814,19 +6827,20 @@ component. Community rules alone - they restate these by hand, for some mods.
 
 ### Validation
 
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place.
 `tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
 five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
 known, none different; each of five rules above broken on purpose, the test fails. The
 485 different real predicates of the corpus that can run without the games, on BGEE,
 BG2EE and EET with nothing, half and all of what they name installed: 4,365
-comparisons, 2,959 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+comparisons, 2,955 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
 
 Measured on the reference EET build (796 components), before and after:
 
 | | before | after |
 |---|---|---|
 | predicates not understood | 530 | 0 |
-| conditions that ask for a file or a variable | (among them) | 468 |
+| conditions that ask for a file or a variable | (among them) | 490 |
 | refused on the reference plan | 9 | the same 9 |
 | warnings on it | 25 | the same 25 |
 | put on purpose before what they need of another mod | | 6 of 6 moved, none removed |

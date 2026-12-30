@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping, Sequence
 
 from .naming import normalize_key
-from .predicates import Node, State, evaluate, reduce
+from .predicates import Node, State, evaluate, leaves, named, reduce
 from .tp2 import Tp2Component, tp2_identity
 
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
@@ -89,15 +89,21 @@ def asks(node: Node) -> str:
 def _unmet(node: Node, state: State) -> tuple[str, tuple[Step, ...]]:
     """Why a condition that is not met refuses the component, and what would
     have met it."""
+    while node.op in ("AND", "all"):            # the part that is not met alone
+        node = next(part for part in node.args if evaluate(part, state) == 0)
+    anywhere = State("", labels=state.labels, identity=state.identity)
     asked = reduce(node, state)
     if asked.op == "all":
-        asked = next(part for part in asked.args if evaluate(part, state) == 0)
-    if asked.op == "number" or asked.op not in ("any", "has", "lacks"):
-        asked = reduce(node)
-        return f"needs {asks(asked)}, but the game is {state.game} (REQUIRE_PREDICATE)", ()
-    parts = asked.args if asked.op == "any" else (asked,)
-    wanted = tuple(part.args for part in parts if part.op == "has")
-    on = f" and the game is {state.game}" if asked != reduce(node) else ""
+        asked = next((part for part in asked.args if evaluate(part, state) == 0), asked)
+    if evaluate(asked, state) != 0:             # reduced, it no longer says so: a sum
+        about = named(node, state)
+        what = "what it asks" + (" of " + ", ".join(f"{m} #{n}" for m, n in about) if about else "")
+        return f"{what} is not so by then (REQUIRE_PREDICATE)", tuple(about)
+    if asked.op not in ("any", "has", "lacks"):
+        return (f"needs {asks(reduce(node, anywhere))}, but the game is {state.game} "
+                f"(REQUIRE_PREDICATE)"), ()
+    wanted = tuple(leaf.args for leaf in leaves(asked) if leaf.op == "has")
+    on = f" and the game is {state.game}" if asked != reduce(node, anywhere) else ""
     if asked.op == "has" or all(part.op == "has" for part in asked.args if asked.op == "any"):
         none = "none of which is" if asked.op == "any" else "which is not"
         return f"needs {asks(asked)}, {none} installed by then{on} (REQUIRE_PREDICATE)", wanted
@@ -191,6 +197,40 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 if eet_imports_bgee:
                     installed |= installed_on.get(PRE_EET_LOG, set())
     return result
+
+
+def places_after(step: Step, role: str, order: Sequence[Step], constraints: Constraints,
+                 game: str, refused: set[tuple[str, str, int]]) -> tuple[list[int], int]:
+    """
+    Where a component refused in `order` would not be, farther on: (the
+    positions it could follow without being refused, the first of them where
+    no other component is refused for coming after it). One walk of the log
+    without the component, as far as the first that is refused for want of it.
+    What the move changes farther on is simulate_install's to say.
+    """
+    labels = {(mod, component.label.lower()): number for mod, components in constraints.items()
+              for number, component in components.items() if component.label}
+    mine = constraints[step[0]][step[1]]
+    installed: set[Step] = set()
+    places, first, at = [], 0, order.index(step)
+    for i, one in enumerate(order):
+        if i == at:
+            continue
+        component = constraints.get(one[0], {}).get(one[1])
+        if (role, *one) not in refused:
+            if component is not None and i > at:
+                if _check(component, game, installed, labels):
+                    break
+                installed.add(step)
+                if _check(component, game, installed, labels):
+                    first = i
+                installed.discard(step)
+            installed.add(one)
+            if one == EET_CORE and role == EET_LOG:
+                game = "EET"
+        if i > at and _check(mine, game, installed, labels) is None:
+            places.append(i)
+    return places, first
 
 
 def steps_of(units: Iterable) -> list[Step]:

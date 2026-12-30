@@ -900,7 +900,7 @@ def check(install: Install, ruleset: RuleSet,
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in _applicable(ruleset, context):
+    for rule in applicable(ruleset, context):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
@@ -979,7 +979,7 @@ SORTING_ORDER = "SortingOrder"
 DECIDED_ORDER = "decisions.json"
 
 
-def _applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
+def applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
     """
     Drop community ordering rules for mods that ship their own.
 

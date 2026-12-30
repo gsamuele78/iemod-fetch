@@ -432,7 +432,7 @@ class Either(Checker):
         if (TW, 100) in chosen and (UB, 0) not in chosen and (NEED, 0) not in chosen:
             result["findings"].append({
                 "id": "conflict-0000000000000009", "kind": "depends", "severity": self.severity,
-                "origin": "mod tp2", "fixed_by_plan": None, "evidence": "", "decision": None,
+                "origin": "WeiDU.log / mod tp2", "rule_origin": "mod tp2", "fixed_by_plan": None, "evidence": "", "decision": None,
                 "reason": "either", "workaround": "",
                 "left": side("cdtweaks", [100], [(TW, 100)]), "right": side("bg1ub", [0], []),
                 "alternatives": [side("bg1ub", [0], []), side("needed", [0], []),

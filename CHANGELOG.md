@@ -13,9 +13,11 @@ Python API, which is internal.
   `REQUIRE_PREDICATE` with AND, OR, NOT or parentheses was counted and not read: 530
   on the reference EET build. Now the simulation and the conflict check say "needs A
   or B", and the mods page names the components and lets you choose one. What depends
-  on a file or a variable stays unknown, and is never a refusal.
+  on a file or a variable stays unknown, and is never a refusal - `GAME_INCLUDES
+  ~sod~` too, which was taken for a refusal on BG:EE.
 - **`--resolve-conflicts` moves a component after what it needs**, when that is planned
-  later, instead of removing it; it is removed only when no place fits.
+  later, instead of removing it, never past EET_end unless that is there; it is
+  removed only when no place fits.
 
 ## [4.4.0] - 2026-12-30
 

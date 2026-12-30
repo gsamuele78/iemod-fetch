@@ -61,6 +61,8 @@ _VARIABLES = {"VARIABLE_IS_SET": 1, "IS_AN_INT": 1, "VARIABLE_IS_IN_ARRAY": 1}
 _IN_PARENS = {"FILE_CONTAINS_EVALUATED", "TRA_ENTRY_EXISTS", "RESOLVE_STR_REF",
               "IDS_OF_SYMBOL", "INDEX", "RINDEX", "INDEX_BUFFER", "RINDEX_BUFFER", "RANDOM"}
 _GAMES = {"GAME_IS", "ENGINE_IS", "GAME_INCLUDES"}
+# deeper than any predicate written by hand; a row of ANDs or ORs is one level
+_MAX_DEPTH = 100
 _RESERVED = (set(_BINDS) | set(_PREFIX) | _COMPARE_STRINGS | set(_FILES) | set(_VARIABLES)
              | _IN_PARENS | _GAMES | {"MOD_IS_INSTALLED", "ID_OF_LABEL", "INSTALL_ORDER",
                                       "STATE_WHICH_SAYS", "EVAL", "EVALUATE_BUFFER", "BEGIN",
@@ -156,21 +158,31 @@ class _Reader:
     # ------------------------------------------------------------ the grammar
     def expression(self, least: int = 0) -> Node:
         left = self.operand()
+        row: list[Node] = []
         while True:
-            if self.kind not in ("word", "symbol"):
-                return left
-            if self.value == "?" and least <= 10:
+            binds = _BINDS.get(self.value) if self.kind in ("word", "symbol") else None
+            choice = self.is_operator("?") and least <= 10
+            if row and (choice or binds is None or binds < least):
+                left = Node(left.op, (*left.args, *row))
+                row = []
+            if choice:
                 self.next()
                 yes = self.expression(10)
                 self.expect(":")
                 left = Node("if", (left, yes, self.expression(10)))
                 continue
-            binds = _BINDS.get(self.value)
             if binds is None or binds < least:
                 return left
             operator = self.value
             self.next()
-            left = Node(operator, (left, self.expression(binds + 1)))
+            right = self.expression(binds + 1)
+            if operator in ("AND", "OR") and left.op == operator:
+                row.append(right)               # one node for a row, however long
+                continue
+            if row:
+                left = Node(left.op, (*left.args, *row))
+                row = []
+            left = Node(operator, (left, right))
 
     def operand(self) -> Node:
         if self.is_operator("("):
@@ -256,6 +268,8 @@ def _integer(text: str | None) -> int | None:
     """A number as WeiDU converts one (OCaml's): 12, -3, 0x1F."""
     if text is None or not re.fullmatch(r"-?(0[xX][0-9a-fA-F]+|[0-9]+)", text):
         return None
+    if len(text) > 100:
+        raise _Unread("a number too long")
     value = int(text, 16) if "x" in text.lower() else int(text)
     return value if -2**31 <= value < 2**31 else None
 
@@ -269,9 +283,20 @@ def parse(text: str, at: int = 0) -> tuple[Node | None, int]:
         node = reader.expression()
     except (_Unread, RecursionError):
         return None, at
-    if reader.kind not in ("string", "ref"):
+    if reader.kind not in ("string", "ref") or _too_deep(node):
         return None, at
     return node, reader.at
+
+
+def _too_deep(node: Node) -> bool:
+    """Whether what works it out, a call for each level, could fail on it."""
+    level, depth = [node], 0
+    while level:
+        depth += 1
+        if depth > _MAX_DEPTH:
+            return True
+        level = [arg for one in level for arg in one.args if isinstance(arg, Node)]
+    return False
 
 
 # ------------------------------------------------------------------- the value
@@ -365,6 +390,12 @@ def _reduce(node: Node, wanted: bool, state: State) -> Node:
     if op in ("AND", "OR", "all", "any"):
         return _joined("all" if (op in ("AND", "all")) == wanted else "any",
                        [_reduce(arg, wanted, state) for arg in args])
+    if op == "if" and not any(part.op == "if" for part in _parts(args[0])):
+        # by game or by mod: (test and yes) or (not test and no). Not when the
+        # test has another in it: each would double what is written
+        return _joined("any", [
+            _joined("all", [_reduce(args[0], held, state), _reduce(branch, wanted, state)])
+            for held, branch in ((True, args[1]), (False, args[2]))])
     if op in ("has", "lacks"):
         return Node("has" if (op == "has") == wanted else "lacks", args)
     if op == "not game":
@@ -391,21 +422,39 @@ def leaves(node: Node) -> list[Node]:
     return [node]
 
 
+def _parts(node: Node) -> list[Node]:
+    """The node and everything in it."""
+    return [node, *(part for arg in node.args if isinstance(arg, Node) for part in _parts(arg))]
+
+
+def named(node: Node, state: State) -> list[Step]:
+    """The components an expression asks about, in any way."""
+    out = []
+    for part in _parts(node):
+        if part.op in ("has", "lacks"):
+            out.append(part.args)
+        elif part.op == "mod":
+            number = evaluate(part.args[1], state)
+            if number is not None:
+                out.append((state.identity(part.args[0]), number))
+    return list(dict.fromkeys(out))
+
+
 def _asks_what_is_installed(node: Node) -> bool:
-    return node.op == "mod" and node.args[0].lower().endswith(".tp2") or any(
-        _asks_what_is_installed(arg) for arg in node.args if isinstance(arg, Node))
+    return any(part.op == "mod" and part.args[0].lower().endswith(".tp2")
+               for part in _parts(node))
 
 
 def _joined(how: str, parts: list[Node]) -> Node:
     """Flattened, without what does not matter: a 1 in an `all`, a 0 in an `any`."""
     ends = Node("number", (0 if how == "all" else 1,))
-    out: list[Node] = []
+    out: dict[Node, None] = {}
     for part in parts:
         for one in part.args if part.op == how else (part,):
             if one == ends:
                 return ends
-            if one.op != "number" and one not in out:
-                out.append(one)
+            if one.op != "number":
+                out[one] = None
     if not out:
         return Node("number", (1 if how == "all" else 0,))
-    return out[0] if len(out) == 1 else Node(how, tuple(out))
+    return next(iter(out)) if len(out) == 1 else Node(how, tuple(out))

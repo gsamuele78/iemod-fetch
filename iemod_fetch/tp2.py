@@ -24,7 +24,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from .predicates import Node, State, leaves, parse, reduce
+from .predicates import PLANNED, Node, State, evaluate, leaves, parse, reduce
 from .weidu_lex import _skip, _string, _strip, keyword_ends, languages
 
 _MAX_TP2_BYTES = 8 * 1024 * 1024
@@ -172,7 +172,7 @@ _COMPONENT_START = re.compile(
     r'^[ \t]*BEGIN(?:[ \t]+|[ \t]*\r?\n[ \t]*)'
     r'(?:~[^~\n]*~|"[^"\n]*"|%[^%\n]*%|@-?\d+|\w+(?=[ \t]+DESIGNATED\b))',
     re.IGNORECASE | re.MULTILINE)
-_DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d+)", re.IGNORECASE)
+_DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.
 _SUBCOMPONENT = re.compile(r'(?:\b|(?<=FORCED_))SUBCOMPONENT\s+(~[^~]*~|"[^"]*"|@-?\d+)',
                            re.IGNORECASE)
@@ -265,7 +265,10 @@ def _add_condition(component: Tp2Component, condition: Node) -> None:
     the rest ("A or B", a file) stays a condition, evaluated in the plan."""
     asked = reduce(condition, State("", identity=tp2_identity))
     for part in asked.args if asked.op == "all" else (asked,):
-        if part.op == "game":
+        if part.op in ("game", "not game") and any(
+                evaluate(part, State(game)) is None for game in PLANNED):
+            component.conditions.append(part)     # what a file says (GAME_INCLUDES ~sod~)
+        elif part.op == "game":
             _require_games(component, _games(part.args[1], part.args[0]))
         elif part.op == "not game":
             component.not_games.extend(g for g in _games(part.args[1], part.args[0])
@@ -282,7 +285,7 @@ def _add_condition(component: Tp2Component, condition: Node) -> None:
 
 def _number(text: str) -> int | None:
     text = text.strip()
-    return int(text) if text.lstrip("-").isdigit() else None
+    return int(text) if re.fullmatch(r"-?[0-9]{1,18}", text) else None
 
 
 # WeiDU's inlined file, `<<<<<<<< name` ... `>>>>>>>>`: its text is file content,

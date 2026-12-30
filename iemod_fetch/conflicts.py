@@ -83,7 +83,8 @@ class Finding:
     evidence: str = ""
     source: str = ""
     workaround: str = ""
-    origin: str = ""
+    origin: str = ""                  # with two logs, "<log> / <the rule's>"
+    rule_origin: str = ""             # the rule's own, always
     raw_severity: str = ""
     id_origin: str = ""               # in the id instead of `origin`, if set
     remedy: str = ""
@@ -120,7 +121,7 @@ class Finding:
             # (between two mods it stays the key: 4.2.0 wrote those ids)
             said = (left,) if left[0] == right[0] else (self.first,)
             left, right = sorted((left, right))
-        if self.alternatives and self.origin == TP2_ORIGIN:
+        if self.alternatives and self.rule_origin == TP2_ORIGIN:
             # two requirements of one component may begin with the same mod
             # (only for these: the ids other rules had already are kept)
             said = tuple((side.key, side.numbers) for side in self.alternatives)
@@ -153,7 +154,8 @@ class Finding:
                               "whole_mod": side.whole_mod} for side in self.alternatives],
             "reason": self.reason, "evidence": self.evidence,
             "source": self.source, "workaround": self.workaround,
-            "origin": self.origin, "remedy": self.remedy,
+            "origin": self.origin, "rule_origin": self.rule_origin or self.origin,
+            "remedy": self.remedy,
             "order_fixable": self.order_fixable,
             "fixed_by_plan": self.fixed_by_plan,
             "stale_risk": self.stale_risk, "suppressed": self.suppressed,
@@ -488,7 +490,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             left=left, right=right, scope=scope,
             reason=rule.message, evidence=rule.evidence, source=rule.source,
             workaround=rule.workaround, origin=violation.origin,
-            id_origin=rule.id_origin,
+            rule_origin=rule.origin, id_origin=rule.id_origin,
             raw_severity=rule.raw_severity, remedy=remedy,
             order_fixable=order_fixable, fixed_by_plan=fixed, alternatives=several,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,

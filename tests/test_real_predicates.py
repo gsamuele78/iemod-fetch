@@ -61,6 +61,9 @@ def generated(random_, depth=0):
             "FILE_EXISTS ~nosuch.txt~"])
     if random_.random() < 0.3:
         return f"{random_.choice(['NOT ', '! ', '!'])}{no_reference(generated(random_, depth + 1))}"
+    if random_.random() < 0.15:
+        test, yes, no = (generated(random_, depth + 1) for _ in range(3))
+        return f"(({test}) ? ({yes}) : ({no}))"
     operator = random_.choice(["AND", "OR", "AND", "OR", "&&", "||", "=", "!=", ">", "<=", "+", "-"])
     text = f"{generated(random_, depth + 1)} {operator} {generated(random_, depth + 1)}"
     return f"({text})" if random_.random() < 0.4 else text

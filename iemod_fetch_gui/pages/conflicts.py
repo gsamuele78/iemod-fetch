@@ -60,7 +60,7 @@ def open_findings(result: dict) -> list[dict]:
 def only_said(finding: dict) -> bool:
     """What a mod's own tp2 asks for unless a variable says otherwise: not
     verifiable from here, so shown and never a conflict to decide (ADR-0082)."""
-    return finding["severity"] == "note" and finding.get("origin") == "mod tp2"
+    return finding["severity"] == "note" and finding.get("rule_origin") == "mod tp2"
 
 
 class ConflictsPanel(QWidget):
