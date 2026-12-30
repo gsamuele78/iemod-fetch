@@ -7305,11 +7305,13 @@ What was found reading and running today's code:
 
 ### Decision
 
-1. **A preset is two files** in the package, the second in the same format as the file
-   beside a selection of ADR-0093, not a second one of its own (to be agreed there): a `selection.json`, and `<name>.about.json`
-   with its name, whom it is for, the game and patch, the systems, the mods with version,
-   source and size, what has to be set by hand, and the tries. Facts only: no text or file of a
-   mod, no list copied from others. Sources in docs/CREDITS.md. A preset says what to
+1. **A preset is two files** in the package: a `selection.json`, `<name>.json`, and
+   `<name>.notes.json`, which has the format of `selection-notes.json` (ADR-0093) with its
+   `preset` part alone: `id` and `revision`, name, whom it is for, the game and patch, the
+   systems, the mods with version, source and size, what has to be set by hand, and the
+   tries. A project started from it copies that part beside its own selection. Facts only:
+   no text or file of a mod, no list copied from others. Sources in docs/CREDITS.md. A
+   preset says what to
    install; a *profile* (ADR-0090) is a copy of the game with its list, and can start from one.
 2. **What was tried is a fact with a date, and the words come from it:**
 
@@ -7321,8 +7323,35 @@ What was found reading and running today's code:
 
    "Works" and "tested" are never written. The level is worked out each time, never stored.
    The results of the weekly run it rests on are ours and in the package, with the preset;
-   the program downloads none. It holds for the versions and the patch it names: with another, the wizard says "checked
-   with SCS 35.21; you have 35.22". Changed by the player, it is "customised", with no level.
+   the program downloads none. It holds for the versions and the patch it names: with
+   another, or one not known, the wizard says "checked with SCS 35.21; you have 35.22".
+   **A try written in a file is what its author says, not a fact**: the level is read from
+   the preset in the package that has the same `id`, `revision` and list, never from the
+   project's file. For any other: "whoever wrote this file says: ...".
+   Each try has the sha256 of what was tried:
+   - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
+     mods page saves in the catalogue's. Another list is "customised", with no level.
+   - `order`, where it is known: the same lines in the order tried, compared with the plan.
+     Another order is said, and the level is then the simulation's, made there and then.
+   - The language is in neither: the project's preference decides it. Another one is said.
+
+   A line is the game in capitals, a space, `tp2_key` of the tp2 (no folder, no `setup-`, no
+   capitals), a space, the number in decimal digits, and one line feed, the last line too;
+   UTF-8, sorted by its bytes. For DlcMerger #1 on BGEE, then on EET the core #0, SCS #6000
+   and #5900, and EET_end #0, in this order:
+
+   ```
+   BGEE dlcmerger 1
+   EET eet 0
+   EET stratagems 6000
+   EET stratagems 5900
+   EET eetend 0
+   ```
+
+   `order` is `9b24e4176feed088981a995ee1ff2afa21b4f985b5a0e4242d3b4e4beadc347e`, and `list`,
+   with EET_end third and #5900 before #6000,
+   `a5a8b44c02313e99f8dedff7c9fbb3f5f87bab8901dab297ff25214f1585d25c`. Both will be a test:
+   if `tp2_key` ever changes, every preset has to be counted again.
 3. **Only the second level and up are offered**, the third first. Every mod must be one the
    program can download. The others stay in the documentation, the experimental C with
    SadoEE among them. **An empty list shows no button.**
