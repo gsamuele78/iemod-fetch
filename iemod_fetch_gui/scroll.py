@@ -90,4 +90,5 @@ class SteadyScrollArea(QWidget):
         self._area.setFrameShape(shape)
 
     def frameWidth(self) -> int:  # noqa: N802
-        return self._area.frameWidth()
+        width: int = self._area.frameWidth()
+        return width
