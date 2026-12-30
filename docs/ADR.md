@@ -4868,6 +4868,25 @@ packed again before and after with this project's own `pack`:
 - 3.0.0, 4.0.0, 4.0.1 and 4.1.0, every release with the wizard's zips, carry
   the keyboard on all three systems, and stay as published.
 
+### Amendment (2026-12-30): what Qt itself starts, on Linux
+
+The player's trial of 4.5.0: *Open the log folder* did nothing. Reproduced with the
+published AppImage and an `xdg-open` that writes down its environment: Qt starts it
+with this process's own, so with `LD_LIBRARY_PATH` and `QT_PLUGIN_PATH` inside the
+bundle. A file manager made with Qt then loads the bundle's Qt in place of its own.
+`childenv` was never asked: only the DLL folder of Windows was cleared around
+`QDesktopServices.openUrl`. A mod's page opened from the download page went the same way.
+
+- **In the Linux bundle the wizard starts `xdg-open` itself** (`iemod_fetch_gui/opening.py`),
+  with `childenv.child_env`. Putting the environment right only around `openUrl` was
+  not chosen: Qt may start the program after it has answered. An opener that ends with an
+  error is said, with the path. In a Flatpak Qt goes on asking the desktop's portal.
+- **`child_env` also leaves out what `QT_PLUGIN_PATH`, `QML2_IMPORT_PATH` and
+  `QML_IMPORT_PATH` have inside the bundle**: PyInstaller's Qt hook sets the first. A
+  password window of KDE's that git opens is a Qt program too.
+- The folder's path is written at the bottom of the window whatever happens.
+- Not tried on a KDE desktop: the trial with the player's own is what will say it.
+
 ---
 
 ## ADR-0059 — What krion64 saw of a mod is shown as its words, with its source and its day

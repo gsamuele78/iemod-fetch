@@ -11,7 +11,8 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
@@ -132,6 +133,29 @@ def test_a_loader_that_fails_is_shown_not_raised(qtbot, tmp_path):
     with qtbot.waitSignal(widget.loaded, timeout=5000):
         widget.start("EET")
     assert "could not be loaded: no network" in widget.status.text()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_list_on_its_way_shows_a_bar_that_moves(qtbot, tmp_path, fails):
+    """The player's trial of 4.5.0: until the list came it looked stuck."""
+    import threading
+    go_on = threading.Event()
+
+    def slow(game, project):
+        go_on.wait(5)
+        if fails:
+            raise OSError("no network")
+        return json.loads(json.dumps(MODS))
+    widget = ModsPage(str(tmp_path), load=slow, check=no_check)
+    qtbot.addWidget(widget)
+    widget.show()
+    assert not widget.busy.isVisible() and not widget.waiting.isVisible()
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+        assert widget.busy.isVisible() and widget.busy.maximum() == 0
+        assert "Loading the mods for EET" in widget.waiting.text()
+        go_on.set()
+    assert not widget.busy.isVisible() and not widget.waiting.isVisible()
 
 
 def test_a_list_that_failed_loads_when_the_game_is_chosen_again(qtbot, tmp_path):
@@ -547,6 +571,72 @@ def test_a_mod_ticked_whole_keeps_the_option_already_chosen(qtbot, tmp_path):
     qtbot.wait(1)                                # two clicks: the event loop runs between
     widget.tree.topLevelItem(0).setCheckState(0, Qt.CheckState.Checked)
     assert widget.chosen() == [(TP2, 0), (TP2, 11), (TP2, 20)]
+
+
+def click_box(widget, item):
+    """The player's click on a row's box, by mouse."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
+    widget.show()
+    widget.tree.scrollToItem(item)
+    index = widget.tree.indexFromItem(item)
+    option = QStyleOptionViewItem()
+    widget.tree.itemDelegate().initStyleOption(option, index)
+    option.rect = widget.tree.visualRect(index)
+    box = widget.tree.style().subElementRect(
+        QStyle.SubElement.SE_ItemViewItemCheckIndicator, option, widget.tree)
+    QTest.mouseClick(widget.tree.viewport(), Qt.MouseButton.LeftButton, pos=box.center())
+    QTest.qWait(20)
+
+
+def press_space(widget, item):
+    widget.show()
+    widget.tree.setCurrentItem(item)
+    QTest.keyClick(widget.tree, Qt.Key.Key_Space)
+    QTest.qWait(20)
+
+
+@pytest.mark.parametrize("press", [click_box, press_space])
+def test_a_mod_with_groups_is_ticked_and_unticked_by_its_box(qtbot, tmp_path, press):
+    """4.5.0: the second click ticked every option of each group, and no
+    click after it unticked the mod (Tweaks Anthology, the player's trial)."""
+    widget = page(qtbot, tmp_path)
+    mod = widget.tree.topLevelItem(0)
+    for _again in range(3):
+        press(widget, mod)
+        assert widget.chosen() == [(TP2, 0), (TP2, 10), (TP2, 20)]
+        press(widget, mod)
+        assert widget.chosen() == []
+        assert mod.checkState(0) == Qt.CheckState.Unchecked
+
+
+def test_a_click_on_a_mod_partly_chosen_completes_it_and_keeps_the_option(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    check(widget, (TP2, 11))
+    qtbot.wait(1)
+    click_box(widget, widget.tree.topLevelItem(0))
+    assert widget.chosen() == [(TP2, 0), (TP2, 11), (TP2, 20)]
+    click_box(widget, widget.tree.topLevelItem(0))
+    assert widget.chosen() == []
+
+
+def test_a_click_beside_the_box_ticks_nothing(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    widget.show()
+    rect = widget.tree.visualItemRect(widget.tree.topLevelItem(0))
+    QTest.mouseClick(widget.tree.viewport(), Qt.MouseButton.LeftButton,
+                     pos=QPoint(rect.right() - 5, rect.center().y()))
+    assert widget.chosen() == []
+    check(widget, (TP2, 0))                 # and a component's own box still counts
+    assert widget.chosen() == [(TP2, 0)]
+
+
+def test_a_mod_unticked_by_its_box_asks_once_about_those_that_need_it(qtbot, tmp_path):
+    needs = needing(((ADDON, 0), [[(TP2, 0)]]))
+    widget, asked = guarded(qtbot, tmp_path, needs,
+                            [(TP2, 0), (TP2, 10), (TP2, 20), (ADDON, 0)], "keep")
+    click_box(widget, widget.tree.topLevelItem(0))
+    assert len(asked) == 1
+    assert (TP2, 0) in widget.chosen()              # "keep"
 
 
 FORCED = [dict(MODS[0], tp2s=[{"tp2": TP2, "origin": "tp2", "components": [
