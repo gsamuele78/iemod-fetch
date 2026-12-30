@@ -100,7 +100,7 @@ attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 | **Import** | reads a Project Infinity / Infinity Mod Forge list (`LABEL;description`), each LABEL resolved from the mods' own tp2s | `--pi-list list.txt:EET` |
 | **Choose** | every mod lcc-docs, BWS-NG and krion64 know, with games, status, quality and the newest version any of them names; with a WeiDU.log, which installed mods have an update | `--list-mods PATH` |
 | **Name** | each staged mod's components named exactly as WeiDU names them, in your language, from its tp2 and `.tra` files | `--describe-mods PATH` |
-| **Fetch** | resolves each mod from its catalogue entry, GitHub or GitLab release, or trusted owner; refuses an HTML page served as an archive | *(default)* |
+| **Fetch** | resolves each mod from its catalogue entry, GitHub release or trusted owner; refuses an HTML page served as an archive | *(default)* |
 | **Verify** | magic bytes, size and ratio limits, path-traversal checks, the mod's own `.tp2`, pinned `sha256` | *(always)* |
 | **Order** | sorts every component against the BWS-NG and krion64 rule data, then re-checks the result | `--plan-order DIR` |
 | **Order** at component level | splits a mod across the install where krion64 or a component rule places its parts apart | *(with `--plan-order`)* |
@@ -130,8 +130,8 @@ attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
 ## From WeiDU logs to a running EET game
 
 ```bash
-# 0. nothing to clone: lcc-docs, BigWorldSetup-NG and krion64 are fetched into a
-#    cache and kept current automatically when a run starts (ADR-0032)
+# 0. nothing to clone: lcc-docs, BigWorldSetup-NG, krion64 and K4thos's EET list are
+#    fetched into a cache and kept current when a run starts (ADR-0032, ADR-0084)
 
 # 1. fetch and verify every mod the logs name
 python3 -m iemod_fetch -m mod_downloads.json \
@@ -895,7 +895,8 @@ Which questions the mods of a build ask while installing is measured by
 ## Community data, kept current
 
 The order, the conflicts and the list of mods come from lcc-docs,
-BigWorldSetup-NG and krion64. Nothing is cloned: each run refreshes a per-user
+BigWorldSetup-NG and krion64; what the official EET list says of a mod, from
+K4thos's page (ADR-0084). Nothing is cloned: each run refreshes a per-user
 cache first, at most once a day, fetching only the files the tool reads and
 only those that changed, and uses it wherever `--catalogue`, `--rules`,
 `--mod-db`, `--order-catalogue`, `--eet-sequence` or `--releases` was not
