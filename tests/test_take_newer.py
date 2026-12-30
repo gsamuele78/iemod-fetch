@@ -679,3 +679,16 @@ def test_the_same_file_on_its_site_says_nothing_new(tmp_path, monkeypatch):
     forum_copy(tmp_path, monkeypatch, {"ETag": '"abc"', "Content-Type": "application/zip"})
     run(ARGS)
     assert not record(tmp_path).get("update_note")
+
+
+@pytest.mark.parametrize("url, repo", [
+    ("https://gitlab.com/api/v4/projects/morpheus562%2Fcrucible/repository/archive.zip?sha="
+     + "a" * 40, "morpheus562/crucible"),                       # the GitLab branch's snapshots
+    ("https://gitlab.com/morpheus562/crucible/-/archive/v2.0/crucible-v2.0.zip",
+     "morpheus562/crucible"),
+    ("https://gitlab.com/morpheus562/crucible", "morpheus562/crucible"),
+    ("https://example.org/crucible.zip", None),
+])
+def test_a_gitlab_copys_project_is_read_from_its_url(url, repo):
+    from iemod_fetch.runner import _gitlab_repo
+    assert _gitlab_repo(url) == repo

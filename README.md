@@ -1065,6 +1065,33 @@ download page shows each offer under *Newer release* with a box to tick, or
 old version and new, and asks before running the same take for those mods
 only.
 
+
+### Beyond krion64's scan: tags, and files off GitHub
+
+krion64's weekly scan covers the repositories it knows; 793 of the mods with a
+GitHub repository have none of theirs in it (ADR-0083). For a copy downloaded
+into the mods folder from one of those - or from GitLab - a run reads the
+repository's tags from git's own answer (`.../info/refs?service=git-upload-pack`:
+no token, outside GitHub's 60 requests an hour; kept a day in
+`.iemod-fetch-tags.json`). A tag is not a release, and is said as one: "has a
+newer tag: v2.0, with no release". It is offered only to a copy that came as a
+tag's source archive - by its release when it has one, else by the tag's own
+archive, checked as any download; a copy from a release is told of a tag
+without one and offered nothing; a branch's snapshot, which may be ahead of
+every tag, is told, and offered only when its tp2's VERSION is plainly older.
+GitHub not answering is "not verified", a repository gone "does not answer";
+neither is "up to date".
+
+For a copy downloaded off GitHub (a forum, an author's site), the download
+records the file's ETag, Last-Modified and size, and a later run asks the site
+again (HEAD, kept a day): "the file on the site has changed since your
+download" when a strong ETag, else the size, differs; "might have changed"
+when only its date does; "the link no longer answers" for a page or an error.
+Never "a new version" - that is not known - and nothing is replaced: download
+it again yourself. A copy downloaded by an earlier version, or a link made anew
+for each download (Mediafire's), is not compared. In the wizard both say it in
+the download page's *Newer release* column.
+
 ## Planning the install order
 
 ```bash

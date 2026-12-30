@@ -85,6 +85,9 @@ def _gitlab_repo(url: str | None) -> str | None:
     path = [p for p in parts.path.split("/") if p]
     if (parts.hostname or "").lower() != "gitlab.com" or len(path) < 2:
         return None
+    if path[:3] == ["api", "v4", "projects"] and len(path) > 3:
+        # the API's archive of a commit, as the GitLab sources fetch it
+        return urllib.parse.unquote(path[3]) or None
     names = path[:path.index("-")] if "-" in path else path[:2]
     return "/".join(names).removesuffix(".git") if len(names) >= 2 else None
 

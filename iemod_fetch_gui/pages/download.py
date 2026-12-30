@@ -402,24 +402,35 @@ class DownloadPage(QWidget):
         item.setText(DETAIL, detail)
         item.setToolTip(DETAIL, qtext.plain_tip(detail))
 
-    def _offer(self, item: QTreeWidgetItem, newer: dict | None) -> None:
-        """A box to tick for a newer GitHub release, or none."""
+    def _offer(self, item: QTreeWidgetItem, newer: dict | None, note: str | None = None) -> None:
+        """A box to tick for a newer GitHub release or tag, or none - and then
+        what can be told of the copy's file on its site, as text with no box
+        (ADR-0083): one line per mod, in the same column."""
         self.table.blockSignals(True)
         item.setData(NEWER, Qt.ItemDataRole.UserRole, newer)
         if newer:
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(NEWER, Qt.CheckState.Unchecked)
-            item.setText(NEWER, f"{newer.get('version')} ({newer.get('repo')})")
-            copy = ("is release" if newer.get("installed_from") == "release"
-                    else "declares")
-            item.setToolTip(NEWER, qtext.plain_tip(
-                f"GitHub has {newer.get('version')} ({newer.get('date') or 'no date'}); "
-                f"this copy {copy} {newer.get('installed')}. Tick it and install to "
-                f"replace the copy, which is kept aside."))
+            copy = {"release": "is release", "tag": "is tag"}.get(
+                newer.get("installed_from") or "", "declares")
+            if newer.get("kind") == "tag":       # a tag is not a release: said so
+                how = ("it has a release" if newer.get("path") == "release"
+                       else "it has no release: its source archive is installed")
+                item.setText(NEWER, f"{newer.get('version')} (tag, {newer.get('repo')})")
+                item.setToolTip(NEWER, qtext.plain_tip(
+                    f"{newer.get('repo')} has the tag {newer.get('version')}; {how}. This "
+                    f"copy {copy} {newer.get('installed')}. Tick it and install to replace "
+                    f"the copy, which is kept aside."))
+            else:
+                item.setText(NEWER, f"{newer.get('version')} ({newer.get('repo')})")
+                item.setToolTip(NEWER, qtext.plain_tip(
+                    f"GitHub has {newer.get('version')} ({newer.get('date') or 'no date'}); "
+                    f"this copy {copy} {newer.get('installed')}. Tick it and install to "
+                    f"replace the copy, which is kept aside."))
         else:
             item.setData(NEWER, Qt.ItemDataRole.CheckStateRole, None)
-            item.setText(NEWER, "")
-            item.setToolTip(NEWER, "")
+            item.setText(NEWER, note or "")
+            item.setToolTip(NEWER, qtext.plain_tip(note or ""))
         self.table.blockSignals(False)
 
     def _done(self, outcome: tuple) -> None:
@@ -448,7 +459,7 @@ class DownloadPage(QWidget):
                 continue
             self._finish_row(item, record["status"], record["detail"])
             item.setData(0, PAGE, record.get("url"))
-            self._offer(item, record.get("newer"))
+            self._offer(item, record.get("newer"), record.get("update_note"))
             if record.get("bytes"):
                 item.setText(2, _size(int(record["bytes"])))
         self.result = result

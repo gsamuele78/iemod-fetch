@@ -559,3 +559,34 @@ def test_components_a_take_changed_are_said_in_the_summary(qtbot, tmp_path):
         widget.newer_button.click()
     said = widget.summary.text()
     assert "ascension" in said and "Delete all NPCs" in said and "selection" in said
+
+
+# ----------------------------------- a tag, or a file changed on its site (ADR-0083)
+TAG_OFFER = dict(OFFER, kind="tag", path="archive", installed="v1.0", installed_from="tag")
+
+
+class Beyond(Fake):
+    """`ascension` has a newer tag; `ub`'s file has changed on its site."""
+
+    def __init__(self):
+        super().__init__(mods=("ascension", "ub"))
+
+    def __call__(self, folder, on_event, cancel, only, take_newer=None):
+        result = super().__call__(folder, on_event, cancel, only)
+        for rec in result["records"]:
+            rec["newer"] = dict(TAG_OFFER) if rec["folder"] == "ascension" else None
+            rec["update_note"] = ("the file on the site has changed since your download"
+                                  if rec["folder"] == "ub" else None)
+        return result
+
+
+def test_a_newer_tag_says_tag_and_a_changed_file_has_no_box(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Beyond())
+    run(qtbot, widget)
+    tag, ub = widget.rows["ascension"], widget.rows["ub"]
+    assert "tag" in tag.text(4) and "release" not in tag.text(4)
+    assert "tag" in tag.toolTip(4) and "no release" in tag.toolTip(4)
+    assert tag.checkState(4) == Qt.CheckState.Unchecked             # a tag can be taken
+    assert "changed since your download" in ub.text(4)
+    assert ub.data(4, Qt.ItemDataRole.CheckStateRole) is None        # nothing to tick
+    assert "changed since your download" in ub.toolTip(4)
