@@ -19,5 +19,5 @@ body:
     id: system
     attributes:
       label: Your system, the version and which download
-      description: For example Ubuntu 24.04, 4.4.0, AppImage. | Il tuo sistema, la versione e quale download.
+      description: For example Ubuntu 24.04, 4.5.0, AppImage. | Il tuo sistema, la versione e quale download.
     validations: { required: true }

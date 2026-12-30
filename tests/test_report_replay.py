@@ -16,7 +16,7 @@ import report_replay as replay  # noqa: E402
 MOCK = ROOT / "tests" / "data" / "eetmock"
 SOURCES = {"order_catalogue": str(ROOT / "tests" / "data" / "krion"),
            "rules": [str(MOCK / "rules")]}
-MANIFEST = json.dumps({"v": 1, "versions": {"iemod-fetch": "4.4.0", "os": "Ubuntu 24.04"}})
+MANIFEST = json.dumps({"v": 1, "versions": {"iemod-fetch": "4.5.0", "os": "Ubuntu 24.04"}})
 
 
 def pack(path, files):

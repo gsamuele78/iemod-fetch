@@ -34,7 +34,7 @@ def test_without_the_zip_the_rest_is_asked():
 
 
 def test_a_reason_the_version_and_the_system_do_without_it():
-    assert check.missing(body(what=HAPPENED, why="it does not start", version="v4.4.0",
+    assert check.missing(body(what=HAPPENED, why="it does not start", version="v4.5.0",
                               system="Windows 11"), []) == []
 
 
@@ -44,13 +44,13 @@ def test_few_words_are_enough():
 
 def test_a_heading_of_the_players_own_does_not_cut_the_answer():
     text = body(what="### Passi\n\n1. avvio\n\n### What I saw\n\nnothing", why="it stopped before",
-                version="4.4.0", system="Windows 11")
+                version="4.5.0", system="Windows 11")
     assert check.missing(text, []) == []
     assert "What I saw" in check.fields(text)[check.HAPPENED]
 
 
 @pytest.mark.parametrize("written, there", [
-    ("4.4.0", True), ("v4.4.0.", True), ("iemod-fetch 4.4.0 - /home", True),
+    ("4.5.0", True), ("v4.5.0.", True), ("iemod-fetch 4.5.0 - /home", True),
     ("2.7.3.0", False), ("4.4", False)])
 def test_what_is_a_version(written, there):
     text = body(what="x", why="no zip here", version=written, system="Bazzite")
@@ -67,9 +67,9 @@ def test_a_long_text_is_read_at_once():
 
 def test_a_heading_written_twice_keeps_both_answers():
     """The form's own words, copied into an answer, hid what came after them."""
-    text = (f"### {check.VERSION}\n\n{check.NOTHING}\n\n### {check.VERSION}\n\n4.4.0\n\n"
+    text = (f"### {check.VERSION}\n\n{check.NOTHING}\n\n### {check.VERSION}\n\n4.5.0\n\n"
             f"### {check.HAPPENED}\n\none\n\n### {check.HAPPENED}\n\ntwo")
-    assert check.fields(text) == {check.VERSION: "4.4.0", check.HAPPENED: "one\ntwo"}
+    assert check.fields(text) == {check.VERSION: "4.5.0", check.HAPPENED: "one\ntwo"}
 
 
 def test_what_is_answered_in_a_comment_counts():

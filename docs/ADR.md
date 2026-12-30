@@ -1268,7 +1268,7 @@ component first. Neither simulates the install.
   against a stand-in mod_installer.
 - Only what WeiDU's flags express is checked. A mod that fails inside its own
   body for a reason no flag states is not caught; compound predicates are
-  counted, not evaluated. Mods not staged are reported as unchecked.
+  counted, not evaluated (they are since ADR-0082). Mods not staged are reported as unchecked.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
@@ -1954,6 +1954,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
   against the tp2 once the mod is staged (the plan's own checks).
 - The selection screen works offline from the last good data, and needs no
   download to start.
+
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 67 contradicted
+(stratagems), 16 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
 
 ## ADR-0036 — Each community source is used for what it measures best
 
@@ -6944,6 +6961,14 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): a crash
+
+A segfault ended the wizard with no line in the log. `faulthandler` now writes every
+thread's stack to `iemod-fetch-gui-crash.log`, beside it. It cannot remove names, so the
+next start puts that text through the log, which does, and empties the file; until then it
+holds the paths of the program's own files as they are. The diagnostic zip has it, redacted.
+On Windows a fatal exception that a library then handles is written too.
+
 ---
 
 ## ADR-0087 — What patch 2.7 breaks is said before installing
@@ -7060,90 +7085,6 @@ plan unasked - it is the player's choice, and a mod.
 `tests/test_patchbreaks.py`. Run on the copies of the table: each is said or not as
 the table has it; counting takes
 0.02-0.9 s a mod, the longest with its files not yet in memory. Not tried in a game.
-
----
-
-## ADR-0088 — IEX is recognised, and never proposed
-
-**Status:** accepted
-**Date:** 2026-12-30
-
-### Context
-
-IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
-written for EEex, on Windows and on native Linux, where EEex does not run. A
-player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
-archives:
-
-- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
-  EEex's loader and said nothing.
-- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
-  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
-  Reproduced with the text of such a log: the install could not be resumed ("the
-  game is not this plan's install"), the spell states were called unlimited as
-  with EEex, and a WeiDU.log read as a list asked for EEex.
-- Its two archives hold one system's program each, and its tp2 chooses by the
-  game's program. On Linux with the Windows game, the archive this tool picks for
-  the computer is the wrong one.
-- Its installer refuses a game with EEex.
-- GitHub has no "latest" release of it, all being pre-releases.
-
-### Decision
-
-- `launch.LOADERS` has its core, with the program for each system.
-- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
-  gives itself - EEex's own main component was number 0 too, until v1 - and the
-  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
-  and from a share code - as a note: a parser's warning refuses a share code.
-- **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
-  rules, the simulator and what a selection needs: else a player with IEX was told to
-  install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
-- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
-  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
-  verified, and WeiDU would have refused every mod before it. The rule is then on
-  IEX's core, and does not cut IEX in two; where something else does, the core comes before
-  its other components, which need it. Between IEX and EEex a rule then says
-  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
-- **The limits stay as without an extender.** Nothing in its documents says that it
-  lifts the 256 spell states as EEex does: said as not known. It does lift the
-  kits, but WeiDU's ADD_KIT stops at the same number with it.
-- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
-  wrote of several versions that EET was not tested (one, v0.6.11, does report a
-  try on EET, under Wine); the archive for the other system, when both the copy
-  and the game are known; EEex and IEX together, whichever is planned and whichever is
-  in the game. The first two are not said again once its core is in.
-- **On Linux, that it will not work through this program yet.** Mods are lower-cased for
-  mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
-  name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
-  refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
-  need them kept when a mod is lower-cased, and a second folder in the game. That such a
-  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
-  mod_installer: so not done, and not advised. It is said before the install, with the
-  advice to take IEX and what needs it out of the plan, unless its folder is in the game
-  already with its own names.
-- **Never proposed.** It is said only when the player's plan has it.
-
-### Consequences
-
-- An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
-  of it without its name.
-- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
-  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
-  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
-  what was left out. The tests give the same results, with the real WeiDU too. The old ones
-  stay in git's history: taking them out of it would rewrite every commit since.
-- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
-  under the GPL, and the archive says MIT. Who
-  packages the program and wants the tests takes the git tag. The alternative, only the
-  excerpts left out, would ship tests that fail.
-- Its download is by hand, or an entry that pins its release: with no "latest"
-  release, this tool finds none by itself.
-- On Linux with the Windows game the archive is warned of, not changed.
-
-### Validation
-
-`tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
-listed, not run. Whether mod_installer minds the extra line was not tried.
 
 ---
 
@@ -7430,3 +7371,377 @@ This text is a description of what the program should do, in our own words, writ
 someone who read those documents. **Whoever writes the code reads this and not their
 sources**, and no name, text, picture or arrangement of theirs is asked for here. Both
 projects are thanked in docs/CREDITS.md.
+
+---
+
+## ADR-0091 — The EE Fixpack on both games of an EET build
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A preset asked for the EE Fixpack on BG:EE and on BG2:EE and lost one: the mods
+page has one box per component, and an EET build's choice went to the phase the
+catalogue files the mod under (BG:EE only). Primary sources, read on
+2026-12-30: EET's readme (76b77e1) asks for a clean BG2:EE "and (optionally) the
+Enhanced Edition Fixpack", and says the same of BG:EE with Siege of Dragonspear;
+`setup-eefixpack.tp2` has `REQUIRE_PREDICATE !GAME_IS ~eet~`, so it installs
+only before the merge. It is the only mod krion64 asks for on both games.
+
+### Decision
+
+- A box on the mods page of an EET project, **off**: "EE Fixpack on BG2:EE too,
+  before EET". The components ticked are then installed on both games.
+- The copy is a choice with its tp2 marked (`choices.on_bg2ee`); only
+  `selection.json` holds it unmarked, in the EET install, beside the BG:EE one.
+  No schema changes.
+- A preset or a saved choice with two installs that asks for it in the EET one
+  ticks the box, with that install's own components where they differ. A preset
+  of one install is read as before.
+- The planner puts it before EET's core, where the readme allows it.
+
+### Consequences
+
+- Only the Fixpack: no general "both games" rule.
+- An EET choice with a copy is always two installs, the BG:EE one empty when
+  nothing is for it: saved as one, the Fixpack moved to BG:EE the next time.
+  Without krion64's data the Fixpack alone is split between the two.
+- A copy unlike the ticks (from a preset) is written beside the box. It is
+  dropped, and follows the ticks again, when the player changes a tick of the
+  Fixpack or the box itself. A conflict's option takes both games' copy: it is
+  found by the mod, not by the install; an order fix takes its tab's game only.
+  A list that fails to load forgets it.
+- `--reassign-phase` (off by default, command line) reads the BG2:EE copy like
+  any BG2:EE component and may propose moving it to BG:EE.
+
+### Validation
+
+`tests/test_bg2ee_copy.py`, `tests/gui/test_mods.py`. Not tried on real games.
+
+---
+
+## ADR-0088 — IEX is recognised, and never proposed
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
+written for EEex, on Windows and on native Linux, where EEex does not run. A
+player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
+archives:
+
+- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
+  EEex's loader and said nothing.
+- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
+  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
+  Reproduced with the text of such a log: the install could not be resumed ("the
+  game is not this plan's install"), the spell states were called unlimited as
+  with EEex, and a WeiDU.log read as a list asked for EEex.
+- Its two archives hold one system's program each, and its tp2 chooses by the
+  game's program. On Linux with the Windows game, the archive this tool picks for
+  the computer is the wrong one.
+- Its installer refuses a game with EEex.
+- GitHub has no "latest" release of it, all being pre-releases.
+
+### Decision
+
+- `launch.LOADERS` has its core, with the program for each system.
+- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
+  gives itself - EEex's own main component was number 0 too, until v1 - and the
+  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
+  and from a share code - as a note: a parser's warning refuses a share code.
+- **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
+  rules, the simulator and what a selection needs: else a player with IEX was told to
+  install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
+- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
+  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
+  verified, and WeiDU would have refused every mod before it. The rule is then on
+  IEX's core, and does not cut IEX in two; where something else does, the core comes before
+  its other components, which need it. Between IEX and EEex a rule then says
+  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
+- **The limits stay as without an extender.** Nothing in its documents says that it
+  lifts the 256 spell states as EEex does: said as not known. It does lift the
+  kits, but WeiDU's ADD_KIT stops at the same number with it.
+- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
+  wrote of several versions that EET was not tested (one, v0.6.11, does report a
+  try on EET, under Wine); the archive for the other system, when both the copy
+  and the game are known; EEex and IEX together, whichever is planned and whichever is
+  in the game. The first two are not said again once its core is in.
+- **On Linux, that it will not work through this program yet.** Mods are lower-cased for
+  mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
+  name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
+  refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
+  need them kept when a mod is lower-cased, and a second folder in the game. That such a
+  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
+  mod_installer: so not done, and not advised. It is said before the install, with the
+  advice to take IEX and what needs it out of the plan, unless its folder is in the game
+  already with its own names.
+- **Never proposed.** It is said only when the player's plan has it.
+
+### Consequences
+
+- An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
+  of it without its name.
+- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
+  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
+  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
+  what was left out. The tests give the same results, with the real WeiDU too. The old ones
+  stay in git's history: taking them out of it would rewrite every commit since.
+- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
+  under the GPL, and the archive says MIT. Who
+  packages the program and wants the tests takes the git tag. The alternative, only the
+  excerpts left out, would ship tests that fail.
+- Its download is by hand, or an entry that pins its release: with no "latest"
+  release, this tool finds none by itself.
+- On Linux with the Windows game the archive is warned of, not changed.
+
+### Validation
+
+`tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
+listed, not run. Whether mod_installer minds the extra line was not tried.
+
+---
+
+## ADR-0082 — What a mod's REQUIRE_PREDICATE asks for, in three values
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+ADR-0025 read one test per `REQUIRE_PREDICATE` and counted the rest: with AND, OR
+or two parentheses it was "not evaluated" (ROADMAP F8). On the reference EET build's
+107 mods read from their repositories, 530 predicates on 459 of 1,555 components.
+`MOD_IS_INSTALLED ~Alora.tp2~ ~0~ OR MOD_IS_INSTALLED ~Alora.tp2~ ~1~` without
+Alora was said to install.
+
+### Decision
+
+- **`predicates.py` reads WeiDU's whole expression grammar** but `STATE_WHICH_SAYS`,
+  and gives a value that is a number or *not known*. Behaviour from WeiDU's sources
+  (GPL: read, no code taken), then checked against its program.
+- **Known**: the game (`GAME_IS`, `ENGINE_IS`, `GAME_INCLUDES`), what the plan has
+  installed by then (`MOD_IS_INSTALLED`), a label of a mod that was read. **Not known**:
+  files, resources, variables, install order, `GAME_INCLUDES ~sod~` (a line of a file):
+  alone or beside other tests, it stays a condition and never one of the games refused.
+- **Not known is never a refusal.** It decides nothing unless the rest does alone:
+  `file AND 0` is 0, `file OR 1` is 1.
+- **A choice, `test ? A : B`**, is read as "(test and A) or (not test and B)": what is
+  missing is named. A sum of tests is worked out but not taken apart: the refusal names
+  the components it asks about, not which would do.
+- **Not read, and counted**: an expression nested more than 100 deep, a number of more
+  than 100 digits. A row of ANDs or ORs is one level, however long.
+- **Parts that must each hold** become the flags they would be alone, so
+  `GAME_IS ~eet~ AND MOD_IS_INSTALLED x` orders and warns as two predicates do. The
+  others stay conditions, evaluated by the simulation at the component's turn.
+- **A name of a game WeiDU does not know is false**, `SOD` among them (`GAME_IS ~bgee
+  sod~` is BG:EE alone), as WeiDU 251 and 252 have it.
+- **"A or B"** is a dependency with alternatives, an error, and an order rule "after any
+  one of them" (`Rule.any_of`): of those installed, it is broken only when all come later.
+  The plan puts the component after one of them, the first by its own place that no other
+  rule puts after it. When a variable may stand for it (SCS's `|| IS_AN_INT
+  stratagems_component_5900_installed`) it is a note, "not verifiable from here": never
+  counted among the conflicts, never a reason to remove a component, and no order rule.
+  When a game or a file may, it is no rule: a rule does not know the game.
+- **In the mods page**, the *Conflicts* tab says "X needs A or B" with the components'
+  names and a button to choose each. No choice is made among them, *Resolve for this
+  component* included; with one of them chosen, only its order is left to say.
+- **`--resolve-conflicts` moves before it removes** (ADR-0026's rule): a refused component
+  goes where it is accepted, nothing else becomes refused and no pair of components is
+  newly on the wrong side of an order rule. After what it needs, before what it refuses,
+  after the EET core if it needs EET; never from after the core to before it, across it
+  only when no place on its side does, never past EET_end unless what it needs is there.
+  One refused itself does not hold another back: it follows in its turn, and if it cannot,
+  all is done again without passing any.
+- **It removes only what WeiDU would take in no order of what the plan has**, on its side
+  of the EET core or after it (nothing goes from after the core to before it): of the
+  components it names, all those that may come before it are tried, in every combination,
+  on the game it is for and on EET when the core comes later. Another refused one may
+  have a place if others moved too, which is not looked for: it stays in the plan and is
+  listed for the player. A warning is better than a loss. With more than ten names it is
+  kept untried. (Until the review of the first version it was judged alone in the log: one
+  that needs A and refuses C was removed, which 20 real components of 1,113 do.)
+
+What is easily got wrong, and tested: NOT and `!` bind tighter than `=`; AND than OR;
+keywords are case-sensitive; `!1` is a string reference; a name without `.tp2` is never
+installed; `ENGINE_IS ~eet~` is false on EET.
+
+**Alternatives**: running WeiDU itself on a synthetic folder for each plan - right by
+definition, but it needs the program before anything is downloaded and an install per
+component. Community rules alone - they restate these by hand, for some mods.
+
+### Consequences
+
+- Where a component may go is read in one walk of the log and one of the order rules; at
+  most 40 of those places are then simulated in full, half the best and half spread over
+  the rest, and it is said when some were not. 850 components, one with no place: 6.4 s
+  trying each, 0.03 now; five, 25.8 and 0.04; with 4,000 order rules more, 9.8 and 0.05,
+  41.9 and 0.1. A chain of 50, each needing the next, takes one pass.
+- **WeiDU leaves a refused component out and goes on**: measured with mod_installer 16.0.0
+  and WeiDU 251, the install ends with 0. The text that said "mod_installer stops at the
+  first of these" was wrong, for the wizard's command and the scripts' alike.
+- **A condition after `SUBCOMPONENT` is not read, and need not be**: WeiDU 251 ignores it
+  with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
+  mods have one, on 11 components. ADR-0092 reads it for a warning.
+  One after `GROUP` does refuse, and is not read either: none of the 107 has it.
+  `REQUIRE_FILE` is still not read.
+- `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
+  reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
+- A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
+- Two mods whose names differ only in signs are one to the rules, not to WeiDU
+  (ADR-0025's identity, unchanged).
+
+### Validation
+
+`tests/test_resolution.py` compares the moves on 250 random plans with trying every place,
+and on 400 with the EET core and EET_end checks that nothing is newly broken, removed that
+could have a place, or refused and not said. By hand, 18,000 more: of what was refused, 85
+in 100 found a place, the rest was listed. Those plans had components with one predicate;
+on 1,990 more, with some that need one thing and refuse another, 213 lost a component some
+order would have accepted. With the rule above none did.
+A real plan for EET with EEUITweaks 4.0.7 and LeUI 4.9.1: 5 components refused of 76, the
+ones WeiDU 251 passes over; before, none was said.
+`tests/test_real_predicates.py`, in CI: 54 expressions by hand and 250 generated, on
+five games, against WeiDU 251. By hand, 2026-12-30: 9,000 more generated, 7,127 of them
+known, none different; each of five rules above broken on purpose, the test fails. The
+485 different real predicates of the corpus that can run without the games, on BGEE,
+BG2EE and EET with nothing, half and all of what they name installed: 4,365
+comparisons, 2,955 known. The one difference was `GAME_INCLUDES ~sod~`, made unknown.
+
+Measured on the reference EET build (796 components), before and after:
+
+| | before | after |
+|---|---|---|
+| predicates not understood | 530 | 0 |
+| conditions that ask for a file or a variable | (among them) | 490 |
+| refused on the reference plan | 9 | the same 9 |
+| warnings on it | 25 | the same 25 |
+| put on purpose before what they need of another mod | | 6 of 6 moved, none removed |
+| the plan `--resolve-conflicts` writes | | identical |
+| refused alone on a clean EET, of 1,555 | 329 | 399 |
+
+Not tried in an install on a real game.
+
+---
+
+## ADR-0092 — The wizard says what WeiDU will leave out, before installing
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The simulation of ADR-0025 and ADR-0082 ran only on the command line, with `--simulate`:
+no file of the wizard named it. Measured on a made-up EET plan with five components that
+can never go onto EET, the mods in place: the wizard asked "Install 10 component(s)?" and
+said nothing of them. mod_installer 16.0.0 with WeiDU 251 leaves such a component out in
+one line of output, goes on and ends with 0; the wizard then said "Installed".
+
+A second case is silent too. A condition written after `SUBCOMPONENT` is looked at only in
+WeiDU's own menu: under `--force-install-list`, which is how mod_installer runs it, WeiDU
+251 tries the component whatever the condition says (measured). EEUITweaks 4030 is
+excluded that way by its author with LeUI; tried with LeUI 4.9.1 in, it fails on a file
+LeUI has not (`error loading [.../LUIWDBUT.BAM]`), and an error stops the install.
+
+### Decision
+
+- **The installation page looks as soon as it is entered**, on a thread, at the order that
+  would be planned (`api.selection_refusals`; nothing is written), and shows above all the
+  rest what WeiDU will leave out: mod, component, reason.
+- **A button takes them out of the selection**, after a confirmation that lists them all.
+  Nothing is taken out by itself.
+- **Installing without them asks first**, on the plan just written, with *No* as the
+  default. The install is never refused for it.
+- **What cannot be checked is said apart**: the mods whose files are not here, by name -
+  the page is entered after the download, where none is expected, and looks again each
+  time - and the components that ask for a file or a variable, by name, with what they ask
+  for in words ("the folder BGGO-Android"): WeiDU decides those when it gets there. No
+  warning and no question for them; five are shown and a button lists all. On the
+  reference EET plan they are 70 of 796 components, of 22 mods.
+- **What stops the install is its own kind, first of all**: EET.tp2 checks the BG:EE log
+  and ends with `PATCH_FAIL` on a mod its `compatibility.tbl` has not, and on two options.
+  That is an error, not a refusal: with WeiDU 251 the core is "NOT INSTALLED DUE TO
+  ERRORS", mod_installer ends with 1 and nothing after it is tried (measured). So is a
+  number the tp2 does not have, or marks `DEPRECATED` (WeiDU ends with 6 on both). The button takes out the BG:EE
+  components at fault, never the core; the rest is judged as it is without them. ADR-0025
+  counted the core, and all that needs it, among the refused.
+- **What was read is said, not promised**: "Nothing refused among the 602 components that
+  could be checked: their requirements, games and conditions, not what a mod does once it
+  runs", those WeiDU decides and those not offered there not counted. The
+  simulation's "0 unchecked" sounded like a promise that all goes in.
+- **`--plan-order` says it too, without `--simulate`**, when there is anything to say; the
+  exit status stays `--simulate`'s to change, so that no script breaks.
+- **What its author does not offer there is a warning of its own**: "WeiDU tries it all
+  the same, and it may fail or spoil something", with its own button. Whether it fails is
+  not known from here. It is not a refusal, and `--resolve-conflicts` leaves it. It is
+  judged with all the log installs, not only what comes before: the author's word does not
+  depend on the order. Before installing it is among the known issues.
+- **The Conflicts tab shows both** above its findings, when the mods are already here,
+  each with *Deselect*; not among the findings, whose ids `--decisions` must know. One that
+  an error finding names already - a requirement missing - is not said twice.
+- **Taking out says what goes with it**: the components that need the ones taken out are
+  named in the question. What an install that stopped has put in already is not taken out
+  by the button, and the page says why: the game would not match the plan, and could not
+  resume.
+- **A mod on both games of an EET build** (ADR-0091) is said for each, "on BG:EE" or "on
+  BG2:EE", and the button takes out that game's copy alone.
+- **A check that fails stops nothing**: it is said on the page, in the Conflicts tab and in
+  the question before installing, beside the mods not checked; `--plan-order` warns.
+  With `--simulate`, which asks for the check, it is an error.
+- **The page scrolls as a whole**, the warnings at its top at their full height: at 960x640
+  a list with a scroll of its own had 68 pixels, and its button was out of sight.
+- **An install that left components out is not said to be whole**: "Installed without 2
+  component(s), which WeiDU left out:", with each and why. The page only counted them
+  ("2 installed, 1 skipped") after the word "Installed"; the reasons were in the output
+  and in `results.json` (ADR-0077). The diagnostic report lists them above its table.
+
+**Alternatives**: refusing to install - the player may want the rest, and the check does
+not see files. Taking them out by itself - the selection is the player's.
+
+### Consequences
+
+- Entering the page plans once more, on a thread, with "Checking which components WeiDU
+  will accept..." in its place. Measured on the reference EET selection (793 components,
+  107 mods here), offscreen: 1.6 s; the page is entered in 4 ms, and the window's longest
+  gap is 0.19 s, once. No Cancel: entering the page again drops the older answer; leaving
+  it does not, and the answer is there on the way back. A slow disk makes it longer, not
+  the window slower.
+- **An error is not a refusal**: mod_installer 16.0.0 stops at the first component that
+  fails, ends with 1, and installs nothing after it; the page names it with WeiDU's error
+  (ADR-0077), and what was not reached.
+- The plan shown may differ from the one written at *Install*, which also fetches the
+  mods' own order files: the question before installing is asked of that one.
+- A condition after `SUBCOMPONENT` that is not read is not said.
+
+### Validation
+
+`tests/test_install_refusals.py`, with tp2s written for it in the shape of EEUITweaks
+4.0.7's; `tests/gui/test_install.py`, `test_conflicts.py` and `test_wizard.py`, on fakes.
+On EEUITweaks' own tp2, 10 components have a condition after `SUBCOMPONENT`, and 4030 is
+said with LeUI. `tests/test_real_mod_installer.py`, with the real mod_installer 16.0.0 and
+WeiDU 251: one refused, one not offered there, one plain; exit status 0, the first left
+out, the other two in; and a made-up EET with EET.tp2's check in its shape: stopped at the
+core. On the reference plan, `drizztsaga #1`, `cdtweaks #60` or `questpack #0` added to
+BG:EE is the one component named, and nothing more is refused. The page itself was run
+once with both programs on a made-up BG:EE. Not tried in an install on a real game.
+
+### Amendment (2026-12-30): the scroll area
+
+The page's scroll area crashed the AppImage in CI on Arch, openSUSE Tumbleweed and Ubuntu
+26.04, with its robot reading the window through AT-SPI. Qt 6.12.1's accessible interface of
+a `QScrollArea` counts the area and each scroll bar in sight, and `child(n)` does not look
+whether there is an nth: one that counted two and asked for the second after the bar was gone
+read past the end. Older systems' memory is mostly zero there, which hid it.
+
+- **`iemod_fetch_gui/scroll.py`'s `SteadyScrollArea` is used in every page**, and a test keeps
+  Qt's own out. Its bars are widgets beside the area; Qt's are never shown, so the area has one
+  child always.
+- **Qt's bars always shown were not enough**: the count falls from 2 to 1 when the area, or
+  its page, is hidden, as at each *Next*. It crashed the same (measured).
+- Lists, tables, trees and text fields were asked for children past their count too, and did
+  not crash.
+- **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
+  `READER`, run with `QScrollArea`, then ends with 0.

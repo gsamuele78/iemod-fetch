@@ -49,7 +49,7 @@ def position(lines, needle):
 def test_a_tweak_installed_on_bgee_makes_eet_refuse_the_merge(tmp_path):
     code, text = run(tmp_path)
     assert code == 1
-    assert "EET refuses the merge" in text and "cdtweaks" in text
+    assert "EET WILL STOP THE INSTALL" in text and "cdtweaks" in text
     assert "compatibility.tbl" in text
 
 
@@ -73,7 +73,7 @@ def test_the_tweak_eet_cannot_import_leaves_the_bgee_phase(resolved):
     _code, text, tmp = resolved
     bgee = planned(tmp, "WeiDU-BGEE.log")
     assert not any("cdtweaks" in line for line in bgee)
-    assert "EET cannot import it" in text
+    assert "EET does not import this mod" in text
     # DlcMerger merges SoD first; EEFixPack and BG1UB stay on BG:EE
     assert "DlcMerger" in bgee[0]
     assert any("eefixpack" in line for line in bgee)
@@ -200,8 +200,14 @@ def test_one_game_folder_without_the_other_is_refused(tmp_path, capsys):
     assert code == 2 and "--bg2ee-dir" in capsys.readouterr().err
 
 
-def test_a_condition_not_evaluated_is_counted():
-    """Each made-up tp2 of the two has one, as the mods do."""
+def test_a_condition_in_parts_is_read():
+    """Each made-up tp2 of the two has one, as the mods do: counted and not
+    read until ADR-0082. An OR stays a condition; an AND, the flags it is made of."""
+    read = {}
     for path in ("stratagems/setup-stratagems.tp2", "cdtweaks/setup-cdtweaks.tp2"):
         with open(os.path.join(MOCK, "Mods", path), encoding="utf-8") as fh:
-            assert sum(c.unread for c in parse_components(fh.read())) == 1
+            components = parse_components(fh.read())
+        assert sum(c.unread for c in components) == 0
+        read.update({c.number: c for c in components})
+    assert [node.op for node in read[4100].conditions] == ["any"]
+    assert ("mockrules", 0) in read[2370].forbids and "PSTEE" in read[2370].not_games

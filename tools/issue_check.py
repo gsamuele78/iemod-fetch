@@ -52,8 +52,8 @@ SENTENCES = {
           "**Il rapporto diagnostico**: *Save diagnostic report...* nella pagina "
           "dell'installazione crea uno zip; guardaci dentro, poi trascinalo qui. Se non c'è, "
           "scrivi perché."),
-    VERSION: ("**The version**, from the window's title (for example 4.4.0). | "
-              "**La versione**, dal titolo della finestra (per esempio 4.4.0)."),
+    VERSION: ("**The version**, from the window's title (for example 4.5.0). | "
+              "**La versione**, dal titolo della finestra (per esempio 4.5.0)."),
     SYSTEM: ("**Your system**: Windows 11, Ubuntu 24.04... | "
              "**Il tuo sistema**: Windows 11, Ubuntu 24.04..."),
 }

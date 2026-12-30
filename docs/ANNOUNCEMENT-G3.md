@@ -15,7 +15,7 @@ with what and why, and runs WeiDU through dark0dave's mod_installer. When it doe
 know something it says so instead of guessing.
 
 **What I am asking.** It has many tests, but they run on EET's own files and on small
-made-up games. **No full EET install has been confirmed on a real game with version 4.4.0
+made-up games. **No full EET install has been confirmed on a real game with version 4.5.0
 yet.** I need people to try it on a *copy* of their games and say how it went, good or bad.
 
 **What is not known yet**

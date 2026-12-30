@@ -47,7 +47,8 @@ class Progress:
     lines: list[str]                  # the planned log's component lines
     installed: list[Line]
     problem: str | None = None        # why it cannot be resumed; None when it can
-    done: int = 0                     # planned components already in, from the top
+    done: int = 0                     # planned components dealt with, from the top
+    skipped: int = 0                  # of them, those WeiDU left out
 
     @property
     def total(self) -> int:
@@ -133,7 +134,7 @@ def progress(plan_text: str, installed_text: str,
     done = kept[len(installed) - 1][0] + 1 if installed else 0
     while installed and done < len(keys) and over[done]:
         done += 1
-    found.done = done
+    found.done, found.skipped = done, sum(over[:done])
     return found
 
 
