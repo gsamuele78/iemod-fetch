@@ -134,6 +134,8 @@ def _page_of(url: str) -> str:
     query = parts.query.rstrip("/").lower()
     # a forum's thread is its number: the words after it change, and the page
     path, query = _THREAD.sub(r"\1", path), _THREAD.sub(r"\1", query)
+    if _THREAD.search(path):
+        query = ""                      # "?tab=comments": the number says it
     return f"{host}{path}?{query}" if host and (path or query) else ""
 
 
@@ -189,9 +191,15 @@ class Listed:
         """(the one entry a mod's links or names reach, whether a name did).
         None where none does, or where they reach two: no claim about what
         may be another mod."""
+        urls = list(urls)
         linked = self._one(self._keys(urls, []))
         named = self._one(self._keys([], names))
         reached = linked | named
+        if len(reached) > 1:            # the repository and the name agreeing win
+            agreed = named & self._one([key for key in self._keys(urls, [])
+                                        if key.startswith("repo:")])
+            if len(agreed) == 1:
+                reached = agreed
         if len(reached) != 1:
             return None
         return self.entries[next(iter(reached))], bool(named)

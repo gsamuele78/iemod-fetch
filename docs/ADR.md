@@ -6838,10 +6838,10 @@ no licence, last changed 2026-06-27: before EET v15 and the 2.7 patch),
 measured on 2026-12-30 (`656d316`):
 
 - before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
-  after it: 378, 290 with a minimum version;
-- 348 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
+  after it: 378, 290 of them saying "or above" or the like (270 compared, below);
+- 353 of the 378 are matched to a mod of lcc-docs (2ffbc4b) by its links or
   name, all of a mod's links asked and a forum thread compared by its number;
-  of the 1105 mods lcc-docs marks for EET, 733 are not found in the list;
+  of the 1105 mods lcc-docs marks for EET, 732 are not found in the list;
 - EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
   matched, and the struck ones' mods too.
 
@@ -6878,7 +6878,7 @@ mods. A built-in copy - no licence allows it.
 
 ### Consequences
 
-- 30 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- 25 listed mods are not matched to lcc-docs (renamed, split or absent there).
 - The list is one `Source` entry in `datasync.py`: removing it turns the
   feature off, should its author ask.
 - The warning is on the mods page; the command line says nothing, as it does

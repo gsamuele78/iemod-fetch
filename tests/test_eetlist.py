@@ -184,3 +184,21 @@ def test_only_the_note_known_to_be_old_is_put_right(tmp_path):
 def test_a_forum_thread_is_its_number(listed, ours):
     found = eetlist.Listed(eetlist.parse(page(native=item("", "Name", listed))))
     assert found.find(urls=[ours]) is not None
+
+
+def test_a_threads_query_is_no_part_of_it():
+    found = eetlist.Listed(eetlist.parse(page(native=item(
+        "", "Name", "https://forums.example/topic/61629-a-mod/?tab=comments"))))
+    assert found.find(urls=["https://forums.example/topic/61629"]) is not None
+
+
+def test_the_repository_and_the_name_agreeing_win_over_a_shared_thread():
+    """PPE: lcc-docs also links the thread the list gives its RELOADED."""
+    thread = "https://forums.example/topic/38490-ppe-reloaded"
+    found = eetlist.Listed(eetlist.parse(page(native=
+        item(" v1.01 or above", "Portraits Portraits Everywhere", "https://github.com/d/PPE/")
+        + item("", "Portraits Portraits Everywhere RELOADED", thread))))
+    got = found.find(urls=["https://github.com/d/PPE", thread],
+                     names=["Portraits Portraits Everywhere"])
+    assert got is not None and got.minimum == "1.01"
+    assert found.find(urls=["https://github.com/d/PPE", thread]) is None
