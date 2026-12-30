@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a 129d1ad. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a 4a3125a. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #217 e #218 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #217, #218 e #219 cambiano il programma; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
@@ -25,6 +25,10 @@ torni più ogni volta alla riga scelta.
 togliere dalla sua casella; "EET needs EET_end" ha un pulsante che funziona; su Linux la cartella del
 registro e le pagine dei mod si aprono davvero; nella scheda dei conflitti i pulsanti non finiscono
 più fuori dalla vista, e c'è *Deselect all*. E mentre la lista dei mod si carica, una barra si muove.
+
+**La finestra sta nello schermo.** Si può rimpicciolire, e si riapre dove l'avevi lasciata. *Back* e
+*Next* restano sempre in vista, i messaggi lunghi scorrono e nessuna finestra è più grande dello
+schermo. La rotella del mouse non cambia più una scelta per sbaglio.
 
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
@@ -58,6 +62,10 @@ longer taken back to the selected row each time.
 again; "EET needs EET_end" has a button that works; on Linux the log folder and the mods' pages do
 open; in the Conflicts tab the buttons no longer end up out of sight, and there is *Deselect all*. And
 while the mod list loads, a bar moves.
+
+**The window fits the screen.** It can be made small, and opens again where you left it. *Back* and
+*Next* are always in sight, long messages scroll, and no window is larger than the screen. The mouse
+wheel no longer changes a choice by mistake.
 
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
