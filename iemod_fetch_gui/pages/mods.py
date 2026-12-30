@@ -67,6 +67,8 @@ ROLE = Qt.ItemDataRole.UserRole
 ALL = "All kinds"
 FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
            "Maybe updated", "Kinds disagree"]
+# offered only while K4thos's EET list is here (ADR-0084)
+EET_FILTER = "In the EET list"
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
@@ -153,6 +155,32 @@ _NAMES: dict[str, str] = {str(entry["code"]): str(entry["name"])
 
 def _language_name(code: str) -> str:
     return _NAMES.get(code, code)
+
+
+def _eet_lines(mod: dict) -> list[str]:
+    """What the official EET list says of a mod (ADR-0084): advice, never a ban."""
+    said = mod.get("eet_list")
+    if said is None:
+        return []
+    if not said.get("listed"):
+        return [("<b>Not found in the official EET list</b> (it may be there under "
+                 "another name): that does not mean incompatible - it names fewer than a "
+                 "third of the mods made for EET.")]
+    e = html.escape
+    minimum = said.get("minimum")
+    where = (", installed on BG:EE before EET" if said.get("section") == "bgee" else "")
+    lines = ["<b>In the official EET list</b>"
+             + (f", from v{e(str(minimum))} up" if minimum else "") + where
+             + ". The list is older than EET v15 and the 2.7 patch."]
+    if said.get("said"):
+        lines.append(f"The list says: \u201c{e(str(said['said']))}\u201d")
+    if said.get("copy") == "older":
+        lines.append(f"<b>Warning:</b> your copy is older than v{e(str(minimum))}, the "
+                     "oldest the EET list gives for it.")
+    elif said.get("copy") == "unknown":
+        lines.append(f"<b>Note:</b> your copy's version cannot be compared with v"
+                     f"{e(str(minimum))}, the oldest the EET list gives for it.")
+    return lines
 
 
 def _languages_text(mod: dict) -> str:
@@ -711,6 +739,14 @@ class ModsPage(QWidget):
         self.show_all_languages.setEnabled(False)
         self.status.setText(f"The mod list could not be loaded: {message}")
 
+    def _offer_eet_filter(self, there: bool) -> None:
+        """The filter exists only while the list does (ADR-0084)."""
+        at = self.filter.findText(EET_FILTER)
+        if there and at < 0:
+            self.filter.addItem(EET_FILTER)
+        elif not there and at >= 0:
+            self.filter.removeItem(at)
+
     def _fill(self, mods: list) -> None:
         self._loading = False
         self._wait("")
@@ -724,6 +760,7 @@ class ModsPage(QWidget):
             self._carry = set(self.chosen())
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
+        self._offer_eet_filter(any(m.get("eet_list") for m in mods))
         self._kept_once = set()
         self.tree.clear()
         self.items.clear()
@@ -1608,6 +1645,8 @@ class ModsPage(QWidget):
                 visible = visible and bool(mod.get("maybe_updated"))
             elif mode == "Kinds disagree":
                 visible = visible and bool(mod.get("kind_disagreement"))
+            elif mode == EET_FILTER:
+                visible = visible and bool((mod.get("eet_list") or {}).get("listed"))
             verdict = verdicts.get(str(mod.get("key")))
             if (verdict == "hidden" and str(mod.get("key")) not in self._kept_once
                     and not self.show_all_languages.isChecked()):
@@ -1718,6 +1757,7 @@ class ModsPage(QWidget):
                          f"{e(str(mod.get('last_update')))}, after your copy was fetched "
                          f"on {e(str(mod.get('fetched')))}. A date, not a version: the "
                          f"page may only have been edited{link}")
+        lines += _eet_lines(mod)
         lines += _krion_lines(mod)
         lines += [f"<b>Warning:</b> {e(str(text))}" for text in mod.get("advisories") or []]
         lines += [f"<b>Cannot be chosen:</b> {e(t['refused'])}"

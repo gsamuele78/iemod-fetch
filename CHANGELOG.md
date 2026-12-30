@@ -9,6 +9,12 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The official EET compatibility list on the mods page** (ADR-0084), for an
+  EET project: each mod says whether K4thos's list names it and from which
+  version, a copy older than that is warned about, and the filter *In the EET
+  list* shows only those. Advice only: a mod not in the list is not
+  incompatible, and nothing is hidden or refused. The list is older than EET
+  v15; it is fetched with the other community data, never bundled.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -37,6 +43,12 @@ Python API, which is internal.
   - **The Conflicts tab fits its width**: a button as long as its components' names pushed
     every *Deselect* out of sight. What WeiDU will leave out has *Deselect all*.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
+- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
+  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **EET's archive is downloaded once** for EET and EET_end, and so is any
+  archive several mods of a run come from.
+- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
+  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
 - **A pinned manifest names the release's tag, not the mod's VERSION** (from
   GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
   resolve again.
