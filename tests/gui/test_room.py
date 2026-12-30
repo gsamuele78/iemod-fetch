@@ -309,13 +309,20 @@ def loaded(qtbot, folder, size=(800, 600), bigger=1.0):
 
 
 def test_a_list_that_comes_takes_its_room_from_the_steps(qtbot, tmp_path):
-    """The page grew while it was shown: 88 pixels were out of sight."""
+    """The page grew while it was shown: 88 pixels were out of sight. With a
+    wide font the page may ask more than there is: then the steps have given
+    all they can."""
     main = loaded(qtbot, tmp_path)
-    assert main.page_area.horizontalScrollBar().maximum() == 0
+
+    def shared():
+        least, _full, page = main._widths()
+        steps, right = main.body.sizes()
+        return steps == least if page > right else main.page_area.horizontalScrollBar().maximum() == 0
+    assert shared() and main.phases.width() < main._widths()[1]
     main.install.report_button.setText("Save")
     main.mods.resolve.setText("Resolve for this component...")
     qtbot.wait(20)
-    assert main.page_area.horizontalScrollBar().maximum() == 0
+    assert shared()
 
 
 def test_a_bigger_font_gives_the_steps_their_names(qtbot, tmp_path):

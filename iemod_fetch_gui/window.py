@@ -69,6 +69,7 @@ class MainWindow(QMainWindow):
         # the names may be cut in a narrow window: the numbers stay
         self.phases.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.phases.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.phases.setMinimumWidth(20)     # a list's own least is 70: `_widths` says it
         for number, name in enumerate(PHASES, start=1):
             step = QListWidgetItem(f"{number}  {name}")
             step.setToolTip(qtext.plain_tip(name))
