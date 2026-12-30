@@ -110,21 +110,112 @@ _LIST_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<comp>-?\d+)\
 _REQUIRE_FILE = re.compile(r"^\s*REQUIRE_FILE\b", re.IGNORECASE | re.MULTILINE)
 # what a condition reads of the game itself, which a folder with no game lacks
 _GAME_READS = re.compile(r"\b(?:FILE_EXISTS_IN_GAME|FILE_EXISTS|FILE_CONTAINS(?:_EVALUATED)?|"
-                         r"RESOURCE_CONTAINS|GAME_INCLUDES|DIRECTORY_EXISTS|FILE_SIZE|FILE_MD5|"
-                         r"VARIABLE_IS_SET|TRA_ENTRY_EXISTS)\b", re.IGNORECASE)
-_PREDICATE = re.compile(r"^\s*REQUIRE_PREDICATE\b(?P<rest>[^\n]*(?:\n(?!\s*(?:BEGIN|REQUIRE_|"
-                        r"FORBID_|SUBCOMPONENT|GROUP|LABEL|DESIGNATED)\b)[^\n]*){0,5})",
-                        re.IGNORECASE | re.MULTILINE)
+                         r"RESOURCE_CONTAINS|GAME_INCLUDES|DIRECTORY_EXISTS|FILE_SIZE|FILE_MD5)\b",
+                         re.IGNORECASE)
 _STOPS = re.compile(r"\b(?:FAIL|ABORT)\b")
+_WORDS = re.compile(r"~[^~]*~|\"[^\"]*\"")
+_IF = re.compile(r"\b(?:ACTION_IF|PATCH_IF)\b", re.IGNORECASE)
+_BEGIN = re.compile(r"\bBEGIN\b", re.IGNORECASE)
+_OPENS = re.compile(r"\b(?:BEGIN|LAF|LPF|LAUNCH_ACTION_FUNCTION|LAUNCH_PATCH_FUNCTION|ACTION_TRY|"
+                    r"PATCH_TRY|ACTION_MATCH|PATCH_MATCH)\b|\bEND\b", re.IGNORECASE)
+_ELSE = re.compile(r"\s*ELSE\s+BEGIN\b", re.IGNORECASE)
+_NEGATED = re.compile(r"(?:\bNOT\b|!)[\s(]*$", re.IGNORECASE)
+_SUBCOMPONENT = re.compile(r"^\s*(?:FORCED_)?SUBCOMPONENT\s+(@-?\d+|~[^~]*~|\"[^\"]*\")",
+                           re.IGNORECASE | re.MULTILINE)
+_REQUIRE_PREDICATE = re.compile(r"^\s*REQUIRE_PREDICATE\b", re.IGNORECASE | re.MULTILINE)
 
 
-def reads_the_game(chunk: str, always: str = "") -> bool:
-    """Whether a component's condition reads the game's files - in its
-    REQUIRE_PREDICATE, or in a check that FAILs or ABORTs it, its own or the
-    tp2's ALWAYS - which only WeiDU on the real game can answer."""
-    if any(_GAME_READS.search(m["rest"]) for m in _PREDICATE.finditer(chunk)):
-        return True
-    return any(_GAME_READS.search(part) and _STOPS.search(part) for part in (chunk, always))
+def _blanked(text: str) -> str:
+    """The text with no comments, and every string's words blanked - the
+    same length, so what is found in one is where it is in the other."""
+    from iemod_fetch.tp2 import strip_comments
+    return _WORDS.sub(lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1],
+                      strip_comments(text))
+
+
+def _block_end(clean: str, at: int) -> int:
+    """Where the block opened just before `at` ends, after its END."""
+    depth = 1
+    for found in _OPENS.finditer(clean, at):
+        depth += -1 if found.group(0).upper() == "END" else 1
+        if depth == 0:
+            return found.end()
+    return len(clean)
+
+
+def _parenthesised(clean: str, at: int) -> str:
+    """From `at`: the condition in parentheses, all of it, else the line."""
+    ahead = at
+    while ahead < len(clean) and clean[ahead].isspace():
+        ahead += 1
+    if ahead >= len(clean) or clean[ahead] != "(":
+        end = clean.find("\n", at)
+        return clean[at:end if end >= 0 else len(clean)]
+    at, depth = ahead, 0
+    for i in range(at, len(clean)):
+        depth += {"(": 1, ")": -1}.get(clean[i], 0)
+        if depth == 0:
+            return clean[at:i + 1]
+    return clean[at:]
+
+
+def _predicates(clean: str) -> list[str]:
+    """A component's REQUIRE_PREDICATEs."""
+    return [_parenthesised(clean, m.end()) for m in _REQUIRE_PREDICATE.finditer(clean)]
+
+
+def _stops_on_the_game(text: str) -> bool:
+    """Whether an ACTION_IF or PATCH_IF that reads the game FAILs or ABORTs
+    in a folder with none of its files: on a file missing, or in the ELSE of a
+    file there. A stop the check does not hold, or one on a file being there,
+    does not."""
+    clean = _blanked(text)
+    for found in _IF.finditer(clean):
+        begin = _BEGIN.search(clean, found.end())
+        if not begin:
+            continue
+        condition = clean[found.end():begin.start()]
+        reads = list(_GAME_READS.finditer(condition))
+        if not reads:
+            continue
+        end = _block_end(clean, begin.end())
+        body = clean[begin.end():end]
+        otherwise = ""
+        if (also := _ELSE.match(clean, end)) is not None:
+            otherwise = clean[also.end():_block_end(clean, also.end())]
+        negated = [bool(_NEGATED.search(condition[:r.start()])) for r in reads]
+        if (_STOPS.search(body) and any(negated)) or \
+                (_STOPS.search(otherwise) and not all(negated)):
+            return True
+    return False
+
+
+def game_readers(text: str) -> set[int]:
+    """The components of a tp2 whose fate on a real game only WeiDU knows:
+    a REQUIRE_FILE, a REQUIRE_PREDICATE that reads the game - its own, or one
+    of its SUBCOMPONENT group's, which holds for the group - its SUBCOMPONENT's
+    own condition on the game, a stop of its own
+    on the game (_stops_on_the_game), or one in the tp2's ALWAYS, which runs
+    before each."""
+    chunks = _chunks(text)
+    if _stops_on_the_game(_always(text)):
+        return set(chunks)
+    out: set[int] = set()
+    groups: dict[int, str] = {}
+    reading: set[str] = set()
+    for number, chunk in chunks.items():
+        clean = _blanked(chunk)
+        tag = _SUBCOMPONENT.search(clean)
+        if tag is not None:
+            groups[number] = _SUBCOMPONENT.search(chunk).group(1).lower()
+        if any(_GAME_READS.search(p) for p in _predicates(clean)):
+            out.add(number)
+            if tag is not None:
+                reading.add(groups[number])
+        elif (tag is not None and _GAME_READS.search(_parenthesised(clean, tag.end()))) \
+                or _REQUIRE_FILE.search(chunk) or _stops_on_the_game(chunk):
+            out.add(number)
+    return out | {n for n, tag in groups.items() if tag in reading}
 
 
 def _always(text: str) -> str:
@@ -298,13 +389,19 @@ def valid_box(answer) -> dict:
         game, _, said = _s(key, 80).partition(": ")
         if game in GAMES and said in VERDICTS:
             out["verdicts"][f"{game}: {said}"] = _n(n)
+    mine = answer.get("ours") if isinstance(answer.get("ours"), dict) else {}
+    out["ours"] = {}
+    for key, n in list(mine.items())[:64]:
+        game, _, said = _s(key, 80).partition(": ")
+        if game in GAMES and said in VERDICTS:
+            out["ours"][f"{game}: {said}"] = _n(n)
     for name in ("differ", "names_differ", "not_tried"):
         items = answer.get(name) if isinstance(answer.get(name), list) else []
         out[name] = [{k: (_n(v) if k == "component" else _s(v))
                       for k, v in item.items()
                       if k in ("tp2", "component", "game", "ours", "weidu", "why")}
                      for item in items[:2000] if isinstance(item, dict)]
-    for name in ("steps", "same"):
+    for name in ("steps", "same", "compared"):
         if name in answer:
             out[name] = _n(answer[name])
     if "error" in answer:
@@ -789,13 +886,13 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
         return {"error": f"the mod unpacked is {size // 2**20} MB, bigger than the box's "
                          f"{room // 2**20} MB"}
     out: dict = {"components": 0, "calls": 0, "names_same": 0, "names_differ": [],
-                 "differ": [], "not_tried": [], "verdicts": Counter()}
+                 "differ": [], "not_tried": [], "verdicts": Counter(), "ours": Counter(),
+                 "compared": 0}
     for tp2 in tp2_files(mod_dir):
         with open(os.path.join(mod_dir, tp2), "rb") as fh:
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
-        chunks = _chunks(text)
-        always = _always(text)
+        readers = game_readers(text)
         listed, _late = weidu_call(weidu, mod_dir, ["--nogame", "--list-components", tp2, "0"])
         out["calls"] += 1
         theirs = listed_names(listed)
@@ -831,11 +928,9 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                     out["verdicts"][f"{game}: {NOT_OFFERED}"] += 1
                     continue
                 component = ours.get(number)
-                chunk = chunks.get(number, "")
-                mine = (our_verdict(component, game,
-                                    reads_files=bool(_REQUIRE_FILE.search(chunk))
-                                    or reads_the_game(chunk, always))
+                mine = (our_verdict(component, game, reads_files=number in readers)
                         if component else (NOT_TRIED, "we do not read it"))
+                out["ours"][f"{game}: {mine[0]}"] += 1
                 output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
                                                           "--noautoupdate", "--language", "0",
                                                           "--skip-at-view", "--force-install",
@@ -843,10 +938,12 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                 out["calls"] += 1
                 said = weidu_verdict(output, words, late)
                 out["verdicts"][f"{game}: {said[0]}"] += 1
+                verdict = agree(mine[0], said[0]) if component is not None else None
+                out["compared"] += verdict is not None
                 if component is None:
                     out["differ"].append({"tp2": tp2, "component": number, "game": game,
                                           "why": "WeiDU lists it, we do not read it"})
-                elif agree(mine[0], said[0]) == "differs":
+                elif verdict == "differs":
                     out["differ"].append({"tp2": tp2, "component": number, "game": game,
                                           "ours": mine[0], "weidu": said[0],
                                           "why": mine[1] or said[1]})
@@ -860,7 +957,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                     break
             shutil.rmtree(folder, ignore_errors=True)
     out["seconds"] = time.monotonic() - started
-    out["verdicts"] = dict(out["verdicts"])
+    out["verdicts"], out["ours"] = dict(out["verdicts"]), dict(out["ours"])
     return out
 
 
@@ -961,9 +1058,8 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
             text = fh.read(16 * 1024 * 1024).decode("latin-1")
         ours = {c.number: c for c in parse_components(text)}
         component = ours.get(number)
-        chunk = _chunks(text).get(number, "")
-        reads = bool(_REQUIRE_FILE.search(chunk)) or reads_the_game(chunk, _always(text))
-        mine = (our_verdict(component, game, _installed(folder), reads) if component
+        mine = (our_verdict(component, game, _installed(folder), number in game_readers(text))
+                if component
                 else (NOT_TRIED, ""))
         output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
                                                   "--noautoupdate", "--language", str(language),
@@ -985,10 +1081,21 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
     return out
 
 
+def not_dumpable() -> None:
+    """The box's own process made not dumpable (prctl PR_SET_DUMPABLE 0): the
+    mod runs as the same user, and could otherwise read /proc/<box>/mem - the
+    secret - or write the box's standard output through /proc/<box>/fd/1.
+    Not dumpable, /proc/<box>/ is root's, and the box has no capability."""
+    import ctypes
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "the box could not make itself not dumpable")
+
+
 def box_main(args) -> int:
-    """The container's entry: the secret read from standard input first,
-    before any mod's code runs; signals a mod could send ignored; then one
-    answer on standard output: the secret, a line, the JSON."""
+    """The container's entry: made not dumpable, then the secret read from
+    standard input, before any mod's code runs; signals a mod could send
+    ignored; then one answer on standard output: the secret, a line, the JSON."""
+    not_dumpable()
     secret = sys.stdin.readline().strip()
     sys.stdin.close()
     os.close(0)
@@ -1033,7 +1140,8 @@ def box_command(name: str, weidu: str, mods: str, *, plan: str | None = None,
 def run_box(command: list[str], name: str, seconds: float, cap: int = BOX_OUTPUT,
             popen=subprocess.Popen, kill=None, secret: str | None = None) -> dict:
     """The container run from outside: given a secret on its standard input
-    - read before any mod's code runs, so no mod can know it - killed at
+    - read before any mod's code runs, in a process the mod cannot read
+    (not_dumpable) - killed at
     `seconds`; its answer read up to `cap` bytes, taken only if it opens
     with the secret and the box ended well, and checked as untrusted."""
     import secrets as _secrets
@@ -1106,7 +1214,7 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
         if not line.get("repo"):
             return None, "", f"over {MAX_BYTES // 2**20} MB, and no git repository for its tp2"
         folder = _tp2_only(line, os.path.join(dest, "mod"))
-        return ((game_root(folder), "", "tp2 only") if folder
+        return ((game_root(folder, line.get("mod", "")), "", "tp2 only") if folder
                 else (None, "", "its tp2s could not be had from git"))
     except Exception as exc:
         return None, "", f"not downloaded: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
@@ -1117,7 +1225,7 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
     finally:
         if os.path.exists(archive):
             os.remove(archive)
-    return game_root(os.path.join(dest, "mod")), got.sha256, ""
+    return game_root(os.path.join(dest, "mod"), line.get("mod", "")), got.sha256, ""
 
 
 def _tp2_only(line: dict, dest: str) -> str | None:
@@ -1138,33 +1246,32 @@ def _tp2_only(line: dict, dest: str) -> str | None:
     return dest
 
 
-_BACKUP = re.compile(r"^\s*BACKUP\s+[~\"]([^~\"]+)[~\"]", re.IGNORECASE | re.MULTILINE)
-
-
-def game_root(root: str) -> str:
-    """The folder of an unpacked mod that WeiDU runs in: the one where its
-    tp2's BACKUP folder is - GitHub's source archives put it all under
-    `owner-repo-sha/`. Else the lone folders without a tp2, gone down."""
+def game_root(root: str, name: str = "") -> str:
+    """The folder of an unpacked mod that WeiDU runs in, from its main tp2 -
+    the one named for the mod (`name`, or setup-`name`), else the shallowest:
+    the folder above it when it is in <mod>/ (<mod>/<mod>.tp2,
+    <mod>/setup-<mod>.tp2), else its own. GitHub's source archives put it all
+    under `owner-repo-sha/`; a release, often under <mod>/ alone. Its BACKUP
+    is no guide: weidu_external/ is in no archive. With no tp2, the lone
+    folders gone down."""
     root = os.path.abspath(root)
+    best: tuple | None = None
     for tp2 in tp2_files(root):
-        with open(os.path.join(root, tp2), "rb") as fh:
-            found = _BACKUP.search(fh.read(256 * 1024).decode("latin-1"))
-        if not found:
-            continue
-        folder = found.group(1).replace("\\", "/").strip("/").split("/")[0]
-        here = os.path.dirname(os.path.join(root, tp2))
-        while here.startswith(root):
-            if _find_dir(here, folder) is not None:
-                return here
-            if here == root:
-                break
-            here = os.path.dirname(here)
+        parts = tp2.replace("\\", "/").split("/")
+        stem = parts[-1][:-4].lower()
+        stem = stem.removeprefix("setup-")
+        inside = len(parts) >= 2 and parts[-2].lower() == stem
+        folder = parts[:-2] if inside else parts[:-1]
+        rank = (not (name and stem == name.lower()), len(folder), not inside, tp2)
+        if best is None or rank < best[0]:
+            best = (rank, folder)
+    if best is not None:
+        return os.path.join(root, *best[1])
     current = root
     while True:
         names = os.listdir(current)
         only = os.path.join(current, names[0]) if len(names) == 1 else ""
-        if not only or os.path.islink(only) or not os.path.isdir(only) \
-                or any(n.lower().endswith(".tp2") for n in names):
+        if not only or os.path.islink(only) or not os.path.isdir(only):
             return current
         current = only
 
@@ -1256,10 +1363,9 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
         out += [f"| {md(k)} | {n} |" for k, n in sorted(totals.items())]
         out += ["", "| mod | compared | WeiDU decides | not tried |", "|---|---|---|---|"]
         for r in tried[:300]:
-            v = r.get("verdicts", {})
-            decided = sum(n for k, n in v.items() if k.split(": ", 1)[-1] in _ACCEPTED | _REFUSED)
-            out.append(f"| {md(r['mod'], 60)} | {decided} | "
-                       f"{sum(n for k, n in v.items() if k.endswith(DECIDES))} | "
+            v, mine = r.get("verdicts", {}), r.get("ours", {})
+            out.append(f"| {md(r['mod'], 60)} | {_n(r.get('compared'))} | "
+                       f"{sum(n for k, n in mine.items() if k.endswith(DECIDES))} | "
                        f"{sum(n for k, n in v.items() if k.endswith(NOT_TRIED))} |")
     differ = [(r["mod"], d) for r in mods for d in r.get("differ", [])]
     names = [(r["mod"], d) for r in mods for d in r.get("names_differ", [])]

@@ -552,7 +552,7 @@ def test_the_plans_file_is_a_list_of_mods_and_reads():
 
 # ------------------------------------------------------------- the summary
 def test_the_summary_counts_names_what_was_not_tried_and_escapes_third_parties():
-    results = [{"mod": "a", "status": "tried", "calls": 4, "seconds": 2.0,
+    results = [{"mod": "a", "status": "tried", "calls": 4, "seconds": 2.0, "compared": 1,
                 "verdicts": {"BGEE: refused": 1, "EET: not tried": 1},
                 "differ": [{"tp2": "a/a.tp2", "component": 3, "game": "EET",
                             "ours": "refused", "weidu": "accepted", "why": "needs game BG2EE"}]},
@@ -771,10 +771,10 @@ def test_a_condition_on_the_games_files_is_left_to_weidu():
     """8: EEUITweaks asks for ui.menu, which a game with no files lacks: 54
     differences that were ours."""
     chunk = "BEGIN ~x~\nREQUIRE_PREDICATE FILE_EXISTS_IN_GAME ~ui.menu~ ~needs a UI~\n"
-    assert rm.reads_the_game(chunk)
+    assert rm.game_readers(chunk) == {0}
     always = "ALWAYS\n  ACTION_IF NOT FILE_EXISTS_IN_GAME ~ui.menu~ BEGIN FAIL ~no~ END\nEND\n"
-    assert rm.reads_the_game("BEGIN ~y~\n", always)
-    assert not rm.reads_the_game("BEGIN ~z~\nREQUIRE_PREDICATE GAME_IS ~bgee~ ~x~\n")
+    assert rm.game_readers(always + "BEGIN ~y~\n") == {0}
+    assert rm.game_readers("BEGIN ~z~\nREQUIRE_PREDICATE GAME_IS ~bgee~ ~x~\n") == set()
 
 
 def test_robots_txt_is_read_without_following_its_redirects_and_a_403_is_a_refusal(monkeypatch):
@@ -819,3 +819,130 @@ def test_the_workflow_keeps_its_guards():
     for job in ("plans", "mods", "summary"):
         block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
         assert "permissions: {}" in block, job
+
+
+# ------------------------------------------- the third review (9b0bd14)
+def _tp2(path, text="BEGIN ~a~\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+@pytest.mark.parametrize("form", ["wrapped", "flat", "release"])
+def test_the_game_folder_is_found_from_the_main_tp2_whatever_its_backup(tmp_path, form):
+    """A: a BACKUP in weidu_external/ is no folder of the archive, and a tp2
+    deeper in the mod (EET's checker) has its own: the game's folder came out
+    as .../DlcMerger and .../EET/other/BGEE_to_EET_mod_checker. It is the
+    folder of the main tp2 - the mod's name, or the shallowest - or the one
+    above when the tp2 is in <mod>/."""
+    top = {"wrapped": tmp_path / "x" / "o-EET-sha", "flat": tmp_path / "x",
+           "release": tmp_path / "x"}[form]
+    _tp2(top / "EET" / "EET.tp2", "BACKUP ~weidu_external/backup/EET~\nBEGIN ~a~\n")
+    checker = top / "EET" / "other" / "BGEE_to_EET_mod_checker"
+    _tp2(checker / "BGEE_to_EET_mod_checker.tp2", "BACKUP ~backup~\nBEGIN ~b~\n")
+    (checker / "backup").mkdir()
+    if form != "release":
+        (top / "README.md").write_text("x")
+    if form == "wrapped":
+        (top / "docs").mkdir()
+    assert rm.game_root(str(tmp_path / "x"), "EET") == str(top)
+    assert rm.game_root(str(tmp_path / "x")) == str(top)       # the shallowest, with no name
+    lone = tmp_path / "y"                                      # DlcMerger's release: one folder
+    _tp2(lone / "DlcMerger" / "DlcMerger.tp2", "BACKUP ~weidu_external/backup/DlcMerger~\n")
+    assert rm.game_root(str(lone), "DlcMerger") == str(lone)
+    setup = tmp_path / "z" / "o-cdtweaks-sha"                  # setup-<mod>.tp2 in <mod>/
+    _tp2(setup / "cdtweaks" / "setup-cdtweaks.tp2", "BACKUP ~weidu_external/backup/cdtweaks~\n")
+    (setup / "docs").mkdir()
+    assert rm.game_root(str(tmp_path / "z"), "cdtweaks") == str(setup)
+    loose = tmp_path / "w" / "o-r-sha"                         # setup-<mod>.tp2 beside <mod>/
+    _tp2(loose / "setup-mymod.tp2")
+    (loose / "mymod").mkdir()
+    assert rm.game_root(str(tmp_path / "w"), "mymod") == str(loose)
+
+
+def test_download_gives_the_mods_name_to_the_game_folders_search(tmp_path, monkeypatch):
+    """A: download() is what real runs call."""
+    import zipfile
+    archive = tmp_path / "src.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("DlcMerger/DlcMerger.tp2", "BACKUP ~weidu_external/backup/DlcMerger~\n")
+
+    class Got:
+        sha256 = "0" * 64
+
+    class Client:
+        def download(self, url, dest):
+            shutil.copy(archive, dest)
+            return Got()
+    folder, _sha, why = rm.download(Client(), {"mod": "DlcMerger", "url": "u"},
+                                    str(tmp_path / "d"))
+    assert why == "" and folder == str(tmp_path / "d" / "mod")
+
+
+_CDTWEAKS_ALWAYS = """ALWAYS
+  ACTION_IF ((FILE_EXISTS ~dlc/sod-dlc.zip~) OR (FILE_EXISTS ~sod-dlc.zip~)) THEN BEGIN FAIL @27 END
+  ACTION_IF !VARIABLE_IS_SET cd_tweaks_always THEN BEGIN
+    ACTION_IF FILE_EXISTS_IN_GAME ~ar0602.are~ BEGIN OUTER_SET x = 1 END
+    ACTION_IF x = 2 BEGIN FAIL ~not this~ END
+  END
+END
+"""
+
+
+def test_an_always_that_reads_the_game_decides_only_what_its_stop_depends_on():
+    """B: an ALWAYS with a check on the game and a FAIL anywhere made every
+    component "WeiDU decides" (cdtweaks 272 -> 1016 of 1377, bgqe 0 -> 36 of
+    54) and hid the true differences, #1310 among them. A check decides only
+    when its stop hangs on it, and fires in a folder with no game's files: on
+    a file missing, not on one there (the SoD archive DlcMerger merges)."""
+    text = _CDTWEAKS_ALWAYS + ("BEGIN @131000 DESIGNATED 1310\nGROUP @13\n"
+                               "REQUIRE_PREDICATE GAME_IS ~iwd-in-bg2~ @25\n"
+                               "LABEL ~cd_tweaks_restore_bg2_spells~\n")
+    assert 1310 not in rm.game_readers(text)
+    missing = ("ALWAYS\n  ACTION_IF NOT FILE_EXISTS_IN_GAME ~ui.menu~ BEGIN FAIL ~no~ END\nEND\n"
+               "BEGIN ~a~\nBEGIN ~b~\n")
+    assert rm.game_readers(missing) == {0, 1}
+    otherwise = ("ALWAYS\n  ACTION_IF FILE_EXISTS_IN_GAME ~ui.menu~ THEN BEGIN OUTER_SET ok = 1 END "
+                 "ELSE BEGIN ABORT ~no~ END\nEND\nBEGIN ~a~\n")
+    assert rm.game_readers(otherwise) == {0}
+    body = ("BEGIN ~a~\nACTION_IF !FILE_EXISTS_IN_GAME ~x.itm~ BEGIN FAIL ~no~ END\n"
+            "BEGIN ~b~\nACTION_IF FILE_EXISTS_IN_GAME ~x.itm~ BEGIN FAIL ~has it~ END\n")
+    assert rm.game_readers(body) == {0}
+    words = ("BEGIN ~a~\nACTION_IF NOT FILE_EXISTS_IN_GAME ~x.itm~ BEGIN PRINT ~END FAIL~ END\n")
+    assert rm.game_readers(words) == set()                     # words in a string are words
+
+
+def test_a_subcomponents_predicate_holds_for_its_whole_group():
+    """8: EEUITweaks put its check on the game on the first of a SUBCOMPONENT
+    group, "common to all subcomponents", or after the SUBCOMPONENT itself:
+    the 54 false differences were the siblings."""
+    text = ("BEGIN @103000 DESIGNATED 1030\nGROUP @1\nREQUIRE_PREDICATE (\n"
+            + "".join(f"\t(GAME_IS ~g{i}~) OR\n" for i in range(8))
+            + "\t(FILE_EXISTS_IN_GAME ~UI.MENU~)\n) @39\nSUBCOMPONENT @510\n"
+            "BEGIN @104000 DESIGNATED 1040\nSUBCOMPONENT @510\n\n"
+            "BEGIN @104100 DESIGNATED 1041\nSUBCOMPONENT @520\n"
+            "(\n  (NOT(GAME_IS ~bgee~)) OR\n  (FILE_EXISTS_IN_GAME ~BD0010.ARE~)\n)\n"
+            "BEGIN @104200 DESIGNATED 1042\nSUBCOMPONENT @520\n"     # its own, not the group's
+            "BEGIN @105000 DESIGNATED 1050\nREQUIRE_PREDICATE GAME_IS ~bgee~ @1\n")
+    assert rm.game_readers(text) == {1030, 1040, 1041}
+
+
+def test_the_box_cannot_be_read_by_what_it_runs():
+    """4: the mod and the box run as the same user, so a mod could read the
+    box's memory - its secret - in /proc/1/mem, or write its standard output.
+    The box makes itself not dumpable first: /proc/<it>/ is then root's."""
+    script = ("import ctypes, sys; sys.path.insert(0, sys.argv[1]); import real_mods as rm; "
+              "rm.not_dumpable(); print(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))")
+    out = subprocess.run([sys.executable, "-c", script, os.path.join(HERE, os.pardir, "tools")],
+                         capture_output=True, text=True, timeout=60, check=True).stdout
+    assert out.strip() == "0"
+
+
+def test_the_summary_says_per_mod_what_we_left_to_weidu():
+    """M6, from the box: the "WeiDU decides" column counted WeiDU's verdicts,
+    which are never that, so it was always 0."""
+    text = rm.summary([{"mod": "a", "status": "tried", "calls": 1, "seconds": 1.0,
+                        "verdicts": {"BGEE: refused": 2, "EET: accepted": 1},
+                        "ours": {"BGEE: WeiDU decides": 2, "EET: accepted": 1}, "compared": 1}])
+    assert "| a | 1 | 2 | 0 |" in text
+    assert rm.valid_box({"ours": {"BGEE: WeiDU decides": 2, "X: y": 1}})["ours"] == {
+        "BGEE: WeiDU decides": 2}

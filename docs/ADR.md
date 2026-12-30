@@ -6946,9 +6946,15 @@ job gets only what it needs:
    mods of tonight's groups and of the plans resolved as the program resolves
    them - source, version, size, ETag - downloading nothing. A thousand mods
    at one to three asks each do not fit an hour: a night resolves a seventh.
-   When GitHub says its hour is spent, the next ask waits for its reset (65
-   minutes at most) - a spent hour is not a refusal. Each mod gets a line: to
-   be tried, or why not.
+   Measured on the catalogue: 1,015 mods to resolve on GitHub, 59 to 93 a
+   group; a night's two groups and the plans' 18 mods are 143 to 175 mods,
+   at most 525 asks of GitHub's API (latest release, else the repository and
+   its commit) - under the hour's 1,000, with no wait, one ask a second: some
+   9 minutes, beside the other sites' asks, each host on its own. Only when
+   other runs have spent the hour does GitHub say so; then the next ask waits
+   for its reset (65 minutes at most) - a spent hour is not a refusal - and
+   525 asks cannot need a second wait: the census's 120 minutes hold it.
+   Each mod gets a line: to be tried, or why not.
 2. **Prior** (`actions: read`): each of tonight's groups' earlier results,
    found by the artifact's name (`real-mods-cache-N`), the newest unexpired
    one made in this repository - not by a fork's branch called main - by
@@ -6975,14 +6981,25 @@ job gets only what it needs:
      files, is said as that and never "the mod is broken"; an error before it
      (a tp2 WeiDU cannot parse, a language) is "not tried"; a DEPRECATED
      component "WeiDU does not offer it". A condition that reads the game's
-     own files - FILE_EXISTS_IN_GAME and the like, in a REQUIRE_PREDICATE or
-     a check that FAILs or ABORTs, the component's or the tp2's ALWAYS - is
-     left to WeiDU: with no game its answer is not the player's (EEUITweaks
-     asks for ui.menu). The words WeiDU says in the mod's language are read
+     own files - FILE_EXISTS_IN_GAME and the like - is left to WeiDU where it
+     can decide: a REQUIRE_PREDICATE of the component's, or of the first of
+     its SUBCOMPONENT group, which holds for the group (EEUITweaks asks for
+     ui.menu there, "common to all subcomponents"), or its SUBCOMPONENT's own
+     condition; and an ACTION_IF or PATCH_IF on the game whose FAIL or ABORT
+     hangs on it and fires with none of the game's files - on a file missing,
+     or in the ELSE of one there - the component's own, or the tp2's ALWAYS,
+     which runs before each. A check on the game beside an unrelated FAIL, or
+     a FAIL on a file being there (cdtweaks and bgqe stop if the SoD archive
+     is still unmerged), is no reason: such a reading made 1,016 of
+     cdtweaks's 1,377 components WeiDU's, and hid its #1310. The words WeiDU says in the mod's language are read
      from that language's .tra files, its LANGUAGE over as many lines as it
      takes; names, output and files are compared as bytes.
-   An unpacked archive is opened where its tp2's BACKUP folder is: GitHub's
-   source archives put everything under `owner-repo-sha/`. A mod with no
+   An unpacked archive is opened where its main tp2 says - the one named for
+   the mod, or setup- and its name, else the shallowest: the folder above it
+   when it is in <mod>/, else its own. GitHub's source archives put
+   everything under `owner-repo-sha/`, a release often under <mod>/ alone;
+   the BACKUP folder is no guide (weidu_external/ is in no archive, and
+   EET's own checker has a tp2 deeper down, with its own). A mod with no
    component read, or whose folder could not be put back, is "not tried",
    with why, and never kept.
 5. **The box.** Each mod, and each plan, runs in a container thrown away after
@@ -7001,7 +7018,11 @@ job gets only what it needs:
    cut at 8 MB, and the answer is taken only if it opens with a secret the
    job gave on the box's standard input - read before any mod's code runs -
    and the box ended with 0; the signals a mod could send its python are
-   ignored. Then it is taken as untrusted: its fields and types checked, every
+   ignored. The mod runs as the box's own user, so the box's python first
+   makes itself not dumpable (prctl): /proc/<it>/mem, environ and fd are then
+   root's, and a mod can neither read the secret there nor write the box's
+   standard output (measured in the box: each open refused, EACCES). A user
+   of its own for the mod would need a capability the box does not have. Then it is taken as untrusted: its fields and types checked, every
    string cut and made writable, and escaped where the summary shows it.
 6. A mod is downloaded by the program's own client with manners in it - every
    request and every redirect: one ask at a time per host, a second between
@@ -7060,8 +7081,9 @@ job gets only what it needs:
   job's token, and it is enforced with scoped cache tokens" (docs.github.com,
   Dependency caching reference, read on 2026-12-30); without it a `schedule`
   or `workflow_dispatch` run on the default branch may write its cache.
-- Inside its own box a mod can always spoil its own result - and, running as
-  the box's user beside our python, may falsify it; never another mod's,
+- Inside its own box a mod can always spoil its own result, and falsify it
+  through what it makes WeiDU print - a component's verdict is read from
+  WeiDU's output, which the mod's code writes into; never another mod's,
   each having its own box.
 - What was tried where. The box with every option above was run in this
   repository's development container (Docker 29, cgroup v1) with a WeiDU
