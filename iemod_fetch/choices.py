@@ -115,6 +115,13 @@ def from_described(described: Iterable[dict]) -> dict[str, list[ModTp2]]:
     return out
 
 
+# (folder, what krion64 says is needed) -> what the mod's own tp2 asks for.
+# krion64's index for every AI component of Sword Coast Stratagems is eight
+# short (932d204): it names "Ammo Removal: Up to +2" where each of them has
+# REQUIRE_PREDICATE MOD_IS_INSTALLED "setup-stratagems.tp2" 5900 (SCS 35.21).
+CORRECTED_NEEDS = {("stratagems", 4217): 5900}
+
+
 def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
     """krion64's per-mod records: folder key -> its tp2s, as krion64 lists them."""
     out: dict[str, dict[str, ModTp2]] = {}
@@ -141,6 +148,9 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
             group = raw.get("g")
             subgroup = _text(raw.get("scn"))
             requires = [numbers[i] for i in _indexes(raw.get("rd")) if i in numbers]
+            known = set(numbers.values())
+            requires = [right if (right := CORRECTED_NEEDS.get((folder_key(path), n))) in known
+                        else n for n in requires]
             name = _text(raw.get("n")) or f"#{numbers[index]}"
             tp2 = out.setdefault(folder_key(path), {}).setdefault(
                 path.lower(), ModTp2(path, KRION))

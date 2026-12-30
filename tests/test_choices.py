@@ -345,3 +345,18 @@ def test_where_the_copy_came_from_reaches_the_wizard(tmp_path):
     forum = _with_release(tmp_path / "b", tmp_path / "b" / "Mods", url="https://forum/x.zip",
                           origin="url")
     assert forum["copy_from"] == ""
+
+
+def test_the_ai_of_scs_needs_its_own_start_and_not_the_ammunition():
+    """krion64's index is eight components short there: ticking the AI before
+    the download also ticked "Ammo Removal"."""
+    def needs(*listed, where="stratagems/setup-stratagems.tp2"):
+        record = {"co": [{"n": f"#{n}", "cn": n, "wc": n, "wp": where, **more}
+                         for n, more in listed]}
+        (tp2s,) = from_krion([record]).values()
+        return {c.number: c.requires for c in tp2s[0].components}
+    listed = ((4217, {}), (5900, {}), (6000, {"rd": 0}), (6010, {"rd": 1}))
+    assert needs(*listed) == {4217: [], 5900: [], 6000: [5900], 6010: [5900]}
+    # only there, and only while the record has the right one
+    assert needs(*listed, where="other/other.tp2")[6000] == [4217]
+    assert needs((4217, {}), (6000, {"rd": 0}))[6000] == [4217]

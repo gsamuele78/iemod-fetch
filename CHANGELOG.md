@@ -69,6 +69,9 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **Ticking Sword Coast Stratagems' AI before downloading it no longer ticks "Ammo
+  Removal: Up to +2".** krion64's data name the wrong component; the AI needs
+  *Initialise AI components*, as SCS's own tp2 says.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
