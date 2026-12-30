@@ -351,3 +351,36 @@ def parse_components(content: str) -> list[Tp2Component]:
                                            if g not in component.not_games)
         components.append(component)
     return components
+
+
+def own_needs(content: str, tp2_file: str) -> dict[int, list[int]]:
+    """
+    {component: the components of its own tp2 it needs}, as the tp2 declares
+    them: what it REQUIREs outright, and Sword Coast Stratagems' "installed
+    before, or earlier in this run (a flag it sets)". Any other OR is a
+    choice, not a need.
+    """
+    me = tp2_identity(tp2_file)
+    out: dict[int, list[int]] = {}
+    for component in parse_components(content):
+        needed = [number for tp2, number in component.requires if tp2 == me]
+        for condition in component.conditions:
+            flagged = _needed_or_flagged(condition, me)
+            if flagged is not None:
+                needed.append(flagged)
+        if needed:
+            out[component.number] = list(dict.fromkeys(needed))
+    return out
+
+
+def _needed_or_flagged(node: Node, me: str) -> int | None:
+    """N where `node` is "component N of this mod, or its flag is set"."""
+    if node.op != "any" or len(node.args) != 2:
+        return None
+    by_op = {part.op: part.args for part in node.args}
+    if set(by_op) != {"has", "unknown"} or by_op["has"][0] != me:
+        return None
+    number, (kind, said) = int(by_op["has"][1]), by_op["unknown"]
+    flag = kind == "variable" and re.fullmatch(rf"IS_AN_INT\s+\S*component_{number}_installed",
+                                               said)
+    return number if flag else None

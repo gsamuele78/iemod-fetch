@@ -1955,6 +1955,23 @@ tp2, and 85 mods are identical. 14 of the mods have no krion64 record.
 - The selection screen works offline from the last good data, and needs no
   download to start.
 
+### Amendment (2026-12-30): `rd` is said, never ticked
+
+`rd` is a position in the record's `co[]`, and positions move. In krion64
+932d204, 67 components of stratagems (the AI ones) have `rd = 67`; `co[67]` is
+now #4217 "Ammo Removal", and #5900, which they need, sits at 75: choosing the
+AI ticked the ammunition removal. Nothing in the data shows it.
+
+Measured against the mods' own tp2s, 175 `rd`: 45 confirmed, 67 contradicted
+(stratagems), 16 with no such declaration in the tp2, 47 whose tp2 was not
+read. So what comes from `rd` is **shown** ("may need") and never ticked. What
+a staged tp2 declares is ticked: `REQUIRE_COMPONENT`, a single
+`MOD_IS_INSTALLED`, or SCS's "installed, or its flag is set". `x`, the other
+list of positions, is read nowhere in this tool.
+
+
+---
+
 ## ADR-0036 — Each community source is used for what it measures best
 
 **Status**: accepted

@@ -38,6 +38,10 @@ Python API, which is internal.
   question is asked again, with the old answer shown. Answers kept until now are
   shown once, to confirm. An answer to a question that cannot be asked before the
   install is not used, and stays in the file.
+- **Choosing SCS's AI before the download no longer ticks "Ammo Removal"**
+  (ADR-0035, amendment). krion64 names a needed component by its position in a
+  list that had grown. What krion64 says is now shown as "may need" and not
+  ticked; what the downloaded mod's own files declare is ticked.
 - **A release's source code is not taken when it has a package of the mod**
   (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
   over, it is named in a warning. With nothing else, or only a manual or a
