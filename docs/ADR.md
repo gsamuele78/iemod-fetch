@@ -7295,7 +7295,8 @@ mod_installer looks for the exact name.
      agrees with the tp2). The wizard offers the other number; a title several
      numbers share moves nothing. On krion64's names for the whole of cdtweaks
      and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
-     with #1100;
+     with #1100 (measured in review, on more sources: at least 26 cases in 12
+     mods);
   2. else BWS-NG's name for that number is the witness. If it names something
      else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
      and planned under the mod's own name; anything else is unticked, the
@@ -7314,9 +7315,8 @@ mod_installer looks for the exact name.
 - Three mods have, in BWS-NG, a tp2 name other than the one they ship
   (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
   `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
-  from the downloaded mod's own list. For two portrait packs the list holds only
-  a placeholder, not a tp2 of the mod: `bwsnwd1546` is
-  `realisticnpcportraitsforbgee` and `bwsnwd1557` is `bg1npc_portrait_pack`.
+  from the downloaded mod's own list. Two BWS-NG records, `bg1npc_portrait_pack`
+  and `realisticnpcportraitsforbgee`, are not paired with an entry of the list.
 
 ### Validation
 
