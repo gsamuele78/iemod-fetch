@@ -106,7 +106,9 @@ def test_the_report_says_to_check_it_and_what_happened(world):
     report = found["report.md"].decode()
     assert report.index("Check the zip before you attach it") < report.index("## Versions")
     assert "- state: ended" in report and "- exit code: 0" in report
-    assert "UB" in report.upper() and "1 installed" in report
+    assert "1 installed" in report
+    assert "| setup-ub.tp2 #0 " in report
+    assert "None" not in report.split("## Components")[1]
     versions = json.loads(found["manifest.json"])["versions"]
     assert versions["iemod-fetch"] and versions["os"] and versions["packaging"]
     run = json.loads(found["plan/run.json"])
@@ -150,7 +152,7 @@ def test_an_install_run_by_the_scripts_is_reported_from_weidu_log(world):
     assert code == 0 and "nothing was sent" in out.getvalue()
     report = entries(world["out"])["report.md"].decode()
     assert "No record of a run" in report and "WeiDU.log only" in report
-    assert "1 installed" in report
+    assert "1 installed" in report and "| setup-ub.tp2 #0 " in report
 
 
 def test_with_no_plan_there_is_nothing_to_report(tmp_path, capsys):

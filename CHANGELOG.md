@@ -60,6 +60,8 @@ Python API, which is internal.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **The diagnostic report says which component failed**: its table had `#None`
+  for every number. The zip's `results.json` had them right.
 
 ## [4.4.0] - 2026-12-30
 
