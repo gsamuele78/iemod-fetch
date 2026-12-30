@@ -18,6 +18,7 @@ reaches `on_event` (the events of schemas/events-v1.schema.json), and setting
 subclasses, each with a stable `code` (errors.py).
 """
 import contextlib
+import difflib
 import functools
 import json
 import logging
@@ -815,6 +816,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
             _in_eet_list(listed, matched.get(mod.key), own_versions.get(
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
+        if (choices.folder_key(mod.tp2) not in tp2s
+                and choices.folder_key(mod.tp2) in _bws_tp2s(mod_db)):
+            entry["none_for_game"] = True      # listed, but nothing for this game
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
             # A path selection.json would refuse cannot be chosen: say why.
@@ -882,72 +886,100 @@ def _tp2s_in(target: str, folder: str) -> list[str]:
         return []
 
 
+_NO_NAME = "(BWS-NG has no name for it)"
+_REWORDED = 0.6         # at least this alike: the same component, said otherwise
+
+
+def _name_key(text: str) -> str:
+    """A component's name as compared: its letters and figures, in any
+    alphabet - spacing and punctuation made 21 of 46 alarms false (review)."""
+    return "".join(c for c in title_key(text) if c.isalnum())
+
+
+@dataclass(frozen=True)
+class NameCheck:
+    """A chosen number the downloaded mod may use for something else."""
+    chosen: str                 # the name it was chosen by
+    now: str                    # the name the mod gives that number
+    to: int | None = None       # the number that has the chosen name, when one only
+    reworded: bool = False      # alike enough to keep, with the new name, and say
+
+    def said(self, tp2: str, number: int) -> str:
+        where = f"; #{self.to} has that name now" if self.to is not None else ""
+        return f'{tp2} #{number} was chosen as "{self.chosen}" and is now "{self.now}"{where}'
+
+
 def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
-                       target: str | None, mod_db: str | None = None) -> dict:
+                       target: str | None, mod_db: str | None = None
+                       ) -> dict[tuple[str, int], NameCheck]:
     """
-    {(tp2, number): (the name chosen, the name it has now)} for the choices
-    whose number the downloaded mod uses for something else (ADR-0096). The
-    name chosen may be another language's, or krion64's own wording, which
-    differs from a third of the tp2s': BWS-NG's names are the tp2's own, so
-    they say whether the number still means what it did. With no name of
-    BWS-NG's for the number, nothing is claimed.
+    The choices whose number the downloaded mod uses for something else, or
+    names otherwise (ADR-0096). A name chosen that is the title of one other
+    number is that component, moved - krion64's lists swap numbers. Else
+    BWS-NG's names, the tp2's own, say whether the number still means what it
+    did; with none for the number, nothing is claimed. The name chosen may be
+    another language's: each of the tp2's is read before anything is said.
     """
     if not target or not labels:
         return {}
-    mod_db = mod_db or datasync.data_paths(datasync.default_data_dir()).mod_db
-    records = None
-    out: dict = {}
-    texts: dict[str, str | None] = {}
-    seen: dict[str, dict] = {}
+    by_tp2: dict[str, list[tuple[str, int, str]]] = {}
     for given, number in chosen:
         label = labels.get((given, number))
-        tp2, _copy = choices.split_bg2ee(given)
-        if not label:
-            continue
-        if tp2 not in texts:
-            there = _tp2_on_disk(target, tp2)       # the file that came, its name read
-            texts[tp2] = _text_under(target, there[0] if len(there) == 1 else tp2)
-            seen[tp2] = {}
-        text = texts[tp2]
+        if label and not label.endswith(_NO_NAME):
+            tp2, _copy = choices.split_bg2ee(given)
+            by_tp2.setdefault(tp2, []).append((given, number, label))
+    out: dict[tuple[str, int], NameCheck] = {}
+    records: dict | None = None
+    for tp2, rows in by_tp2.items():
+        there = _tp2_on_disk(target, tp2)       # the file that came, its name read
+        text = _text_under(target, there[0] if len(there) == 1 else tp2)
         if text is None:
             continue
-        titles, now = _titles_of(target, text, number, title_key(label), seen[tp2])
-        if not titles or title_key(label) in titles:
-            continue
-        if records is None:
-            records = {str(r.get("tp2") or "").lower(): r
-                       for r in (_json_records(mod_db) if mod_db else ())
-                       if isinstance(r, dict)}
-        witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
-            tp2.split("/")[0].lower()), number)
-        if witness and not witness & titles:
-            out[given, number] = (label, now)
+        titles, now = _titles_of(target, text, [(number, _name_key(label))
+                                                for _given, number, label in rows])
+        for given, number, label in rows:
+            wanted = _name_key(label)
+            if not wanted or not titles.get(number) or wanted in titles[number]:
+                continue
+            others = [n for n, found in titles.items() if n != number and wanted in found]
+            if len(others) == 1:
+                out[given, number] = NameCheck(label, now[number], others[0])
+                continue
+            if records is None:
+                mod_db = mod_db or datasync.data_paths(datasync.default_data_dir()).mod_db
+                records = {str(r.get("tp2") or "").lower(): r
+                           for r in (_json_records(mod_db) if mod_db else ())
+                           if isinstance(r, dict)}
+            witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
+                tp2.split("/")[0].lower()), number)
+            if not witness or witness & titles[number]:
+                continue
+            alike = difflib.SequenceMatcher(None, wanted, _name_key(now[number]),
+                                            autojunk=False).ratio()
+            out[given, number] = NameCheck(label, now[number], reworded=alike >= _REWORDED)
     return out
 
 
-def _titles_of(target: str, text: str, number: int, wanted: str,
-               cache: dict) -> tuple[set[str], str]:
-    """Every title the tp2 gives `number`, in its languages until one is
-    `wanted`, and the first of them as written."""
-    titles: set[str] = set()
-    now = ""
-    preference = ["en_US"]
-    english = choose_language([(x.name, x.directory) for x in weidu_languages(text)],
-                              preference)
-    count = max(len(weidu_languages(text)), 1)
+def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
+               ) -> tuple[dict[int, set[str]], dict[int, str]]:
+    """Every title the tp2 gives each number, and the first one as written:
+    English's languages first, and the others only if a name in `wanted` is
+    not found there. Each language is read once, whatever the rows."""
+    declared = weidu_languages(text)
+    english = choose_language([(x.name, x.directory) for x in declared], ["en_US"])
     first = english[0] if english else 0
-    for index in [first, *(i for i in range(count) if i != first)]:
-        if index not in cache:
-            cache[index] = {c.number: c for c in tra.component_names(
-                text, index, lambda p: _text_under(target, p), weidu_os=_WEIDU_OS)}
-        found = cache[index].get(number)
-        if found is None:
-            return set(), ""        # gone: said elsewhere
-        if not found.resolved:
-            continue
-        now = now or (f"{found.subgroup} -> {found.title}" if found.subgroup else found.title)
-        titles |= {title_key(found.title), title_key(f"{found.subgroup} -> {found.title}")}
-        if wanted in titles:
+    titles: dict[int, set[str]] = {}
+    now: dict[int, str] = {}
+    for index in [first, *(i for i in range(len(declared)) if i != first)]:
+        for found in tra.component_names(text, index, lambda p: _text_under(target, p),
+                                         weidu_os=_WEIDU_OS):
+            known = titles.setdefault(found.number, set())
+            if not found.resolved:
+                continue
+            both = f"{found.subgroup} -> {found.title}" if found.subgroup else found.title
+            now.setdefault(found.number, both)
+            known |= {_name_key(found.title), _name_key(both)}
+        if all(label in titles.get(number, ()) for number, label in wanted):
             break
     return titles, now
 
@@ -959,7 +991,7 @@ def _bws_names(record: dict | None, number: int) -> set[str]:
         listed = entry.get("components") if isinstance(entry, dict) else None
         said = listed.get(str(number)) if isinstance(listed, dict) else None
         if isinstance(said, str) and said:
-            out.add(title_key(said))
+            out.add(_name_key(said))
     return out
 
 
@@ -1245,7 +1277,7 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
 
     Returns {"kind": "selection" | "weidu-log" | "bio-code" | "pi-list",
     "games": [install games, in order], "chosen": [[tp2, number]] in the
-    preset's order, "unmatched": ["tp2 #n" the list does not have],
+    preset's order, "labels": [[tp2, number, name]] where it names them, "unmatched": ["tp2 #n" the list does not have],
     "notes": [...]}.
     """
     try:
@@ -1294,7 +1326,7 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
     by_name: dict = {}
     for tp2 in known_tp2s:
         by_name.setdefault(tp2_key(tp2), tp2)
-    chosen, unmatched = [], []
+    chosen, unmatched, labels = [], [], []
     # two installs: what the EET one has of the Fixpack is BG2:EE's own copy
     two = game.upper() == "EET" and "BGEE" in games
     for install in selection.installs:
@@ -1305,10 +1337,12 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
                 if two and install.game.upper() == "EET" and tp2_key(tp2) == choices.FIXPACK:
                     tp2 = choices.on_bg2ee(tp2)
                 chosen.append([tp2, choice.component])
+                if choice.label:
+                    labels.append([tp2, choice.component, choice.label])
             else:
                 unmatched.append(f"{choice.tp2} #{choice.component}")
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
-            "notes": notes}
+            "notes": notes, "labels": labels}
 
 
 def _order_index(data_dir: str | None, order_catalogue: str | None = None):
@@ -2522,11 +2556,14 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
         raise ConfigError("; ".join(unsettled))
     # never the old name on a component that is now something else
     changed = changed_components(_chosen, _labels, target, mod_db or cached.mod_db)
+    wrong = [check.said(*key) for key, check in changed.items() if not check.reworded]
+    if wrong:
+        raise ConfigError("; ".join(wrong) + " - choose again on the mods page")
+    # a rewording is kept, under the mod's name for it: never the old one
     if changed:
-        raise ConfigError("; ".join(
-            f'{tp2} #{number} was chosen as "{old}" and the downloaded mod has "{new}" '
-            f"there: choose it again on the mods page"
-            for (tp2, number), (old, new) in changed.items()))
+        chosen = _chosen
+        labels = dict(_labels)
+        labels.update({key: check.now for key, check in changed.items()})
     with _selection_analysis(game, chosen, labels, target, data_dir, rules, mod_db,
                              order_catalogue, fetch_metadata, order_file if os.path.isfile(order_file)
                              else None, load_decisions(folder)) as (
@@ -3027,29 +3064,40 @@ def _realign_selection_logs(settings) -> None:
         return
     presumed = _presumed_tp2s(settings.mod_db, settings.order_catalogue)
     settings.unsettled = []
+    logs: dict[str, list[str]] = {}
+    rows: list[tuple[str, int, str, str, int]] = []   # file, number, name, log, line
     for path in settings.selection_logs:
         with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines(keepends=True)
+            lines = logs[path] = fh.read().splitlines(keepends=True)
         for at, line in enumerate(lines):
             match = _LOG_LINE.match(line)
             if not match:
                 continue
             given = match["tp2"].replace("\\", "/")
             found, problem = _real_tp2(settings.target, given, presumed)
-            number = int(match["number"])
-            if not problem:
-                label = (match["label"] or "").strip()
-                changed = changed_components([(found, number)], {(found, number): label},
-                                             settings.target, settings.mod_db)
-                if changed:
-                    problem = (f'{found} #{number} was chosen as "{label}" and is now '
-                               f'"{changed[found, number][1]}": choose it again')
             if problem:
-                # never planned under a presumed name or an old one (ADR-0096)
+                # never planned under a presumed name (ADR-0096)
                 settings.unsettled.append(problem)
                 lines[at] = f"// not planned, {problem}\n"
-            elif found != given:
+                continue
+            if found != given:
                 lines[at] = line.replace(f"~{match['tp2']}~", f"~{found}~", 1)
+            rows.append((found, int(match["number"]), (match["label"] or "").strip(), path, at))
+    changed = changed_components([(tp2, n) for tp2, n, *_ in rows],
+                                 {(tp2, n): label for tp2, n, label, *_ in rows},
+                                 settings.target, settings.mod_db)
+    for tp2, number, label, path, at in rows:
+        check = changed.get((tp2, number))
+        if check is None:
+            continue
+        said = check.said(tp2, number)
+        if check.reworded:
+            print(f"warning: {said}: kept", file=sys.stderr)
+            logs[path][at] = logs[path][at].replace(label, check.now)
+        else:
+            settings.unsettled.append(f"{said}: choose it again")
+            logs[path][at] = f"// not planned, {said}: choose it again\n"
+    for path, lines in logs.items():
         write_text(path, "".join(lines))
     for problem in dict.fromkeys(settings.unsettled):
         print(f"warning: {problem}", file=sys.stderr)
@@ -3622,7 +3670,7 @@ def _note_unsettled(settings, written: list[str]) -> list[str]:
     every line is written with the header, so the reason is there to read."""
     said = "".join(f"// not written, {p}\n" for p in dict.fromkeys(settings.unsettled))
     paths = list(written)
-    for log in settings.selection_logs:
+    for log in settings.selection_logs if not paths else ():
         path = os.path.join(settings.plan_order, os.path.basename(log))
         if path not in paths:
             write_text(path, HEADER)

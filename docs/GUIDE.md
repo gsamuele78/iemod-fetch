@@ -442,6 +442,24 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 ---
 
+## Choosing components before a mod is downloaded
+
+Until a mod is in `Mods`, its components come from krion64's records, else from
+BWS-NG's (ADR-0096), and the list says which. They can be older than the mod.
+After the download the wizard and the command line compare the names you chose
+with the mod's own:
+
+- a number the mod no longer has is said;
+- a name that now belongs to another number is offered there (the wizard), or
+  left out of the plan and said (the command line);
+- a number that now means something else is unticked and said; one only
+  reworded is kept and said.
+
+**Not every number can be checked.** Where BWS-NG has no name for it, a change
+of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
+of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
+the wizard says. Read the component list again after downloading such a mod.
+
 ## Stopping an install in the wizard
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,

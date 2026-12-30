@@ -11,7 +11,8 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QThread, Qt  # noqa: E402
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
@@ -1382,22 +1383,61 @@ def test_a_choice_made_before_the_download_ticks_the_file_that_came(qtbot, tmp_p
     assert widget.chosen() == [(FIXPACK, 2)]
 
 
-def test_a_number_that_changed_meaning_is_unticked_and_said(qtbot, tmp_path, monkeypatch):
+def downloaded(tmp_path, *components):
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [
+            {"tp2": FIXPACK, "component": n, "label": label} for n, label in components]}]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"          # it has been downloaded
+    return mods
+
+
+@pytest.mark.parametrize("to, answer, chosen", [
+    (None, None, []),
+    (2, QMessageBox.StandardButton.Yes, [(FIXPACK, 2)]),
+    (2, QMessageBox.StandardButton.No, [])])
+def test_a_number_that_changed_meaning_is_unticked_or_moved_and_said(
+        qtbot, tmp_path, monkeypatch, to, answer, chosen):
     """Chosen from a list before the download: the mod now has something else
     at that number (ADR-0096)."""
     said = []
     monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
-    monkeypatch.setattr(api, "changed_components", lambda chosen, labels, target, *_:
-                        {key: (labels[key], "Missing icon frames") for key in chosen})
-    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
-        {"game": "EET", "components": [
-            {"tp2": FIXPACK, "component": 0, "label": "Classic Icon Fix"},
-            {"tp2": FIXPACK, "component": 9, "label": "Gone"}]}]}))
-    mods = both_mods()
-    mods[-1]["tp2s"][0]["origin"] = "tp2"          # it has been downloaded
+    monkeypatch.setattr(qtext, "question", lambda *args: answer)
+    threads = []
+
+    def found(rows, labels, target, *_):
+        threads.append(QThread.currentThread())     # cdtweaks' 451 took 10.7 s
+        return {key: api.NameCheck(labels[key], "Missing icon frames", to) for key in rows}
+
+    monkeypatch.setattr(api, "changed_components", found)
+    mods = downloaded(tmp_path, (0, "Classic Icon Fix"), (9, "Gone"))
     widget = page(qtbot, tmp_path, mods)
-    assert widget.chosen() == []
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert widget.chosen() == chosen
     assert "Missing icon frames" in said[0] and "Gone (#9) is not in" in said[0]
+    assert threads and widget.thread() not in threads
+
+
+def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    named = {(FIXPACK, 0): "The preset's word for it"}
+    widget.apply_preset([(FIXPACK, 0)], named)
+    assert widget.labels()[FIXPACK, 0] == "The preset's word for it"
+    with qtbot.waitSignal(widget.loaded, timeout=5000):     # carried over a reload
+        widget.reload()
+    assert widget._carry_labels[FIXPACK, 0] == "The preset's word for it"
+    check(widget, (FIXPACK, 0), False)
+    check(widget, (FIXPACK, 0))                             # chosen from the list now
+    assert widget.labels()[FIXPACK, 0] == "Core"
+
+
+def test_the_window_reloads_the_list_after_a_download(qtbot, tmp_path, monkeypatch):
+    called = []
+    monkeypatch.setattr(ModsPage, "reload", lambda self: called.append(1))
+    window = MainWindow(str(tmp_path))
+    qtbot.addWidget(window)
+    window.download.finished.emit()
+    assert called == [1]
 
 
 def test_a_download_reloads_a_list_that_something_was_chosen_from(qtbot, tmp_path):

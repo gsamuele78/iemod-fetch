@@ -7288,19 +7288,35 @@ mod_installer looks for the exact name.
 - **A number can mean something else** in the downloaded mod (`iconfix` #0 is
   "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
   BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
-  are its own (151 of 451 differ on cdtweaks). So BWS-NG's name is the witness:
-  when no title of the tp2, in any language, matches the name chosen or one of
-  BWS-NG's for that number, the component is unticked and said, the install plan
-  refuses, and the command line does not plan it. **A number BWS-NG has no name
-  for is not checked**: nothing can tell a rewording from another component.
+  are its own (151 of 451 differ on cdtweaks). Names are compared by their
+  letters and figures only, in every language of the tp2. Then, in this order:
+  1. the name chosen is the title of **one other** number: that component has
+     moved (krion64's lists swap numbers, which BWS-NG cannot show since it
+     agrees with the tp2). The wizard offers the other number; a title several
+     numbers share moves nothing. On krion64's names for the whole of cdtweaks
+     and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
+     with #1100;
+  2. else BWS-NG's name for that number is the witness. If it names something
+     else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
+     and planned under the mod's own name; anything else is unticked, the
+     install plan refuses and the command line does not plan it;
+  3. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
+     can tell a rewording from another component.
+- Presets and imported logs carry their names along for this check; a preset
+  with no names is said to be unchecked.
+- In the wizard the check reads each tp2 once, off the window's thread (a row at
+  a time, 451 names took 10.7 s).
 - On the command line what cannot be settled is a warning and a comment in the
   planned log; only the installer script is refused.
 - A component is offered only for the games BWS-NG lists for it.
 - EEex chosen or needed with the native Linux game is said at the choice.
-- Five mods have, in BWS-NG, a tp2 name other than the one they ship
-  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`, `xulaye_eet`/`xulaye`
-  and two portrait mods): the plan says what it found, and they are chosen again
-  from the downloaded mod's own list.
+- Three mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
+  `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list. For two portrait packs the list holds only
+  a placeholder, not a tp2 of the mod: `bwsnwd1546` is
+  `realisticnpcportraitsforbgee` and `bwsnwd1557` is `bg1npc_portrait_pack`.
 
 ### Validation
 

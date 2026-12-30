@@ -5,6 +5,7 @@ BWS-NG's per-mod records as the third source of components (ADR-0096): 435 of
 import io
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -139,7 +140,7 @@ def test_a_number_that_now_means_something_else_is_found(tmp_path, label, now, c
     staged(tmp_path, now)
     found = api.changed_components([(GUESS, 10)], {(GUESS, 10): label}, given["target"],
                                    given["mod_db"])
-    assert (found == {(GUESS, 10): (label, now)}) if changed else found == {}
+    assert (found == {(GUESS, 10): api.NameCheck(label, now)}) if changed else found == {}
 
 
 def test_the_plan_never_writes_the_old_name_on_the_new_component(tmp_path):
@@ -263,3 +264,93 @@ def test_the_mod_list_takes_the_players_language_from_the_record(tmp_path):
                            preferences=["it_IT"])
     names = [c["name"] for m in mods if m["key"] == "lantern" for c in m["tp2s"][0]["components"]]
     assert "Accampamento" in names
+
+
+# ----------------------------------------------- the review of 644b50c
+def tp2_of(tmp_path, *names, languages=""):
+    """A staged lantern mod whose component n + 10 is called names[n]."""
+    given = project(tmp_path)
+    mods_folder(tmp_path)
+    folder = tmp_path / "Mods" / "lantern"
+    folder.mkdir(exist_ok=True)
+    (folder / "setup-lantern.tp2").write_text(
+        "BACKUP ~lantern/backup~\nAUTHOR ~a~\n" + languages
+        + "".join(f"BEGIN ~{n}~ DESIGNATED {10 + i}\n" for i, n in enumerate(names)))
+    return given
+
+
+def checked(given, chosen):
+    return api.changed_components([(GUESS, n) for n in chosen],
+                                  {(GUESS, n): label for n, label in chosen.items()},
+                                  given["target"], given["mod_db"])
+
+
+def test_two_numbers_swapped_are_seen_whatever_bws_says(tmp_path):
+    """krion64 lists #10 and #11 the other way round; BWS-NG agrees with the tp2."""
+    given = tp2_of(tmp_path, "Camp", "Quick menu")
+    found = checked(given, {10: "Quick menu", 11: "Camp"})
+    assert {(n, c.to) for (_tp2, n), c in found.items()} == {(10, 11), (11, 10)}
+
+
+def test_a_name_several_numbers_share_moves_nothing(tmp_path):
+    given = tp2_of(tmp_path, "Camp", "Install", "Install")
+    # no move can be told from it, and BWS-NG's name for #10 is the tp2's
+    assert checked(given, {10: "Install"}) == {}
+
+
+@pytest.mark.parametrize("label", ["Camp", "  camp ", "Camp!", "C-a-m-p",
+                                   "LC-CAMP (BWS-NG has no name for it)"])
+def test_spacing_punctuation_and_no_name_raise_nothing(tmp_path, label):
+    given = tp2_of(tmp_path, "Camp" if "BWS" not in label else "Other")
+    assert checked(given, {10: label}) == {}
+
+
+def test_a_rewording_is_kept_under_the_mods_name(tmp_path):
+    record = json.loads(json.dumps(RECORD))
+    record["translations"] = {"en_US": {"components": {"10": "The old camp of Imoen"}}}
+    given = tp2_of(tmp_path, "The camp of Imoen")
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(record))
+    assert checked(given, {10: "The old camp of Imoen"})[GUESS, 10].reworded
+    result = api.write_install_plan("BG2EE", [(GUESS, 10)],
+                                    {(GUESS, 10): "The old camp of Imoen"}, **given)
+    text = Path(result["logs"][0]).read_text(encoding="utf-8")
+    assert "The camp of Imoen" in text and "old camp" not in text
+
+
+def test_the_command_line_does_not_plan_a_number_that_changed(tmp_path, capsys):
+    given = tp2_of(tmp_path, "Missing icon frames")
+    command_line(tmp_path, given)                   # chosen as "Camp"
+    [log] = (tmp_path / "plan").glob("WeiDU*.log")
+    lines = log.read_text().splitlines()
+    assert not any("lantern" in line.lower() for line in lines if line.startswith("~"))
+    assert any(line.startswith("//") and "choose it again" in line for line in lines)
+    assert len(list((tmp_path / "plan").glob("WeiDU*.log"))) == 1
+
+
+def test_eeex_quick_menu_alone_says_nothing(tmp_path):
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "BaldursGateII").write_bytes(b"")
+    api.save_project(str(tmp_path), "BG2EE", None, str(game))
+    assert api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 0)], []) == ""
+
+
+def test_a_mod_with_nothing_for_the_game_says_so(tmp_path):
+    given = project(tmp_path)
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(
+        {"tp2": "lantern", "components": {"10": {"type": "std", "games": ["bg2ee"]}}}))
+    [mod] = [m for m in api.mod_choices("BGEE", catalogues=[], mod_db=given["mod_db"],
+                                        krion=given["order_catalogue"],
+                                        data_dir=given["data_dir"]) if m["key"] == "lantern"]
+    assert mod["none_for_game"] and mod["tp2s"] == []
+
+
+def test_a_long_choice_reads_each_file_once(tmp_path, monkeypatch):
+    """Row by row it took 14.6 s for 60 lines of a selection log."""
+    titles = [f"Camp {n}" for n in range(60)]
+    given = tp2_of(tmp_path, *titles)
+    real, read = api._text_under, []
+    monkeypatch.setattr(api, "_text_under",
+                        lambda folder, path: read.append(path) or real(folder, path))
+    assert checked(given, {10 + i: title for i, title in enumerate(titles)}) == {}
+    assert len(read) == len(set(read)) <= 2
