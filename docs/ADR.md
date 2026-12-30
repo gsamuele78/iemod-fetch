@@ -6754,3 +6754,59 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_applog.py`, `tests/gui/test_windowlog.py`,
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
+
+---
+
+## ADR-0084 — The official EET compatibility list, as advice
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The player asked whether the EET mod list is used to see which mods work with
+EET. It was not. K4thos's list (`K4thos/EET-Compatibility-List`, an HTML page,
+no licence, last changed 2026-06-27: before EET v15 and the 2.7 patch),
+measured on 2026-12-30 (`656d316`):
+
+- before EET on BG:EE: 17 entries, 6 of them struck through (an old version);
+  after it: 378, 290 with a minimum version;
+- 337 of the 378 are found in lcc-docs by link or name, 336 of those marked
+  EET there; lcc-docs marks 1187 records EET, 840 of them not in the list;
+- EET's own `tbl/compatibility.tbl` holds every live "before" entry that was
+  matched, and the struck ones' mods too.
+
+Nothing citable names a mod broken by patch 2.7: krion64's note that EEex
+needs a new release is older than EEex's own "2.7 since v1.1.0".
+
+### Decision
+
+- **Fetched at run time** with the other community data, never copied into this
+  project (it has no licence). Read with a real HTML parser, size and entry
+  limits; a page that is not the list leaves the last copy.
+- **A minimum is only what the list says is one** ("or above", "or later",
+  "and above", "since"). A bare "v1.07" is the version listed.
+- **Matched by repository or page, else by name**; a name two entries share
+  matches neither.
+- **Shown, never enforced**, and only for an EET project: the mod's details,
+  a warning for an older copy (ADR-0079's comparison; "cannot be compared"
+  said), and a filter offered only while the list is there. A struck entry is
+  a superseded version, never a ban.
+- **EET's `compatibility.tbl` still decides** what goes on BG:EE before EET.
+
+**Alternatives**: hiding what is not listed - it names under a third of the EET
+mods. A built-in copy - no licence allows it.
+
+### Consequences
+
+- 41 listed mods are not matched to lcc-docs (renamed, split or absent there).
+- The warning is on the mods page; the command line says nothing, as it does
+  not know the project's game.
+- A change of the page's layout stops the updates until the parser is changed.
+- No list of mods broken by patch 2.7.
+
+### Validation
+
+`tests/test_eetlist.py`, `tests/test_datasync.py`, `tests/test_choices.py`,
+`tests/gui/test_mods.py`; the figures above, from the real list and lcc-docs.
+

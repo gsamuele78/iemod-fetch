@@ -8,6 +8,14 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Added
+- **The official EET compatibility list on the mods page** (ADR-0084), for an
+  EET project: each mod says whether K4thos's list names it and from which
+  version, a copy older than that is warned about, and the filter *In the EET
+  list* shows only those. Advice only: a mod not in the list is not
+  incompatible, and nothing is hidden or refused. The list is older than EET
+  v15; it is fetched with the other community data, never bundled.
+
 ## [4.4.0] - 2026-12-30
 
 EET's core installs on Linux again and EET_end is found; a failed install says

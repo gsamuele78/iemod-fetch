@@ -191,10 +191,10 @@ def test_the_cache_supplies_every_source_the_planner_reads(tmp_path):
     assert paths.releases == str(tmp_path / "krion64" / "data" / "version_cache.json")
 
 
-def test_the_default_sources_are_the_three_community_databases():
+def test_the_default_sources_are_the_community_databases_and_the_eet_list():
     assert [s.repo for s in datasync.SOURCES] == [
         "RiwsPy/lcc-docs", "Selphira/BigWorldSetup-Next-Generation",
-        "krion64/krion64.github.io"]
+        "krion64/krion64.github.io", "K4thos/EET-Compatibility-List"]
 
 
 # ---------------------------------------------------------- through the API
@@ -413,3 +413,27 @@ def test_a_status_change_in_the_mod_list_is_reported(tmp_path, hub):
     hub.publish("o/lcc", {"db/mods.json": json.dumps(entries).encode()})
     (result,) = refresh(hub, str(tmp_path), (LCC_CHECKED,), force=True)
     assert result.changes["changed"]["oldmod"][1].startswith("obsolete")
+
+
+# ------------------------------------------------ the EET list (ADR-0084)
+def eet_page(*names):
+    rows = "".join(f'<li><a href="https://example.org/{n}">{n}</a> v1 or above</li>'
+                   for n in names)
+    return (f'<a id="bgee"></a><ul>{rows}</ul><a id="native"></a><ul>{rows}</ul>').encode()
+
+
+def test_the_eet_list_is_fetched_checked_and_kept_when_it_breaks(tmp_path, hub):
+    source = next(s for s in datasync.SOURCES if s.name == "eet-list")
+    hub.publish(source.repo, {"EET-Compatibility-List.html": eet_page("a", "b", "c"),
+                              "style/style.css": b"body{}"})
+    (result,) = refresh(hub, str(tmp_path), (source,))
+    assert result.status == "updated" and not (tmp_path / "eet-list" / "style").exists()
+    assert datasync.data_paths(str(tmp_path)).eet_list.endswith("EET-Compatibility-List.html")
+    assert source.licence == ""                        # none: fetched, never bundled
+
+    hub.publish(source.repo, {"EET-Compatibility-List.html": b"<html>moved</html>"})
+    (result,) = refresh(hub, str(tmp_path), (source,), force=True)
+    assert result.status == "rejected"
+    assert "example.org/a" in (tmp_path / "eet-list" / "EET-Compatibility-List.html"
+                               ).read_text()
+

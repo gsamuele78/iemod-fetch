@@ -47,7 +47,7 @@ from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
 from .versions import compare_published
-from . import gamedir
+from . import eetlist, gamedir
 from . import mi_parser
 from .gamedir import verify_eet
 from .install import State, find_tp2_files
@@ -764,6 +764,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
     on_disk = (describe_mods(target, preferences)
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
+    own_versions = {choices.folder_key(d["tp2"]): d.get("version")
+                    for d in on_disk if d.get("version")}
+    listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = os.path.join(krion, "mods") if krion else None
     krion_tp2s = (choices.from_krion(_json_records(records))
@@ -787,6 +790,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
         if own is not None and (own[0] or own[1]):
             codes, free = own
             entry.update(languages=list(codes), languages_from=["tp2"], text_free=free)
+        entry["eet_list"] = _in_eet_list(listed, mod, own_versions.get(
+            choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -799,6 +804,37 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["tp2s"].append(described)
         out.append(entry)
     return out
+
+
+def _eet_list(path: str | None) -> eetlist.Listed | None:
+    """K4thos's list from the cache; None when it is not there or not read."""
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read(eetlist.MAX_BYTES + 1)
+        return eetlist.Listed(eetlist.parse(data.decode("utf-8", errors="replace")))
+    except (OSError, ConfigError):
+        return None
+
+
+def _in_eet_list(listed, mod, version: str | None) -> dict | None:
+    """What K4thos's list says of a mod (ADR-0084), None with no list: whether
+    it names it, from which version, and of the player's copy "older", "ok",
+    "unknown" (the two cannot be ranked) or None (no copy, or no minimum).
+    Advice only: nothing is hidden or refused for it."""
+    if listed is None:
+        return None
+    found = listed.find(urls=[*(f"https://github.com/{r}" for r in mod.repos),
+                              *([mod.page] if mod.page else [])],
+                        names=[mod.name, mod.tp2])
+    if found is None:
+        return {"listed": False}
+    copy = None
+    if found.minimum and version:
+        ranked = compare_published(version, found.minimum)
+        copy = "unknown" if ranked is None else "older" if ranked < 0 else "ok"
+    return {"listed": True, "section": found.section, "minimum": found.minimum, "copy": copy}
 
 
 def _staged_languages(described: Sequence[dict]) -> dict[str, tuple[tuple[str, ...], bool]]:

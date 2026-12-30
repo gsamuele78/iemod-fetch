@@ -345,3 +345,50 @@ def test_where_the_copy_came_from_reaches_the_wizard(tmp_path):
     forum = _with_release(tmp_path / "b", tmp_path / "b" / "Mods", url="https://forum/x.zip",
                           origin="url")
     assert forum["copy_from"] == ""
+
+
+# ------------------------------------------------ the EET list (ADR-0084)
+def eet_catalogue(tmp_path):
+    path = tmp_path / "eet-mods.json"
+    path.write_text(json.dumps({"mods": [
+        {"tp2": "bg1ub", "name": "BG1 Unfinished Business", "games": ["EET"], "urls": []},
+        {"tp2": "elsewhere", "name": "Elsewhere", "games": ["EET"], "urls": []}]}))
+    return str(path)
+
+
+def eet_data(tmp_path, minimum):
+    folder = tmp_path / "data" / "eet-list"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "EET-Compatibility-List.html").write_text(
+        '<a id="bgee"></a><ul><li><a href="https://x.example/q">Other</a></li></ul>'
+        '<a id="native"></a><ul><li><a href="https://x.example/u">BG1 Unfinished Business</a>'
+        f' v{minimum} or above</li></ul>')
+    return str(tmp_path / "data")
+
+
+@pytest.mark.parametrize("on_disk, minimum, said", [
+    ("v14", "16", "older"), ("v17", "16", "ok"), ("v16", "16", "ok"),
+    ("final", "16", "unknown"), (None, "16", None),
+])
+def test_a_mod_says_whether_the_eet_list_has_it_and_from_which_version(
+        tmp_path, on_disk, minimum, said):
+    target = tmp_path / "Mods"
+    target.mkdir()
+    if on_disk:
+        (target / "bg1ub").mkdir()
+        (target / "bg1ub" / "setup-bg1ub.tp2").write_text(
+            f"VERSION ~{on_disk}~\nBEGIN ~x~ DESIGNATED 0\n")
+    mods = api.mod_choices("EET", target=str(target), catalogues=[eet_catalogue(tmp_path)],
+                           data_dir=eet_data(tmp_path, minimum))
+    by = {m["key"]: m for m in mods}
+    assert by["bg1ub"]["eet_list"] == {"listed": True, "section": "native",
+                                       "minimum": minimum, "copy": said}
+    others = [m["eet_list"] for k, m in by.items() if k != "bg1ub"]
+    assert others and all(o == {"listed": False} for o in others)     # nothing hidden
+
+
+def test_without_the_list_or_for_another_game_nothing_is_said(tmp_path):
+    for game, data in (("BGEE", eet_data(tmp_path, "1")), ("EET", str(tmp_path / "none"))):
+        mods = api.mod_choices(game, catalogues=[eet_catalogue(tmp_path)], data_dir=data)
+        assert all(m["eet_list"] is None for m in mods)
+
