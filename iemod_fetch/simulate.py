@@ -26,6 +26,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from .naming import normalize_key
 from .predicates import Node, State, evaluate, leaves, named, reduce
 from .tp2 import Tp2Component, tp2_identity
+from .weidu import IEX_CORE, STOOD_FOR
 
 EET_LOG = "WeiDU.log"            # mirrors ordering.EET_LOG without importing it
 PRE_EET_LOG = "WeiDU-BGEE.log"
@@ -158,6 +159,12 @@ def _merge_refusal(eet_rules, bgee: Sequence[Step]) -> str | None:
             + " (EET's M flag overrides this, at your own risk)")
 
 
+def _as_installed(step: Step) -> set[Step]:
+    """What WeiDU finds once a component is in: with IEX's core, its stand-in
+    for EEex too (ADR-0088)."""
+    return {step, STOOD_FOR} if step == IEX_CORE else {step}
+
+
 def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraints,
                      games: dict[str, str] | None = None,
                      eet_imports_bgee: bool = False,
@@ -204,7 +211,7 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
             if reason:
                 result.refused.append(Refusal(role, mod, number, reason, wanted))
                 continue
-            installed.add((mod, number))
+            installed |= _as_installed((mod, number))
             done.append((mod, number))
             if (mod, number) == EET_CORE and role == EET_LOG:
                 game = "EET"
@@ -236,11 +243,9 @@ def places_for(step: Step, role: str, order: Sequence[Step], constraints: Constr
             if component is not None:
                 if i > at and _check(component, game, installed, labels):
                     break
-                installed.add(step)
-                if _check(component, game, installed, labels):
+                if _check(component, game, installed | _as_installed(step), labels):
                     first = i
-                installed.discard(step)
-            installed.add(one)
+            installed |= _as_installed(one)
             if one == EET_CORE and role == EET_LOG:
                 game = "EET"
         if _check(mine, game, installed, labels) is None:

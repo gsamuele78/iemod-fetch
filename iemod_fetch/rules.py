@@ -31,12 +31,13 @@ import re
 from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import (Any, Protocol)
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from .contract import stable_id
 from .errors import ConfigError
 from .naming import normalize_key
 from .versions import is_newer
+from .weidu import IEX_CORE, STOOD_FOR
 
 ORDER, INCOMPATIBLE, DEPENDS = "order", "incompatible", "depends"
 
@@ -794,6 +795,17 @@ class Install:
         overlap = installed & set(spec.components)
         return overlap or None
 
+    def met(self, spec: ModSpec) -> tuple[str, set] | None:
+        """What satisfies a need of `spec`: (mod, components). IEX's core does
+        for EEex's component 0, or for EEex as a whole (ADR-0088)."""
+        found = self.matched(spec)
+        if found:
+            return spec.mod, found
+        mod, number = IEX_CORE
+        if number in self.components.get(mod, ()) and _stands(spec):
+            return mod, {number}
+        return None
+
     def lines_of(self, spec: ModSpec, components: set) -> list[int]:
         """The log lines the given components of `spec` were installed at."""
         table = self.positions.get(spec.mod, {})
@@ -898,12 +910,61 @@ def check_all(installs: Sequence[Install], ruleset: RuleSet,
     return _dedupe(out)
 
 
+def _stands(spec: ModSpec) -> bool:
+    """Whether IEX's core answers for what `spec` names (ADR-0088)."""
+    wanted = spec.components
+    return spec.mod == STOOD_FOR[0] and (
+        wanted is None or wanted == {STOOD_FOR[1]}
+        or (STOOD_FOR[1] in wanted and not spec.every))
+
+
+def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]],
+                    whole: bool = False) -> list[Rule]:
+    """
+    `rules` as they hold where IEX's core is and EEex is not: an order rule on
+    EEex is one on IEX, which has to be there as early (ADR-0088). `components`:
+    what there is, {mod: numbers}.
+
+    It is a rule on IEX's core: that is what stands for EEex. With `whole` it is
+    one on all of IEX: for what decides where a mod is cut in parts, since
+    standing for EEex is no reason to cut it. Between IEX and EEex it says
+    nothing once one is the other.
+    """
+    mod, number = IEX_CORE
+    if number not in components.get(mod, ()) or components.get(STOOD_FOR[0]):
+        return rules
+    iex = ModSpec(mod, "IEX, for EEex", None if whole else frozenset({number}))
+    out = []
+    for rule in rules:
+        if rule.kind == ORDER:
+            left = iex if _stands(rule.left) else rule.left
+            right = tuple(iex if _stands(spec) else spec for spec in rule.right)
+            if left.mod == mod:
+                right = tuple(spec for spec in right if spec is not iex
+                              and not (left is iex and spec.mod == mod))
+                if not right:
+                    continue
+            out.append(replace(rule, left=left, right=right))
+        else:
+            out.append(rule)
+    return out
+
+
+def core_first(components: Mapping[str, Collection[int]]) -> list[Rule]:
+    """IEX's other components need its core: its tp2 may not be here to say so."""
+    mod, number = IEX_CORE
+    rest = frozenset(components.get(mod, ())) - {number}
+    return [Rule(ORDER, ModSpec(mod, "IEX", frozenset({number})), (ModSpec(mod, "IEX", rest),),
+                 "error", "before", "IEX's other components need its core",
+                 "IEX")] if rest else []
+
+
 def check(install: Install, ruleset: RuleSet,
           context: Context | None = None) -> list[Violation]:
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in applicable(ruleset, context):
+    for rule in order_rules_for(applicable(ruleset, context), install.components):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
@@ -970,7 +1031,7 @@ def check(install: Install, ruleset: RuleSet,
                 # requirement. Reporting 11 of those buries the one real
                 # missing prerequisite.
                 continue
-            if not any(install.matched(right) for right in rule.right):
+            if not any(install.met(right) for right in rule.right):
                 wanted = " or ".join(str(r) for r in rule.right)
                 phrase = ("can also integrate with" if rule.optional else "needs")
                 violations.append(Violation(

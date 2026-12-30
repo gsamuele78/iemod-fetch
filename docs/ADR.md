@@ -4363,7 +4363,7 @@ Once EEex is installed, the game must be started through its loader. The
 game's own program crashes. A player who starts the game as before blames
 the install. The wizard does not say so today.
 
-Read in Bubb13/EEex at a6d21ab (v1.3.1, MIT):
+Read in Bubb13/EEex at a6d21ab (v1.3.1; no licence file: facts only):
 - the main component, `BEGIN @1 LABEL ~B3-EEex-Main~` (number 1), copies
   the loader into the game folder (`COPY ~EEex/loader~ ~.~`);
 - the quick-menu core, #0, copies no loader;
@@ -6936,3 +6936,87 @@ Measured on the reference EET build (796 components), before and after:
 | refused alone on a clean EET, of 1,555 | 329 | 399 |
 
 Not tried in an install on a real game.
+
+---
+
+## ADR-0088 — IEX is recognised, and never proposed
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+IEX (sad0, GPL-3.0, a pre-release) is an engine extender that answers the mods
+written for EEex, on Windows and on native Linux, where EEex does not run. A
+player may put it in a plan. Read at v0.6.13, its tp2, its documents and both its
+archives:
+
+- It is started with `IEXLauncher.exe` or `./iex-launch.sh`; the wizard knew only
+  EEex's loader and said nothing.
+- Its core installs an empty `EEex/EEex.tp2` of its own, which WeiDU logs as
+  `~EEEX/EEEX.TP2~ #0 #0 // IEX compatibility alias`. No plan has that line.
+  Reproduced with the text of such a log: the install could not be resumed ("the
+  game is not this plan's install"), the spell states were called unlimited as
+  with EEex, and a WeiDU.log read as a list asked for EEex.
+- Its two archives hold one system's program each, and its tp2 chooses by the
+  game's program. On Linux with the Windows game, the archive this tool picks for
+  the computer is the wrong one.
+- Its installer refuses a game with EEex.
+- GitHub has no "latest" release of it, all being pre-releases.
+
+### Decision
+
+- `launch.LOADERS` has its core, with the program for each system.
+- **Its stand-in is not a component**: `weidu.is_stand_in` tells it by the name it
+  gives itself - EEex's own main component was number 0 too, until v1 - and the
+  log's readers leave it out. Reading a log as a list says so - in the wizard, from `--weidu-log`
+  and from a share code - as a note: a parser's warning refuses a share code.
+- **IEX's core satisfies a need of EEex as a whole, or of its component 0**, in the
+  rules, the simulator and what a selection needs: else a player with IEX was told to
+  install EEex. Not of component 1 and on, which fail with it (its MODDERS.md).
+- **Where EEex is not, IEX takes its place in the order too**: an order rule on EEex is one
+  on IEX, and krion64's place for EEex is IEX's. Before, a plan with IEX last was called
+  verified, and WeiDU would have refused every mod before it. The rule is then on
+  IEX's core, and does not cut IEX in two; where something else does, the core comes before
+  its other components, which need it. Between IEX and EEex a rule then says
+  nothing. Each of the two logs is looked at by itself: EEex may be in one, IEX in the other.
+- **The limits stay as without an extender.** Nothing in its documents says that it
+  lifts the 256 spell states as EEex does: said as not known. It does lift the
+  kits, but WeiDU's ADD_KIT stops at the same number with it.
+- **Before installing it**, `launch.iex_issues`: it is a pre-release, and its author
+  wrote of several versions that EET was not tested (one, v0.6.11, does report a
+  try on EET, under Wine); the archive for the other system, when both the copy
+  and the game are known; EEex and IEX together, whichever is planned and whichever is
+  in the game. The first two are not said again once its core is in.
+- **On Linux, that it will not work through this program yet.** Mods are lower-cased for
+  mod_installer (ADR-0022); IEX's `iex_alias.sh` copies `IEX/alias/EEex.tp2` by its exact
+  name, fails, and WeiDU still says "successfully installed"; what needs EEex is then
+  refused (found with the real WeiDU 251 in the review of #201). Keeping its names would
+  need them kept when a mod is lower-cased, and a second folder in the game. That such a
+  folder is enough was seen in the review with WeiDU alone and a made-up tp2, not with
+  mod_installer: so not done, and not advised. It is said before the install, with the
+  advice to take IEX and what needs it out of the plan, unless its folder is in the game
+  already with its own names.
+- **Never proposed.** It is said only when the player's plan has it.
+
+### Consequences
+
+- An IEX that renamed its stand-in would be taken for EEex again, and so is a log line
+  of it without its name.
+- **Five of the tests' excerpts were replaced** by tp2s written for them: SCS, Tweaks
+  Anthology, EE Fixpack and the two Unfinished Business ask not to be redistributed
+  without consent. They ask for less than the mods do: `tests/data/eetmock/README.md` says
+  what was left out. The tests give the same results, with the real WeiDU too. The old ones
+  stay in git's history: taking them out of it would rewrite every commit since.
+- **The source archive no longer has the `tests` folder.** It still holds excerpts, most
+  under the GPL, and the archive says MIT. Who
+  packages the program and wants the tests takes the git tag. The alternative, only the
+  excerpts left out, would ship tests that fail.
+- Its download is by hand, or an entry that pins its release: with no "latest"
+  release, this tool finds none by itself.
+- On Linux with the Windows game the archive is warned of, not changed.
+
+### Validation
+
+`tests/test_iex.py`, on synthetic games and logs. IEX's installer was not run here. The two archives of v0.6.13 were
+listed, not run. Whether mod_installer minds the extra line was not tried.
