@@ -38,6 +38,11 @@ class NetworkError(ModFetchError):
     code = "network"
 
 
+# a server's limit that is not waited out: said with the time to try again, and
+# what a mod's record is "failed" (to be tried again) for, not "manual"
+TRY_LATER = "request limit: try again after"
+
+
 class HttpStatusError(NetworkError):
     """A deterministic HTTP status (4xx) that retrying cannot fix."""
     code = "http_status"

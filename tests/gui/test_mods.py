@@ -1278,3 +1278,32 @@ def test_saving_writes_down_what_was_ticked_again(qtbot, tmp_path):
     widget.save()
     entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
     assert entry.put_back
+
+
+# ------------------------------------------------ the EET list (ADR-0084)
+def eet_mods():
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["eet_list"] = {"listed": True, "section": "native", "minimum": "18",
+                           "copy": "older", "said": "v18 or above <CAUTION> both games"}
+    mods[1]["eet_list"] = {"listed": False}
+    return mods
+
+
+def test_the_card_says_what_the_eet_list_says_and_the_filter_keeps_its_mods(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, eet_mods())
+    widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
+    card = widget.details.toPlainText()
+    assert "In the official EET list, from v18 up" in card and "older than v18" in card
+    assert "\u201cv18 or above <CAUTION> both games\u201d" in card
+    widget._show(widget.tree.topLevelItem(1))       # a row with no components
+    card = widget.details.toPlainText()
+    assert "Not found in the official EET list" in card and "under another name" in card
+    widget.filter.setCurrentText("In the EET list")
+    assert [widget.tree.topLevelItem(i).isHidden() for i in range(2)] == [False, True]
+
+
+def test_with_no_list_there_is_no_filter_and_no_word_of_it(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path)
+    assert widget.filter.findText("In the EET list") < 0
+    widget.tree.setCurrentItem(widget.tree.topLevelItem(0))
+    assert "EET list" not in widget.details.toPlainText()
