@@ -1,0 +1,23 @@
+name: I tried it, and it worked
+description: As useful as a problem. No full EET install has been confirmed on a real game yet. | Utile quanto un problema.
+labels: [it-worked]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you installed, and how far you got
+      description: The game, about how many mods, whether the game starts, whether you played. What was unclear on the way. | Il gioco, quante mod, se il gioco parte, se hai giocato. Che cosa non era chiaro.
+    validations: { required: true }
+
+  - type: textarea
+    id: report
+    attributes:
+      label: The diagnostic report
+      description: Drop the zip here if you like (Save diagnostic report...). Open it first. Anyone can read what you attach. | Trascina qui lo zip, se vuoi. Prima aprilo. Chiunque può leggere quello che alleghi.
+
+  - type: input
+    id: system
+    attributes:
+      label: Your system, the version and which download
+      description: For example Ubuntu 24.04, 4.4.0, AppImage. | Il tuo sistema, la versione e quale download.
+    validations: { required: true }

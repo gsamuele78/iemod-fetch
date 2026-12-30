@@ -8,9 +8,10 @@ REQUIRE_COMPONENT / FORBID_COMPONENT from its own WeiDU.log. So two synthetic
 game folders - an empty chitin.key, an empty dialog.tlk and the marker - are
 enough for the real WeiDU binary to enforce every flag the simulator models.
 
-Each mock mod is installed from its verbatim excerpt, keeping the flag lines
-WeiDU can evaluate on one line (multi-line predicates were cut by the excerpt;
-string references become literal text, since the excerpts ship no .tra). The
+Each mock mod is installed from its tp2 in the fixture - an excerpt of its own, or
+one written for these tests - keeping the flag lines WeiDU can evaluate on one line
+(multi-line predicates were cut by the excerpt; string references become literal
+text, since the excerpts ship no .tra). The
 EET core gets EET's own two lines that write `override/EET.flag`.
 
 The claim: on the same logs, real WeiDU refuses exactly what `simulate_install`

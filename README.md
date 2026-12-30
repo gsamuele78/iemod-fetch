@@ -92,7 +92,9 @@ GitHub, and asks first. **None of this has been run on a real EET yet**: the EET
 fixes are measured on EET's own files and on mock installs. If something fails,
 send the diagnostic report (*Save diagnostic report...* on the install page, or
 `iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
-attach it. docs/GUIDA-TEST-REALE.md walks through the whole test.
+attach it. **How to try it and what to send: [`docs/TRY-IT.md`](docs/TRY-IT.md)**,
+in English and Italian, whether it worked or not; docs/GUIDA-TEST-REALE.md walks
+through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
@@ -512,7 +514,8 @@ steps that are each yours.
    11 mods themselves). Measured on 105 mods, that is still few questions (most sit
    under a condition): the others are asked during the install, as before,
    until a question can be recognised when it comes. Your answers are kept in `PROJECT/install-answers.json`, so the
-   next install does not ask again, and written into the planned logs as
+   next install does not ask again - unless the question reads otherwise by then, in
+   another language or version of the mod - and written into the planned logs as
    `// @wlb-inputs:`; the confirmation lists the components that may still stop
    to ask. Its output shows as it comes; a question no recorded answer covers
    is asked in a window of its own - the question first, who asks it, the choices,
@@ -522,8 +525,8 @@ steps that are each yours.
    the window during an install asks first, then cancels it the same way and
    closes once mod_installer and WeiDU have stopped (ADR-0074). At the
    end, the components that need a look (warnings, skipped, errors, not reached) are
-   listed and all are counted, and if EEex is in the game played, how to start
-   it (InfinityLoader.exe) is said. Ten minutes without output and no
+   listed and all are counted, and if EEex or IEX is in the game played, how to
+   start it is said. Ten minutes without output and no
    question is said, once per silence, with the last lines, and nothing is stopped
    (ADR-0049); each run records each batch's longest silence in
    `install-plan/results.json`. The confirmation also says when a game's drive
@@ -1173,6 +1176,10 @@ says which, with the defects named.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
 tool guess is rejected, however convenient it is.
 
+## How it's made
+
+iemod-fetch is made with the help of an AI, Claude. The last word is the owner's.
+
 ## Documentation
 
 [`docs/INDEX.md`](docs/INDEX.md) — guide, architecture, testing strategy,
@@ -1181,3 +1188,8 @@ security model, decision records, audit, roadmap, release process.
 decisions, what is left of each, and the analysis behind them.
 [`docs/RICERCA-GRAFICA.md`](docs/RICERCA-GRAFICA.md) (in Italian) - graphics mods
 for EET on native Linux: what to try first; nothing was tried in a game.
+
+## Credits
+
+[`docs/CREDITS.md`](docs/CREDITS.md): whose data, formats, programs and ideas this
+uses, under what licence, and how. Thank you to every one of them.

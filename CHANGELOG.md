@@ -12,8 +12,42 @@ Python API, which is internal.
 - **Graphics mods for EET on native Linux: research and proposal** (in Italian,
   docs/RICERCA-GRAFICA.md). No combination proven on EET with patch 2.7 and
   native Linux was found; what to try first, and how. Nothing was tried in a game.
+- **IEX is recognised** (ADR-0088), the engine extender by sad0 that also runs on
+  native Linux. After the install the wizard says what to start (`IEXLauncher.exe`
+  or `./iex-launch.sh`); before it, that it is a pre-release, that EEex and IEX do
+  not go together, and when the copy is the archive for the other system. On Linux
+  it says that IEX has to be installed by hand for now. The program never proposes it.
+- **Credits**: docs/CREDITS.md says whose work this uses, how, and under what licence.
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  a problem is ours, it is corrected and the reporter is told which version has it.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+
+### Changed
+- The source archive leaves the tests out: they hold excerpts of mods under their own
+  licences (docs/CREDITS.md). They are in the git repository, as before.
+- **The games' patch, 2.6 or 2.7, is read** (ADR-0026, amendment), and an EET's two
+  games at different ones are warned of, not refused. The rule is confirmed on
+  real 2.7 games only by their files' names.
+
+### Fixed
+- **An install with IEX in it can be resumed.** IEX adds a line to WeiDU.log that
+  looks like EEex; it was taken for another install, counted as EEex among the
+  engine's limits, and read as a mod from a WeiDU.log. A mod that needs EEex is no
+  longer said to miss it when IEX is there, and the order puts IEX where EEex goes.
+- **An answer kept for a mod's question is not given to another one** (ADR-0049,
+  amendment). It was used again when the project's language or the mod's version
+  changed the question: an Italian `s` was written for an English `[y]es`. The
+  question is asked again, with the old answer shown. Answers kept until now are
+  shown once, to confirm. An answer to a question that cannot be asked before the
+  install is not used, and stays in the file.
+- **A release's source code is not taken when it has a package of the mod**
+  (ADR-0076, amendment): `m-source.zip` won over `m.rar` for its format. Passed
+  over, it is named in a warning. With nothing else, or only a manual or a
+  translation, it is taken, and said.
 
 ## [4.4.0] - 2026-12-30
 
