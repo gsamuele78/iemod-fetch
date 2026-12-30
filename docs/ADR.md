@@ -6286,8 +6286,14 @@ from the beginning, its files had to be known by name and removed by hand.
   restore that stopped before it left the game as it was and is not called half done.
   While it is there `api.start_install` and `api.backup_game` refuse the game, whatever a
   window shows. It cannot lock the game for good: with every file back already, *Finish*
-  removes it and changes no file; when its backup is damaged or unreadable, *Forget the
-  interrupted restore...* removes it on the player's word, after saying to repair the game.
+  removes it and changes no file, and *Forget the interrupted restore...* removes it on
+  the player's word. When its backup is damaged or unreadable that says to repair the game
+  first. **While its backup is whole, or was not checked, it is allowed too** (decided in
+  the second review of #187), with a stronger question: the game may be incomplete. The
+  mark belongs to the folder's path, so a game deleted and installed again there would
+  otherwise be refused for good. A mark in a backup of another folder - the game and its
+  backups were moved, then restored from the command line - is told as that.
+- A first move that fails has changed nothing, so it leaves no mark.
 - **Closing its window while it writes** asks, *Keep restoring* the default, then stops
   and waits; a session's end and signals do as for an install (ADR-0074).
 - Afterwards the installation page starts from the beginning, and counts the backup that

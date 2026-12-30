@@ -6,6 +6,7 @@ end, closing the window meanwhile, and the installation page afterwards.
 """
 import json
 import os
+import shutil
 import threading
 from pathlib import Path
 
@@ -403,13 +404,12 @@ def test_a_marked_backup_that_is_damaged_offers_the_way_out(qtbot, eet, held):
     path = os.path.join(api.backups_dir(eet["BGEE"]), "clean")
     write(Path(path) / "files" / "chitin.key", b"broken")
     again = open_on(qtbot, {"BGEE": eet["BGEE"]})
-    assert again.forget_button.isHidden()
     click(qtbot, again.plan_button)
     idle(qtbot, again)
     assert not again.forget_button.isHidden()
     click(qtbot, again.forget_button)
     idle(qtbot, again)
-    assert "repair the game" in again.asked[0] and not backup.interrupted(path, eet["BGEE"])
+    assert "is damaged" in again.asked[0] and "repair the game" in again.asked[0] and not backup.interrupted(path, eet["BGEE"])
 
 
 def test_a_backup_with_traces_of_mods_says_so_in_the_list():
@@ -453,3 +453,66 @@ def test_a_mark_in_a_backup_that_cannot_be_read_can_be_forgotten_too(qtbot, eet,
     click(qtbot, again.forget_button)
     idle(qtbot, again)
     assert api.half_restored([eet["BGEE"]]) == [] and again.forget_button.isHidden()
+
+
+# ---------------------------------------------------- the second review of #187
+def test_an_interrupted_restore_can_be_forgotten_though_its_backup_is_whole(qtbot, eet, held):
+    dialog, gate = held
+    assert dialog.forget_button.isHidden()
+    click(qtbot, dialog.cancel_button)
+    gate["go"].set()
+    idle(qtbot, dialog)
+    assert not dialog.forget_button.isHidden()                   # at once, in this window
+    dialog.confirm = lambda text, *_yes: False
+    click(qtbot, dialog.forget_button)
+    assert api.half_restored([eet["BGEE"]])
+    dialog.confirm = lambda text, *_yes: dialog.asked.append(text) or True
+    click(qtbot, dialog.forget_button)
+    idle(qtbot, dialog)
+    said = dialog.asked[-1]
+    assert "may be incomplete" in said and "installed again" in said and "damaged" not in said
+    assert not api.half_restored([eet["BGEE"]]) and dialog.forget_button.isHidden()
+
+
+def test_a_mark_in_the_backup_of_another_folder_is_told_and_can_be_forgotten(qtbot, eet, tmp_path):
+    (tmp_path / "one").rename(tmp_path / "moved")
+    folder = str(tmp_path / "moved" / os.path.basename(eet["BGEE"]))
+    path, cancel = os.path.join(api.backups_dir(folder), "clean"), threading.Event()
+    with pytest.raises(InterruptedError):
+        api.restore_backup(path, folder, cancel=cancel,
+                           on_event=lambda e: e["event"] == "restore_displaced" and cancel.set())
+    dialog = open_on(qtbot, {"BGEE": folder})
+    said = dialog.status.text()
+    assert "of another folder" in said and "cannot be read" not in said and eet["BGEE"] in said
+    click(qtbot, dialog.forget_button)
+    idle(qtbot, dialog)
+    assert api.half_restored([folder]) == []
+
+
+def test_the_way_out_stays_after_a_check_that_finds_the_other_backup_damaged(qtbot, eet, held):
+    dialog, gate = held
+    click(qtbot, dialog.cancel_button)
+    gate["go"].set()
+    idle(qtbot, dialog)
+    clean = Path(api.backups_dir(eet["BGEE"])) / "clean"
+    shutil.copytree(clean, clean.parent / "other")
+    os.remove(backup._journal_path(str(clean.parent / "other"), eet["BGEE"]))
+    write(clean.parent / "other" / "files" / "chitin.key", b"broken")
+    write(clean / backup.MANIFEST, b"{")
+    again = open_on(qtbot, {"BGEE": eet["BGEE"]})
+    click(qtbot, again.plan_button)
+    idle(qtbot, again)
+    assert not again.forget_button.isHidden()
+
+
+def test_finish_does_not_say_every_file_is_back_when_some_cannot_be(qtbot, eet):
+    path = os.path.join(api.backups_dir(eet["EET"]), "clean")
+    lost = api.restore_backups(eet, {"EET": path})["games"]["EET"]["cannot_restore"]
+    assert lost
+    backup._journal_start(backup._journal_path(path, eet["EET"]), eet["EET"])
+    dialog = open_on(qtbot, {"EET": eet["EET"]})
+    click(qtbot, dialog.plan_button)
+    idle(qtbot, dialog)
+    said = dialog.status.text()
+    assert dialog.restore_button.text() == "Finish"
+    assert "Every file is back" not in said and f"{len(lost)} file(s) cannot" in said

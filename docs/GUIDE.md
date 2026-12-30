@@ -454,7 +454,9 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 If it is stopped half-way, do not play or install: open it again, and the same backup,
 marked, finishes it (ADR-0078). *Finish* instead of *Restore...* means that every file
 is back already. If that backup is damaged, restore another one; with no other, repair
-the game in your store's launcher, then use *Forget the interrupted restore...*.
+the game in your store's launcher, then use *Forget the interrupted restore...*. Use that
+too if you deleted the game and installed it again since. Otherwise do not: the game may
+be incomplete.
 
 ## A new installation from the beginning, in the wizard
 

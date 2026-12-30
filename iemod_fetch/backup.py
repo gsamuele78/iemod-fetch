@@ -591,6 +591,7 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
     on_disk = {**files_now, **{rel: os.path.join(game_dir, *rel.split("/"))
                                for rel in links_now}}
     journal = _journal_path(backup, game_dir)
+    untouched = [not os.path.lexists(journal)]     # until the first change is made
     earlier = _read_journal(journal, game_dir, backup)   # what a cut restore moved
     asides: list[str] = []
     moved: list[str] = []
@@ -609,7 +610,14 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
         if os.path.lexists(target):        # never replace what was moved aside
             raise OSError(f"{target} exists: nothing moved over it")
         _journal_add(journal, rel, game_dir)   # before the move: a cut run is known
-        _move(source, target)
+        try:
+            _move(source, target)
+        except OSError:                    # it leaves the source where it was
+            if untouched[0]:               # nothing was changed: not half restored
+                with contextlib.suppress(OSError):
+                    os.remove(journal)
+            raise
+        untouched[0] = False
         moved.append(rel)
         _emit(on_progress, event="restore_displaced", file=rel)
 
@@ -627,6 +635,7 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
         _journal_start(journal, game_dir)      # before any change, a copy too
         target = _join(game_dir, rel)
         if os.path.isdir(target) and not os.path.islink(target):
+            untouched[0] = False
             # a folder where the backup has a file: its files and links were
             # moved aside above; its folders, empty now, are moved aside too -
             # as empty folders - so it can go (fourth review of #48)
@@ -638,6 +647,7 @@ def restore(backup: str, game_dir: str, on_progress: Progress = None,
                 os.rmdir(here)
         elif os.path.lexists(target):
             move_aside(rel, target)
+        untouched[0] = False
         source = _join(os.path.join(backup, FILES), rel)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         if os.path.lexists(target):

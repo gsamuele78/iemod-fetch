@@ -66,8 +66,9 @@ def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[st
 
     `best` is the index offered first: the interrupted one, else the newest
     with no component and no trace, else the newest; None when there is none.
-    `stuck`: a restore was cut short from a backup that cannot be read now, so
-    is not in the list (forget_restore)."""
+    `stuck`: the backups a restore was cut short from that are not in the
+    list, {"path", "of"}: of another folder (`of`: the game was moved since),
+    or not readable now (`of` None)."""
     found = {}
     for name, folder in games.items():
         listed: list[dict] = []
@@ -93,15 +94,25 @@ def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[st
                          if not b["components"] and not b["traces"]), 0 if listed else None)
         cut = backup.unfinished(folder, [backups_dir(folder)]) if folder else []
         found[name] = {"folder": folder, "backups": listed, "best": best,
-                       "stuck": bool(set(cut) - {os.path.abspath(b["path"]) for b in listed})}
+                       "stuck": [{"path": path, "of": _made_of(path)} for path in cut
+                                 if path not in {os.path.abspath(b["path"]) for b in listed}]}
     return found
 
 
-def forget(folder: str, backups_dir: str) -> None:
-    """Drop the mark of a restore cut short from a backup that can no longer
-    finish it: damaged since. The game is left as it is, half restored, for
-    the player to repair; refused while one of the marked backups is whole."""
-    for path in backup.unfinished(folder, [backups_dir]):
+def _made_of(path: str) -> str | None:
+    try:
+        return str(backup.read_manifest(path)["game_dir"])
+    except ModFetchError:
+        return None
+
+
+def forget(folder: str, backups_dir: str, even_whole: bool = False) -> None:
+    """Drop the mark of a restore cut short; the game is left as it is, for the
+    player to repair. While a marked backup is whole it could finish it, so
+    that takes `even_whole`: the player was told and wants it all the same - a
+    game installed again since is not half restored, and the mark, which is
+    the path's, cannot tell."""
+    for path in [] if even_whole else backup.unfinished(folder, [backups_dir]):
         try:
             whole = backup.verify(path)["ok"]
         except (ModFetchError, OSError):

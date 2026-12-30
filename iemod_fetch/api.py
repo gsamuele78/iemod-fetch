@@ -2406,7 +2406,9 @@ def _not_half_restored(folders: Sequence[str], backups: str | None = None) -> No
     half = half_restored(folders, backups)
     if half:
         raise ConfigError(f"a restore of {', '.join(half)} stopped half-way: "
-                          f"restore the same backup again first, to finish it")
+                          f"restore the same backup again first, to finish it - or another, "
+                          f"if it is damaged; \"Restore a backup...\" in the wizard can also "
+                          f"forget it")
 
 
 def list_backups(game_dir: str, backups: str | None = None) -> list[dict]:
@@ -2433,10 +2435,11 @@ def restore_backups(games: dict[str, str], picks: dict[str, str], on_event=None,
     return restoring.restore_games(games, picks, on_event, cancel, confirmed_closed, planned)
 
 
-def forget_restore(games: dict[str, str], name: str) -> None:
-    """The way out when the backup a restore of games[name] was cut short from
-    is damaged: the mark goes, the game stays as it is (restoring.forget)."""
-    restoring.forget(games[name], backups_dir(games[name]))
+def forget_restore(games: dict[str, str], name: str, even_whole: bool = False) -> None:
+    """The way out when a restore of games[name] was cut short and will not be
+    finished: the mark goes, the game stays as it is. `even_whole`: also when
+    its backup could finish it (restoring.forget)."""
+    restoring.forget(games[name], backups_dir(games[name]), even_whole)
 
 
 # What starting over moves aside: all the wizard writes in a project but the

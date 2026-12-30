@@ -548,7 +548,7 @@ class InstallPage(QWidget):
         if half:                            # since the page was last looked at
             self.refresh()
             self._say(f"Not installed: a restore of {', '.join(half)} stopped half-way. "
-                      f"Finish it with \"{RESTORE}\" first.")
+                      f"Finish it, or forget it, with \"{RESTORE}\" first.")
             return
         game, chosen, labels = self.wanted
         services, folder = self.services, self.project_dir

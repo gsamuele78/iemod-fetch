@@ -397,3 +397,55 @@ def test_one_killed_while_it_wrote_its_first_line_still_counts_and_finishes(modd
     assert api.half_restored([str(modded)]) == [str(modded)]
     api.restore_backups({"G": str(modded)}, {"G": path})
     assert api.half_restored([str(modded)]) == [] and not (modded / "mymod").exists()
+
+
+# ---------------------------------------------------- the second review of #187
+def test_a_mark_of_a_whole_backup_goes_only_on_a_stronger_word(modded):
+    """The game was deleted and installed again since: the mark is the path's."""
+    path = cut(modded)
+    games = {"G": str(modded)}
+    with pytest.raises(ConfigError, match="can still finish it"):
+        api.forget_restore(games, "G")
+    api.forget_restore(games, "G", even_whole=True)
+    assert api.half_restored([str(modded)]) == [] and api.verify_backup(path)["ok"]
+
+
+def test_a_mark_in_a_backup_of_the_folder_before_it_moved_is_told_as_such(tmp_path):
+    old = game(tmp_path / "old")
+    backup.create(str(old), api.backups_dir(str(old)), name="clean")
+    install(old)
+    (tmp_path / "old").rename(tmp_path / "new")
+    folder = str(tmp_path / "new" / old.name)
+    path, cancel = os.path.join(api.backups_dir(folder), "clean"), threading.Event()
+    with pytest.raises(InterruptedError):
+        api.restore_backup(path, folder, cancel=cancel,
+                           on_event=lambda e: e["event"] == "restore_displaced" and cancel.set())
+    offered = api.restore_choices({"G": folder})["G"]
+    assert offered["backups"] == []
+    assert offered["stuck"] == [{"path": path, "of": str(old)}]
+
+
+def test_one_whose_first_move_fails_left_the_game_as_it_was(modded, monkeypatch):
+    games = {"G": str(modded)}
+    picks, before = picks_of(games), tree(modded)
+
+    def held(source, _target):
+        raise PermissionError(13, "held", source)
+    monkeypatch.setattr(backup, "_move", held)
+    assert api.restore_backups(games, picks)["stopped"]["half"] is False
+    assert tree(modded) == before and api.half_restored([str(modded)]) == []
+
+
+def test_a_failed_move_does_not_remove_an_earlier_restores_mark(modded, monkeypatch):
+    path = cut(modded)
+
+    def held(source, _target):
+        raise PermissionError(13, "held", source)
+    monkeypatch.setattr(backup, "_move", held)
+    assert api.restore_backups({"G": str(modded)}, {"G": path})["stopped"]["half"]
+
+
+def test_the_refusal_does_not_send_to_a_damaged_backup_alone(modded):
+    cut(modded)
+    with pytest.raises(ConfigError, match="if it is damaged"):
+        api.backup_game(str(modded))
