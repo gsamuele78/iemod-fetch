@@ -7352,6 +7352,13 @@ What was found reading and running today's code:
    with EET_end third and #5900 before #6000,
    `a5a8b44c02313e99f8dedff7c9fbb3f5f87bab8901dab297ff25214f1585d25c`. Both will be a test:
    if `tp2_key` ever changes, every preset has to be counted again.
+   **A preset is for one kind of game: the native Linux one, or the Windows one** (on
+   Windows, or through Proton or Wine), and its text says which first of all. The two are
+   not told apart by the computer: a Linux computer can have either. EEex starts only a
+   Windows game, so neither it nor what needs it - SadoEE among them - is in a preset for
+   the native game. Only the presets for the game in the project's folders are offered; one
+   of the other kind loaded from a file is said before anything is ticked. IEX runs on the
+   native game too, but not when installed by this program (ADR-0088).
 3. **Only the second level and up are offered**, the third first. Every mod must be one the
    program can download. The others stay in the documentation, the experimental C with
    SadoEE among them. **An empty list shows no button.**
@@ -7380,6 +7387,9 @@ What was found reading and running today's code:
   wants: that needs BGGO tried by the weekly run, which is the owner's decision, and HPS in a
   catalogue or a manifest.
 - "Played" rests on what a person says. It names who only if they ask for it.
+
+- The first preset looked for is the owner's: EET with BG:EE and BG2:EE 2.7.3, both the
+  native Linux games, the program from its AppImage. That is C1 and not C2.
 
 ### Plan
 
