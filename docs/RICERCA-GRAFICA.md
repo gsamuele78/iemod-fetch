@@ -218,7 +218,7 @@ installa: **non dice nulla su aspetto e avvio del gioco.** Su Infinity UI++ 1.42
 Scrivendo quelle tre righe come `string.char(239,188,154)`, i primi 5 si
 installano e gli altri 6 no (misurato). È una prova di diagnosi, non una modifica
 consigliata: come si presentano in gioco non è noto. Una segnalazione a monte è
-già aperta (`Renegade0/InfinityUI` #80), senza la causa.
+già aperta (`Renegade0/InfinityUI` #80, letta dal coordinatore), senza la causa.
 
 **Hidden Gameplay Options con Infinity UI++** (coordinatore, non ripetuto qui):
 
