@@ -33,7 +33,8 @@ def test_krion64_records_give_numbers_exclusive_groups_and_needs():
     by = {c.number: c for c in tp2.components}
     assert sorted(by) == [0, 10, 11, 20]                     # gone and broken left out
     assert by[10].exclusive == by[11].exclusive == "g:7" and by[10].subgroup == "Portraits"
-    assert by[0].exclusive == "" and by[20].requires == [0]   # rd is an index into co[]
+    # rd is an index into co[] that goes stale when the list grows: never a tick
+    assert by[0].exclusive == "" and by[20].requires == [] and by[20].may_need == [0]
 
 
 def test_a_staged_tp2_names_its_subgroups_and_hides_deprecated():
@@ -345,3 +346,135 @@ def test_where_the_copy_came_from_reaches_the_wizard(tmp_path):
     forum = _with_release(tmp_path / "b", tmp_path / "b" / "Mods", url="https://forum/x.zip",
                           origin="url")
     assert forum["copy_from"] == ""
+
+
+# ------------------------------------ rd is a position, and positions move
+def test_what_the_tp2_says_a_component_needs_is_required():
+    """SCS writes its AI requirement with an OR; krion64's `rd` for it pointed,
+    eight positions late, at "Ammo Removal"."""
+    from iemod_fetch.tp2 import own_needs
+    tp2 = '''
+BEGIN ~init~ DESIGNATED 5900
+BEGIN ~smarter~ DESIGNATED 6000
+REQUIRE_PREDICATE MOD_IS_INSTALLED "setup-stratagems.tp2" 5900 || IS_AN_INT stratagems_component_5900_installed @16025
+BEGIN ~plain~ DESIGNATED 6010
+REQUIRE_COMPONENT ~stratagems/setup-stratagems.tp2~ ~5900~ @1
+BEGIN ~predicate~ DESIGNATED 6020
+REQUIRE_PREDICATE (MOD_IS_INSTALLED ~setup-stratagems.tp2~ ~5900~) @1
+BEGIN ~either of two~ DESIGNATED 6030
+REQUIRE_PREDICATE MOD_IS_INSTALLED ~setup-stratagems.tp2~ 5900 || MOD_IS_INSTALLED ~setup-stratagems.tp2~ 6000 @1
+BEGIN ~another mod, or not installed~ DESIGNATED 6040
+REQUIRE_COMPONENT ~other.tp2~ 0 @1
+BEGIN ~SCS 6100: 5900, and 6000 or 6020~ DESIGNATED 6100
+REQUIRE_PREDICATE (MOD_IS_INSTALLED "setup-stratagems.tp2" 5900 || IS_AN_INT stratagems_component_5900_installed) && (MOD_IS_INSTALLED "setup-stratagems.tp2" 6000 || MOD_IS_INSTALLED "setup-stratagems.tp2" 6020) @1
+BEGIN ~the flag of another component is no need~ DESIGNATED 6110
+REQUIRE_PREDICATE MOD_IS_INSTALLED "setup-stratagems.tp2" 5900 || IS_AN_INT stratagems_component_6000_installed @1
+REQUIRE_PREDICATE !MOD_IS_INSTALLED ~setup-stratagems.tp2~ 5900 @1
+'''
+    assert own_needs(tp2, "stratagems/setup-stratagems.tp2") == {
+        6000: [5900], 6010: [5900], 6020: [5900], 6100: [5900]}
+
+
+def test_a_staged_mods_needs_reach_the_page(tmp_path):
+    folder = tmp_path / "Mods" / "m"
+    folder.mkdir(parents=True)
+    (folder / "setup-m.tp2").write_text(
+        "BACKUP ~x~\nAUTHOR ~a~\nBEGIN ~base~ DESIGNATED 0\n"
+        "BEGIN ~on top~ DESIGNATED 1\nREQUIRE_COMPONENT ~setup-m.tp2~ 0 ~needs it~\n")
+    catalogue = tmp_path / "mods.json"
+    catalogue.write_text(json.dumps({"mods": [{"tp2": "m", "name": "m", "games": ["BGEE"]}]}))
+    mods = api.mod_choices("BGEE", target=str(tmp_path / "Mods"), catalogues=[str(catalogue)],
+                           data_dir=str(tmp_path / "x"))
+    (tp2,) = next(m for m in mods if m["key"] == "m")["tp2s"]
+    assert [c["requires"] for c in tp2["components"]] == [[], [0]]
+
+
+# ------------------------------------------------ the EET list (ADR-0084)
+def eet_catalogue(tmp_path):
+    path = tmp_path / "eet-mods.json"
+    path.write_text(json.dumps({"mods": [
+        {"tp2": "bg1ub", "name": "BG1 Unfinished Business", "games": ["EET"], "urls": []},
+        {"tp2": "elsewhere", "name": "Elsewhere", "games": ["EET"], "urls": []}]}))
+    return str(path)
+
+
+def eet_data(tmp_path, minimum):
+    folder = tmp_path / "data" / "eet-list"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "EET-Compatibility-List.html").write_text(
+        '<a id="bgee"></a><ul><li><a href="https://x.example/q">Other</a></li></ul>'
+        '<a id="native"></a><ul><li><a href="https://x.example/u">BG1 Unfinished Business</a>'
+        f' v{minimum} or above</li></ul>')
+    return str(tmp_path / "data")
+
+
+@pytest.mark.parametrize("on_disk, minimum, said", [
+    ("v14", "16", "older"), ("v17", "16", "ok"), ("v16", "16", "ok"),
+    ("final", "16", "unknown"), (None, "16", None),
+])
+def test_a_mod_says_whether_the_eet_list_has_it_and_from_which_version(
+        tmp_path, on_disk, minimum, said):
+    target = tmp_path / "Mods"
+    target.mkdir()
+    if on_disk:
+        (target / "bg1ub").mkdir()
+        (target / "bg1ub" / "setup-bg1ub.tp2").write_text(
+            f"VERSION ~{on_disk}~\nBEGIN ~x~ DESIGNATED 0\n")
+    mods = api.mod_choices("EET", target=str(target), catalogues=[eet_catalogue(tmp_path)],
+                           data_dir=eet_data(tmp_path, minimum))
+    by = {m["key"]: m for m in mods}
+    assert by["bg1ub"]["eet_list"] == {"listed": True, "section": "native",
+                                       "minimum": minimum, "copy": said,
+                                    "said": f"v{minimum} or above"}
+    others = [m["eet_list"] for k, m in by.items() if k != "bg1ub"]
+    assert others and all(o == {"listed": False} for o in others)     # nothing hidden
+
+
+def test_without_the_list_or_for_another_game_nothing_is_said(tmp_path):
+    for game, data in (("BGEE", eet_data(tmp_path, "1")), ("EET", str(tmp_path / "none"))):
+        mods = api.mod_choices(game, catalogues=[eet_catalogue(tmp_path)], data_dir=data)
+        assert all(m["eet_list"] is None for m in mods)
+
+
+
+def test_of_two_mods_one_entry_reaches_only_the_named_one_is_said(tmp_path):
+    """Two mods of one repository: the list's entry is one of them, or unknown."""
+    catalogue = tmp_path / "shared.json"
+    repo = ["https://github.com/g/Magic"]
+    catalogue.write_text(json.dumps({"mods": [
+        {"tp2": tp2, "name": name, "games": ["EET"], "urls": repo}
+        for tp2, name in (("magic", "Sara Magic"), ("magic2", "Sara Magic for BG2"))]}))
+    folder = tmp_path / "data" / "eet-list"
+    folder.mkdir(parents=True)
+    for listed, said in (("Sara Magic", {"magic"}), ("Another name", set())):
+        (folder / "EET-Compatibility-List.html").write_text(
+            '<a id="bgee"></a><ul><li><a href="https://x.example/q">Q</a></li></ul>'
+            f'<a id="native"></a><ul><li><a href="{repo[0]}">{listed}</a> v2 or above'
+            "</li></ul>")
+        mods = api.mod_choices("EET", catalogues=[str(catalogue)],
+                               data_dir=str(tmp_path / "data"))
+        assert {m["key"] for m in mods if (m["eet_list"] or {}).get("listed")} == said
+        # the other may be the one listed: nothing is said, not "not found"
+        assert all(m["eet_list"] is None for m in mods if m["key"] not in said)
+
+
+def test_every_link_is_asked_of_the_list_and_unsure_says_nothing(tmp_path):
+    data = tmp_path / "data" / "eet-list"
+    data.mkdir(parents=True)
+    (data / "EET-Compatibility-List.html").write_text(
+        '<a id="bgee"></a><ul><li><a href="https://x.example/q">Other</a></li></ul>'
+        '<a id="native"></a><ul>'
+        '<li><a href="https://two.example/page">Listed Under Another Name</a> v1 or above'
+        ' "both games"</li>'
+        '<li><a href="https://x.example/one">First Of Two</a></li>'
+        '<li><a href="https://x.example/two">Second Of Two</a></li></ul>')
+    path = tmp_path / "mods.json"
+    path.write_text(json.dumps({"mods": [
+        {"tp2": "second", "name": "Second Link", "games": ["EET"],
+         "urls": ["https://one.example/page", "https://two.example/page"]},
+        {"tp2": "unsure", "name": "Second Of Two", "games": ["EET"],
+         "urls": ["https://x.example/one"]}]}))
+    mods = api.mod_choices("EET", catalogues=[str(path)], data_dir=str(tmp_path / "data"))
+    by = {m["key"]: m["eet_list"] for m in mods}
+    assert by["second"]["listed"] and by["second"]["said"] == 'v1 or above "both games"'
+    assert by["unsure"] is None

@@ -31,12 +31,13 @@ import re
 from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import (Any, Protocol)
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from .contract import stable_id
 from .errors import ConfigError
 from .naming import normalize_key
 from .versions import is_newer
+from .weidu import IEX_CORE, STOOD_FOR
 
 ORDER, INCOMPATIBLE, DEPENDS = "order", "incompatible", "depends"
 
@@ -87,6 +88,9 @@ class Rule:
     also: tuple[ModSpec, ...] = ()      # applies only if these are installed too
     # what a finding's id takes for `origin`, where the file may change
     id_origin: str = ""
+    # ORDER, direction "after": after any one of `right` that is installed,
+    # not after each (a tp2's "A or B", ADR-0082)
+    any_of: bool = False
 
 
 @dataclass
@@ -364,6 +368,17 @@ _KRION_NOTE_SEVERITY = {"critical": "error", "error": "error",
                         "warning": "warning", "info": "note"}
 
 
+# krion64's note on EEex was written before patch 2.7 came out, and tells the
+# player to stay on 2.6.6: EEex's own README lists 2.7 since v1.1.0 (read on
+# 2026-12-30, ADR-0084). Only that note is put right.
+# the note's own sentence, whole: a later note that says "until EEex is
+# updated" of another patch is left as it is
+_EEEX_BEFORE_2_7 = ("Until EEex is updated, ALL EEex-dependent mods will be non-functional "
+                    "on v2.7")
+_EEEX_SINCE_2_7 = ("EEex 1.1.0 or newer works on patch 2.7, older ones do not (EEex's own "
+                   "README). krion64 still records the warning written before the patch.")
+
+
 def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
     me = record.get("t")
     if not isinstance(me, str) or not me:
@@ -378,13 +393,17 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
         numbers = entry.get("components")
         components = (frozenset(int(n) for n in numbers)
                       if isinstance(numbers, list) and numbers else None)
+        said = entry
+        if normalize_key(me) == "eeex" and _EEEX_BEFORE_2_7 in summary:
+            said = {**entry, "severity": "info", "workaround": "", "evidenceLevel": ""}
+            summary = _EEEX_SINCE_2_7
         out.append(ComponentNote(
             mod=normalize_key(me), display=me, components=components,
             severity=_KRION_NOTE_SEVERITY.get(
-                str(entry.get("severity") or ""), "warning"),
-            summary=summary, workaround=entry.get("workaround") or "",
-            evidence=entry.get("evidenceLevel") or "",
-            forum=entry.get("forum") or "", origin=origin))
+                str(said.get("severity") or ""), "warning"),
+            summary=summary, workaround=said.get("workaround") or "",
+            evidence=said.get("evidenceLevel") or "",
+            forum=said.get("forum") or "", origin=origin))
     return out
 
 
@@ -795,6 +814,17 @@ class Install:
         overlap = installed & set(spec.components)
         return overlap or None
 
+    def met(self, spec: ModSpec) -> tuple[str, set] | None:
+        """What satisfies a need of `spec`: (mod, components). IEX's core does
+        for EEex's component 0, or for EEex as a whole (ADR-0088)."""
+        found = self.matched(spec)
+        if found:
+            return spec.mod, found
+        mod, number = IEX_CORE
+        if number in self.components.get(mod, ()) and _stands(spec):
+            return mod, {number}
+        return None
+
     def lines_of(self, spec: ModSpec, components: set) -> list[int]:
         """The log lines the given components of `spec` were installed at."""
         table = self.positions.get(spec.mod, {})
@@ -899,16 +929,75 @@ def check_all(installs: Sequence[Install], ruleset: RuleSet,
     return _dedupe(out)
 
 
+def _stands(spec: ModSpec) -> bool:
+    """Whether IEX's core answers for what `spec` names (ADR-0088)."""
+    wanted = spec.components
+    return spec.mod == STOOD_FOR[0] and (
+        wanted is None or wanted == {STOOD_FOR[1]}
+        or (STOOD_FOR[1] in wanted and not spec.every))
+
+
+def order_rules_for(rules: list[Rule], components: Mapping[str, Collection[int]],
+                    whole: bool = False) -> list[Rule]:
+    """
+    `rules` as they hold where IEX's core is and EEex is not: an order rule on
+    EEex is one on IEX, which has to be there as early (ADR-0088). `components`:
+    what there is, {mod: numbers}.
+
+    It is a rule on IEX's core: that is what stands for EEex. With `whole` it is
+    one on all of IEX: for what decides where a mod is cut in parts, since
+    standing for EEex is no reason to cut it. Between IEX and EEex it says
+    nothing once one is the other.
+    """
+    mod, number = IEX_CORE
+    if number not in components.get(mod, ()) or components.get(STOOD_FOR[0]):
+        return rules
+    iex = ModSpec(mod, "IEX, for EEex", None if whole else frozenset({number}))
+    out = []
+    for rule in rules:
+        if rule.kind == ORDER:
+            left = iex if _stands(rule.left) else rule.left
+            right = tuple(iex if _stands(spec) else spec for spec in rule.right)
+            if left.mod == mod:
+                right = tuple(spec for spec in right if spec is not iex
+                              and not (left is iex and spec.mod == mod))
+                if not right:
+                    continue
+            out.append(replace(rule, left=left, right=right))
+        else:
+            out.append(rule)
+    return out
+
+
+def core_first(components: Mapping[str, Collection[int]]) -> list[Rule]:
+    """IEX's other components need its core: its tp2 may not be here to say so."""
+    mod, number = IEX_CORE
+    rest = frozenset(components.get(mod, ())) - {number}
+    return [Rule(ORDER, ModSpec(mod, "IEX", frozenset({number})), (ModSpec(mod, "IEX", rest),),
+                 "error", "before", "IEX's other components need its core",
+                 "IEX")] if rest else []
+
+
 def check(install: Install, ruleset: RuleSet,
           context: Context | None = None) -> list[Violation]:
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in _applicable(ruleset, context):
+    for rule in order_rules_for(applicable(ruleset, context), install.components):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
-        for right in rule.right:
+        rights = rule.right
+        if rule.any_of:
+            # broken when all of them come later: said of the nearest
+            lines = {spec: install.lines_of(spec, install.matched(spec) or set())
+                     for spec in rights}
+            found = [spec for spec in rights if lines[spec]]
+            mine = min(install.lines_of(rule.left, left_hit), default=0)
+            if not found or min(min(lines[spec]) for spec in found) < mine:
+                continue
+            rights = (min(found, key=lambda spec: min(lines[spec])),)
+        for right in rights:
             right_hit = install.matched(right)
 
             if rule.kind == DEPENDS:
@@ -961,7 +1050,7 @@ def check(install: Install, ruleset: RuleSet,
                 # requirement. Reporting 11 of those buries the one real
                 # missing prerequisite.
                 continue
-            if not any(install.matched(right) for right in rule.right):
+            if not any(install.met(right) for right in rule.right):
                 wanted = " or ".join(str(r) for r in rule.right)
                 phrase = ("can also integrate with" if rule.optional else "needs")
                 violations.append(Violation(
@@ -983,7 +1072,7 @@ SORTING_ORDER = "SortingOrder"
 DECIDED_ORDER = "decisions.json"
 
 
-def _applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
+def applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
     """
     Drop community ordering rules for mods that ship their own.
 

@@ -33,6 +33,10 @@ class Record:
     sha256: str | None = None
     version: str | None = None
     tp2_file: str | None = None
+    # the release tag and asset name it came as: `version` is the tp2's own
+    # VERSION when it declares one, which names neither (a pin needs these)
+    tag: str | None = None
+    asset: str | None = None
     advisories: list[str] = field(default_factory=list)
     origin: str | None = None
     discovered_github: str | None = None
@@ -45,6 +49,10 @@ class Record:
     # A newer GitHub release than the copy installed, offered for --take-newer:
     # version, installed, repo, date, url (ADR-0039 amendment). None otherwise.
     newer: dict | None = None
+    # what can be told of the copy's file on its site, when it is not "the
+    # same": "the file on the site has changed since your download", "the link
+    # no longer answers" (ADR-0083) - never a version. None otherwise.
+    update_note: str | None = None
 
     def to_json(self) -> dict:
         data = asdict(self)

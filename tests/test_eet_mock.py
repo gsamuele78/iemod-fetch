@@ -3,8 +3,9 @@ A realistic mock EET installation (tests/data/eetmock, ADR-0025).
 
 BG:EE first - DlcMerger merges SoD, EEFixPack, BG1 mods - then EET imports it
 into BG2:EE and the BG2/EET mods follow, EET_end last. The mods' constraints are
-their REAL ones (verbatim excerpts, see the fixture README); the logs carry the
-mistakes operators actually make. Each test pins one of them: found, explained,
+theirs: some in excerpts of their tp2s, some in tp2s written for these tests, with
+fewer conditions (see the fixture README). The logs carry the mistakes operators
+actually make. Each test pins one of them: found, explained,
 and resolved into a plan WeiDU would finish.
 """
 import io
@@ -16,6 +17,7 @@ import sys
 import pytest
 
 from iemod_fetch import cli
+from iemod_fetch.tp2 import parse_components
 
 HERE = os.path.dirname(__file__)
 MOCK = os.path.join(HERE, "data", "eetmock")
@@ -47,7 +49,7 @@ def position(lines, needle):
 def test_a_tweak_installed_on_bgee_makes_eet_refuse_the_merge(tmp_path):
     code, text = run(tmp_path)
     assert code == 1
-    assert "EET refuses the merge" in text and "cdtweaks" in text
+    assert "EET WILL STOP THE INSTALL" in text and "cdtweaks" in text
     assert "compatibility.tbl" in text
 
 
@@ -71,7 +73,7 @@ def test_the_tweak_eet_cannot_import_leaves_the_bgee_phase(resolved):
     _code, text, tmp = resolved
     bgee = planned(tmp, "WeiDU-BGEE.log")
     assert not any("cdtweaks" in line for line in bgee)
-    assert "EET cannot import it" in text
+    assert "EET does not import this mod" in text
     # DlcMerger merges SoD first; EEFixPack and BG1UB stay on BG:EE
     assert "DlcMerger" in bgee[0]
     assert any("eefixpack" in line for line in bgee)
@@ -196,3 +198,16 @@ def test_one_game_folder_without_the_other_is_refused(tmp_path, capsys):
     bgee, _bg2ee = _games(tmp_path, "movies/sodcin05.wbm")
     code, _text = run(tmp_path, "--bgee-dir", bgee)
     assert code == 2 and "--bg2ee-dir" in capsys.readouterr().err
+
+
+def test_a_condition_in_parts_is_read():
+    """Each made-up tp2 of the two has one, as the mods do: counted and not
+    read until ADR-0082. An OR stays a condition; an AND, the flags it is made of."""
+    read = {}
+    for path in ("stratagems/setup-stratagems.tp2", "cdtweaks/setup-cdtweaks.tp2"):
+        with open(os.path.join(MOCK, "Mods", path), encoding="utf-8") as fh:
+            components = parse_components(fh.read())
+        assert sum(c.unread for c in components) == 0
+        read.update({c.number: c for c in components})
+    assert [node.op for node in read[4100].conditions] == ["any"]
+    assert ("mockrules", 0) in read[2370].forbids and "PSTEE" in read[2370].not_games

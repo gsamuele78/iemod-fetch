@@ -650,3 +650,141 @@ def test_a_question_without_choice_words_is_asked_through_the_parser_config(tmp_
     assert (plan / "mod_installer-config").is_dir()
     assert (game / "plain-answer.txt").read_text().split() == ["4"], transcript
     assert [a.source for a in outcome.answered] == ["by question"], transcript
+
+
+EMPTY_BGEE = """// Log of Currently Installed WeiDU Mods
+// The top of the file is the 'oldest' mod
+// ~TP2_File~ #language_number #component_number // [Subcomponent Name -> ] Component Name [ : Version]
+"""
+
+
+def test_an_eet_plan_with_nothing_for_bgee_installs(tmp_path):
+    """mod_installer's eet run is always given BG:EE's log: one that holds the
+    header alone is taken, and the EET game gets its part."""
+    from test_real_weidu import make_game
+    games = {}
+    for name in ("BGEE", "BG2EE"):
+        make_game(str(tmp_path / name.lower()), name)
+        games[name] = str(tmp_path / name.lower())
+    mods = tmp_path / "mods"
+    (mods / "two").mkdir(parents=True)
+    (mods / "two" / "two.tp2").write_text(TWO)
+    plan = tmp_path / "plan"
+    plan.mkdir()
+    (plan / "WeiDU-BGEE.log").write_text(EMPTY_BGEE)
+    (plan / "WeiDU.log").write_text(EMPTY_BGEE + "~two/two.tp2~ #0 #0 // First: 1\n")
+    lines = []
+    outcome = api.start_install(str(plan), {"BGEE": games["BGEE"], "EET": games["BG2EE"]},
+                                str(mods), MOD_INSTALLER, WEIDU, ask=lambda q, b: None,
+                                on_event=lambda e: lines.append(e.text)).run()
+    transcript = "\n".join(lines)
+    assert outcome.ok, transcript
+    assert [(r.key, r.status) for r in outcome.results] == [(("two.tp2", 0), "installed")], \
+        transcript
+
+
+REFUSED = """BACKUP ~{mod}/backup~
+AUTHOR ~iemod-fetch test~
+VERSION ~1~
+
+BEGIN ~Not here~
+REQUIRE_PREDICATE GAME_IS ~pstee~ ~This component needs PSTEE~
+PRINT ~x~
+BEGIN ~Not offered here~
+SUBCOMPONENT ~Choice~ (GAME_IS ~pstee~)
+PRINT ~y~
+BEGIN ~Goes in~
+PRINT ~z~
+"""
+
+
+def test_a_refused_component_is_left_out_and_the_exit_status_does_not_say_it(tmp_path):
+    """ADR-0092: what the wizard warns of, as it happens. The one after
+    SUBCOMPONENT goes in, whatever its condition says."""
+    from test_real_weidu import make_game
+    game, mods, plan = tmp_path / "bg2ee", tmp_path / "mods", tmp_path / "plan"
+    make_game(str(game), "BG2EE")
+    (mods / "left").mkdir(parents=True)
+    (mods / "left" / "left.tp2").write_text(REFUSED.replace("{mod}", "left"))
+    plan.mkdir()
+    (plan / "WeiDU.log").write_text("".join(
+        f"~left\\left.tp2~ #0 #{n} // x\n" for n in range(3)))
+    outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
+                                WEIDU, ask=lambda q, b: None).run()
+    assert outcome.ok and outcome.returncode == 0
+    assert [(r.key[1], r.status, r.note) for r in outcome.results] == [
+        (0, "skipped", "This component needs PSTEE"), (1, "installed", ""), (2, "installed", "")]
+
+
+def test_a_component_that_fails_stops_the_install_and_is_named(tmp_path):
+    """ADR-0092: an error is not a refusal. What comes after is not tried."""
+    from test_real_weidu import make_game
+    game, mods, plan = tmp_path / "bg2ee", tmp_path / "mods", tmp_path / "plan"
+    make_game(str(game), "BG2EE")
+    (mods / "fails").mkdir(parents=True)
+    (mods / "fails" / "fails.tp2").write_text(
+        LOWER.split("BEGIN")[0].replace("{mod}", "fails")
+        + "BEGIN ~Before~\nPRINT ~x~\nBEGIN ~Fails~\nCOPY ~fails/missing.bam~ ~override~\n"
+          "BEGIN ~After~\nPRINT ~z~\n")
+    plan.mkdir()
+    (plan / "WeiDU.log").write_text("".join(
+        f"~fails\\fails.tp2~ #0 #{n} // x\n" for n in range(3)))
+    outcome = api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), MOD_INSTALLER,
+                                WEIDU, ask=lambda q, b: None).run()
+    assert not outcome.ok and outcome.returncode == 1
+    assert [(r.key[1], r.name, r.status) for r in outcome.results] == [
+        (0, "Before", "installed"), (1, "Fails", "not installed (errors)"), (2, "", "not reached")]
+    assert "missing.bam" in outcome.results[1].errors[0]
+
+
+def installed_eet(tmp_path, bgee, eet, core):
+    """An EET install of made-up mods on made-up games, as the wizard runs it."""
+    from test_real_weidu import make_game
+    games, mods, plan = {}, tmp_path / "mods", tmp_path / "plan"
+    for name, kind in (("BGEE", "BGEE"), ("EET", "BG2EE")):
+        games[name] = str(tmp_path / name)
+        make_game(games[name], kind)
+    head = LOWER.split("BEGIN")[0]
+    for name, body in (("eet", core.replace("{bgee}", games["BGEE"])),
+                       ("drizztsaga", "BEGIN ~As it was~\nPRINT ~x~\nBEGIN ~Harder~\nPRINT ~y~\n"),
+                       ("after", ("BEGIN ~After~\nPRINT ~z~\n"
+                                 "BEGIN ~Gone~ DEPRECATED ~no more~\nPRINT ~w~\n"))):
+        (mods / name).mkdir(parents=True)
+        (mods / name / f"{name}.tp2").write_text(head.replace("{mod}", name) + body)
+    plan.mkdir()
+    for log, steps in (("WeiDU-BGEE.log", bgee), ("WeiDU.log", eet)):
+        (plan / log).write_text("".join(
+            f"~{mod}\\{mod}.tp2~ #0 #{number} // x\n" for mod, number in steps))
+    outcome = api.start_install(str(plan), games, str(mods), MOD_INSTALLER, WEIDU,
+                                ask=lambda q, b: None).run()
+    return outcome, [(r.key[0], r.key[1], r.status) for r in outcome.results]
+
+
+# EET.tp2's own check of the BG:EE log, in its shape: PATCH_FAIL, not a requirement
+MERGE_CHECK = """BEGIN ~core~
+COPY + ~{bgee}/WeiDU.log~ ~%TEMP_FOLDER%~
+  COUNT_REGEXP_INSTANCES "^~DRIZZTSAGA[/\\\\]DRIZZTSAGA\\.TP2~ #[0-9]+ #1 " n
+  PATCH_IF (n > 0) BEGIN
+    PATCH_FAIL ~wrong Drizzt Saga component~
+  END
+"""
+
+
+def test_what_eet_does_not_import_stops_the_install_at_its_core(tmp_path):
+    """ADR-0092: not one of those the install goes on without."""
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 1)], [("eet", 0), ("after", 0)],
+                                     MERGE_CHECK)
+    assert not outcome.ok and outcome.returncode == 1
+    assert came_to == [("drizztsaga.tp2", 1, "installed"), ("eet.tp2", 0, "not installed (errors)"),
+                       ("after.tp2", 0, "not reached")]
+    (tmp_path / "ok").mkdir()
+    assert installed_eet(tmp_path / "ok", [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
+                         MERGE_CHECK)[0].ok
+
+
+@pytest.mark.parametrize("number", [77, 1])
+def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, number):
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)],
+                                     [("eet", 0), ("after", number), ("after", 0)], MERGE_CHECK)
+    assert not outcome.ok and outcome.returncode == 1
+    assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]
