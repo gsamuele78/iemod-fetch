@@ -328,6 +328,9 @@ class Runner:
                           f"would download {candidate.origin} {candidate.filename}",
                           source_key=source.key, url=candidate.url,
                           version=candidate.version, origin=candidate.origin,
+                          tag=candidate.version,
+                          asset=(candidate.filename if candidate.origin == "release-asset"
+                                 else None),
                           discovered_github=discovered, advisories=advisories,
                           warnings=list(resolution.warnings))
 

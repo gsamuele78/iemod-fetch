@@ -88,11 +88,27 @@ def repo_from_url(url: str) -> str | None:
 
 
 # gitlab.com's own pages: no group or person is called so
-_NOT_PROJECTS = frozenset({"api", "groups", "users", "explore", "dashboard", "help"})
+_NOT_PROJECTS = frozenset({"api", "groups", "users", "explore", "dashboard", "help",
+                           "search", "snippets"})
 # a project's pages that name no file
 _PROJECT_PAGES = ("releases", "tags", "tree")
-# before "/-/", a file's address went through one of these
-_OLD_FILES = ("raw", "repository", "blob", "archive", "uploads")
+# pages of a project that are not the project
+_OTHER_PAGES = frozenset({"issues", "merge_requests", "wikis", "snippets", "search",
+                          "builds", "pipelines", "commits"})
+
+
+def _old_file(parts: list[str]) -> bool:
+    """A file's address from before "/-/": by the shape of each way, so that a
+    group or project called `archive` or `repository` stays one."""
+    for i in range(2, len(parts) - 1):
+        word, after = parts[i], parts[i + 1:]
+        if word in ("raw", "blob") and len(after) >= 2 and "." in after[-1]:
+            return True
+        if word == "archive" and has_archive_ext(after[-1]):
+            return True
+        if word == "repository" and after[0].startswith("archive"):
+            return True
+    return False
 
 
 def _gitlab_page(url: str) -> tuple[str, str] | None:
@@ -110,19 +126,21 @@ def _gitlab_page(url: str) -> tuple[str, str] | None:
         if not rest or rest[0] not in _PROJECT_PAGES:
             return None
     else:
-        if any(part in _OLD_FILES for part in parts[2:-1]):
+        if _old_file(parts) or (len(parts) > 2 and parts[2] in _OTHER_PAGES):
             return None
-        at = next((i for i, p in enumerate(parts) if i >= 2 and p in _PROJECT_PAGES), None)
-        if at is not None:
-            parts, rest = parts[:at], parts[at:]
-    if "downloads" in rest[1:]:                  # a release's file
+        # "owner/project/releases" or ".../releases/<tag>/downloads/..." -
+        # followed by anything else, such a word is a group's name
+        if (len(parts) > 2 and parts[2] in _PROJECT_PAGES
+                and (len(parts) == 3 or "downloads" in parts[3:])):
+            parts, rest = parts[:2], parts[2:]
+    if rest[:1] == ["releases"] and "downloads" in rest[1:]:         # its file
         return None
     if len(parts) < 2 or parts[0] in _NOT_PROJECTS or "uploads" in parts:
         return None
     parts[-1] = parts[-1].removesuffix(".git")
     if not all(_REPO_PART.fullmatch(part) for part in parts):
         return None
-    named = "/".join(rest[1:])
+    named = urllib.parse.unquote("/".join(rest[1:]))
     return "/".join(parts), "" if named.startswith("permalink") else named
 
 

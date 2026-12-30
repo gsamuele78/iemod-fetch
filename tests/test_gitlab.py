@@ -99,6 +99,15 @@ def resolve(client, url="https://gitlab.com/morpheus562/Forgotten-Armament",
     ("https://gitlab.com/o/r/-/releasesfoo", None),
     ("https://gitlab.com/groups/foo", None),
     ("https://gitlab.com/users/sign_in", None),
+    # groups and projects called like a page or a file's way
+    ("https://gitlab.com/g/sub/archive", "g/sub/archive"),
+    ("https://gitlab.com/g/sub/repository/proj", "g/sub/repository/proj"),
+    ("https://gitlab.com/g/sub/releases/proj", "g/sub/releases/proj"),
+    ("https://gitlab.com/o/r/-/tree/main/downloads", "o/r"),
+    ("https://gitlab.com/o/r/issues", None),
+    ("https://gitlab.com/o/r/builds/artifacts/main/download", None),
+    ("https://gitlab.com/search/projects", None),
+    ("https://gitlab.com/o/r/-/releases/permalink/latest", "o/r"),
     ("https://evil.example/gitlab.com/o/r", None),
 ])
 def test_what_is_a_project_on_gitlab(url, project):
@@ -451,3 +460,146 @@ def test_a_github_asset_link_that_gives_another_file_says_so():
     named = "https://github.com/o/r/releases/download/v1/m.zip"
     got = GitHubResolver(GitHub()).resolve(ModSource(key="m", name="m", url=named))
     assert any(named in w and "v2" in w for w in got.warnings), got.warnings
+
+
+# ------------------------------------------------- review of the delta of #197
+def pinned_v2(status, state_version="v1", **pin):
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record
+    source = ModSource(key="m", name="m", github="o/m", **pin)
+    kept = {"m": {"version": state_version, "asset": "m1.zip", "sha256": "1" * 64,
+                  "origin": "release-asset",
+                  "url": "https://github.com/o/m/releases/download/v1/m1.zip"}}
+    planned = status.value == "planned"
+    record = Record("m", status, "", source_key="m",
+                    **({"origin": "release-asset", "version": "v2", "tag": "v2",
+                        "url": "https://github.com/o/m/releases/download/v2/m2.zip"}
+                       if planned else {}))
+    return build_pinned_manifest(Manifest(sources={"m": source}, order=["m"]),
+                                 [record], kept)["mods"][0]
+
+
+@pytest.mark.parametrize("status", ["skipped", "planned"])
+def test_the_manifests_pin_is_not_mixed_with_the_older_copy_on_disk(status):
+    from iemod_fetch.report import Status
+    entry = pinned_v2(Status(status), release_tag="v2", asset="m2.zip", sha256="2" * 64)
+    assert (entry["release_tag"], entry["asset"], entry["sha256"]) == ("v2", "m2.zip", "2" * 64)
+
+
+@pytest.mark.parametrize("origin", ["supplied", "direct", "page-link"])
+def test_a_file_that_is_no_release_is_given_no_release_tag(origin):
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="m", name="m", url="https://x.example/p")
+    record = Record("m", Status.OK, "", source_key="m", origin=origin, version="8.0",
+                    url="https://x.example/m.zip", sha256="d" * 64)
+    entry = build_pinned_manifest(Manifest(sources={"m": source}, order=["m"]),
+                                  [record])["mods"][0]
+    assert "release_tag" not in entry
+
+
+@pytest.mark.parametrize("path, taken", [("-/releases/v8.0", "v8.0"), ("-/releases/a%2Fb", "a/b")])
+def test_no_warning_when_the_name_in_the_link_is_the_one_taken(path, taken):
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release(taken)]})
+    got = resolve(client, url=f"https://gitlab.com/morpheus562/Forgotten-Armament/{path}")
+    assert got.ok and not any("the link names" in w for w in got.warnings), got.warnings
+
+
+def test_a_pinned_link_says_nothing_of_the_name_and_a_branch_advises_no_tag():
+    client = Client({f"{API}{ARMAMENT}/releases/v7": [],
+                     f"{API}{ARMAMENT}/releases?per_page=20": [release()]})
+    here = "https://gitlab.com/morpheus562/Forgotten-Armament"
+    branch = resolve(client, url=f"{here}/-/tree/dev")
+    assert any("dev" in w for w in branch.warnings)
+    assert not any("release_tag" in w for w in branch.warnings), branch.warnings
+    pinned = Client({f"{API}{ARMAMENT}/releases/v8.0": release()})
+    got = resolve(pinned, url=f"{here}/-/releases/v1", release_tag="v8.0")
+    assert got.ok and not got.warnings
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_a_pinned_tag_without_a_release_is_that_tags_source(status):
+    client = Client({f"{API}{ARMAMENT}/releases/v2": status,
+                     f"{API}{ARMAMENT}/repository/tags/v2": {"name": "v2", "commit": {"id": SHA}}})
+    got = resolve(client, release_tag="v2")
+    assert got.ok and (got.candidate.url, got.candidate.version) == (archive(ARMAMENT), "v2")
+
+
+def test_brackets_in_a_pinned_name_are_the_name():
+    got = linked({"name": "Mod [EE].zip", "url": f"{UP}/get"}, asset="Mod [EE].zip")
+    assert got.ok, got.reason
+
+
+def test_a_pinned_asset_that_is_gone_is_not_replaced_by_the_source():
+    got = linked({"name": "other.zip", "url": f"{UP}/other.zip"}, asset="mine.zip")
+    assert not got.ok and "mine.zip" in got.reason
+
+
+def test_the_address_behind_a_direct_asset_address_is_checked_too():
+    plain = linked({"name": "a.zip", "url": "http://x.example/a.zip",
+                    "direct_asset_url": f"{UP}/a.zip"})
+    assert plain.candidate.url == archive(ARMAMENT)
+    away = linked({"name": "a.zip", "url": "https://files.example/a.zip",
+                   "direct_asset_url": f"{UP}/a.zip"})
+    assert any("files.example" in w for w in away.warnings), away.warnings
+
+
+def test_a_limit_on_a_page_is_to_try_again_too(fake_opener):
+    fake_opener(default=limited({"Retry-After": "600"}))
+    got = LandingPageResolver(HttpClient(sleep=lambda _s: None)).resolve(
+        ModSource(key="fa", name="fa", url="https://gitlab.com/o/r/uploads/abc/get"))
+    assert "request limit: try again after" in got.reason, got.reason
+
+
+def test_a_redirect_to_a_named_page_says_it_too():
+    client = Client({f"{API}{ARMAMENT}/releases?per_page=20": [release()]},
+                    page="https://gitlab.com/morpheus562/Forgotten-Armament/-/releases/v1")
+    got = resolve(client, url="https://morpheus-mart.example/kitpack")
+    assert any("'v1'" in w for w in got.warnings), got.warnings
+
+
+class Releases:
+    """GitHub's latest release, v2, with the given assets."""
+
+    def __init__(self, *names, zipball=None):
+        self.data = {"tag_name": "v2", "assets": [
+            {"name": n, "browser_download_url": f"https://github.com/o/r/releases/download/v2/{n}"}
+            for n in names]}
+        if zipball:
+            self.data["zipball_url"] = zipball
+
+    def get_json(self, url):
+        return self.data
+
+
+def github(url, client, **source):
+    return GitHubResolver(client).resolve(ModSource(key="m", name="m", url=url, **source))
+
+
+@pytest.mark.parametrize("url, source", [
+    ("https://github.com/O/R/releases/download/v2/M.zip", {}),
+    ("https://github.com/o/r/releases/download/v2/m.zip?raw=1", {}),
+    ("https://github.com/o/r/releases/download/v1/m.zip", {"asset": "m.zip"}),
+])
+def test_no_warning_for_the_same_file_or_a_pinned_one(url, source):
+    assert github(url, Releases("m.zip"), **source).warnings == []
+
+
+def test_the_source_taken_for_a_named_file_says_so():
+    named = "https://github.com/o/r/releases/download/v1/m.zip"
+    got = github(named, Releases(zipball="https://api.github.com/repos/o/r/zipball/v2"))
+    assert any(named in w for w in got.warnings), got.warnings
+
+
+def test_a_second_pin_keeps_the_projects_address_in_the_notes():
+    from iemod_fetch.manifest import Manifest
+    from iemod_fetch.pinning import build_pinned_manifest
+    from iemod_fetch.report import Record, Status
+    source = ModSource(key="fa", name="fa", url=archive(ARMAMENT))
+    record = Record("fa", Status.OK, "", source_key="fa", url=archive(ARMAMENT),
+                    origin="branch-snapshot", sha256="d" * 64)
+    entry = build_pinned_manifest(Manifest(sources={"fa": source}, order=["fa"]),
+                                  [record])["mods"][0]
+    assert entry["notes"] == "source page: https://gitlab.com/morpheus562/Forgotten-Armament"

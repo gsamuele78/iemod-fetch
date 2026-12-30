@@ -72,17 +72,21 @@ def build_pinned_manifest(manifest: Manifest, records: list[Record],
 
         pinned_from = by_key.get(key)
         # the tag it came as, not the VERSION the mod's tp2 declares
-        kept = state.get(key, {})
-        came_as = (pinned_from.tag or kept.get("version") or pinned_from.version
-                   if pinned_from else None)
+        # A file that is no release has no tag. A record with nothing fetched
+        # (skipped) leaves the manifest's own pin: the copy on disk may be older.
+        came_as = None
+        if pinned_from and pinned_from.origin not in ("supplied", "direct", "page-link"):
+            came_as = pinned_from.tag or pinned_from.version
         tag = came_as or source.release_tag
         sha = (pinned_from.sha256 if pinned_from else None) or source.sha256
-        asset = ((kept.get("asset") if pinned_from and not pinned_from.asset else None)
-                 or (_asset_name(pinned_from) if pinned_from else None)
-                 or source.asset)
+        asset = (_asset_name(pinned_from) if pinned_from else None) or source.asset
         if not sha and key in state:
+            # one copy's digest, tag and name together
             stored = state[key]
             sha, tag = stored.get("sha256", sha), stored.get("version", tag)
+            asset = stored.get("asset") or asset
+            if stored.get("origin") in ("supplied", "direct", "page-link"):
+                tag = source.release_tag
 
         # What was fetched: this run's record, else what the state kept of it.
         fetched: dict = state.get(key, {})

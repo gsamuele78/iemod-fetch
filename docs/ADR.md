@@ -6799,7 +6799,9 @@ the real catalogues on 2026-12-30:
 - **A link to a file stays that file** (`/-/releases/<tag>/downloads/...`,
   `/-/raw/...`, the addresses from before `/-/`): only a project's own pages
   are read as the project. A page that names a release, a tag or a branch gets
-  the latest, as on GitHub, with a warning naming both; `release_tag` pins one.
+  the latest, as on GitHub, with a warning when the two differ. `release_tag`
+  pins a release, or a tag without one (its source); a branch cannot be pinned
+  by name.
 - **Releases switched off** (403) leave the tags and the branch; "removed or
   private" is said only when the project itself answers 404.
 - **What GitLab does not say**: a release has no pre-release mark, so only an
