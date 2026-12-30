@@ -35,6 +35,9 @@ Python API, which is internal.
   Linux, the five pages, and that writing to us takes a GitHub account.
 - A manifest or catalogue link to one file of a GitHub release still takes the
   latest release, and now says so when that is not the file named.
+- **The order page no longer takes you back to the selected row after each move** when
+  you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
+  for an instant and then lost.
 
 ## [4.5.0] - 2026-12-30
 
