@@ -53,6 +53,13 @@ Python API, which is internal.
   summary opens in plain words: tried, could not be tried and why, and where our
   reading of a tp2 and WeiDU's differ. A mod not tried never reads as passed.
   BGGO is left out, waiting for its owner. Nothing of a mod is kept.
+- **A mod whose components are not known can be downloaded to see them** (ADR-0097). It was grey, and
+  could be neither read, chosen nor downloaded: 161 of 1,160 mods for EET are left so, with BWS-NG's
+  records read too. Now its details can be read, with *Download it to see its components* under
+  them, its page, and *Choose the saved file...*. Its row alone is made again; nothing is ticked, and
+  what is not ticked is not installed.
+  When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
+  *Components not known* lists such mods. How many of them can be had is not measured yet.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for

@@ -400,8 +400,10 @@ chooses what it is missing (one alternative of an "any one of") and keeps it
 against the errors that name it, after showing what it would do; warnings stay
 yours. A mod ticked whole takes one option of each SUBCOMPONENT group (the one
 already chosen, else the first), and keeps one of a FORCED_SUBCOMPONENT group.
-A mod whose components nobody describes cannot be
-chosen yet, and says so. Next writes `selection.json`, which the CLI reads
+A mod whose components nobody describes has no
+box; under its details, *Download it to see its components* gets that mod alone,
+with a download's own checks, and its row then lists them (ADR-0097). Nothing is
+ticked by it, and what is not ticked is not installed. Next writes `selection.json`, which the CLI reads
 with `--selection`.
 
 **A ready preset**: *Choose a ready preset...* shows the lists of mods that come with
