@@ -94,6 +94,8 @@ class Rule:
     # which data set states it, for a person: "krion64", "BWS-NG", "a rule file".
     # Not part of what the rule is (ADR-0086)
     dataset: str = field(default="", compare=False)
+    # a record's entry that says the mod's own tp2 states it ("origin": "tp2")
+    tp2_says: bool = field(default=False, compare=False)
 
 
 @dataclass
@@ -233,6 +235,8 @@ class RuleSet:
     # a mod's own ini: (Type, After), by folder - where to put a mod that no
     # catalogue places (ADR-0085)
     ini_places: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+    # the keys of the mods whose kind is portraits (kinds.py), where known
+    portraits: frozenset[str] = frozenset()
 
     def __len__(self) -> int:
         return len(self.rules)
@@ -653,15 +657,19 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     if len(sides) != len(read) or len(sides) < 2:
         return None
     translations = _translations(entry)
-    declared = "INI" if entry.get("origin") == "ini" else "TP2"
+    # who says it, where the entry has no words of its own
+    named = {"ini": "declared in the INI of", "tp2": "declared in the TP2 of"}
+    source = entry.get("origin")
+    declared = named.get(str(source)) or (f"from {source}, in the record of" if source
+                                     else "in the record of")
     common: dict = {
         "kind": kind, "severity": _severity(entry, "error"),
-        "origin": origin,
+        "origin": origin, "tp2_says": source == "tp2",
         # a record may be renamed, and either mod's may state a pair: a
         # finding's id names no file (the report still does)
         "id_origin": "BWS-NG mod records",
         "message": (translations.get("en_US") or str(entry.get("description") or "")
-                    or f"declared in the {declared} of {origin.removesuffix('.json')}")}
+                    or f"{declared} {origin.removesuffix('.json')}")}
 
     if kind == INCOMPATIBLE:
         if any(every for _specs, every in sides):
@@ -937,17 +945,18 @@ def load_suppressions(path: str | None) -> list[dict]:
 
 
 def check_all(installs: Sequence[Install], ruleset: RuleSet,
-              context: Context | None = None) -> list[Violation]:
-    """Check each install separately and label findings by the log they came from."""
+              context: Context | None = None, every: bool = False) -> list[Violation]:
+    """Check each install separately and label findings by the log they came from.
+    `every`: one violation for each rule broken, for the conflict report."""
     out = []
     multiple = len(installs) > 1
     for install in installs:
-        for violation in check(install, ruleset, context):
+        for violation in check(install, ruleset, context, every):
             if multiple:
                 violation.origin = f"{install.label} / {violation.origin}"
                 violation.summary = f"[{install.label}] {violation.summary}"
             out.append(violation)
-    return _dedupe(out)
+    return _dedupe(out, every)
 
 
 def _stands(spec: ModSpec) -> bool:
@@ -1000,7 +1009,7 @@ def core_first(components: Mapping[str, Collection[int]]) -> list[Rule]:
 
 
 def check(install: Install, ruleset: RuleSet,
-          context: Context | None = None) -> list[Violation]:
+          context: Context | None = None, every: bool = False) -> list[Violation]:
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
@@ -1084,7 +1093,7 @@ def check(install: Install, ruleset: RuleSet,
     for violation in violations:
         violation.stale_risk = context.stale_note(violation.mods)
         violation.suppressed = context.suppression(violation.kind, violation.mods)
-    return _dedupe(violations)
+    return _dedupe(violations, every)
 
 
 # The player's own Sorting Order file (sortorder.py): outranks every other order.
@@ -1140,14 +1149,18 @@ def _order_detail(install, rule, left_at, right_at, right):
     return f"{order} - {rule.message}" if rule.message else order
 
 
-def _dedupe(violations: list[Violation]) -> list[Violation]:
+def _dedupe(violations: list[Violation], every: bool = False) -> list[Violation]:
     """One violation per summary, severity and whether it counts: the first in
     the rules' order. By summary alone, a warning on a pair of mods hid an error
-    on it, and one held back hid one that counts."""
+    on it, and one held back hid one that counts. With `every`, only what says
+    the same of the same components is left out."""
     seen, out = set(), []
     rank = {"error": 0, "warning": 1}
     for violation in violations:
-        key = (violation.kind, violation.summary, violation.severity, violation.blocking)
+        key: tuple = (violation.kind, violation.summary, violation.severity,
+                      violation.blocking)
+        if every:
+            key += (violation.left_components, violation.right_components, violation.detail)
         if key in seen:
             continue
         seen.add(key)

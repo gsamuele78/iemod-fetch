@@ -462,10 +462,12 @@ with the mod's own:
 The wizard's *Next* waits while the list is read again and the names are
 checked.
 
-**Not every number can be checked.** Where BWS-NG has no name for it, a change
-of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
-of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
-the wizard says. Read the component list again after downloading such a mod.
+**Not every number can be checked.** Where BWS-NG has no name for it - about one
+component in ten (EET 770 of 8,013, BGEE 655 of 7,016, BG2EE 760 of 7,659) - it is
+kept, and marked "check it" when its name and the mod's have nothing alike. A change
+to a name that is a little alike is not seen: more than one in three. For a preset
+that gives no names nothing can be checked, which the wizard says. Read the component
+list again after downloading such a mod.
 
 **Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
 under its details, *Download it to see its components* downloads that mod alone, and its row then lists
@@ -782,6 +784,16 @@ INSTALL ORDER PLAN
 
 `--plan-order` fixes order. What it cannot fix is two components that must not
 coexist. That is the second half of the same run:
+
+Every rule broken is a finding with its own id. Where two mods break several of
+one severity they come together ("14 rules on a and b"), the first three with
+their components and the rest in `--conflict-report`; the wizard's Conflicts tab
+does the same, with *List them all...*. `--resolve-conflicts` takes them one
+rule at a time.
+
+Between two portrait mods an error reads *choose one*: a later one replaces the
+earlier where they write the same files, and nothing is taken out by itself. Where
+a mod's own tp2 refuses the pair it stays an error.
 
 ```
 COMPONENT CONFLICT REPORT

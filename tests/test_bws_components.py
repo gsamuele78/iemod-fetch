@@ -426,11 +426,27 @@ def test_the_mod_list_reads_bws_records_once(tmp_path, monkeypatch):
     assert read.count(given["mod_db"]) == 1
 
 
-def test_a_number_bws_gives_no_name_accuses_no_one(tmp_path):
-    given = tp2_of(tmp_path, "Camp", "Something else entirely")      # #11: LABEL only
+@pytest.mark.parametrize("label, now, unsure", [
+    ("Merchant", "Something else entirely", True),
+    ("Completely gone", "Alpha portrait", True),
+    ("The merchant's wares", "New wares for merchants", False),     # a word of it is there
+    ("One merchant", "Many things a camp has: food, beds, and also a merchant of rare goods", False),
+    ("Mercante", "Marchand", False),                # none is, and they are much alike
+    ("An elf", "Something else entirely", False),   # no word to compare
+    ("Merchant", "", False)])                       # nor a name in the mod
+def test_a_number_bws_gives_no_name_is_said_when_nothing_is_alike(tmp_path, label, now, unsure):
+    """Kept, and never said to be another: nothing here can tell."""
+    given = tp2_of(tmp_path, "Camp", now)      # #11: LABEL only
     (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(
         {"tp2": "lantern", "components": {"11": {"type": "std", "label": "LC-MERCHANT"}}}))
-    assert checked(given, {11: "Merchant"}) == {}
+    assert checked(given, {11: label}) == ({(GUESS, 11): api.NameCheck(
+        label, now, reworded=True, unsure=True)} if unsure else {})
+
+
+def test_a_word_of_the_name_is_looked_for_in_every_language(tmp_path):
+    titles = {api._name_key("Something else entirely"), api._name_key("Le marchand du camp")}
+    assert api._nothing_alike("Wares of the inn", titles)
+    assert not api._nothing_alike("Marchands et auberges", titles)
 
 
 @pytest.mark.parametrize("swapped, unsure", [(True, {10}), (False, set())])

@@ -22,12 +22,12 @@ report:
   fix is at component granularity, and the smaller side is the cheaper fix.
 """
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Sequence
 
 from .atomic import write_text
 from .contract import SCHEMA_VERSION, stable_id
-from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet,
+from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, Rule, RuleSet,
                     check_all)
 
 # Not a rule kind - a per-mod known issue, reported alongside the pairwise ones.
@@ -69,6 +69,8 @@ class Side:
 
 
 TP2_ORIGIN = "mod tp2"            # constraints.ORIGIN: a mod's own tp2 says it
+CHOOSE_ONE = ("choose one: a later one replaces the earlier where they write the same "
+              "files")
 
 
 @dataclass
@@ -100,8 +102,14 @@ class Finding:
     # error order rule puts them first, or an error incompatibility covers
     # the same pair, so "keep both" that way is not offered.
     last_blocked: tuple[str, ...] = ()
+    # both sides are portrait mods: the later one replaces the earlier where
+    # they write the same files, so nothing is taken out by itself
+    choose_one: bool = False
     # DEPENDS: when any one of several would do, all of them, `right` included
     alternatives: list[Side] = field(default_factory=list)
+    # an error that 4.5.0 showed as a warning, under the warning's id: it has
+    # an id of its own, so that an answer to the warning is not taken for it
+    hidden_before: bool = False
 
     @property
     def rank(self) -> int:
@@ -125,6 +133,8 @@ class Finding:
             # two requirements of one component may begin with the same mod
             # (only for these: the ids other rules had already are kept)
             said = tuple((side.key, side.numbers) for side in self.alternatives)
+        if self.hidden_before:
+            said += ("error",)
         return stable_id("conflict", self.kind, self.log, self.scope,
                          self.id_origin or self.origin, left, right, self.source,
                          *said)
@@ -155,7 +165,7 @@ class Finding:
             "reason": self.reason, "evidence": self.evidence,
             "source": self.source, "workaround": self.workaround,
             "origin": self.origin, "rule_origin": self.rule_origin or self.origin,
-            "remedy": self.remedy,
+            "remedy": self.remedy, "choose_one": self.choose_one,
             "order_fixable": self.order_fixable,
             "fixed_by_plan": self.fixed_by_plan,
             "stale_risk": self.stale_risk, "suppressed": self.suppressed,
@@ -232,7 +242,7 @@ def finding_options(finding: Finding) -> list[Option]:
         return [_deselect(left, True, "keep the last option, deselect"),
                 _deselect(right, False, "keep the earlier option, deselect")]
     decides = (finding.kind == INCOMPATIBLE and finding.severity == "error"
-               and finding.evidence != "speculative"
+               and finding.evidence != "speculative" and not finding.choose_one
                and not (left.whole_mod and right.whole_mod)
                and _pinned_cost(left) != _pinned_cost(right))
     cheaper = left if _pinned_cost(left) < _pinned_cost(right) else right
@@ -435,8 +445,13 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     if plan is not None:
         unresolved_by_plan = {(v.kind, tuple(sorted(v.mods))) for v in plan.residual}
 
-    said: set[str] = set()      # the same sides stated twice: one finding, the graver
-    for violation in check_all(installs, ruleset, context):
+    # one finding for each rule, to be decided and resolved one at a time. An
+    # incompatibility of the same components, said from either end or twice, is
+    # one: the first (the graver), with both reasons
+    said: dict[object, Finding] = {}
+    first_said = {id(rule): n for n, rule in enumerate(ruleset.rules)}
+    at: dict[object, int] = {}      # where the rule of each merged finding stands
+    for violation in check_all(installs, ruleset, context, every=True):
         rule = violation.rule
         if rule is None:
             continue
@@ -498,15 +513,61 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,
             first=(right.key if right is not None and direction != "before"
                    else left.key) if rule.kind == ORDER else "")
-        if finding.id not in said:
-            said.add(finding.id)
+        same: object = finding.id
+        if rule.kind == INCOMPATIBLE and right is not None:
+            same = (finding.log, frozenset(
+                (side.key, side.numbers, side.whole_mod) for side in (left, right)))
+        _portraits(finding, rule, ruleset)
+        before = said.get(same)
+        if before is None:
+            said[same] = finding
+            at[same] = first_said.get(id(rule), -1)
             report.findings.append(finding)
+        else:
+            _merge(before, finding, first_said.get(id(rule), -1) < at[same])
+            if _tp2_says(rule) and before.choose_one:       # no order installs both
+                before.choose_one, before.remedy = False, finding.remedy
 
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
     report.findings.extend(_subcomponent_clashes(installs))
-    report.findings.sort(key=lambda f: (f.rank, f.kind, f.left.mod))
+    # of one severity, what must be answered first; "choose one" after it
+    report.findings.sort(key=lambda f: (f.rank, f.choose_one, f.kind, f.left.mod))
     return report
+
+
+def _merge(kept: Finding, other: Finding, other_first: bool) -> None:
+    """`other` says of the same components what `kept` does: nothing it says is
+    lost. The stronger proof stands, and a lighter grade said first in the
+    rules - what 4.5.0 showed, under this id - leaves the id to nobody."""
+    lighter = other.severity != kept.severity
+    if not lighter and kept.evidence == "speculative" and other.evidence != "speculative":
+        kept.evidence, kept.source = other.evidence, other.source
+    # one id for both: what 4.5.0 showed under it was the lighter one. With an id
+    # of its own, an answer to this finding can only have been about it
+    if lighter and other_first and kept.severity == "error" and (
+            replace(kept, hidden_before=False).id == other.id):
+        kept.hidden_before = True
+    for name in ("reason", "workaround"):
+        said, now = getattr(other, name), getattr(kept, name)
+        if said and said not in now:
+            if lighter and name == "reason":
+                said = f"also as a {other.severity}: {said}"
+            setattr(kept, name, "; ".join(filter(None, (now, said))))
+
+
+def _tp2_says(rule: Rule) -> bool:
+    return rule.origin == TP2_ORIGIN or rule.tp2_says
+
+
+def _portraits(finding: Finding, rule: Rule, ruleset: RuleSet) -> None:
+    """An error between two portrait mods, not one their own tp2s state, is
+    "choose one": the later replaces the earlier where both write."""
+    right = finding.right
+    if (finding.kind == INCOMPATIBLE and right is not None and finding.severity == "error"
+            and not _tp2_says(rule)
+            and {finding.left.key, right.key} <= ruleset.portraits):
+        finding.choose_one, finding.remedy = True, CHOOSE_ONE
 
 
 def _subcomponent_clashes(installs: Sequence[Install]) -> list[Finding]:
@@ -584,6 +645,35 @@ def _known_issues(installs: Sequence[Install], ruleset: RuleSet) -> list[Finding
     return out
 
 
+# ------------------------------------------------------------------ grouping
+RULES_SHOWN = 3         # of one pair's, before "list them all"
+
+
+def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
+    """
+    `findings` (as_dict's) by pair of mods, for showing: the incompatibilities,
+    and the order rules, of one severity between the same two mods are one
+    entry with every rule in it. Each stays a finding of its own, with its id,
+    its components and its options. In the order of each group's first.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for n, finding in enumerate(findings):
+        right = finding.get("right")
+        key: tuple = (n,)
+        if finding["kind"] in (INCOMPATIBLE, ORDER) and right and not finding.get("decision"):
+            key = (finding["kind"], finding["severity"],
+                   finding.get("judged") or finding.get("log"),
+                   finding["left"]["mod"], right["mod"],
+                   bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
+                   bool(finding.get("suppressed") or finding.get("stale_risk")),
+                   bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
+                   # two opposite orders are two things
+                   finding["options"][0]["description"]
+                   if finding["kind"] == ORDER and finding.get("options") else "")
+        groups.setdefault(key, []).append(finding)
+    return list(groups.values())
+
+
 # ------------------------------------------------------------------ rendering
 _KIND_TITLE = {
     INCOMPATIBLE: "INCOMPATIBLE COMPONENTS",
@@ -617,10 +707,18 @@ def render_conflict_report(report: ConflictReport, stream, limit: int = 40,
         outstanding = [f for f in group if f.actionable]
         print(f"\n  {_KIND_TITLE[kind]} ({len(outstanding)} outstanding "
               f"of {len(group)}):", file=stream)
-        for finding in group[:limit]:
-            _render_one(finding, stream)
-        if len(group) > limit:
-            print(f"    ... {len(group) - limit} more, see --conflict-report",
+        pairs = group_findings([{**f.as_dict(), "found": f, "judged": f.log} for f in group])
+        for pair in pairs[:limit]:
+            if len(pair) > 1:
+                print(f"    {len(pair)} rules on {pair[0]['left']['mod']} and "
+                      f"{pair[0]['right']['mod']}:", file=stream)
+            for entry in pair[:RULES_SHOWN]:
+                _render_one(entry["found"], stream)
+            if len(pair) > RULES_SHOWN:
+                print(f"    ... {len(pair) - RULES_SHOWN} more rules on this pair, see "
+                      f"--conflict-report", file=stream)
+        if len(pairs) > limit:
+            print(f"    ... {sum(map(len, pairs[limit:]))} more, see --conflict-report",
                   file=stream)
 
     hidden = [f for f in report.findings if f.severity == "note"]

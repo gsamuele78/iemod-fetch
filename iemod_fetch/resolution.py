@@ -26,11 +26,11 @@ Only the plan is edited. The operator's WeiDU logs are never touched, and the
 plan is re-checked against the same rules afterwards rather than trusted.
 """
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Set
+from collections.abc import Callable, Sequence, Set
 from typing import Any
 
 from .contract import SCHEMA_VERSION
-from .conflicts import (DESELECT, INSTALL, KEEP_BOTH, SUBCOMPONENT_ORIGIN,
+from .conflicts import (RULES_SHOWN, DESELECT, INSTALL, KEEP_BOTH, SUBCOMPONENT_ORIGIN,
                         ConflictReport, Finding, Side, finding_options)
 from .decisions import Decisions
 from .errors import ConfigError
@@ -68,6 +68,7 @@ class Unresolved:
     finding: str
     why: str
     finding_id: str = ""    # the conflict-report finding, so a UI can answer it
+    pair: str = ""          # "a and b", for the text; not in the document
 
 
 @dataclass
@@ -115,25 +116,41 @@ class ResolutionResult:
             lines.append(f"  stale decision: {finding_id} is no longer in the report "
                          f"(the selection changed); not applied")
         if self.left_for_operator:
-            lines.append(f"  left for you to decide ({len(self.left_for_operator)}):")
-            for open_item in self.left_for_operator:
-                lines.append(f"    [{open_item.log}] {open_item.finding} - "
-                             f"{open_item.why}")
+            portraits = sum(u.why == PORTRAITS_LEFT for u in self.left_for_operator)
+            among = f", {portraits} of them between portrait mods" if portraits else ""
+            lines.append(f"  left for you to decide ({len(self.left_for_operator)}){among}:")
+            pairs: dict[tuple, list[Unresolved]] = {}
+            for n, still in enumerate(self.left_for_operator):
+                pairs.setdefault((still.log, still.pair or n), []).append(still)
+            for (log, pair), together in pairs.items():
+                if len(together) > 1:
+                    lines.append(f"    [{log}] {len(together)} rules on {pair}:")
+                for still in together[:RULES_SHOWN]:
+                    lines.append(f"    [{still.log}] {still.finding} - {still.why}")
+                if len(together) > RULES_SHOWN:
+                    lines.append(f"    ... {len(together) - RULES_SHOWN} more rules on this "
+                                 f"pair, see RESOLUTION.json")
         return "\n".join(lines)
 
     def as_dict(self) -> dict:
         return {
             "schema_version": SCHEMA_VERSION,
             "removed": [vars(r) for r in self.removed],
-            "left_for_operator": [vars(u) for u in self.left_for_operator],
+            "left_for_operator": [{k: v for k, v in vars(u).items() if k != "pair"}
+                                  for u in self.left_for_operator],
             "moved": [vars(m) for m in self.moved],
             "accepted": [vars(a) for a in self.accepted],
             "stale_decisions": list(self.stale_decisions),
         }
 
 
+PORTRAITS_LEFT = "portrait mods on both sides: nothing is taken out by itself"
+
+
 def _why_not(finding: Finding) -> str | None:
     """None when the rules decide this finding; otherwise the reason they do not."""
+    if finding.choose_one:
+        return PORTRAITS_LEFT
     if finding.severity != "error":
         return f"graded {finding.severity}, not error"
     if finding.evidence == "speculative":
@@ -281,7 +298,7 @@ def resolve_conflicts(plan, report: ConflictReport,
         if why is not None or finding.right is None:
             result.left_for_operator.append(Unresolved(
                 finding.log, _describe(finding), why or "one-sided finding",
-                finding_id=finding.id))
+                finding_id=finding.id, pair=_pair_of(finding)))
             continue
         if finding.origin == SUBCOMPONENT_ORIGIN:
             # WeiDU's own semantics, not a cost: the last option installed wins.
@@ -293,7 +310,7 @@ def resolve_conflicts(plan, report: ConflictReport,
                     finding.log, _describe(finding),
                     f"both sides pin an equal number of components "
                     f"({len(finding.left.components)}): the rules do not say "
-                    f"which to keep", finding_id=finding.id))
+                    f"which to keep", finding_id=finding.id, pair=_pair_of(finding)))
                 continue
             loser, winner = choice
 
@@ -320,11 +337,57 @@ def resolve_conflicts(plan, report: ConflictReport,
             because=winner.describe(limit=3), reason=finding.reason,
             finding_id=finding.id))
 
+    drop_settled(plan, report, result)
     for log, units in list(plan.logs.items()):
         plan.logs[log] = [u for u in units if u.lines]
     if ruleset is not None:
         plan.reverify(ruleset, context)
     return result
+
+
+def side_gone(plan, log: str, side: Side) -> bool:
+    """Nothing of `side` is in the plan any more, in any tp2 of its name or of
+    its folder: where it is not certain which one is meant, it is not gone."""
+    wanted = set(side.numbers)
+    return not any(side.whole_mod or comp in wanted
+                   for unit in plan.logs.get(log, [])
+                   if side.key in (unit.key, normalize_key(unit.folder))
+                   for _path, _lang, comp, _comment in unit.lines)
+
+
+def settled(plan, finding: Finding) -> bool:
+    """An incompatibility with a side no longer in the plan. Only that kind: what
+    a "needs" asks for is missing by definition."""
+    return (finding.kind == INCOMPATIBLE and finding.right is not None
+            and (side_gone(plan, finding.log, finding.left)
+                 or side_gone(plan, finding.log, finding.right)))
+
+
+def settled_by(plan, finding: Finding, removed: Sequence[Removal]) -> bool:
+    """`settled`, and by these removals: a side that only went to the other
+    game's install is not in this log either, and nothing took it out."""
+    if not settled(plan, finding):
+        return False
+    for side in filter(None, (finding.left, finding.right)):    # settled: two
+        taken = {number for item in removed
+                 if item.log == finding.log
+                 and normalize_key(item.mod) in (side.key, normalize_key(side.mod))
+                 for number in item.components}
+        if taken and set(side.numbers) <= taken and side_gone(plan, finding.log, side):
+            return True
+    return False
+
+
+def drop_settled(plan, report: ConflictReport, result: ResolutionResult) -> None:
+    """A tie listed before a later removal ended it is no longer the player's."""
+    by_id = {finding.id: finding for finding in report.findings}
+    result.left_for_operator = [
+        item for item in result.left_for_operator
+        if item.finding_id not in by_id or not settled(plan, by_id[item.finding_id])]
+
+
+def _pair_of(finding: Finding) -> str:
+    return f"{finding.left.mod} and {finding.right.mod}" if finding.right else ""
 
 
 def _describe(finding: Finding) -> str:

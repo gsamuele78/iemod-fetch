@@ -52,6 +52,8 @@ from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
+from .conflicts import group_findings as group_findings
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import TRY_LATER, ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
@@ -83,8 +85,8 @@ from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi
                readypresets,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
-from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
-                         resolve_conflicts, resolve_refusals)
+from .resolution import (ResolutionResult, apply_decisions, before_eet_core, drop_settled,
+                         keep_both_rules, resolve_conflicts, resolve_refusals, settled_by)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
                     check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, not_in, shown_errors
@@ -965,7 +967,8 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
     names otherwise (ADR-0096). A name chosen that is the title of one other
     number is that component, moved - krion64's lists swap numbers. Else
     BWS-NG's names, the tp2's own, say whether the number still means what it
-    did; with none for the number, nothing is claimed. The name chosen may be
+    did; with none for the number, it is `unsure` where the two names have
+    nothing alike, and else nothing is claimed. The name chosen may be
     another language's: each of the tp2's is read before anything is said.
     """
     if not target or not labels:
@@ -1004,6 +1007,10 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
             witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
                 tp2.split("/")[0].lower()), number)
             if not witness:
+                # no list to ask: said, never unticked, when nothing in the two
+                # names is alike (8 of 5,183 real choices, ADR-0096)
+                if _nothing_alike(label, titles[number]):
+                    out[given, number] = NameCheck(label, now[number], reworded=True, unsure=True)
                 continue
             if witness & titles[number]:
                 # BWS-NG knows the tp2's name; the list chosen from had another
@@ -1025,6 +1032,20 @@ def _alike(chosen: str, now: str) -> float:
     if a != b and re.sub(r"\d+", "#", a) == re.sub(r"\d+", "#", b):
         return 0.0
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+_NOT_ALIKE = 0.45
+
+
+def _nothing_alike(chosen: str, titles: set[str]) -> bool:
+    """No word of four letters or more, by its first five, is in any title the
+    mod gives the number, in any language, and none is much like it. A name
+    with no such word says nothing."""
+    stems = {_name_key(word)[:5] for word in re.findall(r"[^\W\d_]{4,}", chosen)}
+    key = _name_key(chosen)
+    return bool(stems) and any(titles) and not any(
+        stem in title for stem in stems for title in titles) and all(
+        difflib.SequenceMatcher(None, key, title, autojunk=False).ratio() < _NOT_ALIKE for title in titles)
 
 
 def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
@@ -3613,10 +3634,8 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     names, as the plan keys its units - `eet` is EET.tp2, not EET_end.tp2 in
     the same folder - and only when no tp2 has that key, the folder's.
     """
-    chosen = list(dict.fromkeys(chosen))
-    named = [c for c in chosen if tp2_key(c[0]) == key]
-    if not named:
-        named = [c for c in chosen if choices.folder_key(c[0]) == key]
+    by_tp2, by_folder = _keyed(tuple(chosen))
+    named = by_tp2.get(key) or by_folder.get(key) or ()
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
 
 
@@ -3628,6 +3647,18 @@ def _tp2s_of(root: str, key: str) -> list[str]:
         return []
     return [path for name in names if choices.folder_key(name) == key
             for path in find_tp2_files(os.path.join(root, name))]
+
+
+@functools.lru_cache(maxsize=4)
+def _keyed(chosen: tuple) -> tuple[dict, dict]:
+    """`chosen` by the tp2 and by the folder each pair names: worked out once
+    for a selection, not for every side of hundreds of findings."""
+    by_tp2: dict[str, list] = {}
+    by_folder: dict[str, list] = {}
+    for pair in dict.fromkeys(chosen):
+        by_tp2.setdefault(tp2_key(pair[0]), []).append(pair)
+        by_folder.setdefault(choices.folder_key(pair[0]), []).append(pair)
+    return by_tp2, by_folder
 
 
 def _with_needs(target: str, described: list[dict]) -> list[dict]:
@@ -4379,6 +4410,8 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     if not (settings.rules or constraints.by_mod or authors or sorting or listed):
         return RuleAnalysis(constraints=constraints)
     ruleset = RuleSet.load(settings.rules) if settings.rules else RuleSet()
+    ruleset.portraits = frozenset(key for key, hint in _kind_hints(settings).items()
+                                  if "portraits and sound" in hint.kinds)
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():
@@ -4398,8 +4431,10 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
+        names = [os.path.basename(split_log_spec(s)[0]) for s in settings.weidu_log]
+        label = os.path.basename(path)
         installs.append(Install.from_log(parse_weidu_files([(path, game)]),
-                                         label=os.path.basename(path)))
+                                         label=path if names.count(label) > 1 else label))
     # `rule` is the Rule object the finding drilled down from - useful in
     # process, not serialisable, and the conflict report carries it properly.
     findings = [{"id": f.id, **{k: v for k, v in vars(f).items() if k != "rule"}}
@@ -4568,6 +4603,7 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         if constraints.by_mod:
             resolution.extend(resolve_refusals(plan, constraints, games, ruleset, context,
                                                before_core=_before_eet_core(settings)))
+            drop_settled(plan, report, resolution)          # the refusals removed too
     plan.resolution = resolution
     languages = None
     if settings.language_preference:
@@ -4727,6 +4763,10 @@ def _conflict_report(settings, analysis: RuleAnalysis, plan):
         accepted = {a.finding_id: a.why for a in resolution.accepted}
         removed = {r.finding_id: r for r in resolution.removed if r.finding_id}
         for finding in report.findings:
+            if (finding.id not in removed and finding.id not in accepted
+                    and settled_by(plan, finding, resolution.removed)):
+                finding.fixed_by_plan = True
+                finding.remedy = "settled by another removal of this resolution"
             if finding.id in accepted:
                 finding.suppressed = f"accepted in decisions.json: {accepted[finding.id]}"
             elif finding.id in removed:

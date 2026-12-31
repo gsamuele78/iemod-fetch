@@ -60,6 +60,9 @@ Python API, which is internal.
   what is not ticked is not installed.
   When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
   *Components not known* lists such mods. How many of them can be had is not measured yet.
+- **A chosen name that the downloaded mod has nothing like is said**, "check it", where no list can
+  tell whether the number still means the same (ADR-0096). It stays ticked. On 5,183 real choices it
+  says 8; about four changes in ten are still not seen.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -115,6 +118,11 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
+  conflict report kept one rule per pair of mods, the first in the rule data,
+  whatever its severity. Every rule broken is now listed, with its own
+  components: the report and the wizard put the rules of one pair and severity
+  together, and `--resolve-conflicts` takes them one at a time.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
@@ -178,11 +186,10 @@ Python API, which is internal.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
-- **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
-  conflict report kept one rule per pair of mods, the first in the rule data,
-  whatever its severity. A pair now shows its error beside its warning, and
-  `--resolve-conflicts` sees it. Of several errors on one pair still only the
-  first is shown.
+- **Two portrait packs on one character are "choose one"**, not an error to
+  fix by force: nothing is taken out by `--resolve-conflicts` or recommended,
+  and they are listed after the other errors. A rule with no text now says
+  where it comes from.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.
