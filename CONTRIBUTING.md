@@ -62,6 +62,15 @@ the people who download the `.pyz`. `CHANGELOG.md` gets an entry under
 reporting) may not import the imperative shell (network, subprocess,
 filesystem). `lint-imports` will tell you before CI does.
 
+**What was looked at before writing it.** New code says what this repository, the
+standard library or a known library already has for it: name, licence, and why it
+is or is not used. The pull request and the ADR have a heading for it (ADR-0099).
+
+**Documents that are still true.** `tests/test_docs_facts.py` counts what they say
+of today, and fails when a number, an ADR or a path is no longer there.
+
+An AI agent starts from [`AGENTS.md`](AGENTS.md).
+
 ## Writing style in the code
 
 The comments in this codebase explain **why**, and usually name the real

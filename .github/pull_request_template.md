@@ -7,7 +7,15 @@
 <!-- The failure, the report, the counterexample. If a test found it, say which
      test and what input it shrank to. -->
 
+## Existing solutions looked at
+
+<!-- For new code: what this repository, the standard library or a known library
+     already has for it. Name, licence, why it is or is not used. -->
+
 ## How it is verified
+
+<!-- The command, and what it answered. What was not tried goes under "Anything
+     left undone". -->
 
 - [ ] `make check` passes locally (ruff, mypy, import-linter, pytest)
 - [ ] A test fails without this change and passes with it — named here:

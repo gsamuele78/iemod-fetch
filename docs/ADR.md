@@ -1,7 +1,10 @@
 # Architecture Decision Records
 
 Format: context → decision → consequences. One record per decision that a future
-maintainer would otherwise be tempted to reverse.
+maintainer would otherwise be tempted to reverse. From ADR-0099 on, two more:
+
+- **Existing solutions looked at**: name, licence, why it is or is not used.
+- **How it was verified**: the command and what it answered, and what was not tried.
 
 ---
 
@@ -8615,3 +8618,88 @@ windows (the lock, from another process), a disk that is full at the copy, a pro
 of its writes, a restore half done, and the question on a 640x420 screen. The packages'
 tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
 (`tests/packages/drive.py`). Not tried by hand.
+
+---
+
+## ADR-0099 — Checks and a short page for who works here, an AI agent included
+
+**Status:** accepted
+**Date:** 2026-12-31
+
+### Context
+
+This program is made with the help of an AI. Several of its sessions work at once, each starting from
+nothing, and the same rules were being written to each by hand. What the documents say is what such
+a session believes first. Measured on main (2707d0f):
+
+- README and `docs/TESTING.md` said "mypy clean, 75 source files": there are 99. "Runtime dependencies:
+  0", on the badge too: `requirements/runtime.txt` has two, since ADR-0043.
+- `docs/ARCHITECTURE.md` said five contracts and listed five, `docs/TESTING.md` four: `.importlinter` has
+  seven. `docs/INDEX.md` said the ADRs end at 0020.
+- "2,200 tests, about 30 s": 4,632 are collected, and take minutes.
+- Of the ADRs cited in documents, code, tests and workflows, none was missing.
+- Four paths between backquotes are not here, and none is an error: they are files of other projects,
+  named in the same sentence.
+
+### Decision
+
+- **`tests/test_docs_facts.py`: what the documents say of today is counted.** The numbers above, each ADR
+  cited, two ADRs with one number, each path of ours, each `make` target. No network, an ordinary
+  test: no workflow changes.
+- **What it cannot judge it does not call wrong.** The CHANGELOG, a dated ADR and the roadmap give the
+  numbers of their day. A row of a table of numbers is either counted or in a list with the
+  reason it is not. A path that is not here is "moved, misspelled, or another project's", and the last has
+  a list, with whose it is.
+- **A number nobody needs is taken out, not corrected.** The count of source files and the last ADR's
+  number change with nearly every branch: two branches, each right alone, would be wrong together.
+- **`AGENTS.md`, under 100 lines**: the commands, the map, the rules that had to be repeated. It sends to
+  CONTRIBUTING and does not repeat it. `CLAUDE.md` is one line, `@AGENTS.md`: the form Claude Code's
+  documentation gives for one file shared by several tools (<https://code.claude.com/docs/en/memory>,
+  read 2026-12-31). Newer versions read `AGENTS.md` alone; not all sessions do.
+- **Two headings more**, in an ADR and in a pull request: the existing solutions looked at, and how it was
+  verified.
+- **Complexity has a ceiling that does not rise, and nothing is divided now.** Of 1,939 functions, 25 are
+  over 15 by ruff's C901 (`runner._process` 35, `api._run` 33, `install_run._pump` 30) and 32 have
+  more than 50 statements by PLR0915 (the longest, 143, builds the mods page).
+  `tests/test_complexity.py` holds the first: no more than there are, none worse than the worst. It is
+  set at 26, for a branch reviewed before this one (components from BWS-NG's records) adds one. The statements are measured
+  only: the longest are lists of widgets, and dividing them would make nothing clearer.
+
+### Existing solutions looked at
+
+| What | Licence | Why, or why not |
+|---|---|---|
+| ruff's C901 (0.17, here already) | MIT | it refuses a function over a limit, and has no "no more than now": 25 exceptions to write, and new ones as easy to add |
+| mccabe 0.7.0 | MIT (Expat) | tried on the program: 263 of 1,855 functions differ from ruff's count, and 84 are not reported one by one |
+| radon 6.0.1, xenon 0.9.3 | MIT | a threshold on ranks and averages, not a number that only falls; a dependency of the tests, with others |
+| wily 1.25.0 | Apache-2.0 | follows the history in git; eight dependencies |
+| lychee, markdown-link-check | Apache-2.0 or MIT; ISC | they follow links, on the network; a path between backquotes and a number are not links |
+
+So both are here, on the standard library alone: about 25 lines count the complexity. The idea of
+checks by script and of a ceiling that only comes down is from another project of this owner's;
+nothing of its text or code was read or copied for this.
+
+### Alternatives
+
+**Trials for each agent**, the same tasks given to it again and its answers recorded, are not for now.
+There are no agents defined in this repository, so nothing to compare; each run costs, and the answers
+change from one to the next, so one trial says little. To be looked at again if agents are
+defined here.
+
+**One long page with every rule**: it is read at the start of each session and pushes aside what the
+task needs.
+
+### Consequences
+
+- A branch that adds a contract or a library changes the documents, or a test says so.
+- A branch cannot cite an ADR of another that is not in yet: it waits, or names it without the number.
+- The ceiling looks at how many and at the worst: one function may get worse while another gets better.
+- Nothing checks that `AGENTS.md` is obeyed. A rule that can be a test is better as one.
+
+### How it was verified
+
+- `python3 -m pytest tests/test_docs_facts.py` on main, before the documents were corrected: red for the
+  README, `docs/INDEX.md`, `docs/ARCHITECTURE.md` and `docs/TESTING.md`; green after.
+- The count of complexity against `ruff check --select C901`, limit 0: the same on all 1,939 functions.
+- Each check was broken in turn, and a test failed.
+- Not verified: that an agent works better with this page than without.
