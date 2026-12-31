@@ -147,6 +147,89 @@ def test_what_is_ticked_while_a_list_that_fails_loads_is_not_lost(qtbot, tmp_pat
     assert widget.chosen() == [(TP2, 0)]
 
 
+def test_what_is_ticked_is_saved_while_the_same_games_list_is_read_again(qtbot, tmp_path):
+    """After a download: the list shown is still this game's, and is the choice."""
+    go = threading.Event()
+    go.set()
+
+    def load(*_args):
+        assert go.wait(10)
+        return json.loads(json.dumps(MODS))
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    check(widget, (TP2, 0))
+    go.clear()
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget._stale = True
+        widget.start("EET")
+        check(widget, (TP2, 10))
+        widget.save()
+        assert set(saved(tmp_path)) == {("EET", TP2, 0), ("EET", TP2, 10)}
+        go.set()
+
+
+@pytest.mark.parametrize("game", ["BGEE", "EET"])
+def test_nothing_is_saved_while_there_is_no_list_of_this_game(qtbot, tmp_path, game):
+    """Another game's list is on its way, the old one's still shown; or this
+    game's again, after one that failed: nothing is shown."""
+    go = threading.Event()
+    lists = Lists(MODS, *([OSError("offline")] if game == "EET" else []), MODS)
+
+    def load(*args):
+        assert go.wait(10)
+        return lists(*args)
+    write(tmp_path, ("EET", [(TP2, 0, "R")]))
+    before = saved(tmp_path)
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    go.set()
+    for _turn in range(len(lists.lists) - 1):
+        with qtbot.waitSignal(widget.loaded, timeout=5000):
+            widget._stale = True
+            widget.start("EET")
+    go.clear()
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget._stale = True
+        widget.start(game)
+        with pytest.raises(api.ConfigError):
+            widget.save()
+        go.set()
+    assert saved(tmp_path) == before
+
+
+def test_each_forget_stands_by_itself_after_a_list_that_failed(qtbot, tmp_path, monkeypatch):
+    write(tmp_path, ("EET", [(TP2, 0, "R"), (GHOST, 3, "G")]))
+    main = opened(qtbot, tmp_path, Lists(MODS, OSError("offline")))
+    on_download(qtbot, main, monkeypatch)
+    absent = set(main.mods._absent)
+    main.mods.forget_absent()                               # the page's own
+    assert absent and main.mods._absent == absent
+    asked = []
+    monkeypatch.setattr(main.mods, "forget_absent", lambda: asked.append(True))
+    main._forget_absent()                                   # the window's
+    assert asked == []
+
+
+def test_the_page_named_is_the_one_that_loads_the_list_again(qtbot, tmp_path, monkeypatch):
+    write(tmp_path, ("EET", [(TP2, 0, "R")]))
+    main = opened(qtbot, tmp_path, Lists(MODS, OSError("offline"), MODS))
+    main.mods._stale = True
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    main.stack.setCurrentIndex(3)
+    main._refresh()
+    assert "first page" in main.status.text() and not main.next.isEnabled()
+    main.stack.setCurrentIndex(0)
+    monkeypatch.setattr(main.game, "check", lambda: {"ok": True})
+    monkeypatch.setattr(main.game, "save", lambda: "x")
+    monkeypatch.setattr(main.game, "game", lambda: "EET")
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.go_next()
+    assert main.mods.chosen() == [(TP2, 0)]
+
+
 # ------------------------------------------------ 2. forgotten on the mods page
 def test_forgotten_on_the_mods_page_the_failed_row_goes(qtbot, tmp_path, monkeypatch):
     write(tmp_path, ("EET", [(TP2, 0, "R"), (GHOST, 3, "G")]))
@@ -235,6 +318,25 @@ def test_what_a_preset_asks_and_the_list_lacks_is_named_after_too(qtbot, tmp_pat
     assert saved(tmp_path / "project") == {("EET", TP2, 0): "R", ("EET", GHOST, 3): "G"}
 
 
+def test_a_list_for_another_game_leaves_what_is_not_of_this_one(qtbot, tmp_path, monkeypatch,
+                                                                told):
+    """An EET log in a BG:EE project: 85 mods were kept, and looked for."""
+    mods = json.loads(json.dumps(MODS))
+    write(tmp_path / "other", ("EET", [(TP2, 0, "R"), *((GHOST, n, "G") for n in range(4)),
+                                       ("x/x.tp2", 1, "X")]))
+    widget = ModsPage(str(tmp_path / "project"), load=Lists(mods), check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("BGEE")
+    monkeypatch.setattr(qtext, "choose_file",
+                        lambda *_: str(tmp_path / "other" / api.SELECTION_FILE))
+    widget._load_preset()
+    assert widget.chosen() == [(TP2, 0)] and widget.absent() == []
+    assert "5 component(s) of 2 mod(s) were left out" in told[0] and "for EET" in told[0]
+    widget.save()
+    assert saved(tmp_path / "project") == {("BGEE", TP2, 0): "R"}
+
+
 # ------------------------------------------------ 5. the Fixpack's copy on BG2:EE
 @pytest.mark.parametrize("bgee, bg2ee, after", [
     ([], [0], {("EET", 2)}),                                    # the copy alone
@@ -298,6 +400,33 @@ def test_a_reworded_name_is_said_once(qtbot, tmp_path, monkeypatch, told):
     # the name alone: nothing else of the file is touched unasked
     assert saved(tmp_path) == {("EET", "eefixpack/eefixpack.tp2", 0): "Core",
                                ("EET", GHOST, 3): "G"}
+
+
+def test_a_reworded_name_stays_the_new_one_after_each_next(qtbot, tmp_path, monkeypatch, told):
+    """Given by a preset before the download: the old name came back at Next."""
+    monkeypatch.setattr(api, "changed_components", lambda rows, labels, *_: {
+        key: api.NameCheck(labels[key], "Core", reworded=True) for key in rows})
+    here = both_mods()
+    here[-1]["tp2s"][0]["origin"] = "tp2"
+    project = tmp_path / "project"
+    write(tmp_path / "other", ("EET", [(FIXPACK, 0, "The core")]))
+    monkeypatch.setattr(qtext, "choose_file",
+                        lambda *_: str(tmp_path / "other" / api.SELECTION_FILE))
+    widget = page(qtbot, project, both_mods())
+    widget._load_preset()
+    widget.save()
+    assert saved(project) == {("EET", FIXPACK, 0): "The core"}
+    widget.load = Lists(here)
+    widget._stale = True
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    for _next in range(2):
+        widget.save()
+        assert saved(project) == {("EET", FIXPACK, 0): "Core"}
+    again = page(qtbot, project, here)
+    qtbot.waitUntil(lambda: not again.settling(), timeout=5000)
+    assert len(told) == 1 and "reads as the same" in told[0]
 
 
 # --------------------------------------------------------------- names carried

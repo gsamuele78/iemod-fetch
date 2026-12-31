@@ -1390,7 +1390,7 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
     preset's order, "unmatched": ["tp2 #n" the list does not have], "unknown":
     the same as [[tp2, number]], "labels": {(tp2, number): its name there} where it
     names them (the Fixpack's copy on BG2:EE by its tp2, unmarked),
-    "notes": [...]}.
+    "notes": [...], "other_game": whether it is for a game that `game` is not}.
     """
     try:
         with open(path, "rb") as fh:
@@ -1456,7 +1456,8 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
                 unmatched.append(f"{choice.tp2} #{choice.component}")
                 unknown.append([choice.tp2, choice.component])
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
-            "unknown": unknown, "labels": labels, "notes": notes}
+            "unknown": unknown, "labels": labels, "notes": notes,
+            "other_game": bool(set(games) - expected)}
 
 
 def _copies_of(presets: Sequence[dict], target: str) -> dict[str, readypresets.Copy]:

@@ -1459,7 +1459,7 @@ class InstallPage(QWidget):
 
 
 def _absent_text(names: list[str], most: int) -> str:
-    return (f"{len(names)} chosen before are not in today's list of mods and will not be "
+    return (f"{len(names)} chosen component(s) are not in today's list of mods and will not be "
             "installed: " + ", ".join(names[:most])
             + (f" and {len(names) - most} more" if len(names) > most else ""))
 

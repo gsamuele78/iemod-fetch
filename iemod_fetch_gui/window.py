@@ -47,7 +47,8 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
 
 WAITING = ("Waiting: the mods list and the names chosen are being read again, with what "
            "was downloaded.")
-NOTHING = "The mod list could not be loaded: nothing is chosen. Go back to the mods page."
+NOTHING = ("The mod list could not be loaded: the saved choice is as it was. "
+           "Go back to the first page and press Next: it is loaded again.")
 
 class MainWindow(QMainWindow):
     def __init__(self, project_dir: str, load: Loader = load_choices,

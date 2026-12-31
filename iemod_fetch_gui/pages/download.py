@@ -232,7 +232,7 @@ class DownloadPage(QWidget):
         self.forget_button.setEnabled(known and not self.running())
         self.list_button.setVisible(len(names) > 5)
         self.absent.setText("" if not names else (
-            f"{len(names)} chosen before are not in today's list of mods: "
+            f"{len(names)} chosen component(s) are not in today's list of mods: "
             + ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
             + ". Their mods are looked for all the same, but they will not be installed. A mod "
               "nothing can download stops here: forget them to go on without."))

@@ -96,6 +96,8 @@ def test_a_preset_for_another_game_says_so(tmp_path):
                                           "component": 1}]}]}))
     got = api.import_selection(str(selection), "BGEE", KNOWN)
     assert got["notes"] == ["the preset is for BG2EE; the project is BGEE"]
+    assert got["other_game"] is True
+    assert api.import_selection(str(log), "BGEE", KNOWN)["other_game"] is False
 
 
 def test_a_bg_ee_build_loaded_into_an_eet_project_says_so(tmp_path):

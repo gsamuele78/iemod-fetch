@@ -1116,6 +1116,7 @@ class ModsPage(QWidget):
             if check.reworded:
                 lines.append(f"{said}: kept, it reads as the same component.")
                 reworded[key] = check.now
+                self._given.pop(key, None)      # or each Next writes the old one again
                 continue
             moves[key] = None
             there = (key[0], check.to)
@@ -1626,10 +1627,12 @@ class ModsPage(QWidget):
             self._fill(self.mods, check_names=False)    # the preset's, once ticked
         skipped = self.apply_preset(wanted, preset["labels"])
         # the preset's choice replaces all of it: what of it this list lacks is
-        # kept and named as what a saved choice has more
+        # kept and named as what a saved choice has more - not another game's,
+        # whose mods would be looked for and downloaded for nothing
+        other = preset.get("other_game", False)
         self._names.update({key: label for key, label in preset["labels"].items()
                             if key in set(map(_unmarked, skipped))})
-        self._replace_absent(set(skipped))
+        self._replace_absent(set() if other else set(skipped))
         self._count()
         lines = list(preset["notes"])
         if not preset["labels"]:
@@ -1641,11 +1644,16 @@ class ModsPage(QWidget):
                          "mods' own files say what they are once downloaded: "
                          + ", ".join(names[:10]) + (", ..." if len(names) > 10 else ""))
         missing = [_left_out(tp2, number) for tp2, number in skipped]
-        if missing:
+        if missing and other:
+            mods = {api.folder_key(_unmarked(key)[0]) for key in skipped}
+            lines.append(f"{len(missing)} component(s) of {len(mods)} mod(s) were left out: the "
+                         f"preset is for {', '.join(preset['games'])}, and {self.game}'s list of "
+                         "mods does not have them.")
+        elif missing:
             lines.append(f"{len(missing)} component(s) are not in the list for "
                          f"{self.game}: they stay in the selection and will not be installed: "
                          + ", ".join(missing[:10])
-                         + (f", ... ({LIST_THEM[:-3]} has them)" if len(missing) > 10 else ""))
+                         + (f", ... (\"{LIST_THEM}\" has every name)" if len(missing) > 10 else ""))
         chosen = set(self.chosen())
         lost = [f"{tp2} #{number}" for tp2, number in wanted
                 if (tp2, number) not in chosen and (tp2, number) not in skipped
@@ -1659,8 +1667,8 @@ class ModsPage(QWidget):
                 self.add_end()
         elif lines:
             qtext.information(self, "Preset loaded", "\n\n".join(lines))
-        if skipped:                         # told, one by one or as a number of them
-            api.note_gone_told(self.project_dir, skipped)
+        if self._absent:                    # told, one by one or as a number of them
+            api.note_gone_told(self.project_dir, sorted(self._absent))
 
     # ------------------------------------------------- EET's core and its end
     def _end_missing(self) -> str | None:
@@ -1828,7 +1836,7 @@ class ModsPage(QWidget):
                                "after every other mod, to finish the merge.")
                             + (f" {END_MISSING}" if missing else "")
                             + ("" if not absent else
-                               f" {len(absent)} chosen before are not in this list: they will not "
+                               f" {len(absent)} chosen component(s) are not in this list: they will not "
                                "be installed, and stay in the saved selection: "
                                + ", ".join(absent[:3])
                                + (", ..." if len(absent) > 3 else "") + "."))

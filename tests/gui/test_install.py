@@ -1906,7 +1906,8 @@ def test_what_is_kept_and_not_planned_is_said_before_installing(qtbot, world):
     assert not page.absent_box.isHidden() and "x/x.tp2 #3 (Its name)" in page.absent_text.text()
     run_to_end(qtbot, page)
     question = page.confirmed[-1][1]
-    assert "will not be installed: x/x.tp2 #3 (Its name)" in question and "1 chosen" in question
+    assert "will not be installed: x/x.tp2 #3 (Its name)" in question and "1 chosen component(s)" in question
+    assert "going to be installed:\nx/x.tp2 #3 (Its name)" in page.details[-1]
     asked = []
     page.forgetWanted.connect(lambda: asked.append(True))
     page.forget_absent.click()

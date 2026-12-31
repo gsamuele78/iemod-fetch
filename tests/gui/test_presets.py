@@ -343,7 +343,7 @@ def test_a_list_read_badly_once_loses_no_choice(qtbot, tmp_path):
     before = saved_of(tmp_path)
     short = mods_page(qtbot, tmp_path, MODS)                # Tod is not in it today
     assert short.chosen() == [(BG1UB, 0)] and not short.forget.isHidden()
-    assert "1 chosen before are not in this list" in short.status.text()
+    assert "1 chosen component(s) are not in this list" in short.status.text()
     assert "ToD/ToD.tp2 #0" in short.status.text()
     reload(qtbot, short, "it_IT")                           # nor in the next
     short.save()

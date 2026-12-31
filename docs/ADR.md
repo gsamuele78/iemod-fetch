@@ -8939,7 +8939,9 @@ What was found reading and running today's code:
    installed, on the mods page, the download page, the installation page and in the question
    before installing; *List them all...* has every name, and *Forget them* takes it out from
    any of the three. What a loaded list asks for and today's does not have is treated the
-   same: it was left out, and named only while it loaded. Its mod is looked for
+   same: it was left out, and named only while it loaded. Not when the list is for another
+   game (an EET log in a BG:EE project: 228 components of 85 mods in review): what this
+   game's list lacks is then left out, and the window says how many. Its mod is looked for
    all the same, and one nothing can download holds the download page until it is forgotten.
    A number the downloaded mod has no more is one of these: told once (`gone_told` in
    `selection-notes.json`, written after it was shown), and it keeps the name it was chosen by.
@@ -9001,6 +9003,9 @@ What was found reading and running today's code:
   looking after, or they all end as "checked with other versions".
 - Until the preset offered has BGGO, it is not the graphics selection the owner
   wants: that needs BGGO tried by the weekly run, which is the owner's decision.
+- **The command line is not told apart yet**: with the same selection a download run ends
+  with exit 1 for a mod in no manifest ("no entry ... for this WeiDU mod folder"), while
+  `--plan-order` still writes its lines in `WeiDU.log`, and says it is not in the catalogue.
 - "Played" rests on what a person says. It names who only if they ask for it.
 
 - The first preset looked for is the owner's: EET with BG:EE and BG2:EE 2.7.3, both the

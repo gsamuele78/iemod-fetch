@@ -406,8 +406,8 @@ with `--selection`.
 
 **A ready preset**: *Choose a ready preset...* shows the lists of mods that come with
 the program for the games in your folders: what each was tried with, what nobody has
-tried, what to do by hand. The one there is was never installed in a real game: back up
-both games first.
+tried, what to do by hand. There is one, for EET with the native Linux games at patch
+2.7.3. **Nobody has ever installed it whole in a real game: back up both games first.**
 
 **Presets**: *Save preset...* keeps the choice as a selection.json, the
 same file the project keeps (`--selection` reads it); *Load preset...*
@@ -416,7 +416,9 @@ Infinity list chooses, matched to the list whatever its case or `setup-`
 spelling. It ticks those and no other: what they need besides is said in the
 Conflicts tab and before installing. A component not known before its mod is
 downloaded is kept, as "known once downloaded", and the mod's own files decide
-then. Components of a mod the list does not have are named, not guessed.
+then. Components of a mod the list does not have stay in the selection, are named on
+each page and are not installed; *Forget them* takes them out. Those of a list for
+another game are left out, and counted.
 
 Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
 other mod, to finish the merge. It can be unticked (to add mods later). A loaded
