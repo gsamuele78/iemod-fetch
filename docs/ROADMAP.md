@@ -14,7 +14,6 @@ third column is true. What each version changed is in [`CHANGELOG.md`](../CHANGE
 
 | What | What changes for you | Done when |
 |---|---|---|
-| *Resolve for this component* asks first | It lists what it would take out, up to 24 components today, and waits for your yes | nothing is unticked before a yes, and the list can be read whole |
 | The text's size, columns that stay | Readable on your screen, and as you left it | every action by keyboard; 200% text at 1280x720; one command puts all back (ADR-0090 D) |
 | Real mods, second round | You see nothing: a mod our reading gets wrong is found before you meet it | the nightly job runs the fixed plans in order and its summary says what differs (#236, ADR-0094) |
 

@@ -19,8 +19,7 @@ import logging
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QFileDialog, QMessageBox,
-                               QWidget)
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QTextEdit, QWidget
 
 from iemod_fetch import api
 
@@ -98,6 +97,10 @@ def question_box(parent: QWidget | None, title: str, text: str, details: str,
     box = QMessageBox(icon, title, str(text), buttons, parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setDetailedText(str(details))
+    for area in box.findChildren(QTextEdit):    # Qt lets only the mouse in
+        area.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        area.setTabChangesFocus(True)
+        area.setAccessibleName("Details")
     if buttons & QMessageBox.StandardButton.No:
         box.setDefaultButton(QMessageBox.StandardButton.No)
     return room.hold(box, warning)

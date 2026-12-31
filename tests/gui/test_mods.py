@@ -479,10 +479,13 @@ def test_resolve_chooses_what_it_needs_then_keeps_it_against_an_error(qtbot, tmp
     widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
     assert widget.resolve.isEnabled()
     shown = []
-    widget.confirm_resolve = lambda text: shown.append(text) or True
+    widget.confirm_resolve = lambda *said: shown.append(said) or True
     with qtbot.waitSignal(widget.checked, timeout=5000):
         widget.resolve.click()
-    assert shown == ["Choose bg1ub #0\nDeselect Another mod #0  Other"]
+    said = ("To keep An addon #0, 1 component of BG1 Unfinished Business is chosen and 1 component of "
+            "Another mod is deselected. Go on?")
+    assert shown == [(said, ("Choose BG1 Unfinished Business #0  Restoration\n"
+                             "Deselect Another mod #0  Other"))]
     # one alternative chosen, not every target; the other side deselected
     assert widget.chosen() == [(TP2, 0), (ADDON, 0)]
 
@@ -493,11 +496,150 @@ def test_resolve_leaves_a_warning_to_the_player_and_does_nothing_unconfirmed(
                              [(ADDON, 0), (OTHER, 0)], "only")
     widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
     shown = []
-    widget.confirm_resolve = lambda text: shown.append(text) or False
+    widget.confirm_resolve = lambda *said: shown.append(said) or False
     widget.resolve.click()
-    assert shown[0].splitlines() == [
-        "Choose bg1ub #0", "Left to you: warning: other - a warning is yours to decide"]
+    assert shown[0][0].endswith("1 conflict is left to you: see the details. Go on?")
+    assert shown[0][1].splitlines() == [
+        "Choose BG1 Unfinished Business #0  Restoration",
+        "Left to you: warning: other - a warning is yours to decide"]
     assert widget.chosen() == [(ADDON, 0), (OTHER, 0)]           # not confirmed
+
+
+def test_resolve_says_in_one_sentence_what_becomes_of_each_mod(qtbot, tmp_path, monkeypatch):
+    """The trial of 4.6.0: for Infinity UI++ it was 24 lines of "Deselect...",
+    nothing of what would happen, and Yes already chosen."""
+    from PySide6.QtWidgets import QMessageBox
+    widget, _asked = guarded(qtbot, tmp_path, no_check,
+                             [(TP2, 0), (TP2, 10), (TP2, 20), (ADDON, 0), (OTHER, 0)], "only")
+    before = widget.chosen()
+    monkeypatch.setattr(widget, "resolution", lambda _key: (
+        [], [[TP2, 0], [TP2, 10], [TP2, 20], [ADDON, 0]], ["one", "two"]))
+    seen = []
+
+    def answer(box):
+        seen.append((box.text(), box.detailedText(), box.defaultButton().text().replace("&", "")))
+        return QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "exec", answer)
+    widget.tree.setCurrentItem(widget.items[(OTHER, 0)])
+    widget._resolve()
+    (text, details, default), = seen
+    assert text == ("To keep Another mod #0, 3 components of BG1 Unfinished Business and 1 component of "
+                    "An addon are deselected. 2 conflicts are left to you: see the details. Go on?")
+    assert len(details.splitlines()) == 6 and default == "No"
+    assert widget.chosen() == before
+
+
+PICKY = [dict(MODS[0], tp2s=[{"tp2": TP2, "origin": "krion64", "components": [
+    component(0, "Restoration", "g:7", requires=[99]), component(10, "classic", "g:7"),
+    component(11, "new", "g:8"), component(99, "Library", "g:8")]}]), *WITH_ADDONS[1:]]
+
+
+@pytest.mark.parametrize("mods, before, add, remove, said", [
+    # one more of its group cleared, one it needs brought, and that one's group cleared
+    ("picky", [(TP2, 10), (TP2, 11)], [("bg1ub", [0])], [],
+     ["Choose #0", "Choose #99", "Deselect #10", "Deselect #11"]),
+    ("picky", [], [("bg1ub", [0]), ("bg1ub", [0])], [], ["Choose #0", "Choose #99"]),    # twice
+    ("picky", [(TP2, 10)], [("bg1ub", [0])], [[TP2, 10], [TP2, 99]],
+     ["Choose #0", "Deselect #10"]),
+    # two in one go are not a mod ticked whole, which would keep #10
+    ("picky", [(TP2, 10)], [("other", [0]), ("bg1ub", [0])], [],
+     ["Choose #0", "Choose #99", "Choose #0", "Deselect #10"]),
+    ("picky", [(TP2, 10)], [("bg1ub", [0, 11])], [],
+     ["Choose #0", "Choose #11", "Deselect #10"]),
+    # chosen and taken out in the same mod, in a group and in none
+    ("picky", [(TP2, 10)], [("bg1ub", [0, 11])], [[TP2, 10], [TP2, 11]],
+     ["Choose #0", "Deselect #10"]),
+    ("both", [("F", 0)], [("eefixpack", [2, 4])], [["F", 0], ["F", 3]],
+     ["Choose #2", "Choose #4", "Deselect #0"]),
+    ("grey", [], [("bg1ub", [0])], [], ["Choose #0"]),              # what it needs cannot be chosen
+    ("picky", [(TP2, 0)], [("bg1ub", [0])], [], []),                                # there already
+    ("picky", [(TP2, 0), "alone"], [("bg1ub", [0])], [], []),       # without what it needs, by choice
+    ("eet", [], [("eet", [0])], [], ["Choose #0", "Choose #0"]),                    # EET_end
+    ("eet", [("EET_end/EET_end.tp2", 1)], [("eet", [0])], [], ["Choose #0"]),
+    ("both", [], [("eefixpack", [0])], [], ["Choose #0"]),
+    ("both", [("F", 0)], [("eefixpack", [0])], [], ["Choose #0 on BG2:EE"]),
+    ("both", [("F", 0), ("F", 2), "box"], [], [["F", 0]], ["Deselect #0"]),
+    ("both", [("F", 0), ("F", 2), "box"], [], [["bg2ee:F", 0]], ["Deselect #0 on BG2:EE"]),
+    ("both", [("F", 0), "box"], [("eefixpack", [2])], [],
+     ["Choose #2", "Choose #2 on BG2:EE"]),
+    ("both", [("F", 0), "box", "own"], [("eefixpack", [0])], [], ["Choose #0 on BG2:EE"]),
+    # its own copy, once like the ticks, follows them again
+    ("both", [("F", 0), "box", "own"], [("eefixpack", [0]), ("eefixpack", [2]), ("eefixpack", [4])],
+     [], ["Choose #2", "Choose #3", "Choose #4", "Choose #0 on BG2:EE", "Choose #3 on BG2:EE",
+          "Choose #4 on BG2:EE"]),
+])
+def test_the_list_resolve_shows_is_what_changes(qtbot, tmp_path, monkeypatch, mods, before, add,
+                                                remove, said):
+    """Review of #262: a choice brings what it needs and clears the rest of its
+    group, and the list said neither; a component two rules ask for was in it twice."""
+    def real(key):
+        return key[0].replace("F", FIXPACK) if key[0] in ("F", "bg2ee:F") else key[0], key[1]
+    fixpack = both_mods()
+    fixpack[-1]["tp2s"][0]["components"] += [component(3, "Library"), component(4, "Needs it", requires=[3])]
+    widget, _asked = guarded(qtbot, tmp_path, no_check, [], "only", mods={
+        "picky": PICKY, "grey": PICKY, "eet": EET_MODS, "both": fixpack}[mods])
+    if mods == "grey":
+        widget.items[(TP2, 99)].setDisabled(True)
+    for key in before:
+        if key == "box":
+            widget.both.setChecked(True)
+        elif key == "alone":
+            widget.deselect([[TP2, 99]])
+        elif key == "own":
+            widget._set_copy([(FIXPACK, 2)])
+        else:
+            check_(widget, real(key))
+    monkeypatch.setattr(widget, "resolution", lambda _key: (
+        add, [list(real(pair)) for pair in remove], []))
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *_args: None)
+    shown = []
+    widget.confirm_resolve = lambda _text, details: shown.extend(details.splitlines()) or True
+    was = widget.chosen()
+    widget.tree.setCurrentItem(next(iter(widget.items.values())))
+    widget._resolve()
+    now = widget.chosen()
+    assert shown == ([f"Choose {widget._name(key)}" for key in now if key not in was]
+                     + [f"Deselect {widget._name(key)}" for key in was if key not in now])
+    assert [f"{line.split()[0]} #{line.split('#')[1].split()[0]}"
+            + (" on BG2:EE" if line.endswith(" on BG2:EE") else "") for line in shown] == said
+
+
+def test_resolve_waits_for_the_check_under_way(qtbot, tmp_path):
+    widget, _asked = guarded(qtbot, tmp_path, resolving("error"), [(ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    assert widget.resolve.isEnabled()
+    check_(widget, (TP2, 20))
+    assert not widget.resolve.isEnabled()           # what was found is of another choice
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+        assert not widget.resolve.isEnabled()
+    assert widget.resolve.isEnabled()
+    check_(widget, (TP2, 20), on=False)
+    check_(widget, (TP2, 20))
+    assert not widget.resolve.isEnabled()
+    widget.check_conflicts()                        # the same choice: answered at once
+    assert widget.resolve.isEnabled()
+    widget._answered = ""                           # as after *Accept...*: checked, nothing ticked
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+        assert not widget.resolve.isEnabled()
+    assert widget.resolve.isEnabled()
+
+
+def test_a_choice_changed_while_resolve_asks_is_asked_about_again(qtbot, tmp_path):
+    widget, _asked = guarded(qtbot, tmp_path, resolving("error"), [(ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    shown = []
+
+    def answer(_text, details):
+        shown.append(details)
+        if len(shown) == 1:
+            widget.deselect([[OTHER, 0]])
+        return True
+    widget.confirm_resolve = answer
+    widget._resolve()
+    assert len(shown) == 2 and "Another mod" in shown[0] and "Another mod" not in shown[1]
+    assert widget.chosen() == [(TP2, 0), (ADDON, 0)]
 
 
 def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, monkeypatch):
@@ -508,7 +650,7 @@ def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, mon
     assert widget.resolve.isEnabled()
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
-    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.confirm_resolve = lambda *_said: pytest.fail("there is nothing to confirm")
     widget.resolve.click()
     assert said == ["Left to you: warning: other - a warning is yours to decide"]
     assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
@@ -527,7 +669,7 @@ def test_resolve_says_that_one_of_two_is_to_be_chosen(qtbot, tmp_path, monkeypat
     assert widget.resolve.isEnabled()
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
-    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.confirm_resolve = lambda *_said: pytest.fail("there is nothing to confirm")
     widget.resolve.click()
     assert said == ["Left to you: other - choose one of the two"]
     assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
