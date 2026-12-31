@@ -11,7 +11,18 @@ import pytest
 from iemod_fetch.conflicts import build_conflict_report
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
 from iemod_fetch.resolution import resolve_conflicts
-from iemod_fetch.rules import INCOMPATIBLE, Install, RuleSet, Violation, _dedupe
+from iemod_fetch.rules import (
+    INCOMPATIBLE,
+    ORDER,
+    Install,
+    ModSpec,
+    Rule,
+    RuleSet,
+    Violation,
+    _dedupe,
+    check,
+    check_all,
+)
 from iemod_fetch.weidu import parse_weidu_files
 
 LINES = ["~alpha/alpha.tp2~ #0 #1 // a1", "~alpha/alpha.tp2~ #0 #2 // a2",
@@ -81,6 +92,28 @@ def test_one_held_back_does_not_hide_one_that_counts(held):
 
 def test_the_order_page_gets_each_broken_sentence_once():
     from iemod_fetch import api
-    said = [Violation("order", severity, "A should be installed before B")
+    said = [Violation(ORDER, severity, "A should be installed before B")
             for severity in ("error", "warning")]
     assert api._sentences(said) == ["A should be installed before B"]
+
+
+@pytest.mark.parametrize("warned_first", [True, False])
+def test_an_order_error_is_never_hidden_behind_an_order_warning(tmp_path, warned_first):
+    """A real preset: the mod's ini says "tweaks before options" as a warning,
+    and its tp2 requires two tweaks there as errors. Only the warning came out."""
+    log = tmp_path / "WeiDU.log"
+    log.write_text("~options/options.tp2~ #0 #38 // a\n~options/options.tp2~ #0 #40 // b\n"
+                   "~tweaks/tweaks.tp2~ #0 #3350 // c\n~tweaks/tweaks.tp2~ #0 #3400 // d\n",
+                   encoding="utf-8")
+    install = Install.from_log(parse_weidu_files([(str(log), None)]), label="WeiDU.log")
+    ruleset = RuleSet()
+    tweaks = ModSpec("tweaks", "tweaks")
+    said = Rule(ORDER, tweaks, (ModSpec("options", "options"),), severity="warning",
+                direction="before", origin="mod ini")
+    required = [Rule(ORDER, ModSpec("tweaks", "tweaks", frozenset({needed})),
+                     (ModSpec("options", "options", frozenset({number})),),
+                     severity="error", direction="before", origin="tp2")
+                for number, needed in ((38, 3350), (40, 3400))]
+    ruleset.rules.extend([said, *required] if warned_first else [*required, said])
+    for found in (check(install, ruleset), check_all([install], ruleset)):   # both callers
+        assert sorted(v.severity for v in found if v.kind == ORDER) == ["error", "warning"]
