@@ -607,7 +607,7 @@ install writes into one of them. The first page asks two things:
 - ***Play the game in***: the language you play in, which is the folder all of them go into. With EET
   the game is set to it as well. Left as it is, it is the first of the two above that every one of your games has,
   else English; the page says which. If you choose one that a game does not have, *Next* waits and nothing
-  is installed: add that language to the game in your store's launcher, or choose another.
+  is installed until you choose another.
 
 So with a mod that has no Italian you play in Italian and read that mod in English.
 
