@@ -41,7 +41,8 @@ chosen, and a ready list for EET on Linux comes with the program.
   BWS-NG's rules with several mods are read: more conflicts may be shown. (#237, #246, #250,
   #248)
 - **Every button of a conflict is in sight**, however narrow the tab, and a preset made in another
-  language is read in yours. (#255)
+  language is read in yours. The download and order pages say what is true after a retry, a stop
+  or an order of your own. (#255)
 
 ### Fixed
 - **The mods' texts go to the language you play in.** Up to 4.5.0 they always went to the game's

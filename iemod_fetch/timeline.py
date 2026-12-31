@@ -367,6 +367,9 @@ class Timeline:
         "skipped", "first"}: what was planned and is not in, though it ended
         well; `skipped`: by WeiDU, and not in `count`."""
         cancelled = str(run.get("state", "")).startswith("cancelled")
+        if cancelled and self._current and self.in_game(self._current, self._count):
+            self.now = {}                      # between two: this one went in, whole
+            self.changed()
         self._close_batch(cut=cancelled)
         stopped = not_in = None
         planned = [r for r in found if r.note != verdicts.UNPLANNED]

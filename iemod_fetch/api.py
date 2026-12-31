@@ -2891,7 +2891,8 @@ def selection_plan(game: str, chosen: Sequence[tuple[str, int]],
     "category", "components": [[tp2, number, label]], "constrained", "after",
     "placed_by",
     "placed_from",
-    "no_place", "moved", "flagged"}]}], "cycles": [[names]], "violations": [text], "planned",
+    "no_place", "moved", "flagged"}]}], "cycles": [[names]], "rule_cycles": those
+    the rules make without the order set by hand, "violations": [text], "planned",
     "custom": whether install-order.txt is in use}.
     """
     order_file = os.path.join(folder, INSTALL_ORDER_FILE) if folder else None
@@ -3299,7 +3300,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                              order_catalogue, fetch_metadata, order_file, decided) as (
                                  _settings, analysis, _ruleset, plan):
         if plan is None:
-            return ({"phases": [], "cycles": [], "violations": [], "planned": False,
+            return ({"phases": [], "cycles": [], "rule_cycles": [], "violations": [], "planned": False,
                      "custom": custom}, analysis.findings)
         # per unit, not per mod: a split mod's other parts are neither moved
         # nor wrong because one part is (review of #74)
@@ -3351,6 +3352,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
+                "rule_cycles": [list(c) for c in plan.rule_cycles],
                 "violations": _sentences(plan.residual) + plan.early,
                 "planned": True, "custom": custom}, analysis.findings
 

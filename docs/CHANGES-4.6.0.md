@@ -122,6 +122,21 @@ they were written from, kept so that nothing is lost. The ADR named in each entr
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
+  1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
+  than the tab has its text cut in the middle, whole in its tooltip.
+- **An answer to a conflict keeps the place and the focus**: the list went back to its top.
+- **A preset made in another language is read in yours**: the ready one, made in Italian, had its
+  components' Italian names in the conflicts, the plan and the results.
+- **The download page says what *Next* waits for** after one mod was retried or supplied by hand,
+  and no longer says "Nothing downloaded yet" of mods that are here. An installation that is over
+  no longer asks for a backup "before installing", but before installing anything more.
+- **Rules that your own order breaks are not said to contradict each other**: the page says that your
+  order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
+- **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
+  "Mages"), and a *Cancel* that falls between two components no longer says the one just
+  installed "was being installed".
 - **The mods' texts go to the language you play in** (ADR-0100; in 4.5.0 too, always English). A game
   has its texts once for each language, and WeiDU adds a mod's to one of them alone: the wizard
   always said English, so with the game in Italian the mods' texts were missing. Now it is your
