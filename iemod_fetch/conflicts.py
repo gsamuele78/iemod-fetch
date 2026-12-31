@@ -102,6 +102,9 @@ class Finding:
     last_blocked: tuple[str, ...] = ()
     # DEPENDS: when any one of several would do, all of them, `right` included
     alternatives: list[Side] = field(default_factory=list)
+    # an error that 4.5.0 showed as a warning, under the warning's id: it has
+    # an id of its own, so that an answer to the warning is not taken for it
+    hidden_before: bool = False
 
     @property
     def rank(self) -> int:
@@ -125,6 +128,8 @@ class Finding:
             # two requirements of one component may begin with the same mod
             # (only for these: the ids other rules had already are kept)
             said = tuple((side.key, side.numbers) for side in self.alternatives)
+        if self.hidden_before:
+            said += ("error",)
         return stable_id("conflict", self.kind, self.log, self.scope,
                          self.id_origin or self.origin, left, right, self.source,
                          *said)
@@ -439,6 +444,8 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     # incompatibility of the same components, said from either end or twice, is
     # one: the first (the graver), with both reasons
     said: dict[object, Finding] = {}
+    first_said = {id(rule): n for n, rule in enumerate(ruleset.rules)}
+    at: dict[object, int] = {}      # where the rule of each merged finding stands
     for violation in check_all(installs, ruleset, context, every=True):
         rule = violation.rule
         if rule is None:
@@ -508,16 +515,33 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
         before = said.get(same)
         if before is None:
             said[same] = finding
+            at[same] = first_said.get(id(rule), -1)
             report.findings.append(finding)
-        elif (finding.reason and finding.severity == before.severity
-              and finding.reason not in before.reason):
-            before.reason = "; ".join(filter(None, (before.reason, finding.reason)))
+        else:
+            _merge(before, finding, first_said.get(id(rule), -1) < at[same])
 
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
     report.findings.extend(_subcomponent_clashes(installs))
     report.findings.sort(key=lambda f: (f.rank, f.kind, f.left.mod))
     return report
+
+
+def _merge(kept: Finding, other: Finding, other_first: bool) -> None:
+    """`other` says of the same components what `kept` does: nothing it says is
+    lost. The stronger proof stands, and a lighter grade said first in the
+    rules - what 4.5.0 showed, under this id - leaves the id to nobody."""
+    if kept.evidence == "speculative" and other.evidence != "speculative":
+        kept.evidence, kept.source = other.evidence, other.source
+    lighter = other.severity != kept.severity
+    if lighter and other_first and kept.severity == "error":
+        kept.hidden_before = True
+    for name in ("reason", "workaround"):
+        said, now = getattr(other, name), getattr(kept, name)
+        if said and said not in now:
+            if lighter and name == "reason":
+                said = f"also as a {other.severity}: {said}"
+            setattr(kept, name, "; ".join(filter(None, (now, said))))
 
 
 def _subcomponent_clashes(installs: Sequence[Install]) -> list[Finding]:
@@ -611,8 +635,10 @@ def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
         right = finding.get("right")
         key: tuple = (n,)
         if finding["kind"] in (INCOMPATIBLE, ORDER) and right and not finding.get("decision"):
-            key = (finding["kind"], finding["severity"], finding.get("log"),
+            key = (finding["kind"], finding["severity"],
+                   finding.get("judged") or finding.get("log"),
                    finding["left"]["mod"], right["mod"],
+                   bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
                    bool(finding.get("suppressed") or finding.get("stale_risk")),
                    bool(finding.get("fixed_by_plan")),
                    # two opposite orders are two things
@@ -655,7 +681,7 @@ def render_conflict_report(report: ConflictReport, stream, limit: int = 40,
         outstanding = [f for f in group if f.actionable]
         print(f"\n  {_KIND_TITLE[kind]} ({len(outstanding)} outstanding "
               f"of {len(group)}):", file=stream)
-        pairs = group_findings([{**f.as_dict(), "found": f} for f in group])
+        pairs = group_findings([{**f.as_dict(), "found": f, "judged": f.log} for f in group])
         for pair in pairs[:limit]:
             if len(pair) > 1:
                 print(f"    {len(pair)} rules on {pair[0]['left']['mod']} and "

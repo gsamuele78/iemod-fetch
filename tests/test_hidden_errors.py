@@ -6,6 +6,7 @@ player, and from --resolve-conflicts (4.5.0 too).
 import io
 import itertools
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -135,7 +136,7 @@ def test_every_rule_of_a_pair_is_a_finding_with_its_own_components(tmp_path):
     assert shown(findings) == {("error", (2, 3), (2,)), ("error", (1,), (3,)),
                                ("error", (1,), (1,))}
     [same] = [f for f in findings if f.right.numbers == (1,)]
-    assert same.reason == "error 1-1"
+    assert same.reason == "error 1-1; also as a warning: warning 1-1"
     groups = group_findings([f.as_dict() for f in findings])
     assert [len(g) for g in groups] == [3]
 
@@ -190,3 +191,86 @@ def test_a_decision_is_about_its_rule_alone(tmp_path):
     named = {u.finding_id for u in result.left_for_operator} | {
         r.finding_id for r in result.removed}
     assert other in named and one not in named
+
+
+# ------------------------------------------------------ the review of 360602e
+def resolved(tmp_path, rules):
+    _findings, log, ruleset = judged(tmp_path, rules)
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    return plan, report, resolve_conflicts(plan, report, ruleset)
+
+
+def test_a_tie_a_later_removal_ended_is_not_left_to_anyone(tmp_path):
+    _plan, _report, result = resolved(tmp_path, [rule("error", "1", "1"),
+                                                 rule("error", "2|3", "1")])
+    assert [(r.mod, r.components) for r in result.removed] == [("beta", (1,))]
+    assert result.left_for_operator == []
+
+
+def test_the_open_ties_of_one_pair_are_said_together(tmp_path):
+    _plan, _report, result = resolved(tmp_path, [rule("error", str(n), str(m))
+                                                 for n in (1, 2) for m in (1, 2)])
+    text = result.render()
+    assert "4 rules on alpha and beta" in text and "... 1 more rules on this pair" in text
+    assert "pair" not in json.dumps(result.as_dict()["left_for_operator"][0])
+
+
+def both_ways(first, second):
+    a = {"rule": "alpha(1):beta(1)", "severity": "error", "translations": {"en_US": "a"}}
+    b = {"rule": "beta(1):alpha(1)", "severity": "error", "translations": {"en_US": "b"}}
+    return [a | first, b | second]
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_the_stronger_proof_stands_when_said_from_both_ends(tmp_path, order):
+    rules = both_ways({"evidenceLevel": "speculative"}, {})
+    findings, _log, ruleset = judged(tmp_path, [rules[i] for i in order])
+    ruleset.rules = [replace(r, evidence="speculative" if r.message == "a" else "")
+                     for r in ruleset.rules]
+    install = Install.from_log(parse_weidu_files([(str(tmp_path / "WeiDU.log"), None)]),
+                               label="WeiDU.log")
+    [found] = build_conflict_report([install], ruleset).findings
+    assert found.evidence == "" and "a" in found.reason and "b" in found.reason
+
+
+def test_an_answer_to_a_warning_is_not_one_to_the_error_it_hid(tmp_path):
+    """imoen_forever and ImoenRomance: 4.5.0 showed the warning, said first."""
+    warned = rule("warning", "1", "1") | {"translations": {"en_US": "only a warning"}}
+    [alone], _log, _rules = judged(tmp_path, [warned])
+    [hid], log, ruleset = judged(tmp_path, [warned, rule("error", "1", "1")])
+    assert hid.severity == "error" and hid.id != alone.id
+    assert "also as a warning: only a warning" in hid.reason
+    decisions = parse_decisions(json.dumps({"schema_version": 1, "decisions": [
+        {"finding": alone.id, "accept": "I saw the warning"}]}), source="d")
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    result = apply_decisions(plan, report, decisions, ruleset)
+    assert result.stale_decisions == [alone.id] and result.accepted == []
+    # said after the error, 4.5.0 showed the error: its id stays
+    [error], _log, _rules = judged(tmp_path, [rule("error", "1", "1")])
+    [after], _log, _rules = judged(tmp_path, [rule("error", "1", "1"), warned])
+    assert after.id == error.id
+
+
+def entry(**changed):
+    base = {"id": "conflict-1", "kind": "incompatible", "severity": "error", "log": "a",
+            "left": {"mod": "x", "whole_mod": False}, "right": {"mod": "y", "whole_mod": False},
+            "options": [{"description": "install x before y"}]}
+    return base | changed
+
+
+@pytest.mark.parametrize("changed", [
+    {"severity": "warning"}, {"log": "b"}, {"suppressed": "held"}, {"stale_risk": "old"},
+    {"fixed_by_plan": True}, {"choose": None, "decision": {"accept": "yes"}},
+    {"left": {"mod": "x", "whole_mod": True}}, {"right": {"mod": "z", "whole_mod": False}},
+    {"kind": "order"}])
+def test_what_differs_in_one_of_these_is_not_put_together(changed):
+    assert len(group_findings([entry(), entry(**changed)])) == 2
+    assert len(group_findings([entry(), entry()])) == 1
+
+
+def test_two_opposite_orders_are_two_entries():
+    orders = [entry(kind="order"),
+              entry(kind="order", options=[{"description": "install y before x"}])]
+    assert len(group_findings(orders)) == 2

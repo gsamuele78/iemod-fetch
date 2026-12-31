@@ -51,7 +51,8 @@ from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
-from .conflicts import group_findings as group_findings      # the wizard's
+from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
+from .conflicts import group_findings as group_findings
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
@@ -82,8 +83,8 @@ from .report import RunReport, render_summary
 from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi, premeta, prompts, readiness,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
-from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
-                         resolve_conflicts, resolve_refusals)
+from .resolution import (ResolutionResult, apply_decisions, before_eet_core, drop_settled,
+                         keep_both_rules, resolve_conflicts, resolve_refusals, settled)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
                     check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, shown_errors
@@ -4109,8 +4110,10 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
+        names = [os.path.basename(split_log_spec(s)[0]) for s in settings.weidu_log]
+        label = os.path.basename(path)
         installs.append(Install.from_log(parse_weidu_files([(path, game)]),
-                                         label=os.path.basename(path)))
+                                         label=path if names.count(label) > 1 else label))
     # `rule` is the Rule object the finding drilled down from - useful in
     # process, not serialisable, and the conflict report carries it properly.
     findings = [{"id": f.id, **{k: v for k, v in vars(f).items() if k != "rule"}}
@@ -4279,6 +4282,7 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         if constraints.by_mod:
             resolution.extend(resolve_refusals(plan, constraints, games, ruleset, context,
                                                before_core=_before_eet_core(settings)))
+            drop_settled(plan, report, resolution)          # the refusals removed too
     plan.resolution = resolution
     languages = None
     if settings.language_preference:
@@ -4438,6 +4442,11 @@ def _conflict_report(settings, analysis: RuleAnalysis, plan):
         accepted = {a.finding_id: a.why for a in resolution.accepted}
         removed = {r.finding_id: r for r in resolution.removed if r.finding_id}
         for finding in report.findings:
+            if (finding.kind == INCOMPATIBLE and finding.id not in removed
+                    and finding.id not in accepted and resolution.removed
+                    and settled(plan, finding)):
+                finding.fixed_by_plan = True
+                finding.remedy = "settled by another removal of this resolution"
             if finding.id in accepted:
                 finding.suppressed = f"accepted in decisions.json: {accepted[finding.id]}"
             elif finding.id in removed:

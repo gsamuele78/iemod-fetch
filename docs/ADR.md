@@ -1600,8 +1600,11 @@ component of five portrait packs, 516 distinct incompatibilities became 13 lines
 and id: decisions and resolution stay about one rule. On screen and in the text
 report, the incompatibilities (and the order rules) of one severity between two
 mods are one entry holding them all, the first three and then the rest on
-request. The id shown before for a pair is still a finding's id; "keep both"
-said of it accepts that rule alone.
+request. The id shown before for a pair is mostly still a finding's id, and an
+answer to it is about that rule alone. Not where the same components are said
+from both ends, which the first statement's id names; nor where 4.5.0 showed a
+warning over an error of the same components: the error takes an id of its own,
+and the old answer is said to be stale.
 
 **Components `--resolve-conflicts` takes out**, on real plans (simulated):
 
@@ -1612,13 +1615,22 @@ said of it accepts that rule alone.
 | two portrait packs, every component | 1 | 10 | 14 | 20 |
 | five portrait packs, every component | 9 | 55 | 70 | 77 |
 
+The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
+`thepicturestandard`.
+
 **Rejected.** One finding holding the union of a pair's components: its removal
 takes out more than any rule asks (15 more on the five packs), and one decision
 would accept every rule. The fewest components that end every clash: it settles
 what the rules leave as a tie, which is the player's to settle.
 
 **Consequences.** The JSON report lists more findings for the same selection.
-What the resolution cannot settle stays listed as an error.
+What the resolution cannot settle stays listed as an error. A tie that a
+later removal ended is not listed.
+
+**Known limits** (the review's, on random plans): the order of the rules can
+still change what is removed (63 cases in 1,500); a removal that nothing needed
+happens (435 plans in 6,000); a whole mod and a component said with one message
+read alike.
 
 ---
 
