@@ -123,6 +123,9 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **A rule that needs every listed component was met by one of them**
+  (`"mode": "all"` in BWS-NG's `dependencies.json`), and `3183.4.1` in such a
+  file was read as components 3183, 4 and 1 rather than a choice inside 3183.
 - **A conflict the plan had ended was still shown as to decide**: where the side
   had been moved to the other game's install and removed there, or the rule
   named the folder and the mod was refused under its tp2's name.
