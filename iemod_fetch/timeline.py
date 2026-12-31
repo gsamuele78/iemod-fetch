@@ -273,8 +273,8 @@ class Timeline:
                 self._start_next()
                 self._last = text
             self._step = True
-        if what and what != verdicts.INSTALLING:
-            self._verdict = what
+        if what:                                 # a translated `failing` may begin alike
+            self._verdict = self._verdict if what == verdicts.INSTALLING else what
         elif text.startswith(self.words.failing):
             self._undoing = True                 # what follows is no cause (results._runs)
         elif verdicts.is_error(text) and text not in self._errors and not (
@@ -290,7 +290,8 @@ class Timeline:
         if key is None:
             return
         self._said[key] = self._errors
-        why = _why(self._errors) or plain(self._own_word)
+        why = _why(self._errors) or (                # not of one skipped: of the next
+            plain(self._own_word) if self._verdict != verdicts.SKIPPED else "")
         why = f": {why}" if why else ""
         took = f"after {lasted(self.clock() - self._since)}"
         if listed and self._verdict not in (verdicts.OK, verdicts.WARNINGS):
@@ -361,20 +362,25 @@ class Timeline:
     def end(self, run: Mapping[str, Any], found: Sequence[verdicts.Result]) -> dict | None:
         """The install ended as `run` (run.json) says: the last lines, and for
         run.json `stopped_at`, {"component", "why"}, and `not_in`, {"count",
-        "first"}: what was planned and is not in, though it ended well."""
+        "skipped", "first"}: what was planned and is not in, though it ended
+        well; `skipped`: by WeiDU, and not in `count`."""
         cancelled = str(run.get("state", "")).startswith("cancelled")
         self._close_batch(cut=cancelled)
         stopped = not_in = None
-        if run.get("returncode") and (bad := _stopped_at(found, self._count)) is not None:
+        planned = [r for r in found if r.note != verdicts.UNPLANNED]
+        if run.get("returncode") and (bad := _stopped_at(planned, self._count)) is not None:
             stopped = {"component": self.label(bad.key),
                        "why": self._why_of(bad) or plain(self._own_word)}
             if not (self._count or self._heard) and all(
                     r.status == verdicts.NOT_REACHED for r in found):
                 stopped["component"] = "the start, before any component"    # no WeiDU ran
-        out = [r for r in found if r.status not in (verdicts.OK, verdicts.WARNINGS)]
-        if out and not run.get("returncode"):
-            why = self._why_of(out[0]) or plain(out[0].note)
-            not_in = {"count": len(out), "first": self.label(out[0].key) + (f", {why}" if why else "")}
+        skipped = [r for r in planned if r.status == verdicts.SKIPPED]
+        out = [r for r in planned if r.status in (verdicts.ERRORS, verdicts.NOT_REACHED)]
+        if (out or skipped) and not run.get("returncode"):
+            first = (out or skipped)[0]
+            why = self._why_of(first) or plain(first.note)
+            not_in = {"count": len(out), "skipped": len(skipped),
+                      "first": self.label(first.key) + (f", {why}" if why else "")}
         tally: dict[str, int] = {}
         for result in found:
             tally[result.status] = tally.get(result.status, 0) + 1
@@ -429,8 +435,12 @@ def sentence(run: Mapping[str, Any], last: str = "", last_at: float | None = Non
     code = run.get("returncode")
     if not stopped and not code:
         if left := run.get("not_in"):
+            if not left["count"]:
+                return (f"The install ran to its end, but WeiDU skipped {left['skipped']} planned "
+                        f"component(s): first {left['first']}")
             return (f"The install ran to its end, but {left['count']} planned component(s) are "
-                    f"not in: first {left['first']}")
+                    f"not in: first {left['first']}"
+                    + (f"; WeiDU skipped {left['skipped']} more" if left["skipped"] else ""))
         return "The install ran to its end."
     where = stopped.get("component") or during or "a component not known"
     return (f"It stopped at {where}" + (f", {stamp(ended)}" if ended else "") + ": "

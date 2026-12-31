@@ -23,6 +23,11 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
+  at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
+  be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
+  taken out is listed with the reason, and *Put back* is remembered, in `selection-notes.json`
+  beside the selection. `--plan-order` only warns. Not tried on a real game.
 - **Reporting made for players** (ADR-0089): a form for what went wrong and one for
   what worked, with the diagnostic report as the main thing to attach, and
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
@@ -54,6 +59,9 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **A mod the catalogue does not know stays in "verify by hand" when the plan
+  moves it**, with the reason it has no place; "left where you put them" names
+  only those that did not move.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a
@@ -89,6 +97,9 @@ Python API, which is internal.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **Why a component failed is no longer lost to another mod's translation**: with Item
+  Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
+  results gave the last thing WeiDU printed while undoing it, not the error.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
