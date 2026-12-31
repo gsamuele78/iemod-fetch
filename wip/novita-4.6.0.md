@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a c53f646. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a a0d58f9. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238 e #241 cambiano il programma; #221, #225, #230, #232 e #239 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242 e #244 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -35,6 +35,10 @@ non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano 
 dalle liste di BWS-NG o di krion64, che possono essere più vecchie della mod: quando la mod è scaricata
 il programma li ricontrolla. Se un numero ora indica un'altra cosa, toglie la spunta e te lo dice; se il
 componente ha cambiato numero, te lo propone. Non tutti i cambi si possono riconoscere.
+
+**Una mod sconosciuta si può scaricare per guardarla.** Se nessuna lista conosce i suoi componenti,
+selezionala: *Download it to see its components* scarica solo quella e te li mostra. Ciò che non
+spunti non viene installato.
 
 **Più mod si scaricano da sole.** Il programma ora prende anche le mod pubblicate su gitlab.com,
 senza bisogno di un account: sette mod che prima non avevano un download adesso ce l'hanno. Se
@@ -75,7 +79,7 @@ il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
 **L'ordine si ricontrolla dopo il download.** Quando le mod sono arrivate, il programma rilegge le loro regole
 e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso.
 
-**Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
+**Meno intoppi.** La pagina dell'installazione non si ferma più mentre legge le copie di sicurezza. L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
 con la 2.7.
 
@@ -115,6 +119,10 @@ BWS-NG's or krion64's lists, which can be older than the mod: once it is downloa
 again. If a number now means something else, it is unticked and you are told; if the component has
 another number, that one is offered. Not every change can be recognised.
 
+**An unknown mod can be downloaded to look at it.** If no list knows its components, select it:
+*Download it to see its components* downloads that one alone and shows them. What you do not tick is not
+installed.
+
 **More mods download by themselves.** Mods published on gitlab.com are now fetched too, with no
 account: seven mods that had no download now have one. If GitLab asks to wait, that mod is left to
 be tried again later and the others go on.
@@ -152,7 +160,7 @@ names the component, WeiDU's error, the likely cause and what to do.
 **The order is checked again after the download.** Once the mods are here, the program reads their own rules
 and makes the order again if it has to. An error between two mods no longer hides behind a warning.
 
-**Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
+**Fewer snags.** The installation page no longer freezes while it reads the backups. EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
 
 **Reporting is easier.** Whether something went wrong or all went well, there is a form for it, in
@@ -163,19 +171,7 @@ to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
 
-## In attesa: da mettere nel testo solo quando ADR-0097 è unita
-
-**Una mod sconosciuta si può scaricare per guardarla.** Se nessuna lista conosce i suoi componenti,
-selezionala: *Download it to see its components* scarica solo quella e te li mostra. Ciò che non
-spunti non viene installato.
-
-**An unknown mod can be downloaded to look at it.** If no list knows its components, select it:
-*Download it to see its components* downloads that one alone and shows them. What you do not tick is not
-installed.
-
 ## Lasciato fuori apposta
 
 - ADR-0090 (istantanee, installazioni affiancate): è deciso, non è nel programma. Annunciarlo
   farebbe cercare una cosa che non c'è.
-- ADR-0097 (scaricare un mod per vederne i componenti), ADR-0098 (la domanda all'avvio) e le altre
-  PR: non ancora unite.
