@@ -453,7 +453,8 @@ def _laid_out(text: str, width: int, box: QMessageBox) -> int:
     while block.isValid():
         high += layout.blockBoundingRect(block).height()
         block = block.next()
-    return math.ceil(high + 2 * document.documentMargin()) + 2 * area.frameWidth()
+    whole: int = math.ceil(high + 2 * document.documentMargin()) + 2 * area.frameWidth()
+    return whole
 
 
 def _said(line: str, width: int, box: QMessageBox) -> QLabel:

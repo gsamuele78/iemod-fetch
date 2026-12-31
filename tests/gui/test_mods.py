@@ -484,8 +484,8 @@ def test_resolve_chooses_what_it_needs_then_keeps_it_against_an_error(qtbot, tmp
         widget.resolve.click()
     said = ("To keep An addon #0, 1 component of BG1 Unfinished Business is chosen and 1 component of "
             "Another mod is deselected. Go on?")
-    assert shown == [(said, "Choose BG1 Unfinished Business #0  Restoration\n"
-                      "Deselect Another mod #0  Other")]
+    assert shown == [(said, ("Choose BG1 Unfinished Business #0  Restoration\n"
+                             "Deselect Another mod #0  Other"))]
     # one alternative chosen, not every target; the other side deselected
     assert widget.chosen() == [(TP2, 0), (ADDON, 0)]
 
