@@ -927,6 +927,12 @@ Debian trixie (the minimum platform), Windows and macOS, is
 `tools/rar_measure.py` in the `RAR extractors` workflow (docs/TESTING.md).
 What holds the wizard's window during a download, on Linux and Windows, is
 traced by the `GUI latency` workflow (`tools/gui_latency_summary.py`).
+Every night the `Real mods` workflow tries the catalogue's mods against the
+real WeiDU 251, with no game: two of 14 groups a night, each mod alone in a
+container thrown away after it, and the fixed plans in their order
+(`tools/real_mods.py`, ADR-0094). Its summary says in plain words how many
+were tried, how many could not be and why, and where our reading of a tp2 and
+WeiDU's differ. BGGO is left out, waiting for its owner.
 Which questions the mods of a build ask while installing is measured by
 `tools/readln_census.py` on their WeiDU files (ADR-0049).
 

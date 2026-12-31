@@ -1,0 +1,137 @@
+{
+ "about": "The 12 mods of the third review of ADR-0094, before (9b0bd14) and after: each archive by its commit, its sha256, and its main tp2's. Nothing of the mods is kept here.",
+ "mods": [
+  {
+   "mod": "bgqe",
+   "version": "31",
+   "ref": "v31",
+   "commit": "98548866609b5992cac3a97ae99d4c67ab93e050",
+   "url": "https://github.com/Gibberlings3/BG_Quests_And_Encounters/archive/98548866609b5992cac3a97ae99d4c67ab93e050.zip",
+   "sha256": "31e39af82159f64dd528c54112c4fe0a5a860c641b5a40b528774022413c6c48",
+   "size": 3789013,
+   "tp2": "bgqe/setup-bgqe.tp2",
+   "tp2_sha256": "36cad5076681364a4fed062612b1caef73cf4de7a6c6d9b313b543c93ff2d6d4"
+  },
+  {
+   "mod": "tod",
+   "version": "v4.1.0",
+   "ref": "HEAD",
+   "commit": "e112d6f2d58126e0d89b86493184ccdc0a198b36",
+   "url": "https://github.com/Black-Wyrm-Lair/TowerOfDeception/archive/e112d6f2d58126e0d89b86493184ccdc0a198b36.zip",
+   "sha256": "92a14e25a6732f998cac470bd198734fba78562222eb72c1ed49aafeebd70403",
+   "size": 25832939,
+   "tp2": "tod/tod.tp2",
+   "tp2_sha256": "4ecf6625317588cc466597f8c551bb04b471b04e1088066d92dc5883b8f6074a"
+  },
+  {
+   "mod": "stratagems",
+   "version": "35.21",
+   "ref": "v35.21",
+   "commit": "5dc240e9ff85d3909b6436e54b56297d3b61e33b",
+   "url": "https://github.com/Gibberlings3/SwordCoastStratagems/archive/5dc240e9ff85d3909b6436e54b56297d3b61e33b.zip",
+   "sha256": "e66cc0612e7cbea5ac256e47a856b724754c07b27e92656115d3ef761c05c12d",
+   "size": 61755862,
+   "tp2": "stratagems/setup-stratagems.tp2",
+   "tp2_sha256": "df670c502fd00b8b159710a758d2ffa1777362c3e9002820213a2f8569d6eef6"
+  },
+  {
+   "mod": "cdtweaks",
+   "version": "v18",
+   "ref": "HEAD",
+   "commit": "7649ced6cd25865874d787ec1a9abbc67b068729",
+   "url": "https://github.com/Gibberlings3/Tweaks-Anthology/archive/7649ced6cd25865874d787ec1a9abbc67b068729.zip",
+   "sha256": "117cd79cb5187640a5efd6c1d19181b43bcfa7381161df2f88db055d3af075f7",
+   "size": 23871463,
+   "tp2": "cdtweaks/setup-cdtweaks.tp2",
+   "tp2_sha256": "b245f371e5a77d6f5347d72c2a297ad4b0f52b5b54bc2dbfcfa7d0e9feba7941"
+  },
+  {
+   "mod": "DlcMerger",
+   "version": "2.1",
+   "ref": "HEAD",
+   "commit": "8899fdbc9c40c9e530057faca8b90ec1e773a57f",
+   "url": "https://github.com/Argent77/A7-DlcMerger/archive/8899fdbc9c40c9e530057faca8b90ec1e773a57f.zip",
+   "sha256": "b6475f66cd69c45f784d59024c0974028ca1decace53b67cc5511afebb7f3cfb",
+   "size": 135825,
+   "tp2": "DlcMerger/DlcMerger.tp2",
+   "tp2_sha256": "f37092fec2810ee385786255c9c5f4bf011d34511d9e1815805a96c7c0733cc9"
+  },
+  {
+   "mod": "EEUITweaks",
+   "version": "4.0.7",
+   "ref": "v4.0.7",
+   "commit": "223873882cd1043a67e997e3888c21bab772439c",
+   "url": "https://github.com/r-e-d/EEUITweaks/archive/223873882cd1043a67e997e3888c21bab772439c.zip",
+   "sha256": "a37fb4e42619d71466ae136a6a3b2d7a1d740d0677975bd1ea5c89a3ce884ce3",
+   "size": 22489213,
+   "tp2": "EEUITweaks/EEUITweaks.tp2",
+   "tp2_sha256": "ea34e66bad685fa2e02f48b92a167a7e679869e99ac6fd833464c2522a640ce5"
+  },
+  {
+   "mod": "EET",
+   "version": "v15.0",
+   "ref": "HEAD",
+   "commit": "76b77e178b63e5f6774b6a64fc07c4a93f61fa0c",
+   "url": "https://github.com/Gibberlings3/EET/archive/76b77e178b63e5f6774b6a64fc07c4a93f61fa0c.zip",
+   "sha256": "0a938c4078fa05938a45365136791b04214d62656f213bf4dc376e481e8745c8",
+   "size": 208432943,
+   "tp2": "EET/EET.tp2",
+   "tp2_sha256": "e16cb8c071afd028051a0628437a5677fc29ffe7617b01d8030b6dde8ae5fb6c"
+  },
+  {
+   "mod": "eefixpack",
+   "version": "Beta 2 - Working Master",
+   "ref": "HEAD",
+   "commit": "6616176a3e772c15546e5cf582999f1ec085b055",
+   "url": "https://github.com/Gibberlings3/EE_Fixpack/archive/6616176a3e772c15546e5cf582999f1ec085b055.zip",
+   "sha256": "d2aa8c2cb3e304b2a840d1fc91fb9bb1b7241bc23b1a9342601bada1de4f6df9",
+   "size": 132602970,
+   "tp2": "eefixpack/setup-eefixpack.tp2",
+   "tp2_sha256": "8d931f7fd2b0ecc5482ec9da129d352d50dc9cf4bab3aa13b7030c32771ed398"
+  },
+  {
+   "mod": "LeUI",
+   "version": "4.9.1",
+   "ref": "v4.9.1",
+   "commit": "0e3c400ca4a85cd84933b77da0b22c6c5c322ef2",
+   "url": "https://github.com/r-e-d/LeUI/archive/0e3c400ca4a85cd84933b77da0b22c6c5c322ef2.zip",
+   "sha256": "fb51f91dd41cc4021223a69c672cf13b0c5f4a7746ac3c6cbd1a8165d677182d",
+   "size": 19591961,
+   "tp2": "LeUI/LeUI.tp2",
+   "tp2_sha256": "38d4dae38f36ffe1dbe9ba7dc358b58b66277dd44cc059ea2a3da836382b4aa4"
+  },
+  {
+   "mod": "HiddenGameplayOptions",
+   "version": "5.3",
+   "ref": "v5.3",
+   "commit": "199e52d697464e75518fa982b20b1dbe00daffa7",
+   "url": "https://github.com/Argent77/A7-HiddenGameplayOptions/archive/199e52d697464e75518fa982b20b1dbe00daffa7.zip",
+   "sha256": "083f9e60030cb4f2f34713cbd2b5b18360dea915e55c4934c9d82c67f1c0402c",
+   "size": 1482298,
+   "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+   "tp2_sha256": "2ee5b5f4af0a1c65d2e4723a5ba90b6827b8366f16e9eb7222e31bdeaf289440"
+  },
+  {
+   "mod": "remastered_spell_icons",
+   "version": "v1.0",
+   "ref": "HEAD",
+   "commit": "14d4568b326ce04e767815a61489a89c51033b76",
+   "url": "https://github.com/Renegade0/RemasteredSpellIcons/archive/14d4568b326ce04e767815a61489a89c51033b76.zip",
+   "sha256": "646b2fd96d2b855fca77818a9fd15604218ae1f01b982560d2e488db0fbc3a5f",
+   "size": 6198065,
+   "tp2": "remastered_spell_icons/remastered_spell_icons.tp2",
+   "tp2_sha256": "640293b400d49ec8857b91c3036e129a1496becd26029dc5886ff6933187acf5"
+  },
+  {
+   "mod": "c#sb_silber",
+   "version": "17.3",
+   "ref": "v17.3",
+   "commit": "b5d6e5eb67a0763738caa2bf19673c0f8020fd45",
+   "url": "https://github.com/Gitjas/Adalons_Blood/archive/b5d6e5eb67a0763738caa2bf19673c0f8020fd45.zip",
+   "sha256": "b23c8fa04e3bc8cdcb352ec0d7f3eda7bf94f215d1eff12e6558fbc48d91e133",
+   "size": 2468343,
+   "tp2": "c#sb_silber/setup-c#sb_silber.tp2",
+   "tp2_sha256": "2cb98c059f263c45c6657966c279ec2988ffd7dc530aff9c92d7413c05b79178"
+  }
+ ]
+}
