@@ -2033,3 +2033,105 @@ def test_where_it_stopped_is_named_though_weidu_said_no_error(qtbot, world):
     page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[killed],
                                     stopped=killed, why="Failed to find mod"))
     assert page.summary.text().startswith("Not installed: b.tp2: B (#0). Failed to find mod.")
+
+
+# ------------------------------------------------- EET without its end
+CORE, END = ("EET/EET.tp2", 0), ("EET_end/EET_end.tp2", 0)
+
+
+def test_eet_without_its_end_is_said_above_all_and_asked_apart(qtbot, world):
+    """The question is its own, and No is its default (it has details)."""
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    assert page.end_box.isHidden()
+    asked = []
+    page.endWanted.connect(lambda: asked.append(True))
+    page.prepare("BG2EE", [CORE], {})
+    settled(qtbot, page)
+    assert not page.end_box.isHidden() and "EET_end" in page.end_text.text()
+    assert page.layout().indexOf(page.end_box) < page.layout().indexOf(page.stops_box)
+    page.add_eet_end.click()
+    assert asked == [True] and page.confirmed == []
+    run_to_end(qtbot, page)                             # No: nothing was installed
+    assert [title for title, _text in page.confirmed] == ["Install without EET_end"]
+    assert page.details[0] and page.outcome is None and "Add EET_end" in page.summary.text()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)                             # Yes: "I do it later"
+    assert [title for title, _text in page.confirmed[1:]] == ["Install without EET_end",
+                                                             "Install"]
+    assert "EET_end" not in page.confirmed[2][1]        # said once
+    page.prepare("BG2EE", [CORE, END], {})
+    assert page.end_box.isHidden()
+
+
+@pytest.mark.parametrize("here", [True, False])
+def test_the_window_adds_eet_end_from_the_install_page(qtbot, world, monkeypatch, here):
+    from iemod_fetch_gui.window import MainWindow
+
+    from .test_presets import eet_mods
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      check=lambda *a: {}, install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "EET"
+    main.mods._fill(eet_mods())
+    main.mods._tick_only({CORE})
+    main.mods._count()
+    planned, prepared = [], []
+    monkeypatch.setattr(main.order, "start", lambda game, chosen, labels: planned.append(chosen))
+    monkeypatch.setattr(main.download, "prepare", prepared.append)
+    if here:
+        (world["tmp"] / "Mods" / "EET_end").mkdir(parents=True)
+        (world["tmp"] / "Mods" / "EET_end" / "EET_end.tp2").write_text("BEGIN ~x~")
+    main.install.prepare("EET", main.mods.chosen(), {})
+    main.stack.setCurrentIndex(4)
+    main.install.add_eet_end.click()
+    assert sorted(planned[0]) == [CORE, END]
+    saved = api.load_selection(str(world["tmp"] / api.SELECTION_FILE))
+    assert {(c.tp2, c.component) for i in saved.installs for c in i.components} == {CORE, END}
+    # what is not downloaded yet is downloaded first
+    assert main.current == (4 if here else 3) and len(prepared) == (0 if here else 1)
+    assert main.install.end_box.isHidden() == here
+    settled(qtbot, main.install)
+
+
+def test_what_is_kept_and_not_planned_is_said_before_installing(qtbot, world):
+    """Its mod may even have been downloaded: the install went on without a word."""
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    assert page.absent_box.isHidden()
+    page.prepare("BG2EE", CHOSEN, {}, None, ["x/x.tp2 #3 (Its name)"])
+    settled(qtbot, page)
+    assert not page.absent_box.isHidden() and "x/x.tp2 #3 (Its name)" in page.absent_text.text()
+    run_to_end(qtbot, page)
+    question = page.confirmed[-1][1]
+    assert "will not be installed: x/x.tp2 #3 (Its name)" in question and "1 chosen component(s)" in question
+    assert "going to be installed:\nx/x.tp2 #3 (Its name)" in page.details[-1]
+    asked = []
+    page.forgetWanted.connect(lambda: asked.append(True))
+    page.forget_absent.click()
+    assert asked == [True]
+    page.tell_absent([])
+    assert page.absent_box.isHidden()
+
+
+def test_a_list_read_badly_once_is_said_on_the_page_of_the_install(qtbot, world, monkeypatch):
+    from iemod_fetch_gui.window import MainWindow
+
+    from .test_mods import MODS, TP2
+    (world["tmp"] / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [{"tp2": TP2, "component": 0, "label": "R"},
+                                       {"tp2": "ToD/ToD.tp2", "component": 0, "label": "Tower"}]}]}))
+    main = MainWindow(str(world["tmp"]), load=lambda *_: json.loads(json.dumps(MODS)),
+                      check=lambda *a: {}, install=world["services"])
+    qtbot.addWidget(main)
+    monkeypatch.setattr(main.order, "start", lambda *a: None)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    main.stack.setCurrentIndex(3)
+    monkeypatch.setattr(main.download, "is_complete", lambda: True)
+    main.go_next()
+    assert main.current == 4 and "ToD/ToD.tp2 #0 (Tower)" in main.install.absent_text.text()
+    settled(qtbot, main.install)
+    main.install.forget_absent.click()
+    assert main.install.absent_box.isHidden() and main.mods.absent() == []
+    assert "ToD" not in (world["tmp"] / api.SELECTION_FILE).read_text()

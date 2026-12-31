@@ -24,7 +24,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,7 +40,7 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
 from .conflicts import back_number, refused_text, taken_out_text
-from .mods import _in_thread
+from .mods import LIST_THEM, _in_thread, show_absent
 from .order import RED
 
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
@@ -88,6 +88,7 @@ class Services:
     lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
+    preset_notes: Callable[..., list] = api.install_preset_notes     # ADR-0095
     start: Callable[..., Any] = api.start_install
     # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
     refusals: Callable[..., dict] = api.selection_refusals
@@ -173,6 +174,8 @@ class InstallPage(QWidget):
     finished = Signal()                         # a backup, download or install ended
     restoreWanted = Signal()                    # "Restore a backup...": the window's
     overWanted = Signal()                       # "Start over...": the window's too
+    forgetWanted = Signal()                     # what no plan has, out of the selection
+    endWanted = Signal()                        # add EET_end to the selection: the window's
     removeWanted = Signal(list)                 # [[tp2, number]] to untick: the window's
     takeOutWanted = Signal(list)                # what cannot run on the patch: the window's
     putBackWanted = Signal(list)                # what was taken out so, chosen again
@@ -227,6 +230,16 @@ class InstallPage(QWidget):
         self.refused_note = _plain("")
         self.stops_box, self.stops_text, self.remove_stops = self._warning_box(
             "The install will stop", "stops")
+        self.end_box, self.end_text, self.add_eet_end = self._warning_box(
+            "The merged game will not be finished", "end", self.endWanted.emit)
+        self.add_eet_end.setText("Add EET_end")
+        self.absent: list[str] = []             # chosen, and in no plan
+        self.absent_box, self.absent_text, self.forget_absent = self._warning_box(
+            "Some of what was chosen will not be installed", "absent", self.forgetWanted.emit)
+        self.forget_absent.setText("Forget them")
+        self.list_absent = QPushButton(LIST_THEM)
+        self.list_absent.clicked.connect(lambda: show_absent(self, self.absent))
+        self.absent_box.layout().addWidget(self.list_absent)
         self.refused_box, self.refused_text, self.remove_refused = self._warning_box(
             "WeiDU will leave these out", "refused")
         self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
@@ -331,7 +344,7 @@ class InstallPage(QWidget):
         self.view: SteadyScrollArea | None = None       # the window's, once in it
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
-        for box in self._boxes():
+        for box in (self.end_box, self.absent_box, *self._boxes()):
             layout.addWidget(box)
         layout.addWidget(self.refused_note)
         layout.addWidget(_plain(
@@ -347,15 +360,17 @@ class InstallPage(QWidget):
         return (self.stops_box, self.out_box, self.unfit_box, self.refused_box, self.advised_box,
                 self.unknown_box)
 
-    def _warning_box(self, title: str, which: str) -> tuple[QGroupBox, QLabel, QPushButton]:
+    def _warning_box(self, title: str, which: str, act: Callable[[], None] | None = None
+                     ) -> tuple[QGroupBox, QLabel, QPushButton]:
         """A box of components with the reason of each and a button to take
-        them out of the selection; hidden until there are any."""
+        them out of the selection, or to do `act`; hidden until there are any."""
         text, button = _plain(""), QPushButton("")
         warns = which != "not_known"             # those are no fault, only not known yet
         head = _plain(f"Warning: {title}" if warns else title)
         head.setStyleSheet((f"color: {RED.name()}; " if warns else "") + "font-weight: bold")
         text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        button.clicked.connect(lambda: self._remove(which) if warns else self._list(which))
+        button.clicked.connect(lambda: act() if act else self._remove(which) if warns
+                               else self._list(which))
         box = QGroupBox()
         box.setAccessibleName(title)
         inside = QVBoxLayout(box)
@@ -371,14 +386,29 @@ class InstallPage(QWidget):
 
     # ------------------------------------------------------------ entering
     def prepare(self, game: str, chosen: list, labels: dict,
-                hidden: list | None = None) -> None:
-        """Entered with the selection to install: what it needs, looked at again."""
+                hidden: list | None = None, absent: Sequence[str] = ()) -> None:
+        """Entered with the selection to install: what it needs, looked at again.
+        `absent` names what is in it and today's list of mods does not have."""
         if self.running():
             return
         self.wanted = (game, list(chosen), dict(labels))
         self.hidden = hidden                 # by the languages, for the plan's why.txt
+        missing = api.install_unfinished(chosen)            # EET's core without its end
+        self.end_text.setText(missing or "")
+        self.end_box.setVisible(missing is not None)
+        self.tell_absent(absent)
         self.refresh()
         self._judge()
+
+    def tell_absent(self, names: Sequence[str]) -> None:
+        self.absent = list(names)
+        self.absent_text.setText("" if not names else _absent_text(self.absent, MAX_SHOWN))
+        self.absent_box.setVisible(bool(names))
+        self.list_absent.setVisible(len(names) > MAX_SHOWN)
+
+    def absent_details(self) -> str:
+        return "" if not self.absent else (
+            "Chosen, and not going to be installed:\n" + "\n".join(self.absent))
 
     def _judge(self) -> None:
         """Which of the components WeiDU will leave out: planned and read on a
@@ -960,6 +990,14 @@ class InstallPage(QWidget):
             self._not_installed(refusals, "WeiDU would leave out what is listed at the top of "
                                 "this page")
             return
+        missing = api.install_unfinished(chosen)
+        if missing and not self.confirm("Install without EET_end", (
+                "EET_end is not in the selection: the merged game will not be finished, and is "
+                "not to be played yet. With No it can be added first, at the top of this page.\n\n"
+                "Install without it, and do it later?"), missing):
+            self._say("Not installed: EET_end is not in the selection. \"Add EET_end\", at the "
+                      "top of this page, adds it.")
+            return
         lowercase = self._lowercased(plan)
         if lowercase is None:
             return
@@ -1003,8 +1041,9 @@ class InstallPage(QWidget):
             listed.append(f"  ... and {len(issues) - MAX_SHOWN} more (Show Details...)")
         known = ("" if not issues else
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
-        details = "\n\n".join(issues)
-        room = [*filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
+        details = "\n\n".join([*issues, *filter(None, [self.absent_details()])])
+        room = [*([_absent_text(self.absent, 5)] if self.absent else []),
+                *filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
                 *patch.get("notes", [])]             # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
@@ -1527,8 +1566,8 @@ class InstallPage(QWidget):
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
-                       self.over_button, self.remove_stops, self.remove_refused,
-                       self.remove_advised, self.remove_unfit, *self.out_buttons):
+                       self.over_button, self.add_eet_end, self.forget_absent, self.remove_stops,
+                       self.remove_refused, self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
         # an install that cannot resume says so above, with the only way on
         shown = [] if busy or self.progress.get("state") == "mismatch" else missing
@@ -1539,6 +1578,12 @@ class InstallPage(QWidget):
         """The install ran to its end without an error, and nothing failed."""
         return bool(self.outcome is not None and getattr(self.outcome, "ok", False)
                     and not api.not_in(getattr(self.outcome, "results", []) or [])[0])
+
+
+def _absent_text(names: list[str], most: int) -> str:
+    return (f"{len(names)} chosen component(s) are not in today's list of mods and will not be "
+            "installed: " + ", ".join(names[:most])
+            + (f" and {len(names) - most} more" if len(names) > most else ""))
 
 
 def _offered(question: dict) -> bool:
@@ -1578,9 +1623,12 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                          if games else {})
     except Exception:
         plan["patch"] = {}
-    missing = api.install_unfinished([(tp2, number) for tp2, number in chosen])
-    if missing:
-        plan["readiness"] = [missing, *plan["readiness"]]
+    try:
+        plan["readiness"] = [*services.preset_notes(plan["plan_dir"], services.mods_dir(folder),
+                                                    folder),
+                             *plan["readiness"]]
+    except Exception:
+        _LOG.exception("the ready presets say nothing of this plan")
     return plan
 
 
