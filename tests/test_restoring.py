@@ -449,3 +449,21 @@ def test_the_refusal_does_not_send_to_a_damaged_backup_alone(modded):
     cut(modded)
     with pytest.raises(ConfigError, match="if it is damaged"):
         api.backup_game(str(modded))
+
+
+def test_what_mods_a_backup_holds_is_read_from_it(tmp_path):
+    """By its WeiDU.log, and by what mods leave where there is none."""
+    from iemod_fetch import api
+    game = tmp_path / "game"
+    (game / "ub").mkdir(parents=True)
+    (game / "chitin.key").write_text("k")
+    held = {}
+    for name, path, text in (("clean", None, ""), ("no log", "ub/setup-ub.tp2", "BEGIN"),
+                             ("log", "WeiDU.log", "~UB/SETUP-UB.TP2~ #0 #0 // x\n~UB/SETUP-UB.TP2~ #0 #1 // y\n")):
+        if path:
+            (game / path).write_text(text)
+        made = api.backup_game(str(game), str(tmp_path / f"backups {name}"))
+        held[name] = api.backup_mods(made)
+    assert held == {"clean": {"components": 0, "traces": []},
+                    "no log": {"components": 0, "traces": ["ub/setup-ub.tp2"]},
+                    "log": {"components": 2, "traces": ["ub/setup-ub.tp2"]}}

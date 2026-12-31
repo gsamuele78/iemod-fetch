@@ -115,11 +115,24 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
+  cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
+  WeiDU's error and what to do, the same as the timeline and the diagnostic report.
+- **The installation page gives one piece of advice**: after an install, it names the newest
+  backup that holds no mod as the one to go back to, not "make a new backup"; one made
+  half-way through says it already holds mods. Why an install cannot resume is said once,
+  and saving the diagnostic report leaves what the install came to in sight.
+- **After a failure the page says which copy of the mod to correct**: the one in the game
+  folder, which is what the resumed install reads. It said to download the mod again,
+  which changed nothing.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
   the mod (or EET_end) as the way out; only the order rule remains, broken only
   by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
+- **An error of the rules did not count for the very version they were written with** (in 4.5.0
+  too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
+  looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.

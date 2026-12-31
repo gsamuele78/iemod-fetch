@@ -73,10 +73,10 @@ def world(tmp_path, monkeypatch):
                                      str(program), ask=ask, on_event=self.events.append,
                                      quiet_s=0.3, **extra)
 
-        def install_eet(self, bgee):
+        def install_eet(self, bgee, **extra):
             return api.start_install(str(plan), {"BGEE": str(bgee), "EET": str(game)}, str(mods),
                                      str(program), str(program), ask=lambda _q, _b: None,
-                                     on_event=self.events.append, quiet_s=0.3)
+                                     on_event=self.events.append, quiet_s=0.3, **extra)
 
         def lines(self):
             return self.log.read_text(encoding="utf-8").splitlines()
@@ -784,3 +784,60 @@ def test_one_nobody_planned_does_not_move_where_it_stopped(tmp_path):
     found = [Result(A, "", OK_), Result(B, "", NOT), Result(C, "", OK_, results.UNPLANNED)]
     end = one.line.end({"state": "ended", "returncode": 1}, found)
     assert end["stopped_at"]["component"] == "b.tp2 #1"
+
+
+def test_how_far_an_install_went_says_which_games_it_was_for(world):
+    plan, games = str(world.root / "install-plan"), {"BG2EE": str(world.root / "game")}
+    record = world.root / "install-plan" / "run.json"
+    assert api.install_progress(plan, games)["ran_in"] == []
+    phase, = api.install_progress(plan, games)["phases"]
+    assert phase["next"] and phase["copy"] == ""                # not copied there yet
+    (world.root / "game" / "UB").mkdir()
+    assert api.install_progress(plan, games)["phases"][0]["copy"] and os.path.samefile(
+        api.install_progress(plan, games)["phases"][0]["copy"], world.root / "game" / "UB")
+    (world.root / "game" / "UB").rmdir()
+    (world.root / "game" / "UB").write_text("a file, no mod's folder")
+    assert api.install_progress(plan, games)["phases"][0]["copy"] == ""
+    (world.root / "game" / "UB").unlink()
+    world.install().run()
+    assert api.install_progress(plan, games)["ran_in"] == [str(world.root / "game")]
+    for damaged in ("{", "[]", "{}", '{"games": 3}', '{"games": [3]}', '{"games": [{}]}', '{"folders": 3}'):
+        record.write_text(damaged)
+        assert api.install_progress(plan, games)["ran_in"] == []
+
+
+def test_after_a_resume_the_first_game_is_still_one_it_was_for(world, monkeypatch):
+    """EET's part alone is resumed, and BG:EE's backup is from before it too."""
+    plan, bgee = world.root / "install-plan", world.root / "bgee"
+    bgee.mkdir()
+    (bgee / "chitin.key").write_text("")
+    (plan / "WeiDU-BGEE.log").write_text("~UB/UB.TP2~ #0 #0 // Zero: v1\n")
+    (plan / "WeiDU.log").write_text("~UB/UB.TP2~ #0 #10 // Ten: v1\n~ONE/ONE.TP2~ #0 #0 // One: v1\n")
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")
+    assert not world.install_eet(bgee).run().ok
+    monkeypatch.delenv("FAKE_FAIL")
+    assert world.install_eet(bgee, resume=True).run().ok
+    run = json.loads((plan / "run.json").read_text(encoding="utf-8"))
+    assert run["resumed"] and len(run["games"]) == 1
+    games = {"BGEE": str(bgee), "EET": str(world.root / "game")}
+    assert api.install_progress(str(plan), games)["ran_in"] == list(games.values())
+
+
+def test_the_outcome_says_where_it_stopped_as_the_record_does(world, monkeypatch):
+    world.speak("english")
+    monkeypatch.setenv("FAKE_FAIL", "ub.tp2#10")
+    outcome = world.install().run()
+    record = json.loads((world.root / "install-plan" / "run.json").read_text(encoding="utf-8"))
+    assert outcome.stopped.key == ("ub.tp2", 10) and outcome.stopped in outcome.results
+    assert record["stopped_at"] == {"component": "ub.tp2 #10 (Ten)", "why": outcome.why}
+    monkeypatch.setattr(timeline.Timeline, "_close_batch", lambda *_a, **_k: 1 / 0)    # a fault of its
+    (world.root / "game" / "WeiDU.log").unlink()
+    assert world.install().run().stopped is None
+
+
+def test_a_weidu_ended_from_outside_gives_its_signal(tmp_path):
+    one = Alone(tmp_path, A)
+    one.line.batch((A,))
+    one.line.line("[2026-12-31T01:20:43Z ERROR mod_installer] Weidu command failed with exit "
+                  "status: signal: 9 (SIGKILL)")
+    assert ended(one, (A, NOT))[0]["why"].endswith("signal: 9 (SIGKILL)")

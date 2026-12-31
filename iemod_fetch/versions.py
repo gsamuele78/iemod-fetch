@@ -121,6 +121,17 @@ def _digits(text: str) -> str:
     return "".join(re.findall(r"\d", text))
 
 
+_AT_COMMIT = re.compile(r"\s*\([^()@]*@[0-9a-f]{6,40}\)$|^[^\s()@]+@[0-9a-f]{6,40}$",
+                        re.IGNORECASE)
+
+
+def without_commit(version: str) -> str:
+    """The version in a BWS-NG record: `35.21` of `35.21 (master@a083ec2)`, ""
+    of `master@bee2427`, which names none. The branch is where it was read: as
+    part of the version, `master` made it older than the release it names."""
+    return _AT_COMMIT.sub("", version.strip())
+
+
 _BEFORE = re.compile(r"^pre[-_ .]*(?=v?\d)", re.IGNORECASE)
 
 
