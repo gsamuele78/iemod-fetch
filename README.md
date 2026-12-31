@@ -1225,7 +1225,7 @@ make audit      # bandit · pip-audit
 
 | Gate | State |
 |---|---|
-| Tests | about 5,300 (5,281 on 2026-12-31, 104 of them skipped here for a program or a game not installed), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
+| Tests | about 5,400 (5,409 on 2026-12-31, 104 of them skipped here for a program or a game not installed), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
 | Branch coverage | 95% on 2026-12-31 (floor 85%) |
 | mypy | clean |
 | ruff | clean, with pyupgrade (`UP`) on the Python of `.python-version` |

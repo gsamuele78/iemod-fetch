@@ -783,7 +783,7 @@ a day beside it was measured then: no test follows it.
 
 | | |
 |---|---|
-| Tests | 5,281 collected on 2026-12-31 (148 in the files for the real WeiDU and mod_installer, 876 drive the GUI with pytest-qt; both opt-in) |
+| Tests | 5,409 collected on 2026-12-31 (148 in the files for the real WeiDU and mod_installer, 876 drive the GUI with pytest-qt; both opt-in) |
 | Branch coverage | 95% on 2026-12-31 (floor: 85%) |
 | Architecture contracts | 7, all kept |
 | mypy | clean |
