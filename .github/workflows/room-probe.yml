@@ -1,0 +1,23 @@
+# Throwaway: what makes the wizard 1490 pixels wide on Windows offscreen.
+name: Room probe
+on:
+  push:
+    branches: [wip/misura-windows]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [macos-26-intel, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - run: pip install -q --require-hashes -r requirements/runtime.txt
+      - run: pip install -q -e ".[guitest]"
+      - run: python -m pytest -q -rf tests/test_readypresets.py tests/test_choices.py tests/test_presets.py tests/test_gui_bundle.py tests/test_bws_components.py tests/test_unfit.py
+      - if: always()
+        run: python -m pytest -q -rf tests/gui
+        env: { QT_QPA_PLATFORM: offscreen, IEMOD_REQUIRE_GUI: "1" }
