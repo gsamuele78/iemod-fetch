@@ -306,3 +306,49 @@ def test_what_a_groups_first_says_of_its_own_group_is_no_rule_for_the_others():
     assert ("cdtweaks", (3491,), (("cdtweaks", (3491,)),)) not in pairs
     assert ("cdtweaks", (3493,), (("cdtweaks", (3491,)),)) not in pairs
     assert ("cdtweaks", (3493,), (("zmod", (0,)),)) in pairs              # the rest holds
+
+
+def test_a_number_given_twice_is_its_first_component_for_the_group():
+    """WeiDU looks a number up once and takes the first component of the file
+    with it: #123 of group G, the second with that number, is never the first
+    of G - #132 is. Measured by the reviewer on BG:EE: WeiDU installs #132."""
+    text = ("BEGIN ~a~ DESIGNATED 123 SUBCOMPONENT ~H~\n"
+            "BEGIN ~b~ DESIGNATED 132 SUBCOMPONENT ~G~\n"
+            "BEGIN ~c~ DESIGNATED 123 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n")
+    a, b, c = parse_components(text)
+    assert b.leader is None and c.leader is b and a.leader is None
+
+
+def test_a_groups_first_naming_its_own_group_in_a_require_or_condition_is_no_rule():
+    """The group's own members, skipped in the first's REQUIRE and its
+    conditions as in its FORBID."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    m = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "REQUIRE_COMPONENT ~m.tp2~ 2 ~x~\n"
+        "REQUIRE_PREDICATE MOD_IS_INSTALLED ~m.tp2~ 3 ~y~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n"
+        "BEGIN ~c~ DESIGNATED 3 SUBCOMPONENT ~G~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"m": m}))
+    mine = [r for r in rules if "group (option #1)" in r.message]
+    assert mine == []
+
+
+def test_two_options_whose_groups_forbid_each_other_are_one_incompatibility():
+    """EEUITweaks #4006 (its group's first, #4005, FORBIDs #4020) and #4020
+    (which FORBIDs #4006): an order each way, a cycle no order breaks. The
+    first's FORBID counts in the pair: one INCOMPATIBLE."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    from iemod_fetch.rules import INCOMPATIBLE, ORDER
+    ee = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 4005 SUBCOMPONENT ~G~\n"
+        "FORBID_COMPONENT ~eeuitweaks.tp2~ 4020 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 4006 SUBCOMPONENT ~G~\n"
+        "BEGIN ~c~ DESIGNATED 4020\nFORBID_COMPONENT ~eeuitweaks.tp2~ 4006 ~y~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"eeuitweaks": ee}))
+
+    def between(kind):
+        return [r for r in rules if r.kind == kind and {r.left.components, *(x.components for x in
+                r.right)} == {frozenset({4006}), frozenset({4020})}]
+    assert len(between(INCOMPATIBLE)) == 1 and between(INCOMPATIBLE)[0].severity == "error"
+    assert between(ORDER) == []

@@ -307,3 +307,25 @@ def test_another_order_is_looked_for_with_what_the_groups_first_asks():
     constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
     order = [("amod", 1), ("xmod", 0)]
     assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")
+
+
+def test_a_forbid_of_the_groups_first_is_said_in_plain_words():
+    from iemod_fetch.simulate import _check
+    lead = Tp2Component(number=4005, group="G", forbids=[("eeuitweaks", 4020)])
+    second = Tp2Component(number=4006, group="G", leader=lead)
+    reason = _check(second, "BGEE", {("eeuitweaks", 4020)}, {})[0]
+    assert reason == ("WeiDU also asks this of every option in the group: option #4005 cannot go "
+                      "in after eeuitweaks #4020, which is installed"), reason
+
+
+def test_another_order_is_looked_for_with_the_groups_firsts_conditions():
+    """could_be_accepted: what the first asks in a REQUIRE_PREDICATE counts."""
+    from iemod_fetch.simulate import could_be_accepted
+    from iemod_fetch.tp2 import parse_components
+    amod = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 0 SUBCOMPONENT ~G~\n"
+        "REQUIRE_PREDICATE MOD_IS_INSTALLED ~xmod.tp2~ 0 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 1 SUBCOMPONENT ~G~\n")}
+    constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
+    order = [("amod", 1), ("xmod", 0)]
+    assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")

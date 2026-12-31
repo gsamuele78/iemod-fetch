@@ -429,11 +429,16 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.not_games.extend(g for g in games
                                            if g not in component.not_games)
         components.append(component)
+    # WeiDU looks a number up once, and takes the file's first component with it
+    looked_up = sorted({one.number: one for one in reversed(components)}.values(),
+                       key=lambda one: one.number)
     first: dict[str, Tp2Component] = {}
-    for component in sorted(components, key=lambda one: one.number):
+    for component in looked_up:
         if component.group:
-            lead = first.setdefault(component.group, component)
-            component.leader = lead if lead is not component else None
+            first.setdefault(component.group, component)
+    for component in components:
+        lead = first.get(component.group) if component.group else None
+        component.leader = lead if lead is not None and lead is not component else None
     return components
 
 

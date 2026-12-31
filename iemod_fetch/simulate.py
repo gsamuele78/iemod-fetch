@@ -211,8 +211,12 @@ def _check(component: Tp2Component, game: str, installed: set[Step],
         first = (("is no longer offered", ()) if lead.deprecated
                  else _check(flags, game, installed, labels))
         if first is not None:
+            said = first[0]
+            forbid = re.fullmatch(r"(.+ #-?\d+) is installed and this component FORBIDs it", said)
+            if forbid:
+                said = f"cannot go in after {forbid.group(1)}, which is installed"
             return (f"WeiDU also asks this of every option in the group: option "
-                    f"#{lead.number} {first[0]}"), first[1]
+                    f"#{lead.number} {said}"), first[1]
     return None
 
 

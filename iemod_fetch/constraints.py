@@ -156,10 +156,14 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
     Only a MUTUAL FORBID - each side refusing the other - is an
     incompatibility: no order satisfies it.
     """
+    # what each component FORBIDs, its group's first's too - outside the group
     forbidding = {(mod, number, other, refused)
                   for mod, components in constraints.by_mod.items()
                   for number, component in components.items()
-                  for other, refused in component.forbids}
+                  for one in (component, *((component.leader,) if component.leader else ()))
+                  for other, refused in one.forbids
+                  if one is component or components.get(refused, None) is None
+                  or other != mod or components[refused].group != one.group}
     rules: list[Rule] = []
     for mod, components in constraints.by_mod.items():
         for number, component in components.items():
@@ -257,13 +261,6 @@ def _own_rules(mod: str, number: int, me: ModSpec, source: Tp2Component, who: st
         if (other, refused) in skip:
             continue
         them = ModSpec(other, other, frozenset({refused}))
-        if order_only:                      # the group's first's: it said its own warning
-            rules.append(Rule(
-                ORDER, me, (them,), severity="error", direction="before",
-                origin=ORIGIN, evidence="mechanism-verified",
-                message=f"{who} refuses to install after {other} #{refused} (FORBID): "
-                        f"it goes first"))
-            continue
         if (other, refused, mod, number) in forbidding:
             if (other, refused) < (mod, number):
                 continue                    # one rule per mutual pair
@@ -271,8 +268,15 @@ def _own_rules(mod: str, number: int, me: ModSpec, source: Tp2Component, who: st
                 INCOMPATIBLE, me, (them,), severity="error", origin=ORIGIN,
                 evidence="mechanism-verified",
                 message=(f"{mod} #{number} and {other} #{refused} each "
-                         f"FORBID the other in their own tp2s: no order "
-                         f"installs both")))
+                         f"FORBID the other in their own tp2s, or by the first option "
+                         f"of their group: no order installs both")))
+            continue
+        if order_only:                      # the group's first's: it said its own warning
+            rules.append(Rule(
+                ORDER, me, (them,), severity="error", direction="before",
+                origin=ORIGIN, evidence="mechanism-verified",
+                message=f"{who} refuses to install after {other} #{refused} (FORBID): "
+                        f"it goes first"))
             continue
         rules.append(Rule(
             ORDER, me, (them,), severity="error", direction="before",
