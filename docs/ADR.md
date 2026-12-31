@@ -3859,7 +3859,8 @@ A zip or tar is now read through a file that stops at the next read once *Cancel
 an unpacker is stopped at its next look, within a second. What it wrote was in a folder of its own, which goes. Once the
 mod is being put in its place nothing is cut short: that is one rename. bsdtar's list of a solid RAR is
 stopped only at its next name, and 7-Zip's list, which reads an archive's index alone, not before its end or its time limit. A file with more names than one, by hard links, is weighed once, for it
-is on the disk once; each name counts as an entry.
+is on the disk once; each name counts as an entry. A tar's link is a copy where the disk has none (exFAT; on
+Windows a symbolic one, without the right to make it): each copy is weighed once written, and the first over the limit is the last.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 
@@ -6456,8 +6457,10 @@ duration was recorded. The command line runs no install (ADR-0022).
   (`<ELSEWHERE>/iemod_fetch/api.py`), or a traceback, the Flatpak's `/app` with it, says nothing. A Windows folder of two
   names or more is found with no drive letter too, whatever is before it, by both looks; Wine's `drive_c` is not one.
 - **Fail closed**: the result is looked through again by plain comparison, not
-  by the patterns that removed. If anything is left, no zip is written, and the
-  message names the file and the rule, never the value. Windows' own short names (`PROGRA~1`) are nobody's:
+  by the patterns that removed. If anything is left in the report itself, the
+  manifest or the versions, no zip is written, and the message names the file and the rule, never the value. A log or
+  a record in which something is left stays out alone, and the report says which and by what rule (2026-12-31: one line
+  of a mod's cost the player the whole report, which is when it was needed). Windows' own short names (`PROGRA~1`) are nobody's:
   with WeiDU in `C:\Program Files` any of them refused the whole zip.
 - **Only when asked, and sent nowhere.**
 - A computer or user called like a common word ("fedora", "deck") is removed

@@ -707,8 +707,9 @@ there is no install to report on.
 diagnostic report...*) writes what a bug report needs, your names and folders
 replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
 the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
-game. If it says *something that names you is still in it*, it wrote nothing:
-report the file and rule names it prints (they hold no value). Check the zip
+game. A file in which *something that names you* was still found is left out, and the
+report lists it; if that is the report itself, nothing is written. Either way, please report
+the file and rule names it prints (they hold no value). Check the zip
 before you attach it. Its `report.md` opens with one sentence: where the install stopped,
 since when, and why when that is known.
 
