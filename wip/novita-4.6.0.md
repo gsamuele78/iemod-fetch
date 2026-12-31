@@ -177,8 +177,8 @@ to start the program on each system, and how to make the backup.
 
 ### Per prima, sopra tutto il resto: la lingua del gioco (nessuna PR ancora)
 
-*Da rivedere sul codice unito: che cosa fa se il gioco non ha quella lingua, e se riprende
-un'installazione cominciata con una versione vecchia.*
+*Da rivedere sul codice unito: che cosa fa se il gioco non ha quella lingua, e che
+riprenda davvero nella lingua con cui era cominciata.*
 
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
@@ -193,8 +193,8 @@ corregge da solo**:
 3. Nella prima pagina scegli la tua lingua, vai avanti e installa di nuovo. Le mod scelte e quelle
    già scaricate restano.
 
-Non riprendere un'installazione lasciata a metà da una versione vecchia: metà dei testi andrebbe in
-una lingua e metà nell'altra. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
+Un'installazione lasciata a metà da una versione vecchia riprende in inglese, e il programma te lo dice:
+per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
 giochi in inglese, o hai installato con gli script della riga di comando nella tua lingua, non devi fare nulla.
 
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
@@ -210,8 +210,8 @@ mended by itself**:
 3. On the first page choose your language, go on, and install again. The mods you chose and those
    already downloaded stay.
 
-Do not resume an install an older version left half-way: half of the texts would go into one
-language and half into the other. We have not tried it with saves already made: keep a copy of them. If
+An install an older version left half-way goes on in English, and the program says so: to have it in
+your language, take the same steps. We have not tried it with saves already made: keep a copy of them. If
 you play in English, or installed with the command line's scripts in your language, there is nothing to do.
 
 ### Riprendere dopo aver chiuso il programma (#247)
