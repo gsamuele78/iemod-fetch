@@ -7012,17 +7012,29 @@ job gets only what it needs:
    selection.json), read from there and never copied - C1 is to be the native
    Linux preset the owner is offered (ADR-0095) once that file is in main; a
    workflow on main runs main's code and data alone, so until then C1 stays as
-   it is. A preset file not there is said, "preset file not there", and that
-   plan is not tried. A plan's mods are downloaded up to 1 GiB each, not 300 MB
-   (HPS Portraits, in that preset, is 772 MB), and its box has 6 GB of tmpfs
-   and 8 GB of memory, the tmpfs counted in it: every mod of a plan is in it at
-   once, one folder per game. A mod a plan cannot have - not downloaded, or
-   only its tp2s - leaves the plan "not whole", named, never "whole". Each plan
-   ends in one plain line for its notes - its list's fingerprint, the date,
-   WeiDU's version - counting apart what WeiDU installed to the end, what it
-   accepted by its condition then stopped for want of the game's files, what
-   was refused, and what was not tried: with no game, accepted is not
-   "installed without errors".
+   it is. A preset file not there, outside the repository (absolute, .., or
+   through a link) or that cannot be read is that plan's error - "preset file
+   not there" - and that plan is not tried; never the census's or the night's.
+   A plan's mods are downloaded up to 1 GiB each, not 300 MB (HPS Portraits, in
+   that preset, is 772 MB), 5 GiB unpacked in all, and the downloads end 30
+   minutes before the job's time; each mod past either is named. Of each, only
+   its own top folder - the one its steps name, with a setup-<mod>.tp2 or
+   <mod>.tp2 beside it - is moved beside the others; a folder there already is
+   named, never written into (three mods with docs/ on top lost every plan, and
+   a mod shipping another's folder put the real one inside it). The plan's box
+   has 6 GB of tmpfs and 8 GB of memory, the tmpfs counted in it: every mod of
+   a plan is in it at once, one folder per game. The results are written after
+   each mod and each plan. A mod a plan cannot have - not downloaded, or only
+   its tp2s - or a step not tried leaves the plan "not whole", named; at most
+   "every step was tried", never "whole". Each plan ends in one plain line for
+   its notes - its list's fingerprint, the date, WeiDU's version - counting
+   apart what WeiDU installed to the end, what it accepted by its condition
+   then stopped by an error (there is no game here), what was refused, what was
+   not tried, and how many differ from WeiDU: with no game, accepted is not
+   "installed without errors". A plan with no step, an error, or a count unlike
+   its own list is "not tried as listed", never a result, and the plans' job
+   ends in failure after writing its results; the summary says when the plans'
+   results are missing.
 4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a
    site's mods all in one group, so two jobs never ask one site at once; a
    forge's (GitHub, GitLab) spread by name - two groups a night, after the
@@ -7144,10 +7156,11 @@ job gets only what it needs:
 - The native Linux preset of fb7c109 (79 steps, 15 mods), measured here as
   plan C1 in the box with WeiDU 251, HPS not had: "Plan C1 (list
   d3a9da58c90a), 2026-12-31, WeiDU 251: 79 steps - 2 installed to the end, 46
-  stopped for want of the game's files, 26 refused, 5 not tried; 48 accepted
-  by their condition. Not whole: hps_portraits_project not tried." With no
-  game, nearly every component that its condition accepts stops for want of
-  the game's files: this job cannot say "tested and without errors" of a
+  stopped by an error (there is no game here), 26 refused, 5 not tried; 48
+  accepted by their condition; 1 differs from WeiDU. Not whole:
+  hps_portraits_project not tried." With no game, nearly every component that
+  its condition accepts then stops by an error: this job cannot say "tested
+  and without errors" of a
   preset - only that its conditions are read as WeiDU reads them. The 14 mods
   without HPS: 707 MB of archives, 855 MB unpacked, 75 s in the box. HPS's
   size unpacked is not measured here (its release is not reachable from this
@@ -7224,7 +7237,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (95 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (105 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

@@ -255,6 +255,9 @@ jobs:
       - name: What was tried, and what was not
         run: |
           shopt -s nullglob
+          if [ ! -f got/results-plans.json ]; then
+            echo "The plans' results are missing: the plans' job wrote none." >> "$GITHUB_STEP_SUMMARY"
+          fi
           files=(got/results-*.json)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "Nothing was tried tonight." >> "$GITHUB_STEP_SUMMARY"; exit 0

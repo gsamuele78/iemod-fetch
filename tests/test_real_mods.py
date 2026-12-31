@@ -825,6 +825,7 @@ def test_the_workflow_keeps_its_guards():
         text = fh.read()
     import re
     assert re.search(r"^cache-mode: none$", text, re.MULTILINE)
+    assert "The plans' results are missing" in text          # said, when the plans wrote none
     assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
     assert "pull_request" not in text.split("\njobs:")[0]
     for job in ("plans", "mods", "summary"):
@@ -1245,26 +1246,43 @@ def test_a_plan_is_read_from_a_presets_own_file_or_said_missing(tmp_path):
 
 def test_a_plans_result_tells_installed_stopped_refused_and_not_tried_apart():
     """With no game, "accepted" is not "installed without errors": the four
-    are counted apart, and the plan in one plain line for its notes - date,
-    WeiDU's version, the list's fingerprint. A mod not had makes it not whole."""
-    plan = {"plan": "C1", "steps": 6, "same": 4, "fingerprint": "0123456789ab",
+    are counted apart, with the differences from WeiDU, in one plain line for
+    the notes - date, WeiDU's version, the list's fingerprint. Never "whole":
+    at most "every step was tried"."""
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "same": 4, "fingerprint": "0123456789ab",
             "verdicts": {"BGEE: accepted": 2, f"BGEE: {rm.ACCEPTED_THEN_ERROR}": 1,
                          "EET: refused": 1, f"EET: {rm.ABORTED}": 1},
-            "differ": [], "not_tried": [{"tp2": "hps/hps.tp2", "component": 0, "game": "EET",
-                                         "why": "the mod could not be had"}],
-            "missing": [{"mod": "hps_portraits_project", "why": "over 300 MB"}]}
+            "differ": [{"tp2": "a/a.tp2", "component": 1}], "not_tried": [],
+            "missing": [{"mod": "hps_portraits_project", "why": "over 1024 MB"}]}
     line = rm.plan_in_plain_words(plan, today="2026-12-31")
     assert line == ("Plan C1 (list 0123456789ab), 2026-12-31, WeiDU 251: 6 steps - 2 installed "
-                    "to the end, 1 stopped for want of the game's files, 2 refused, 1 not "
-                    "tried; 3 accepted by their condition. Not whole: hps_portraits_project "
-                    "not tried (over 300 MB).")
-    compared_only = dict(plan, not_tried=plan["not_tried"] * 3)    # run, not compared
-    assert "1 not tried" in rm.plan_in_plain_words(compared_only, today="2026-12-31")
-    whole = dict(plan, missing=[], not_tried=[], steps=5)
-    assert rm.plan_in_plain_words(whole, today="2026-12-31").endswith(
-        "3 accepted by their condition. Whole.")
+                    "to the end, 1 stopped by an error (there is no game here), 2 refused, 1 "
+                    "not tried; 3 accepted by their condition; 1 differs from WeiDU. Not whole: "
+                    "hps_portraits_project not tried (over 1024 MB).")
+    tried = dict(plan, missing=[], steps=5, listed=5)
+    assert rm.plan_in_plain_words(tried, today="2026-12-31").endswith(
+        "1 differs from WeiDU. Every step was tried.")
+    assert "Whole" not in rm.plan_in_plain_words(tried, today="x")
+    steps_left = dict(plan, missing=[])                       # the other cause: a step not tried
+    assert rm.plan_in_plain_words(steps_left, "x").endswith(" Not whole: 1 step not tried.")
     today = time.strftime("%Y-%m-%d", time.gmtime())
     assert rm.md(rm.plan_in_plain_words(plan, today), 600) in rm.summary([plan])   # rendered
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"steps": 0, "listed": 0, "verdicts": {}}, "no step"),
+    ({"steps": 2, "listed": 6}, "the box counted 2 steps, the list has 6"),
+    ({"steps": 2, "listed": 2}, "5 verdicts for 2 steps"),
+    ({"error": "the box ended with code 137: its answer is not taken", "verdicts": {}},
+     "code 137")])
+def test_a_plan_that_did_not_run_as_listed_is_an_error_never_a_result(change, why):
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "fingerprint": "f",
+            "verdicts": {"BGEE: accepted": 5}, "differ": [], "not_tried": [], "missing": []}
+    plan.update(change)
+    line = rm.plan_in_plain_words(plan, "x")
+    assert why in line and "not tried as listed" in line and "installed" not in line, line
+    assert not rm.plan_ran(plan)
+
 
 
 def test_a_plans_mod_had_only_as_its_tp2s_leaves_the_plan_not_whole(tmp_path, monkeypatch):
@@ -1292,7 +1310,7 @@ def test_a_plans_mod_had_only_as_its_tp2s_leaves_the_plan_not_whole(tmp_path, mo
     class Args:
         weidu = "w"
     Args.plans = str(plans)
-    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 60)
+    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
     by = {r["plan"]: r for r in out if "plan" in r}
     assert len(ran) == 1                                          # C9 is not run
     assert by["C9"]["error"] == "preset file not there: iemod_fetch/ready/gone.json"
@@ -1340,3 +1358,141 @@ def test_what_the_groups_first_asks_and_we_cannot_work_out_is_weidus():
     unread = Tp2Component(number=1, group="H", unread=1)
     assert rm.our_verdict(Tp2Component(number=2, group="H", leader=unread), "BGEE")[0] \
         == rm.DECIDES
+
+
+def test_a_preset_file_that_is_bad_or_outside_the_repository_is_that_plans_error(tmp_path):
+    """4, 5: a malformed preset stopped the census and the night; a path
+    with .., absolute or through a link reached outside the repository."""
+    ready = tmp_path / "repo" / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "bad.json").write_text("{not json")
+    (ready / "keys.json").write_text('{"installs": [{"game": "EET"}]}')
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps(_SELECTION))
+    os.symlink(outside, ready / "link.json")
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": n, "preset": p} for n, p in (
+        ("bad", "iemod_fetch/ready/bad.json"), ("keys", "iemod_fetch/ready/keys.json"),
+        ("up", "../outside.json"), ("abs", str(outside)), ("link", "iemod_fetch/ready/link.json"))]))
+    by = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path / "repo"))}
+    assert "could not be read" in by["bad"]["missing"] and "could not be read" in by["keys"]["missing"]
+    for name in ("up", "abs", "link"):
+        assert "outside the repository" in by[name]["missing"], name
+        assert by[name]["steps"] == []
+    assert rm.plan_mods(by.values()) == set()
+
+
+def test_the_plans_mods_are_in_the_census_and_the_cap_is_the_plans_alone(tmp_path, monkeypatch):
+    """The census resolves the plans' mods, a preset's included; the 1 GiB
+    cap is given to the plans' job, never to a group's."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "p.json").write_text(json.dumps(_SELECTION))
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "preset": "iemod_fetch/ready/p.json"}]))
+    assert rm.plan_mods(rm.load_plans(str(plans), root=str(tmp_path))) == {
+        "dlcmerger", "eefixpack", "eet", "hps_portraits_project"}
+    caps = []
+    monkeypatch.setattr(rm, "polite_client", lambda token, polite=None, max_bytes=rm.MAX_BYTES:
+                        caps.append(max_bytes) or None)
+    monkeypatch.setattr(rm, "test_plans", lambda *a, **k: [])
+    monkeypatch.setattr(rm, "test_group", lambda *a, **k: [])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": []}))
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--plans", str(plans), "--out", str(tmp_path / "o.json")])
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--group", "3", "--of", "14", "--out", str(tmp_path / "g.json")])
+    assert caps == [rm.PLAN_MAX_BYTES, rm.MAX_BYTES]
+
+
+def test_a_plan_moves_only_the_folders_it_needs_and_names_a_clash(tmp_path, monkeypatch):
+    """3: three mods each with a docs/ or .github/ folder on top - the second
+    move raised and every plan was lost; a mod shipping b/ put the real b in
+    b/b, said had. Only the plan's own folders are moved; a clash is named."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "steps": [
+        {"game": "EET", "tp2": "a/a.tp2", "components": [0]},
+        {"game": "EET", "tp2": "b/b.tp2", "components": [0]},
+        {"game": "EET", "tp2": "c/c.tp2", "components": [0]}]}]))
+    lines = [{"mod": m, "url": f"u-{m}"} for m in ("a", "b", "c")]
+
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        for top in (line["mod"], "docs", ".github") + (("b",) if line["mod"] == "a" else ()):
+            os.makedirs(os.path.join(folder, top), exist_ok=True)
+            with open(os.path.join(folder, top, f"from-{line['mod']}"), "w") as fh:
+                fh.write("x")
+        return folder, "0" * 64, ""
+    monkeypatch.setattr(rm, "download", download)
+    seen = {}
+
+    def box(command, name, seconds):
+        root = next(a for a in command if a.endswith(":/mods:ro")).rsplit(":", 2)[0]
+        seen.update({n: sorted(os.listdir(os.path.join(root, n))) for n in os.listdir(root)})
+        return {"steps": 3, "same": 3, "verdicts": {"EET: accepted": 3}, "differ": [],
+                "not_tried": []}
+    monkeypatch.setattr(rm, "run_box", box)
+
+    class Args:
+        weidu = "w"
+        plans = str(tmp_path / "plans.json")
+        out = str(tmp_path / "o.json")
+    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert set(seen) == {"a", "b", "c"} and seen["b"] == ["from-b"], seen
+    plan = next(r for r in out if "plan" in r)
+    assert plan["fingerprint"] and plan["listed"] == 3
+    assert json.loads((tmp_path / "o.json").read_text()) == out          # written as it went
+
+
+def test_the_plans_downloads_end_in_time_and_before_the_box_is_full(tmp_path, monkeypatch):
+    """9: the downloads end before the boxes' time, and before the plans' mods
+    outgrow the box: each mod after is named, and the results are written."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "steps": [
+        {"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]} for m in ("a", "b")]}]))
+    lines = [{"mod": m, "url": f"u-{m}"} for m in ("a", "b")]
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"error": "the box ended with code 137: its "
+                                                            "answer is not taken"})
+    monkeypatch.setattr(rm, "download", lambda c, line, dest: pytest.fail("downloaded"))
+
+    class Args:
+        weidu = "w"
+        plans = str(tmp_path / "plans.json")
+        out = str(tmp_path / "o.json")
+    late = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 60)
+    assert all("time ran out" in r["why"] for r in late if "mod" in r)
+    plan = next(r for r in late if "plan" in r)
+    assert not rm.plan_ran(plan) and "code 137" in rm.plan_in_plain_words(plan, "x")
+    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 0)
+    full = rm.test_plans(Args, lines, None, str(tmp_path / "s2"), time.monotonic() + 3600)
+    assert all("no more fit the box" in r["why"] for r in full if "mod" in r)
+
+
+def test_the_plans_job_fails_when_a_plan_did_not_run(tmp_path, monkeypatch):
+    """2: no plan ran - a preset missing, a box ended 137 - and the job was
+    green. The results are written, then the job ends with 1."""
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    monkeypatch.setattr(rm, "test_plans", lambda *a, **k: [
+        {"plan": "C1", "error": "preset file not there: x.json", "steps": 0}])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": []}))
+    code = rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+                    "--plans", str(tmp_path / "p.json"), "--out", str(tmp_path / "o.json")])
+    assert code == 1 and json.loads((tmp_path / "o.json").read_text())[0]["plan"] == "C1"
+
+
+def test_the_summary_keeps_a_plans_own_fields_from_its_file(tmp_path):
+    """The summary job reads the results from their file: a plan's list
+    length, its fingerprint and the mods it could not have were dropped."""
+    results = tmp_path / "results-plans.json"
+    results.write_text(json.dumps([{"plan": "C1", "steps": 1, "listed": 1, "same": 1,
+                                    "fingerprint": "0123456789ab",
+                                    "verdicts": {"EET: accepted": 1}, "differ": [],
+                                    "not_tried": [],
+                                    "missing": [{"mod": "hps", "why": "over 1024 MB"}]}]))
+    out = io.StringIO()
+    import contextlib
+    with contextlib.redirect_stdout(out):
+        assert rm.main(["summary", str(results)]) == 0
+    assert "0123456789ab" in out.getvalue() and "hps not tried" in out.getvalue()
