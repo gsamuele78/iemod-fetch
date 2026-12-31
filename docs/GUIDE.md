@@ -515,8 +515,8 @@ or the computer was stopped inside a component: its files are half in the game, 
 to restore the backup. *Save diagnostic report...* is in the *Game* menu too.
 
 It goes on in the language it was begun in, and the page says which: half the texts in one language
-and half in another would be wrong in both. One begun with 4.5.0 or older is in English, whatever
-you had chosen. For your own, *Restore a backup...* and install again.
+and half in another would be wrong in both. One begun with 4.5.0 or older goes on in the game's
+English texts, whatever you had chosen. For your own, *Restore a backup...* and install again.
 
 Measured with mod_installer 16.0.0 and WeiDU 251:
 
