@@ -466,6 +466,12 @@ of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
 of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
 the wizard says. Read the component list again after downloading such a mod.
 
+**Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
+under its details, *Download it to see its components* downloads that mod alone, and its row then lists
+them (ADR-0097). It ticks nothing by itself, and what is not ticked is not installed. If it cannot be
+downloaded, save it from its page and use *Choose the saved file...*. The filter *Components
+not known* lists such mods.
+
 ## A ready preset, in the wizard
 
 On the mods page, *Choose a ready preset...* shows the lists of mods that come with the program
@@ -594,12 +600,6 @@ the project. If `install-order.txt` is among them, also put this line back under
 `decisions = decisions.json`, only if you had written that line yourself. Mods moved
 aside go back to where the window said they were. Delete that folder once you do not
 need it.
-
-**Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
-under its details, *Download it to see its components* downloads that mod alone, and its row then lists
-them (ADR-0097). It ticks nothing by itself, and what is not ticked is not installed. If it cannot be
-downloaded, save it from its page and use *Choose the saved file...*. The filter *Components
-not known* lists such mods.
 
 ---
 
