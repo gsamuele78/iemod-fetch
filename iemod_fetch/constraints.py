@@ -156,77 +156,26 @@ def tp2_rules(constraints: ModConstraints) -> list[Rule]:
     Only a MUTUAL FORBID - each side refusing the other - is an
     incompatibility: no order satisfies it.
     """
+    # what each component FORBIDs, its group's first's too - outside the group
     forbidding = {(mod, number, other, refused)
                   for mod, components in constraints.by_mod.items()
                   for number, component in components.items()
-                  for other, refused in component.forbids}
+                  for one in (component, *((component.leader,) if component.leader else ()))
+                  for other, refused in one.forbids
+                  if one is component or components.get(refused, None) is None
+                  or other != mod or components[refused].group != one.group}
     rules: list[Rule] = []
     for mod, components in constraints.by_mod.items():
         for number, component in components.items():
             me = ModSpec(mod, mod, frozenset({number}))
-            for other, wanted in component.requires:
-                them = ModSpec(other, other, frozenset({wanted}))
-                note = (f"{mod} #{number}'s own tp2 requires {other} #{wanted} "
-                        f"to be installed first")
-                rules.append(Rule(ORDER, them, (me,), severity="error",
-                                  direction="before", message=note, origin=ORIGIN,
-                                  evidence="mechanism-verified"))
-                rules.append(Rule(DEPENDS, me, (them,), severity="error",
-                                  message=note, origin=ORIGIN,
-                                  evidence="mechanism-verified"))
-            for condition in component.conditions:
-                asked = _any_of(condition)
-                if asked is None:
-                    continue
-                either, unless = asked
-                said = " or ".join(f"{other} #{wanted}" for other, wanted in either)
-                rules.append(Rule(
-                    DEPENDS, me, tuple(ModSpec(other, other, frozenset({wanted}))
-                                       for other, wanted in either),
-                    # a variable the mod sets itself may stand for it: only said
-                    severity="note" if unless else "error", origin=ORIGIN,
-                    evidence="mechanism-verified",
-                    message=(note := f"{mod} #{number}'s own tp2 requires {said} to be "
-                             f"installed first" + (f", unless {unless} (not verifiable from here)"
-                                                   if unless else ""))))
-                if not unless:
-                    # after any one of them; a mod's together, or a rule for each
-                    # would cut the mod into as many parts
-                    mods = dict.fromkeys(other for other, _wanted in either)
-                    rules.append(Rule(
-                        ORDER, me, tuple(ModSpec(m, m, frozenset(n for o, n in either if o == m))
-                                         for m in mods),
-                        severity="error", direction="after", message=note, origin=ORIGIN,
-                        evidence="mechanism-verified", any_of=True))
-            for other, refused in component.forbids:
-                them = ModSpec(other, other, frozenset({refused}))
-                if (other, refused, mod, number) in forbidding:
-                    if (other, refused) < (mod, number):
-                        continue                    # one rule per mutual pair
-                    rules.append(Rule(
-                        INCOMPATIBLE, me, (them,), severity="error", origin=ORIGIN,
-                        evidence="mechanism-verified",
-                        message=(f"{mod} #{number} and {other} #{refused} each "
-                                 f"FORBID the other in their own tp2s: no order "
-                                 f"installs both")))
-                    continue
-                rules.append(Rule(
-                    ORDER, me, (them,), severity="error", direction="before",
-                    origin=ORIGIN, evidence="mechanism-verified",
-                    message=(f"{mod} #{number}'s own tp2 refuses to install after "
-                             f"{other} #{refused} (FORBID): it goes first")))
-                # One-sided FORBIDs mean either thing in practice: EET's means
-                # "install me first", SCS #4100's against Tweaks #2370 means
-                # "never together" (BWS-NG classes that pair incompatible). The
-                # tp2 cannot tell them apart, so coexistence is a WARNING -
-                # reported, never resolved automatically; a community rule
-                # graded error is what decides.
-                rules.append(Rule(
-                    INCOMPATIBLE, me, (them,), severity="warning", origin=ORIGIN,
-                    evidence="mechanism-verified",
-                    message=(f"{mod} #{number} FORBIDs {other} #{refused}: WeiDU "
-                             f"accepts {mod} first, but its author did not say the "
-                             f"two coexist - check the community rules")))
+            rules += _own_rules(mod, number, me, component, f"{mod} #{number}'s own tp2",
+                                forbidding)
+            lead = component.leader
+            if lead is not None:            # what WeiDU asks of the whole group: its order
+                group = {(mod, n) for n, one in components.items() if one.group == lead.group}
+                rules += _own_rules(mod, number, me, lead,
+                                    f"{mod} #{number}'s group (option #{lead.number})",
+                                    forbidding, order_only=True, skip=group)
     return rules
 
 
@@ -259,4 +208,91 @@ def eet_merge_rules(eet_dir: str) -> EetMergeRules | None:
             if "PATCH_FAIL" in body[match.end():end].upper():
                 rules.wrong_components.add(
                     (tp2_identity(match.group(1)), int(match.group(2))))
+    return rules
+
+
+def _own_rules(mod: str, number: int, me: ModSpec, source: Tp2Component, who: str,
+               forbidding: set, order_only: bool = False,
+               skip: set[tuple[str, int]] | frozenset = frozenset()) -> list[Rule]:
+    """The rules of what `source` asks - the component's own tp2 flags, or
+    the first of its group's, which WeiDU asks of it too (`order_only`: its
+    order and its needs, not its warnings again; nothing of what it says of
+    its own group, `skip`: one of a group is installed alone)."""
+    rules: list[Rule] = []
+    for other, wanted in source.requires:
+        if (other, wanted) in skip:
+            continue
+        them = ModSpec(other, other, frozenset({wanted}))
+        note = f"{who} requires {other} #{wanted} to be installed first"
+        rules.append(Rule(ORDER, them, (me,), severity="error",
+                          direction="before", message=note, origin=ORIGIN,
+                          evidence="mechanism-verified"))
+        rules.append(Rule(DEPENDS, me, (them,), severity="error",
+                          message=note, origin=ORIGIN,
+                          evidence="mechanism-verified"))
+    for condition in source.conditions:
+        asked = _any_of(condition)
+        if asked is None:
+            continue
+        either, unless = asked
+        either = [one for one in either if one not in skip]
+        if not either:
+            continue
+        said = " or ".join(f"{other} #{wanted}" for other, wanted in either)
+        rules.append(Rule(
+            DEPENDS, me, tuple(ModSpec(other, other, frozenset({wanted}))
+                               for other, wanted in either),
+            # a variable the mod sets itself may stand for it: only said
+            severity="note" if unless else "error", origin=ORIGIN,
+            evidence="mechanism-verified",
+            message=(note := f"{who} requires {said} to be "
+                     f"installed first" + (f", unless {unless} (not verifiable from here)"
+                                           if unless else ""))))
+        if not unless:
+            # after any one of them; a mod's together, or a rule for each
+            # would cut the mod into as many parts
+            mods = dict.fromkeys(other for other, _wanted in either)
+            rules.append(Rule(
+                ORDER, me, tuple(ModSpec(m, m, frozenset(n for o, n in either if o == m))
+                                 for m in mods),
+                severity="error", direction="after", message=note, origin=ORIGIN,
+                evidence="mechanism-verified", any_of=True))
+    for other, refused in source.forbids:
+        if (other, refused) in skip:
+            continue
+        them = ModSpec(other, other, frozenset({refused}))
+        if (other, refused, mod, number) in forbidding:
+            if (other, refused) < (mod, number):
+                continue                    # one rule per mutual pair
+            rules.append(Rule(
+                INCOMPATIBLE, me, (them,), severity="error", origin=ORIGIN,
+                evidence="mechanism-verified",
+                message=(f"{mod} #{number} and {other} #{refused} each "
+                         f"FORBID the other in their own tp2s, or by the first option "
+                         f"of their group: no order installs both")))
+            continue
+        if order_only:                      # the group's first's: it said its own warning
+            rules.append(Rule(
+                ORDER, me, (them,), severity="error", direction="before",
+                origin=ORIGIN, evidence="mechanism-verified",
+                message=f"{who} refuses to install after {other} #{refused} (FORBID): "
+                        f"it goes first"))
+            continue
+        rules.append(Rule(
+            ORDER, me, (them,), severity="error", direction="before",
+            origin=ORIGIN, evidence="mechanism-verified",
+            message=(f"{who} refuses to install after "
+                     f"{other} #{refused} (FORBID): it goes first")))
+        # One-sided FORBIDs mean either thing in practice: EET's means
+        # "install me first", SCS #4100's against Tweaks #2370 means
+        # "never together" (BWS-NG classes that pair incompatible). The
+        # tp2 cannot tell them apart, so coexistence is a WARNING -
+        # reported, never resolved automatically; a community rule
+        # graded error is what decides.
+        rules.append(Rule(
+            INCOMPATIBLE, me, (them,), severity="warning", origin=ORIGIN,
+            evidence="mechanism-verified",
+            message=(f"{mod} #{number} FORBIDs {other} #{refused}: WeiDU "
+                     f"accepts {mod} first, but its author did not say the "
+                     f"two coexist - check the community rules")))
     return rules
