@@ -10,11 +10,18 @@ Python API, which is internal.
 
 ## [4.6.1] - 2026-12-31
 
-Corrections after 4.6.0: fewer names read "UNDEFINED STRING", a rule that needs several
-components is no longer met by one of them, a game folder renamed half-way can be named back, and
-the diagnostic report tells less of you.
+Corrections after 4.6.0: a possible problem a catalogue records is advice to read, not a conflict
+to decide - the ready preset keeps only the one error it announces; fewer names read "UNDEFINED
+STRING"; a rule that needs several components is met only by all of them; a game folder renamed
+half-way can be named back; the diagnostic report tells less of you.
 
 ### Changed
+- **A possible problem krion64 records is advice, not a conflict**: its whole text is shown, for you
+  to read and judge, and no whole mod - EET_end included - is offered to be dropped. It was counted
+  as a conflict, some as errors. With the ready preset one error is left, the one it announces.
+  `--check-only` lists them as advice, with the same exit code. (#268)
+- **The *Conflicts* tab keeps its buttons in sight** with large text, *List them all* is ten times
+  faster and stays open after an answer, and the keyboard stays on what asks before it acts. (#269)
 - ***Resolve for this component* asks in one sentence**, with *No* already chosen: "To keep
   Infinity UI++ #0, 24 components of Hidden Gameplay Options are deselected. Go on?". It was one
   line for each component, and *Yes* chosen. The list is in the details. (#262)
@@ -24,15 +31,17 @@ the diagnostic report tells less of you.
   backs up outside its folder (HPS Portraits), lost them. Fewer lists of code are read as
   components, and `VERSION@7` is read; a tp2 that writes `Version` is warned about. (#263)
 - **A rule that needs every listed component is no longer met by one of them** (BWS-NG's
-  `"mode": "all"`). (#267)
+  `"mode": "all"`), and unticking one of them asks what needs it. (#267, #272)
 - **A game folder renamed or moved after this project installed in it is told where to be put
   back**, and you can go on; it said to restore a backup. (#264, ADR-0098)
 - **Cancel stops the unpacking of an archive too**; nothing of that mod is left. (#265, ADR-0047)
 - **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small
-  archive could fill it. Simulated only, not tried on a real exFAT disk. (#270, ADR-0047)
+  archive could fill it; a link to nothing is a damaged archive. Simulated only, not tried on a
+  real exFAT disk. (#270, #271, ADR-0047)
+- **The download page no longer says "nothing to download" while a mod is missing.** (#269)
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a
   file you named, a folder without its drive letter are hidden; one file with your name still in
-  it is left out, and said, instead of costing the whole report. (#266, #270, ADR-0073)
+  it is left out, and said, instead of costing the whole report. (#266, #270, #271, ADR-0073)
 
 Every change: [docs/CHANGES-4.6.1.md](https://github.com/gsamuele78/iemod-fetch/blob/main/docs/CHANGES-4.6.1.md).
 
@@ -50,7 +59,8 @@ macOS Intel, where its job ran out of time.
   hours later, any system with Python 3.14 `iemod-fetch.pyz`.
 - **From 4.6.0**: on Windows run the new installer over the old one; with the AppImage use the new
   file and delete the old one; the Flatpak installs over the old one. Your projects and your
-  decisions are kept, and a known issue you accepted stays accepted.
+  decisions are kept, a known issue you accepted stays accepted, and the ready preset's three
+  false errors become advice.
 - **To report**: *Save diagnostic report...* in the *Game* menu, read it, attach it to an issue;
   docs/TRY-IT.md says how.
 

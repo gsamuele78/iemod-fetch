@@ -671,7 +671,8 @@ BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking:
 - **after the download**, the names that differ are said by mod, and the order is made again if it has to;
 - a mod nobody knows, downloaded to see its components; the ready list; two portrait mods as *choose one*;
 - *Save diagnostic report...*, in the *Game* menu too: no folder of yours in it;
-- new in 4.6.1: a game folder renamed half-way is told where to be put back, and *Resolve for this
+- new in 4.6.1: a possible problem krion64 records is advice to read, and the ready list shows one
+  error only; a game folder renamed half-way is told where to be put back; *Resolve for this
   component* asks in one sentence, with *No* chosen.
 
 Whatever fails, and what works, send the diagnostic report (below). docs/GUIDA-TEST-REALE.md is the
