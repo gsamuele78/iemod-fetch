@@ -1,11 +1,17 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a cc52133. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a 8351002. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222 e #223 cambiano il programma; #221 è solo dei test; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226 e #228 cambiano il programma; #221 è solo dei test; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
+
+**Versione nuova, progetto vecchio: te lo chiede.** La prima volta che apri con una versione nuova un
+progetto in cui avevi già scelto delle mod, il programma dice che cosa c'è e ti chiede se
+continuare, ricominciare con le stesse cartelle dei giochi o ricominciare con altre. Non cancella nulla: ciò che
+toglie va in una cartella del progetto. Se un gioco ha già delle mod, ti dice di ripristinare prima la copia
+di sicurezza, con il pulsante per farlo.
 
 **Con la patch 2.7, niente EEex sbagliato.** Se la copia di EEex, StickLuaFunctions o StickMultiKit è
 fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
@@ -40,6 +46,10 @@ componente e, se si ferma, dove e perché, quando si sa: il motivo non si perde 
 traduzione di un'altra mod. Un altro spiega perché le mod sono in
 quell'ordine. Tutti e due sono nel rapporto diagnostico.
 
+**Il piano dice prima che cosa WeiDU salterà.** In certi gruppi di opzioni WeiDU rifiuta quella scelta
+se la prima del gruppo non può andare: succedeva con 15 componenti di Sword Coast Stratagems. Ora lo
+sai prima di installare, con il motivo.
+
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
 con la 2.7.
@@ -53,6 +63,11 @@ anche come avviare il programma su ogni sistema e come fare il backup.
 *Nessuna installazione completa di EET è ancora confermata su un gioco vero.*
 
 ## English
+
+**New version, old project: it asks.** The first time a new version opens a project in which you
+had chosen mods, it says what is there and asks whether to go on, to begin again with the same
+game folders, or with others. Nothing is deleted: what is taken away goes into a folder of the
+project. If a game already has mods, it tells you to restore its backup first, with the button for it.
 
 **On patch 2.7, no wrong EEex.** If your copy of EEex, StickLuaFunctions or StickMultiKit is made for
 2.6 alone, the program takes it out of your choice and says which release works. You can always put it
@@ -84,6 +99,10 @@ wheel no longer changes a choice by mistake.
 **You can see what the install did.** A file says when each component began and ended and, if it stops,
 where, and why when that is known: the reason is no longer lost to another mod's translation. Another explains why the mods are in that order. Both are in the
 diagnostic report.
+
+**The plan says beforehand what WeiDU would skip.** In some groups of options WeiDU refuses the one you
+chose when the group's first cannot go in: it happened with 15 components of Sword Coast Stratagems.
+Now you know before installing, and why.
 
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
