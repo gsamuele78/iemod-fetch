@@ -12,6 +12,8 @@ Python API, which is internal.
 - ***Resolve for this component* asks in one sentence**: "To keep Infinity UI++ #0, 24 components of
   Hidden Gameplay Options are deselected. Go on?", with the list in the details and *No* already
   chosen. It was one line for each component, and *Yes* chosen.
+  The list is all that changes: what a choice brings with it and what it clears too. It waits for
+  the check under way, and is read with the keyboard as well.
 
 ### Fixed
 - **"There is more above" is said of a message only where it scrolls.**

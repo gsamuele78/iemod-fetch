@@ -3,6 +3,7 @@ The wizard's windows and the screen: how small they get, what they remember,
 and that none is larger than the screen. Real screens are played by Qt's
 offscreen platform in a program of its own (room_child.py).
 """
+import math
 import base64
 import configparser
 import json
@@ -772,13 +773,20 @@ def test_a_question_that_is_not_the_last_thing_said_is_in_sight(qtbot, text, que
 
 
 @pytest.mark.parametrize("bigger", [1.0, 1.5])
-def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp, bigger):
+@pytest.mark.parametrize("negative", [False, True])
+def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp, bigger,
+                                                        negative):
     """The trial of 4.6.0: said over a list that was all in sight. A box Qt would
-    make too high fits once its text is as wide as ours."""
-    from PySide6.QtGui import QFontMetrics
+    make too high fits once its text is as wide as ours. With a font whose leading is
+    negative, as Windows's was in CI, Qt's measure of a text is a pixel short for each
+    line; where none is installed that half is the usual font again."""
+    from PySide6.QtGui import QFont, QFontDatabase, QFontMetrics
     monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 1024, 600))
     usual, font = qapp.font(), qapp.font()
     font.setPointSizeF(font.pointSizeF() * bigger)
+    if negative:
+        font.setFamily(next((family for family in QFontDatabase.families()
+                             if QFontMetrics(QFont(family, 9)).leading() < 0), font.family()))
     qapp.setFont(font)
     seen = set()
     try:
@@ -797,12 +805,40 @@ def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp
             if area is not None:
                 scrolls = area.verticalScrollBar().maximum() > 0
                 assert (room.MORE in below) is scrolls, lines
+                assert area.height() <= room._laid_out(area.toPlainText(), area.width(), box)
                 assert box.height() <= 600 - room.FRAME.height()
                 seen.add(scrolls)
             box.close()
     finally:
         qapp.setFont(usual)
     assert seen == {True, False}
+
+
+def test_a_text_is_measured_as_the_area_shows_it(qtbot):
+    """In the message's font, and at its width: a hidden area has neither."""
+    from PySide6.QtWidgets import QVBoxLayout
+    box = QMessageBox()
+    qtbot.addWidget(box)
+    font = box.font()
+    font.setPointSizeF(font.pointSizeF() * 2)
+    box.setFont(font)
+    text = "word " * 300
+    high = room._laid_out(text, 400, box)
+    for less, scrolls in ((0, False), (box.fontMetrics().height() + 1, True)):
+        window = QWidget()
+        qtbot.addWidget(window)
+        area = QPlainTextEdit(text)
+        area.setFont(font)
+        area.setFixedSize(400, high - less)
+        QVBoxLayout(window).addWidget(area)
+        window.show()
+        QApplication.processEvents()
+        assert (area.verticalScrollBar().maximum() > 0) is scrolls
+        if not scrolls:                 # and no higher than that
+            text_high = area.document().documentLayout().blockBoundingRect(
+                area.document().begin()).height()
+            assert area.viewport().height() == math.ceil(
+                text_high + 2 * area.document().documentMargin())
 
 
 def test_one_line_of_many_screens_does_not_hold_the_window(qtbot):
@@ -856,3 +892,27 @@ def test_the_place_is_kept_beside_the_log_with_no_path_in_it(qtbot, tmp_path):
         text = fh.read()
     assert set(re.findall(r"^(\w+) =", text, re.MULTILINE)) == {"geometry", "width", "height", "maximized"}
     assert tmp_path.name not in text
+
+
+def test_the_details_of_a_question_are_read_with_the_keyboard(qtbot):
+    """Qt gives them no focus: a list longer than its area was the mouse's alone."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QTextEdit
+    box = qtext.question_box(None, "T", "Go on?", "\n".join(f"line {n}" for n in range(200)))
+    qtbot.addWidget(box)
+    box.show()
+    show = next(b for b in box.buttons() if b.text().startswith("Show"))
+    show.click()
+    QApplication.processEvents()
+    area = box.findChild(QTextEdit)
+    assert area.isVisible() and area.accessibleName() == "Details"
+    assert box.defaultButton() is box.button(QMessageBox.StandardButton.No)
+    for _press in range(6):
+        if box.focusWidget() is area:
+            break
+        QTest.keyClick(box.focusWidget() or box, Qt.Key.Key_Tab)
+    assert box.focusWidget() is area
+    QTest.keyClick(area, Qt.Key.Key_End)
+    assert area.verticalScrollBar().value() == area.verticalScrollBar().maximum() > 0
+    QTest.keyClick(area, Qt.Key.Key_Tab)
+    assert box.focusWidget() is not area            # and Tab goes on

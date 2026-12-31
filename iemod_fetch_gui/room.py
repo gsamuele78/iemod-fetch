@@ -18,6 +18,7 @@ import binascii
 import configparser
 import io
 import logging
+import math
 import os
 from collections.abc import Callable, Sequence
 from typing import cast
@@ -47,7 +48,6 @@ MORE = "There is more above: scroll to read all of it."
 AT_END = "The question is at the end of the text above."
 BOX_GAP, BOX_ICON = 6, 90
 BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 100, 130
-AREA_SIDES, AREA_ENDS = 16, 14      # of a text that scrolls: its frame, and the space around it
 
 
 def available(widget: QWidget | None = None) -> QRect:
@@ -407,8 +407,7 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     body, question = _question(box)
     least, space = 2 * metrics.lineSpacing() + 12, room.height() - rest
     # as wide as it is here it may be all in sight: then nothing is above
-    whole = metrics.boundingRect(QRect(0, 0, width - AREA_SIDES, 1 << 24),
-                                 int(Qt.TextFlag.TextWordWrap), body).height() + AREA_ENDS
+    whole = _laid_out(body, width, box)
     for need, lines in ((whole, (warning, question)), (least, (MORE, warning, question)),
                         (least, (warning, question)), (0, (warning, AT_END))):
         below = [_said(line, width, box) for line in lines if line]
@@ -437,6 +436,24 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         # moved to before the text is laid out, it would open at its beginning
         QTimer.singleShot(0, area, area.ensureCursorVisible)
     return box
+
+
+def _laid_out(text: str, width: int, box: QMessageBox) -> int:
+    """How high a text area this wide is with all of `text` in sight. Asked of
+    one, not of the font: with a negative leading, as some have, the font's
+    answer is a pixel short for each line."""
+    area = QPlainTextEdit(text)
+    area.setFont(box.font())
+    area.resize(width, area.height())
+    # its width and font reach the text when it is shown, or drawn: until then each
+    # paragraph is one line
+    area.grab(QRect(0, 0, 1, 1))
+    document = area.document()
+    layout, block, high = document.documentLayout(), document.begin(), 0.0
+    while block.isValid():
+        high += layout.blockBoundingRect(block).height()
+        block = block.next()
+    return math.ceil(high + 2 * document.documentMargin()) + 2 * area.frameWidth()
 
 
 def _said(line: str, width: int, box: QMessageBox) -> QLabel:

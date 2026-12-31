@@ -1628,8 +1628,9 @@ class ModsPage(QWidget):
     def _can_resolve(self) -> None:
         item = self.tree.currentItem()
         data = item.data(0, ROLE) if item is not None else None
+        settled = not self.timer.isActive() and self._checking is None
         self.resolve.setEnabled(bool(
-            data and data[0] == "component" and item.checkState(0) == Qt.CheckState.Checked
+            settled and data and data[0] == "component" and item.checkState(0) == Qt.CheckState.Checked
             and any(self.resolution(data[1]))))
 
     def _resolve(self) -> None:
@@ -1637,27 +1638,76 @@ class ModsPage(QWidget):
         data = item.data(0, ROLE) if item is not None else None
         if not data or data[0] != "component":
             return
-        add, remove, left = self.resolution(data[1])
-        lines = [f"Choose {key} #{', #'.join(map(str, numbers))}" for key, numbers in add]
-        lines += [f"Deselect {self._name((tp2, number))}" for tp2, number in remove]
-        lines += [f"Left to you: {text}" for text in left]
-        if not (add or remove):         # a button that does nothing says why
-            if lines:
-                qtext.information(self, "Resolve for this component", "\n".join(lines))
-            return
-        if not self.confirm_resolve(self._resolve_said(data[1], add, remove, left), "\n".join(lines)):
-            return
-        for key, numbers in add:
-            self._choose_in(key, numbers)
+        asked = None
+        while (now := (self.resolution(data[1]), self.chosen())) != asked:
+            asked = now                 # changed while the question was open: asked again
+            (add, remove, left), before = asked
+            after = self._after(add, remove)
+            chosen = [key for key in after if key not in before]
+            gone = [key for key in before if key not in after]
+            lines = [f"Choose {self._name(key)}" for key in chosen]
+            lines += [f"Deselect {self._name(key)}" for key in gone]
+            lines += [f"Left to you: {text}" for text in left]
+            if not (chosen or gone):    # a button that does nothing says why
+                if lines:
+                    qtext.information(self, "Resolve for this component", "\n".join(lines))
+                return
+            if not self.confirm_resolve(self._resolve_said(data[1], chosen, gone, left),
+                                        "\n".join(lines)):
+                return
+        for mod, numbers in add:
+            self._choose_in(mod, numbers)
         self.deselect(remove)
 
-    def _resolve_said(self, key: Key, add: list[tuple[str, list]], remove: list[list],
+    def _after(self, add: list[tuple[str, list]], remove: list[list]) -> list[Key]:
+        """What `chosen` will say once `_choose_in` and `deselect` have done
+        these, nothing touched: what a choice brings and clears is in it."""
+        on, both, own = self._checked(), self.both.isChecked(), self._copy
+
+        def ticked() -> set[Key]:
+            return {key for key in on if key[0] in self._fixpack}
+        for mod, numbers in add:
+            asked = [item.data(0, ROLE)[1] for item in self._mod_items(mod, numbers).values()]
+            there = {key for key in asked if key[0] in self._fixpack}
+            already, copy = on.issuperset(asked), own
+            for key in asked:
+                if key not in on:
+                    self._walk(key, on, set())
+            if there and copy is not None:
+                own = copy | there
+            elif there and already:
+                both = True
+        copied = (ticked() if own is None else own) if both else set()
+        pairs = [(api.split_bg2ee(tp2), number) for tp2, number in remove]
+        copied = copied - {(tp2, number) for (tp2, copy_of), number in pairs if copy_of}
+        on -= {(tp2, number) for (tp2, copy_of), number in pairs if not copy_of}
+        return [key for key in self.items if key in on] + [
+            (api.on_bg2ee(tp2), number) for tp2, number in sorted(copied)]
+
+    def _walk(self, key: Key, on: set[Key], seen: set[Key]) -> None:
+        """`_choose` on the keys `on`, not on the boxes."""
+        if key in seen:
+            return
+        seen.add(key)
+        component = self.items[key].data(0, ROLE)[2]
+        on -= {other.data(0, ROLE)[1]
+               for other in self.exclusive.get((key[0], component["exclusive"]), [])}
+        on.add(key)
+        for needed in component["requires"]:
+            item = self.items.get((key[0], needed))
+            if item is not None and not item.isDisabled():
+                self._walk((key[0], needed), on, seen)
+        end = component.get("finished_by")
+        ends = sorted(k for k in self.items if end and self.tp2_keys.get(k[0]) == end)
+        if ends and not on.intersection(ends):
+            self._walk(ends[0], on, seen)
+
+    def _resolve_said(self, key: Key, chosen: list[Key], gone: list[Key],
                       left: list[str]) -> str:
         """What becomes of each mod, in one sentence, and the question."""
-        chosen = [self._mod_name(mod) or mod for mod, numbers in add for _number in numbers]
-        gone = [self._mod_of((tp2, number)) for tp2, number in remove]
-        parts = [_of_each(mods) + f" {'is' if len(mods) == 1 else 'are'} {what}"
-                 for mods, what in ((chosen, "chosen"), (gone, "deselected")) if mods]
+        parts = [_of_each([self._mod_of(one) for one in keys])
+                 + f" {'is' if len(keys) == 1 else 'are'} {what}"
+                 for keys, what in ((chosen, "chosen"), (gone, "deselected")) if keys]
         said = f"To keep {self._mod_of(key)} #{key[1]}, {' and '.join(parts)}."
         if left:
             said += (f" {len(left)} conflict{' is' if len(left) == 1 else 's are'} left to you: "
@@ -1989,6 +2039,7 @@ class ModsPage(QWidget):
         self._say_loader()
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
+            self._can_resolve()
             self._filter_timer.start()
 
     def is_complete(self) -> bool:
@@ -2057,6 +2108,7 @@ class ModsPage(QWidget):
         # (M5b item 35) - a tick undone, a filter changed, Next pressed again
         digest = f"{generation}:{selection_digest(*args)}"
         if digest == self._answered and self.conflicts:
+            self._can_resolve()
             self.checked.emit()
             return
         self.checks += 1
@@ -2105,6 +2157,7 @@ class ModsPage(QWidget):
         if self._recheck and not self._loading:
             self.check_conflicts()
             return
+        self._can_resolve()
         self.checked.emit()
 
     def deselect(self, pairs: list) -> None:
