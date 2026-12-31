@@ -2,7 +2,7 @@
 
 Solo ciò che è in `main` a c8247c0. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244 e #245 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245 e #246 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -78,7 +78,7 @@ sai prima di installare, con il motivo.
 il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
 
 **L'ordine si ricontrolla dopo il download.** Quando le mod sono arrivate, il programma rilegge le loro regole
-e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso.
+e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso, e se sono più d'uno si vedono tutti.
 
 **Meno intoppi.** La pagina dell'installazione non si ferma più mentre legge le copie di sicurezza. L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
@@ -160,7 +160,7 @@ Now you know before installing, and why.
 names the component, WeiDU's error, the likely cause and what to do.
 
 **The order is checked again after the download.** Once the mods are here, the program reads their own rules
-and makes the order again if it has to. An error between two mods no longer hides behind a warning.
+and makes the order again if it has to. An error between two mods no longer hides behind a warning, and if there are several you see them all.
 
 **Fewer snags.** The installation page no longer freezes while it reads the backups. EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
