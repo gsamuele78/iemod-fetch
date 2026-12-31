@@ -76,8 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--mod-db", metavar="PATH",
                      help="per-mod database the rules were built from "
                           "(BigWorldSetup-Next-Generation data/mods). Supplies "
-                          "sha256 + direct URLs, and the version each rule was "
-                          "written against, so stale rules can be flagged")
+                          "sha256 + direct URLs, and the version of each mod its "
+                          "rules' source knows, to flag a copy newer than that")
     src.add_argument("--order-catalogue", metavar="PATH",
                      help="krion64 data directory (categories.json + mods/*.json) "
                           "giving each mod's install-order category and position; "
