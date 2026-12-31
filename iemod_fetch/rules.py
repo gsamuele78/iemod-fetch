@@ -122,6 +122,10 @@ class Violation:
                          self.left_components, self.right_components, self.detail)
 
 
+# a `|` between two mods, not one between the numbers of a mod's parentheses
+_ANOTHER_MOD = re.compile(r"\|(?![^()]*\))")
+
+
 def parse_spec(text: str) -> ModSpec | None:
     match = _SPEC.match(text)
     if not match:
@@ -169,7 +173,7 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
         return None
     left_text, _, right_text = raw.partition(":")
     left = parse_spec(left_text)
-    right = tuple(s for s in (parse_spec(p) for p in right_text.split("|")) if s)
+    right = tuple(s for s in (parse_spec(p) for p in _ANOTHER_MOD.split(right_text)) if s)
     if not left or not right:
         return None
     # BWS-NG is a French project: `description` is usually French and an English

@@ -118,6 +118,9 @@ Python API, which is internal.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
+- **A rule whose right side lists numbers with `|` was lost without a word**:
+  `x(1):y(0|1)` in a rule file was read as two mods there are not, and never
+  matched.
 - **The installation page gives one piece of advice**: after an install, it names the newest
   backup that holds no mod as the one to go back to, not "make a new backup"; one made
   half-way through says it already holds mods. Why an install cannot resume is said once,

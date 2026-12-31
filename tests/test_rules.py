@@ -9,7 +9,7 @@ import pytest
 
 from iemod_fetch.errors import ConfigError
 from iemod_fetch.rules import (DEPENDS, INCOMPATIBLE, ORDER, Install, RuleSet,
-                               check, check_all, parse_spec)
+                               check, check_all, parse_rule, parse_spec)
 from iemod_fetch.weidu import parse_weidu_log
 
 
@@ -455,3 +455,16 @@ def test_catalog_and_index_files_are_not_read_as_mods(tmp_path):
     (tmp_path / "_catalog.json").write_text(json.dumps({"3": "DlcMerger.json"}))
     (tmp_path / "stratagems.json").write_text(json.dumps(krion()))
     assert len(RuleSet.load([str(tmp_path)])) == 0      # neither yields a rule
+
+
+@pytest.mark.parametrize("text, right", [
+    ("x(1):y(0|1)", [("y", {0, 1})]),
+    ("x(1):y(0|1)|z(2|3)", [("y", {0, 1}), ("z", {2, 3})]),
+    ("x(1):y|z(2)", [("y", None), ("z", {2})]),
+])
+def test_a_bar_within_parentheses_is_not_another_mod(text, right):
+    """`x(1):y(0|1)` in a rule file was cut into "y(0" and "1)": the rule named
+    no mod there is, and was lost without a word."""
+    rule = parse_rule({"rule": text}, INCOMPATIBLE, "mine.json")
+    assert [(spec.mod, spec.components and set(spec.components))
+            for spec in rule.right] == right
