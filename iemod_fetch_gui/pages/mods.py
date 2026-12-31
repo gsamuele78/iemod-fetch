@@ -1162,7 +1162,8 @@ class ModsPage(QWidget):
             if number not in have:
                 if (given, number) not in told:
                     new.append((given, number))
-                    gone.append(f"{label or tp2} (#{number}) is not in the downloaded mod.")
+                    gone.append(f"{self._called(tp2)}: {label or 'component'} (#{number}) is not in the "
+                                "downloaded mod.")
                 continue
             key = next((k for k in self.items if k[1] == number
                         and api.same_mod_file(k[0]) == api.same_mod_file(tp2)), None)
@@ -1212,11 +1213,12 @@ class ModsPage(QWidget):
         reworded: dict[Key, str] = {}
         # on BG:EE or EET, and on BG2:EE's own copy: a number has one meaning
         held = {_unmarked(key) for key in self.chosen()}
-        unsure: list[str] = []          # said first: the list shown is cut short
+        unsure: list[str] = []          # said first: it is for the player to do
         for key, check in changed.items():
             if key not in self._pending or key not in held:
                 continue                    # chosen again since it was asked
-            said = f'#{key[1]} was "{check.chosen}", and the downloaded mod has "{check.now}" there'
+            said = (f'{self._called(key[0])} #{key[1]} was "{check.chosen}", and the downloaded mod '
+                    f'has "{check.now}" there')
             if check.unsure:
                 unsure.append(f"{said}: kept - check it, it may be another component.")
                 continue
@@ -1266,8 +1268,7 @@ class ModsPage(QWidget):
     def _say_changed(self, lines: list[str], gone: Collection[Key] = ()) -> None:
         """`gone`: what is told to be in its mod no more, noted once it was."""
         if lines:
-            qtext.information(self, "The downloaded mods differ",
-                              "\n".join(lines[:15]) + ("\n..." if len(lines) > 15 else ""))
+            qtext.information(self, "The downloaded mods differ", "\n\n".join(lines))
         if gone:
             api.note_gone_told(self.project_dir, list(gone))
 
@@ -2176,6 +2177,12 @@ class ModsPage(QWidget):
     def _component_name(self, key: str, number: int) -> str:
         item = self._mod_items(key, [number]).get(number)
         return str(item.data(0, ROLE)[2]["name"]) if item is not None else ""
+
+    def _called(self, tp2: str) -> str:
+        """The name of the mod a chosen tp2 is of; the tp2 where there is none."""
+        same = api.same_mod_file(api.split_bg2ee(tp2)[0])
+        return next((str(mod.get("name") or mod["key"]) for mod in self.mods
+                     for t in mod.get("tp2s") or [] if api.same_mod_file(t["tp2"]) == same), tp2)
 
     def _mod_name(self, key: str) -> str:
         """The name of the mod whose tp2 a rule's key names."""
