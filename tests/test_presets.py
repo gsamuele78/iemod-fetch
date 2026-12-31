@@ -53,6 +53,9 @@ def test_a_weidu_log_is_matched_to_the_list_ignoring_case_and_spelling(tmp_path)
     assert got["chosen"] == [["DlcMerger/DlcMerger.tp2", 1],
                              ["eefixpack/setup-eefixpack.tp2", 0]]
     assert got["unmatched"] == ["ghost/setup-ghost.tp2 #3"]
+    assert got["unknown"] == [["ghost/setup-ghost.tp2", 3]]        # kept by the wizard
+    assert got["labels"]["DlcMerger/DlcMerger.tp2", 1] == "Merge SoD"
+    assert got["labels"]["ghost/setup-ghost.tp2", 3] == "not in the list"
 
 
 def test_a_bio_share_code_is_read_from_its_file():
@@ -93,6 +96,8 @@ def test_a_preset_for_another_game_says_so(tmp_path):
                                           "component": 1}]}]}))
     got = api.import_selection(str(selection), "BGEE", KNOWN)
     assert got["notes"] == ["the preset is for BG2EE; the project is BGEE"]
+    assert got["other_game"] is True
+    assert api.import_selection(str(log), "BGEE", KNOWN)["other_game"] is False
 
 
 def test_a_bg_ee_build_loaded_into_an_eet_project_says_so(tmp_path):

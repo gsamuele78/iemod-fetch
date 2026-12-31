@@ -39,7 +39,7 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.opening import open_outside
 
 
-from .mods import _in_thread
+from .mods import LIST_THEM, _in_thread, show_absent
 
 # (folder, on_event, cancel, only) - and take_newer=[...] when the player asks
 Downloader = Callable[..., dict]
@@ -107,6 +107,7 @@ class _Bridge(QObject):
 class DownloadPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a run has ended
+    forgetWanted = Signal()     # what today's list of mods lacks: the window's to do
 
     def __init__(self, project_dir: str, download: Downloader = download_project,
                  choose_file: Callable[[QWidget, str], str] = _choose_file,
@@ -203,10 +204,47 @@ class DownloadPage(QWidget):
             "you can stop and carry on later - here or with the command line.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        self.absent = QLabel()
+        self.absent.setTextFormat(Qt.TextFormat.PlainText)
+        self.absent.setWordWrap(True)
+        self.forget_button = QPushButton("Forget them")
+        self.forget_button.setToolTip("Take them out of the saved selection")
+        self.forget_button.clicked.connect(self.forgetWanted)
+        kept = QHBoxLayout()
+        kept.addWidget(self.absent, 1)
+        self._absent: list[str] = []
+        self._may_forget = True
+        self.list_button = QPushButton(LIST_THEM)
+        self.list_button.clicked.connect(lambda: show_absent(self, self._absent))
+        kept.addWidget(self.list_button)
+        kept.addWidget(self.forget_button)
+        self.tell_absent([])
+        layout.addLayout(kept)
         layout.addLayout(buttons)
         layout.addLayout(newer)
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
+
+    def tell_absent(self, names: list[str], known: bool = True) -> None:
+        """What is chosen and today's list of mods does not have, named; `known`:
+        whether there is a list, without which nothing is forgotten."""
+        self._absent, self._may_forget = list(names), known
+        self.forget_button.setEnabled(known and not self.running())
+        self.list_button.setVisible(len(names) > 5)
+        self.absent.setText("" if not names else (
+            f"{len(names)} chosen component(s) are not in today's list of mods: "
+            + ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+            + ". Their mods are looked for all the same, but they will not be installed. A mod "
+              "nothing can download stops here: forget them to go on without."))
+        self.absent.setVisible(bool(names))
+        self.forget_button.setVisible(bool(names))
+
+    def drop(self, folders: list[str]) -> None:
+        """These mods are chosen no more: their rows, a failed one too, go."""
+        for folder in [name for name in self.rows if api.folder_key(name) in folders]:
+            self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(self.rows.pop(folder)))
+        self._buttons()
+        self.completeChanged.emit(self.is_complete())
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
@@ -520,6 +558,7 @@ class DownloadPage(QWidget):
     def _buttons(self) -> None:
         busy = self.running()
         self.start_button.setEnabled(not busy)
+        self.forget_button.setEnabled(not busy and self._may_forget)
         self.cancel_button.setEnabled(busy)
         self.retry_button.setEnabled(not busy and any(
             item.data(0, Qt.ItemDataRole.UserRole) not in DONE for item in self.rows.values()))

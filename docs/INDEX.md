@@ -20,6 +20,7 @@ to change it, and `AUDIT.md` if you want to know why it exists.
 | [`RELEASING.md`](RELEASING.md) | How a release is cut, and what an operator can verify about a download |
 | [`DECISIONI-APERTE.md`](DECISIONI-APERTE.md) | The owner's decisions of 2026-12-23, in Italian: each question's state, what is left, and the analysis behind it |
 | [`RICERCA-GRAFICA.md`](RICERCA-GRAFICA.md) | Graphics mods for EET on native Linux, in Italian: what the sources say, what was measured, two proposed profiles; nothing tried in a game |
+| [`PRESET-C.md`](PRESET-C.md) | Two experimental EET presets to try, C1 and C2, in Italian: what is in them, the error the wizard will show and what not to press; nothing tried in a game |
 
 Repository root: [`README.md`](../README.md) ·
 [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`AGENTS.md`](../AGENTS.md) · [`SECURITY.md`](../SECURITY.md) ·

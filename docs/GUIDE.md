@@ -466,6 +466,31 @@ of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
 of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
 the wizard says. Read the component list again after downloading such a mod.
 
+## A ready preset, in the wizard
+
+On the mods page, *Choose a ready preset...* shows the lists of mods that come with the program
+for the games in your folders (ADR-0095). There is one, for EET with BG:EE and BG2:EE 2.7.3,
+both the native Linux games. **Nobody has ever installed it whole in a real game: back up both
+games first.** The window says what was tried and when, what was not, and what is to be done by hand.
+
+- It ticks its components and no other, before the download too. All of it can be changed after;
+  the page then says that what was tried no longer holds.
+- With Infinity UI++ and Sword Coast Stratagems, one line of `Mods/stratagems/stratagems.ini` is
+  to be changed by hand after the download. The question before installing says which, until it is.
+- **The *Conflicts* tab will show an error: infinity_ui against HiddenGameplayOptions.** Press *Accept...*
+  and write why. Not *Deselect*, though it says "(recommended)": it takes out 24 of the 26 Hidden Gameplay
+  Options. The rule was written for an older Infinity UI++.
+- *Load preset...* takes a list of yours, a `WeiDU.log` too. If it has EET's core and not EET_end,
+  it asks whether to add it.
+
+**What today's list of mods does not have** - a list that loaded badly, a mod no list knows -
+stays in the saved selection and is not installed. The mods, download and installation pages name
+it; *Forget them* takes it out. A mod nothing can download holds the download page until then.
+From a list for another game, what this one's list does not have is left out, and said.
+On the command line the same selection makes a download run end with exit 1 ("no entry in ... for
+this WeiDU mod folder"), but `--plan-order` still writes those lines in `WeiDU.log`: take them
+out of `selection.json` yourself.
+
 ## Stopping an install in the wizard
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
