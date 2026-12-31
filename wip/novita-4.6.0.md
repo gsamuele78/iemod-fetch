@@ -1,12 +1,34 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a e373fc2. Ogni PR unita dopo aggiunge la sua frase qui.
+Scritto per il contenuto chiuso della 4.6.0. `main` è a be237b3; le frasi di PR non ancora unite hanno il
+numero in un commento `<!-- #N -->` subito prima: se una PR resta fuori, si toglie la sua frase, in italiano e in inglese.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246 e #248 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248 e #252 cambiano il programma; #221, #225, #230, #232, #239, #243 e #251 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
+
+<!-- #253 -->
+**Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
+guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
+italiano, i testi delle mod mancano, e in EET anche quelli di Baldur's Gate 1. Ora
+installa nella lingua in cui giochi: nella prima pagina, *Play the game in* è quella del gioco e *Install in*
+quella delle mod. **Un gioco già installato non si
+corregge da solo**:
+
+1. Controlla: nella cartella del gioco apri `weidu.conf`. Se c'è `lang_dir = en_US` e non giochi in
+   inglese, ti riguarda.
+2. Con la versione nuova, *Game* > *Restore a backup...*: scegli la copia fatta prima delle mod. Per EET,
+   tutti e due i giochi.
+3. Nella prima pagina controlla *Play the game in*, vai avanti e installa di nuovo. Le mod scelte e quelle
+   già scaricate restano.
+
+Se non vuoi reinstallare, puoi giocare in inglese: i testi delle mod sono lì, nella lingua che avevi scelto.
+
+Un'installazione lasciata a metà da una versione vecchia riprende negli stessi testi inglesi, e il
+programma te lo dice: per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
+giochi in inglese, o hai installato con gli script della riga di comando nella tua lingua, non devi fare nulla.
 
 **Versione nuova, progetto vecchio: te lo chiede.** La prima volta che apri con una versione nuova un
 progetto in cui avevi già scelto delle mod, il programma dice che cosa c'è e ti chiede se
@@ -18,6 +40,14 @@ di sicurezza, con il pulsante per farlo.
 fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
 sempre rimetterla: la tua parola resta. Le altre mod non le tocca.
 
+<!-- #247 -->
+**Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.** Prima, riaperto, non
+ti lasciava più passare dalla prima pagina. Ora ti dice a che punto era: vai avanti fino alla pagina
+dell'installazione e premi *Install*. Se il programma o il computer si sono spenti nel mezzo di un componente,
+non si può riprendere: serve la copia di sicurezza, e te lo dice. Se l'installazione sta ancora andando
+avanti da sola, la pagina lo dice e aspetta. *Save diagnostic report...* ora è anche nel
+menu *Game*.
+
 **Una lista già pronta, da cui partire.** Nella pagina delle mod, *Choose a ready preset...* propone una
 scelta già fatta. Per ora ce n'è una: 79 componenti per EET, con tutti e due i giochi alla patch 2.7.3
 nella versione nativa per Linux. **Nessuno l'ha mai installata per intero in un gioco vero**: è stata
@@ -26,6 +56,11 @@ chiede conferma. Fai prima il backup di tutti e due i giochi.
 
 **Una scelta non sparisce più in silenzio.** Se una lista di mod oggi non ha un componente che avevi scelto,
 resta salvato e il programma te lo dice, finché non decidi di toglierlo.
+
+<!-- #249, #250, #255 -->
+**Conflitti più chiari.** Prima, 85 regole che riguardano più mod insieme venivano ignorate: ora si leggono, quindi puoi vedere più
+conflitti di prima. *Resolve for this component* dice perché, quando non può fare niente. Tutti i pulsanti
+restano in vista anche su uno schermo piccolo.
 
 **Mod che non vanno d'accordo.** Le coppie che lcc-docs segnala ora si vedono come avviso. È solo un
 consiglio: non viene tolto niente.
@@ -40,7 +75,7 @@ non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano 
 dalle liste di BWS-NG o di krion64, che possono essere più vecchie della mod: quando la mod è scaricata
 il programma li ricontrolla. Se un numero ora indica un'altra cosa, toglie la spunta e te lo dice; se il
 componente ha cambiato numero, te lo propone; se non può saperlo e i due nomi non si somigliano per
-niente, lascia la spunta e ti dice di controllare. Non tutti i cambi si possono riconoscere.
+niente, lascia la spunta e ti dice di controllare, con il nome della mod. Non tutti i cambi si possono riconoscere.
 
 **Una mod sconosciuta si può scaricare per guardarla.** Se nessuna lista conosce i suoi componenti,
 selezionala: *Download it to see its components* scarica solo quella e te li mostra. Ciò che non
@@ -85,9 +120,14 @@ il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
 **L'ordine si ricontrolla dopo il download.** Quando le mod sono arrivate, il programma rilegge le loro regole
 e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso, e se sono più d'uno si vedono tutti.
 
-**Meno intoppi.** La pagina dell'installazione non si ferma più mentre legge le copie di sicurezza. L'archivio di EET si scarica una volta sola, i file per un altro sistema si
+**Meno intoppi.** <!-- #256 -->La pagina dello scaricamento dice che cosa manca prima di andare avanti. <!-- #235 -->Un archivio 7z o RAR troppo
+grande viene fermato mentre si apre. La pagina dell'installazione non si ferma più mentre legge le copie di sicurezza. L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
 con la 2.7.
+
+<!-- #254 -->
+**Il rapporto non dice dove tieni i giochi.** Nello zip di *Save diagnostic report...* ora ogni cartella è
+nascosta: prima quella delle copie di sicurezza diceva dov'era il gioco. Aprilo comunque prima di allegarlo.
 
 **Segnalare è più facile.** Se qualcosa va storto, o se tutto funziona, c'è un modulo per dirlo,
 in italiano o in inglese. La cosa più utile da allegare è lo zip di *Save diagnostic report...*:
@@ -99,6 +139,28 @@ anche come avviare il programma su ogni sistema e come fare il backup.
 
 ## English
 
+<!-- #253 -->
+**Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
+installed into the game's English texts, whatever language you had chosen. If you play in another
+one, the mods' texts are missing, and in EET those of Baldur's Gate 1 too. It now installs
+in the language you play in: on the first page, *Play the game in* is the game's and *Install in* the
+mods'. **A game already installed is not
+mended by itself**:
+
+1. Check: open `weidu.conf` in the game's folder. If it says `lang_dir = en_US` and you do not play in
+   English, this is about you.
+2. With the new version, *Game* > *Restore a backup...*: choose the one made before any mod. For EET,
+   both games.
+3. On the first page check *Play the game in*, go on, and install again. The mods you chose and those
+   already downloaded stay.
+
+If you would rather not install again, play in English: the mods' texts are there, in the language you had
+chosen.
+
+An install an older version left half-way goes on in the same English texts, and the program says so: to have it in
+your language, take the same steps. We have not tried it with saves already made: keep a copy of them. If
+you play in English, or installed with the command line's scripts in your language, there is nothing to do.
+
 **New version, old project: it asks.** The first time a new version opens a project in which you
 had chosen mods, it says what is there and asks whether to go on, to begin again with the same
 game folders, or with others. Nothing is deleted: what is taken away goes into a folder of the
@@ -108,6 +170,13 @@ project. If a game already has mods, it tells you to restore its backup first, w
 2.6 alone, the program takes it out of your choice and says which release works. You can always put it
 back, and it stays. It touches no other mod.
 
+<!-- #247 -->
+**A stopped EET install goes on even after the program was closed.** Before, once opened again, it did not
+let you past the first page. Now it says how far it went: go on to the installation page and press
+*Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
+backup is needed, and it says so. If the installation is still going on by itself, the page says so and
+waits. *Save diagnostic report...* is in the *Game* menu too.
+
 **A ready list to start from.** On the mods page, *Choose a ready preset...* offers a choice already
 made. There is one for now: 79 components for EET, with both games at patch 2.7.3 in their native Linux
 version. **Nobody has ever installed all of it in a real game**: it was checked, and 24 components were
@@ -115,6 +184,11 @@ installed in a made-up one. The program says so and asks you first. Back up both
 
 **A choice no longer disappears in silence.** If today's list of mods lacks a component you had chosen, it
 stays saved and the program tells you, until you decide to remove it.
+
+<!-- #249, #250, #255 -->
+**Clearer conflicts.** 85 rules about several mods at once were ignored: they are read now, so you may see more
+conflicts than before. *Resolve for this component* says why when it can do nothing. Every button stays in sight
+on a small screen too.
 
 **Mods that do not get along.** The pairs lcc-docs names are now shown as a warning. It is only advice:
 nothing is removed.
@@ -129,7 +203,7 @@ downloaded, so they could not be chosen: 435 for EET, and about 160 are left. Th
 BWS-NG's or krion64's lists, which can be older than the mod: once it is downloaded, the program checks them
 again. If a number now means something else, it is unticked and you are told; if the component has
 another number, that one is offered; if it cannot tell and the two names have nothing alike, it stays
-ticked and you are told to check it. Not every change can be recognised.
+ticked and you are told to check it, by the mod's name. Not every change can be recognised.
 
 **An unknown mod can be downloaded to look at it.** If no list knows its components, select it:
 *Download it to see its components* downloads that one alone and shows them. What you do not tick is not
@@ -172,8 +246,13 @@ names the component, WeiDU's error, the likely cause and what to do.
 **The order is checked again after the download.** Once the mods are here, the program reads their own rules
 and makes the order again if it has to. An error between two mods no longer hides behind a warning, and if there are several you see them all.
 
-**Fewer snags.** The installation page no longer freezes while it reads the backups. EET's archive is downloaded once, files for another system are tried last, and the
+**Fewer snags.** <!-- #256 -->The download page says what is missing before you can go on. <!-- #235 -->A 7z or RAR archive that is too large is
+stopped while it unpacks. The installation page no longer freezes while it reads the backups. EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
+
+<!-- #254 -->
+**The report does not tell where your games are.** Every folder is hidden now in the zip of *Save diagnostic
+report...*: the backups' one told where the game was. Do open it before you attach it.
 
 **Reporting is easier.** Whether something went wrong or all went well, there is a form for it, in
 English or Italian. The most useful thing to attach is the zip of *Save diagnostic report...*:
@@ -182,68 +261,6 @@ once. The guide to trying it and writing to us is docs/TRY-IT.md: it now says ho
 to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
-
-## In attesa: da mettere nel testo solo quando sono in main
-
-### Per prima, sopra tutto il resto: la lingua del gioco (#253)
-
-*Confrontata con il codice della #253 (886e28e), non ancora unita.*
-
-**Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
-guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
-italiano, i testi delle mod mancano, e in EET anche quelli di Baldur's Gate 1. Ora
-installa nella lingua in cui giochi: nella prima pagina, *Play the game in* è quella del gioco e *Install in*
-quella delle mod. **Un gioco già installato non si
-corregge da solo**:
-
-1. Controlla: nella cartella del gioco apri `weidu.conf`. Se c'è `lang_dir = en_US` e non giochi in
-   inglese, ti riguarda.
-2. Con la versione nuova, *Game* > *Restore a backup...*: scegli la copia fatta prima delle mod. Per EET,
-   tutti e due i giochi.
-3. Nella prima pagina controlla *Play the game in*, vai avanti e installa di nuovo. Le mod scelte e quelle
-   già scaricate restano.
-
-Se non vuoi reinstallare, puoi giocare in inglese: i testi delle mod sono lì, nella lingua che avevi scelto.
-
-Un'installazione lasciata a metà da una versione vecchia riprende negli stessi testi inglesi, e il
-programma te lo dice: per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
-giochi in inglese, o hai installato con gli script della riga di comando nella tua lingua, non devi fare nulla.
-
-**Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
-installed into the game's English texts, whatever language you had chosen. If you play in another
-one, the mods' texts are missing, and in EET those of Baldur's Gate 1 too. It now installs
-in the language you play in: on the first page, *Play the game in* is the game's and *Install in* the
-mods'. **A game already installed is not
-mended by itself**:
-
-1. Check: open `weidu.conf` in the game's folder. If it says `lang_dir = en_US` and you do not play in
-   English, this is about you.
-2. With the new version, *Game* > *Restore a backup...*: choose the one made before any mod. For EET,
-   both games.
-3. On the first page check *Play the game in*, go on, and install again. The mods you chose and those
-   already downloaded stay.
-
-If you would rather not install again, play in English: the mods' texts are there, in the language you had
-chosen.
-
-An install an older version left half-way goes on in the same English texts, and the program says so: to have it in
-your language, take the same steps. We have not tried it with saves already made: keep a copy of them. If
-you play in English, or installed with the command line's scripts in your language, there is nothing to do.
-
-### Riprendere dopo aver chiuso il programma (#247)
-
-**Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.** Prima, riaperto, non
-ti lasciava più passare dalla prima pagina. Ora ti dice a che punto era: vai avanti fino alla pagina
-dell'installazione e premi *Install*. Se il programma o il computer si sono spenti nel mezzo di un componente,
-non si può riprendere: serve la copia di sicurezza, e te lo dice. Se l'installazione sta ancora andando
-avanti da sola, la pagina lo dice e aspetta. *Save diagnostic report...* ora è anche nel
-menu *Game*.
-
-**A stopped EET install goes on even after the program was closed.** Before, once opened again, it did not
-let you past the first page. Now it says how far it went: go on to the installation page and press
-*Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
-backup is needed, and it says so. If the installation is still going on by itself, the page says so and
-waits. *Save diagnostic report...* is in the *Game* menu too.
 
 ## Lasciato fuori apposta
 
