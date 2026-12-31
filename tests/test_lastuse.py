@@ -283,14 +283,34 @@ def test_an_ini_that_could_not_be_written_is_not_said_to_be_lost(commented, monk
     assert everything(commented) == before
 
 
-def test_the_newest_copy_of_the_folders_is_named_only_without_folders(project):
-    for day in ("20260101T000000", "20260301T000000", "20260401T000000"):
-        (project / f"before-start-over-{day}").mkdir()
-    for day in ("20260101T000000", "20260301T000000"):
-        (project / f"before-start-over-{day}" / api.PROJECT_FILE).write_text("")
-    assert look(project)["folders_in"] is None
+def test_the_newest_copy_that_has_the_folders_is_named(project):
     api.save_project(str(project), "EET", None, None)
+    for day, holds in (("20260101", b"[iemod-fetch]\nbg2ee_dir = /old\n"),
+                       ("20260301", b"[iemod-fetch]\nbgee-dir = /games/bgee\n"),
+                       ("20260401", b"[iemod-fetch]\nbgee_dir =\n"), ("20260402", b"\xff\xfe\x00"),
+                       ("20260403", b"bgee_dir = /cut short"), ("20260404", None)):
+        aside = project / f"before-start-over-{day}T000000"
+        aside.mkdir()
+        if holds is not None:
+            (aside / api.PROJECT_FILE).write_bytes(holds)
     assert "20260301" in look(project)["folders_in"]
+    api.save_project(str(project), "EET", "/games/new", None)
+    assert look(project)["folders_in"] is None              # there are folders: nothing to say
+
+
+def test_forgotten_twice_the_first_copy_is_named(commented):
+    first = api.start_over(str(commented), forget_games=True)["aside"]
+    api.save_selection(str(commented), "EET", [("ub/setup-ub.tp2", 0)], {})
+    second = api.start_over(str(commented), forget_games=True)["aside"]
+    assert second and look(commented)["folders_in"] == os.path.join(first, api.PROJECT_FILE)
+
+
+def test_no_copy_has_the_folders_nothing_is_said(tmp_path):
+    api.save_project(str(tmp_path), "EET", None, None)
+    (tmp_path / "before-start-over-20260101T000000").mkdir()
+    (tmp_path / "before-start-over-20260101T000000" / api.PROJECT_FILE).write_text("")
+    assert look(tmp_path)["folders_in"] is None
+
 
 
 def test_a_move_that_fails_leaves_no_copy_behind(commented, monkeypatch):

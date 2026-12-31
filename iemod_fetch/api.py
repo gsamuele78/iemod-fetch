@@ -3392,7 +3392,8 @@ def project_look(folder: str) -> dict:
     with contextlib.suppress(OSError):
         out["half_restored"] = _half(games)
     if not any(games.values()):         # forgotten, or killed while they were
-        out["folders_in"] = startover.kept_copy(folder, PROJECT_FILE)
+        out["folders_in"] = next((path for path in startover.kept_copies(folder, PROJECT_FILE)
+                                  if _names_a_game(path)), None)
     if not there:
         return out
     chosen = os.path.join(folder, SELECTION_FILE)
@@ -3442,6 +3443,15 @@ def hold_project(folder: str):
 def _ini_lines(ini: str) -> dict[str, str]:
     return {key.replace("-", "_"): value
             for key, value in _config.read_section(ini, _config.SECTION).items()}
+
+
+def _names_a_game(ini: str) -> bool:
+    """Whether it can be read, and has a game's folder."""
+    try:
+        lines = _ini_lines(ini)
+    except (OSError, ValueError, ConfigError):
+        return False
+    return any(lines.get(key) for key in ("bgee_dir", "bg2ee_dir"))
 
 
 def _naming_moved(folder: str, ini: str) -> dict[str, str]:

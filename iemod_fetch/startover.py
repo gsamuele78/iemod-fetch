@@ -61,14 +61,14 @@ def at_work() -> str | None:
     return busy[0] if busy else None
 
 
-def kept_copy(project: str, name: str) -> str | None:
-    """The newest file of this name among what was moved aside in `project`."""
+def kept_copies(project: str, name: str) -> list[str]:
+    """The files of this name among what was moved aside in `project`, the newest first."""
     try:
         folders = sorted((one for one in os.listdir(project) if one.startswith(ASIDE)), reverse=True)
     except OSError:
-        return None
+        return []
     paths = (os.path.join(project, one, name) for one in folders)
-    return next((path for path in paths if os.path.isfile(path)), None)
+    return [path for path in paths if os.path.isfile(path)]
 
 
 def _named(games: dict[str, str]) -> dict[str, str]:
