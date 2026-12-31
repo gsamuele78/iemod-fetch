@@ -849,6 +849,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
     staged = choices.from_described(on_disk)
     own_versions = {choices.folder_key(d["tp2"]): d.get("version")
                     for d in on_disk if d.get("version")}
+    refused = {choices.folder_key(d["tp2"]): d["weidu_refuses"]
+               for d in on_disk if d.get("weidu_refuses")}
     listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
@@ -870,6 +872,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
                      release=mod.release, krion_notes=[list(n) for n in mod.notes],
                      krion_date=krion_date)
         _judge_copy(entry, mod, copies.get(mod.key), scan)
+        _say_refusal(entry, refused.get(choices.folder_key(mod.tp2)))
         # a staged mod's own tp2 is exact and wins over the catalogues; one
         # that declares no LANGUAGE has no text to translate
         entry["text_free"] = False
@@ -898,6 +901,12 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["bg2ee_too"] = True          # offered for BG2:EE as well (ADR-0091)
         out.append(entry)
     return out
+
+
+def _say_refusal(entry: dict, why: str | None) -> None:
+    """A downloaded mod WeiDU would reject whole is warned about, not hidden."""
+    if why:
+        entry["advisories"] = [*(entry.get("advisories") or []), why]
 
 
 def mod_choice(game: str | None, key: str, **given) -> dict | None:

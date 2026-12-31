@@ -128,6 +128,10 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **Items of an `ACTION_DEFINE_ARRAY` are no longer read as components**, and
+  `VERSION@7` is read. A downloaded mod whose tp2 writes `Version` for
+  `VERSION` is warned about: WeiDU rejects all of it. A tp2 with many comments
+  never closed is read at once.
 - **Texts of a mod were lost where its .tra had a comment before the `=`**
   (`@1 /*Begin*/ = ~…~`): some component names read "UNDEFINED STRING".
 - **Components that do not exist, and wrong names with them**: a `BEGIN` of

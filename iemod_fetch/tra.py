@@ -94,13 +94,19 @@ class ComponentName:
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
-def _version(clean: str) -> str | None:
+def _preamble(body: str) -> str:
+    """What stands before the first component; `body` has no comments and no
+    inlined files. `VERSION@7` is two words to WeiDU."""
+    first = _COMPONENT_START.search(body)
+    head = body[:first.start()] if first else body
+    return head.replace("VERSION@", "VERSION @")
+
+
+def _version(body: str) -> str | None:
     """The preamble's VERSION as written - a string, a @reference or a bare
     word - or None without one. An empty string is one: WeiDU prints its ": "
     too. Only before the first component: the same word later is code or text."""
-    body = _INLINED_FILE.sub("", clean)
-    first = _COMPONENT_START.search(body)
-    head = body[:first.start()] if first else body
+    head = _preamble(body)
     for end in keyword_ends(head, "VERSION"):
         if head[end - len("VERSION"):end] != "VERSION":
             continue                    # WeiDU's words are in capitals
@@ -110,6 +116,17 @@ def _version(clean: str) -> str | None:
             return head[at:j]
         bare = re.compile(r"[^\s~\"%]+").match(head, at)
         return bare.group(0) if bare else None
+    return None
+
+
+def _refusal(body: str) -> str | None:
+    """Why WeiDU would reject this tp2 whole, where that is known."""
+    head = _preamble(body)
+    for end in keyword_ends(head, "VERSION"):
+        word = head[end - len("VERSION"):end]
+        if word != "VERSION" and _string(head, _skip(head, end))[0] is not None:
+            return (f"WeiDU rejects this mod's tp2: it writes `{word}` where WeiDU knows "
+                    "only `VERSION`, so none of it installs")
     return None
 
 
@@ -195,9 +212,9 @@ def component_names(tp2: str, language_index: int, read: Reader,
     if folder is None:
         folder = mod_folder(tp2, path)
     strings = _strings(languages(tp2), language_index, read, folder, weidu_os)
-    said = _version(clean)
-    version = None if said is None else _text(said, strings)[0]
     body = _INLINED_FILE.sub("", clean)
+    said = _version(body)
+    version = None if said is None else _text(said, strings)[0]
     starts = list(_COMPONENT_START.finditer(body))
     out = []
     number = -1
@@ -254,7 +271,8 @@ def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
     chosen = choose_language([(lang.name, lang.directory) for lang in langs], preferences)
     index = chosen[0] if chosen else 0
     names = component_names(tp2, index, read, weidu_os=weidu_os, path=path)
-    said = _version(_strip(tp2))
+    body = _INLINED_FILE.sub("", _strip(tp2))
+    said, refused = _version(body), _refusal(body)
     version = ""
     if said is not None:
         strings = _strings(langs, index, read, mod_folder(tp2, path), weidu_os)
@@ -262,6 +280,7 @@ def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
         if said.startswith("@") and not known:
             version = ""            # a translation that is not there names no version
     return {
+        **({"weidu_refuses": refused} if refused else {}),
         "version": version or None,
         "language": index if langs else None,
         "languages": [{"index": k, "name": lang.name, "directory": lang.directory}

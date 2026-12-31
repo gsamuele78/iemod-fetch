@@ -5,6 +5,7 @@ Closes the gap reported in AUDIT.md: the WeiDU logs record no versions, but the
 mods do.
 """
 import os
+import time
 
 
 from iemod_fetch.tp2 import component_texts, parse_tp2, read_mod_tp2, read_tp2, strip_comments
@@ -204,3 +205,10 @@ def test_a_begin_of_code_before_an_assignment_is_no_component_here_either():
     tp2 = ('BEGIN ~First~\nPATCH_IF 1 = 1\n  BEGIN\n  "depth"="%depth%"+1\nEND\n'
            'BEGIN @12\nBEGIN\n  @13 = 2\n')
     assert [number for number, _text in component_texts(tp2)] == [0, 1]
+
+
+def test_many_comments_never_closed_are_taken_out_at_once():
+    text = "/*\n" * 100_000 + "BEGIN ~A~\n"
+    started = time.monotonic()
+    assert strip_comments(text) == text
+    assert time.monotonic() - started < 2

@@ -30,7 +30,6 @@ from .weidu_lex import _skip, _string, _strip, keyword_ends, languages
 
 _MAX_TP2_BYTES = 8 * 1024 * 1024
 
-_COMMENT_BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
 _COMMENT_LINE = re.compile(r"^//.*|\s//.*", re.MULTILINE)
 
 # A WeiDU string closes on the mark that opened it: `~Use "smart" AI~` holds
@@ -95,7 +94,21 @@ class Tp2Info:
 
 
 def strip_comments(content: str) -> str:
-    return _COMMENT_LINE.sub("", _COMMENT_BLOCK.sub("", content))
+    return _COMMENT_LINE.sub("", _without_blocks(content))
+
+
+def _without_blocks(content: str) -> str:
+    """`/* ... */` out; one never closed stays. In one pass: a pattern looked
+    for the end of each again, seconds for a file of them."""
+    kept, at = [], 0
+    while True:
+        opened = content.find("/*", at)
+        closed = content.find("*/", opened + 2) if opened >= 0 else -1
+        if closed < 0:
+            kept.append(content[at:])
+            return "".join(kept)
+        kept.append(content[at:opened])
+        at = closed + 2
 
 
 def parse_tp2(content: str, path: str = "<tp2>") -> Tp2Info:
@@ -170,13 +183,14 @@ _STR = r'(?:~([^~]*)~|"([^"]*)"|%([^%]*)%|([^\s~"%()]+))'
 # are code (`DEFINE_ASSOCIATIVE_ARRAY x BEGIN ~k~ => ~v~ END`, ACTION_IF
 # blocks); EET's tp2 has 97 of those and 2 components. A block's BEGIN alone on
 # its line is told from a component's by what follows: an assignment
-# (`"a"="%a%"+1`, `"a" += 2`) or a list (`"a" , "b" => 1`) is code. The name may
+# (`"a"="%a%"+1`, `"a" += 2`) or a list (`"a" , "b" => 1`, `~k~ ~l~`, `@1 @2`,
+# `~only~ END`) is code. The name may
 # be glued to BEGIN, lines below it, over several lines and of any length. The
 # blanks are taken whole (`++`, `*+`): each text is passed over once.
 _COMPONENT_START = re.compile(
     r'^[ \t]*BEGIN\b\s*+'
-    r'(?>~[^~]*~|"[^"]*"|%[^%\n]*%|@-?\d+|\w+(?=\s+DESIGNATED\b))'
-    r'(?!\s*+(?:[-+*/&|^<>]*=|,))',
+    r'(?>~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%|@-?\d+|\w+(?=\s+DESIGNATED\b))'
+    r'(?!\s*+(?:[-+*/&|^<>]*=|[,~"@]|END\b))',
     re.IGNORECASE | re.MULTILINE)
 _DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.

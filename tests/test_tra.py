@@ -448,3 +448,27 @@ def test_no_component_is_lost_and_none_is_made_of_code(tp2, expected):
 def test_a_name_of_any_length_is_a_component():
     tp2 = HEAD + "BEGIN ~" + "long " * 500 + "end~\nBEGIN ~Z~\n"
     assert [number for number, _name in names(tp2)] == [0, 1]
+
+
+# ------------------------------------------- the second review of #260, for 4.6.1
+def test_the_items_of_an_array_are_not_components():
+    tp2 = (HEAD + "BEGIN ~~~~~five ~tildes~ inside~~~~~\nACTION_DEFINE_ARRAY t BEGIN\n  ~k~ ~l~\nEND\n"
+           "ACTION_DEFINE_ARRAY u\nBEGIN\n  ~only~\nEND\n"
+           "ACTION_DEFINE_ARRAY v\nBEGIN\n  @1 @2\nEND\nBEGIN ~Z~\n")
+    assert names(tp2) == [(0, "five ~tildes~ inside"), (1, "Z")]
+
+
+def test_a_version_glued_to_its_translation_is_read():
+    tp2 = HEAD + "VERSION@7\n" + "LANGUAGE ~en~ ~en~ ~m/s.tra~\nBEGIN ~One~\n"
+    files = reader({"m/s.tra": "@7 = ~9~\n"})
+    assert [c.name for c in component_names(tp2, 0, files)] == ["One: 9"]
+
+
+@pytest.mark.parametrize("line, refused", [
+    ("Version ~3.01~", True), ("version ~v5~", True), ("VERSION ~3.01~", False),
+    ("AUTHOR ~the version of x~", False), ("", False)])
+def test_a_version_weidu_cannot_parse_is_said(line, refused):
+    """WeiDU's words are in capitals: with `Version ~x~` it rejects the whole
+    tp2 (tried with 252.01), so the mod does not install."""
+    said = describe(f"{HEAD}{line}\nBEGIN ~A~\n", reader({}), ["en_US"])
+    assert bool(said.get("weidu_refuses")) is refused
