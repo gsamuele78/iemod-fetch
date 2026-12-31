@@ -68,15 +68,29 @@ def world(tmp_path, monkeypatch):
                     encoding="utf-8")
             return question
 
+        def hush(self, component, seen=lambda _line: True):
+            """That component is silent until the program has looked at the
+            silence and `seen` says so of its timeline: in a time of its own, a
+            reader held up meanwhile finds the next line and no silence."""
+            until, real = tmp_path / "seen", timeline.Timeline.silent
+            monkeypatch.setenv("FAKE_HUSH", component)
+            monkeypatch.setenv("FAKE_HUSH_UNTIL", str(until))
+
+            def silent(line, seconds):
+                real(line, seconds)
+                if seen(line):
+                    until.touch()
+            monkeypatch.setattr(timeline.Timeline, "silent", silent)
+
         def install(self, ask=lambda _q, _b: None, **extra):
             return api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), str(program),
                                      str(program), ask=ask, on_event=self.events.append,
                                      quiet_s=0.3, **extra)
 
-        def install_eet(self, bgee):
+        def install_eet(self, bgee, **extra):
             return api.start_install(str(plan), {"BGEE": str(bgee), "EET": str(game)}, str(mods),
                                      str(program), str(program), ask=lambda _q, _b: None,
-                                     on_event=self.events.append, quiet_s=0.3)
+                                     on_event=self.events.append, quiet_s=0.3, **extra)
 
         def lines(self):
             return self.log.read_text(encoding="utf-8").splitlines()
@@ -176,12 +190,34 @@ def test_a_silence_is_said_a_few_times_and_not_more(tmp_path):
 
 def test_a_real_silence_is_in_the_file(world, monkeypatch):
     world.speak("english")
-    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+    world.hush("ub.tp2#10", seen=lambda line: line._quiet and line._current == ("ub.tp2", 10))
     monkeypatch.setattr(timeline, "SAID_AT", (0.5, 1.0))
     world.install().run()
-    first = told(world.lines(), "quiet")[0]
+    # a slow start is a silence too, said before of mod_installer
+    first = next(q for q in told(world.lines(), "quiet") if not q.startswith("mod_installer"))
     assert first.startswith("ub.tp2 #10 (Ten): still at work or stuck, no output for")
     assert first.endswith("the last line: Working [31m for long")
+
+
+def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch):
+    """Red on Windows once: held up at the batch while mod_installer went on, the
+    reader found the next line where the silence had been, and nothing to say."""
+    world.speak("english")
+    world.hush("ub.tp2#10")
+    install = world.install()
+    started = install._game_started
+
+    def late(batch):
+        end = time.monotonic() + 20
+        while batch[0] == ("ub.tp2", 0) and time.monotonic() < end and not any(
+                "for long" in (line or "") for line in list(install._lines.queue)):
+            time.sleep(0.01)
+        time.sleep(1.2)                 # the silence lasted 1 s, whoever looked at it
+        started(batch)
+    monkeypatch.setattr(install, "_game_started", late)
+    monkeypatch.setattr(timeline, "SAID_AT", (0.0, 60.0))
+    assert install.run().ok
+    assert any("ub.tp2 #10" in line for line in told(world.lines(), "quiet"))
 
 
 def test_a_resume_goes_on_in_the_same_file_and_a_new_install_does_not(world, monkeypatch):
@@ -252,15 +288,15 @@ def test_a_failure_nothing_explains_says_so(world, monkeypatch):
 def test_a_program_stopped_during_a_long_work_says_since_when(world, monkeypatch):
     world.speak("english")
     monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
-    monkeypatch.setenv("FAKE_PAUSE", "4")
+    monkeypatch.setenv("FAKE_PAUSE", "30")                    # until it is cancelled
     install, seen = world.install(), {}
     thread = threading.Thread(target=install.run)
     thread.start()
     end = time.monotonic() + 20
-    while "ub.tp2 #10" not in (world.log.read_text("utf-8") if world.log.exists() else ""):
+    output = world.root / "install-plan" / "output.log"
+    while "for long" not in (output.read_text("utf-8") if output.exists() else ""):
         assert time.monotonic() < end
         time.sleep(0.05)
-    time.sleep(0.8)
     seen = world.report()                                     # what is on the disk now
     install.cancel()
     thread.join(20)
@@ -398,7 +434,7 @@ def test_a_fault_of_the_timeline_does_not_stop_an_install(world, monkeypatch, na
     monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
     monkeypatch.setattr(timeline, "SAID_AT", (0.0, 0.1))
     if name == "silent":
-        monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+        world.hush("ub.tp2#10")
     broken = {"begin": "_open", "batch": "_start_next", "output": "words", "silent": "_put",
               "asked": "label", "answered": "_put", "end": "_close_batch"}[name]
 
@@ -624,8 +660,7 @@ def test_what_is_made_ready_for_the_timeline_does_not_stop_it_either(world, monk
     answer it, and Cancel would not be read."""
     question = world.speak("english")
     monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
-    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#0")               # and a silence, warned of
-    monkeypatch.setenv("FAKE_PAUSE", "0.7")
+    world.hush("ub.tp2#0")                                    # and a silence, warned of
     monkeypatch.setattr(where, broken, lambda *_a, **_k: 1 / 0)
     got = []
     install = world.install(ask=lambda _q, _b: "2", silent_s=0.0)
@@ -635,7 +670,7 @@ def test_what_is_made_ready_for_the_timeline_does_not_stop_it_either(world, monk
     if not got:
         install.cancel()
         install._process.kill()
-    assert got and got[0].ok
+    assert got and got[0].ok and "watchdog" in [e.kind for e in world.events]
     assert json.loads((world.root / "install-plan" / "answers.json").read_text())
 
 
@@ -784,3 +819,60 @@ def test_one_nobody_planned_does_not_move_where_it_stopped(tmp_path):
     found = [Result(A, "", OK_), Result(B, "", NOT), Result(C, "", OK_, results.UNPLANNED)]
     end = one.line.end({"state": "ended", "returncode": 1}, found)
     assert end["stopped_at"]["component"] == "b.tp2 #1"
+
+
+def test_how_far_an_install_went_says_which_games_it_was_for(world):
+    plan, games = str(world.root / "install-plan"), {"BG2EE": str(world.root / "game")}
+    record = world.root / "install-plan" / "run.json"
+    assert api.install_progress(plan, games)["ran_in"] == []
+    phase, = api.install_progress(plan, games)["phases"]
+    assert phase["next"] and phase["copy"] == ""                # not copied there yet
+    (world.root / "game" / "UB").mkdir()
+    assert api.install_progress(plan, games)["phases"][0]["copy"] and os.path.samefile(
+        api.install_progress(plan, games)["phases"][0]["copy"], world.root / "game" / "UB")
+    (world.root / "game" / "UB").rmdir()
+    (world.root / "game" / "UB").write_text("a file, no mod's folder")
+    assert api.install_progress(plan, games)["phases"][0]["copy"] == ""
+    (world.root / "game" / "UB").unlink()
+    world.install().run()
+    assert api.install_progress(plan, games)["ran_in"] == [str(world.root / "game")]
+    for damaged in ("{", "[]", "{}", '{"games": 3}', '{"games": [3]}', '{"games": [{}]}', '{"folders": 3}'):
+        record.write_text(damaged)
+        assert api.install_progress(plan, games)["ran_in"] == []
+
+
+def test_after_a_resume_the_first_game_is_still_one_it_was_for(world, monkeypatch):
+    """EET's part alone is resumed, and BG:EE's backup is from before it too."""
+    plan, bgee = world.root / "install-plan", world.root / "bgee"
+    bgee.mkdir()
+    (bgee / "chitin.key").write_text("")
+    (plan / "WeiDU-BGEE.log").write_text("~UB/UB.TP2~ #0 #0 // Zero: v1\n")
+    (plan / "WeiDU.log").write_text("~UB/UB.TP2~ #0 #10 // Ten: v1\n~ONE/ONE.TP2~ #0 #0 // One: v1\n")
+    monkeypatch.setenv("FAKE_FAIL", "one.tp2#0")
+    assert not world.install_eet(bgee).run().ok
+    monkeypatch.delenv("FAKE_FAIL")
+    assert world.install_eet(bgee, resume=True).run().ok
+    run = json.loads((plan / "run.json").read_text(encoding="utf-8"))
+    assert run["resumed"] and len(run["games"]) == 1
+    games = {"BGEE": str(bgee), "EET": str(world.root / "game")}
+    assert api.install_progress(str(plan), games)["ran_in"] == list(games.values())
+
+
+def test_the_outcome_says_where_it_stopped_as_the_record_does(world, monkeypatch):
+    world.speak("english")
+    monkeypatch.setenv("FAKE_FAIL", "ub.tp2#10")
+    outcome = world.install().run()
+    record = json.loads((world.root / "install-plan" / "run.json").read_text(encoding="utf-8"))
+    assert outcome.stopped.key == ("ub.tp2", 10) and outcome.stopped in outcome.results
+    assert record["stopped_at"] == {"component": "ub.tp2 #10 (Ten)", "why": outcome.why}
+    monkeypatch.setattr(timeline.Timeline, "_close_batch", lambda *_a, **_k: 1 / 0)    # a fault of its
+    (world.root / "game" / "WeiDU.log").unlink()
+    assert world.install().run().stopped is None
+
+
+def test_a_weidu_ended_from_outside_gives_its_signal(tmp_path):
+    one = Alone(tmp_path, A)
+    one.line.batch((A,))
+    one.line.line("[2026-12-31T01:20:43Z ERROR mod_installer] Weidu command failed with exit "
+                  "status: signal: 9 (SIGKILL)")
+    assert ended(one, (A, NOT))[0]["why"].endswith("signal: 9 (SIGKILL)")

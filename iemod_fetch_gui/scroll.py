@@ -118,6 +118,14 @@ class SteadyScrollArea(QWidget):
         """Reached by Tab it showed nothing: its widgets are reached instead."""
         self._area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+    def tab_stop(self, name: str) -> None:
+        """For text alone, with nothing in it to reach: Tab stops here, the
+        arrows scroll it, and a line around it says so."""
+        self._area.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._area.setAccessibleName(name)
+        self._area.setStyleSheet("QScrollArea { border: 2px solid transparent; }"
+                                 "QScrollArea:focus { border: 2px solid palette(highlight); }")
+
     def to_top(self) -> None:
         """Qt's own: the bar shown may not have followed yet."""
         self._area.verticalScrollBar().setValue(0)

@@ -82,6 +82,20 @@ def test_a_one_sided_forbid_means_install_me_first(mods):
     assert warning.severity == "warning" and "did not say" in warning.message
 
 
+@pytest.mark.parametrize("target", ["eet_end/eet_end.tp2", "bp-bgt-worldmap/bp-bgt-worldmap.tp2"])
+def test_a_forbid_of_what_closes_the_install_is_only_an_order(tmp_path, target):
+    """bgqe and c#sb_silber FORBID EET_end: "install me before it". Reported as
+    incompatible, the first remedy offered was to drop the quest mod."""
+    write(tmp_path / "bgqe" / "bgqe.tp2", f"""
+BACKUP ~bgqe/backup~
+AUTHOR ~mock~
+BEGIN ~mock~ DESIGNATED 1
+FORBID_COMPONENT ~{target}~ 0 ~mock: not after it~
+""")
+    rules = tp2_rules(load_constraints(str(tmp_path), [("bgqe", "bgqe", "bgqe.tp2")]))
+    assert [(r.kind, r.severity, r.direction) for r in rules] == [(ORDER, "error", "before")]
+
+
 def test_a_mutual_forbid_is_an_incompatibility(mods):
     """SCS #4100 and Tweaks #2370 forbid each other: no order works."""
     write(mods / "cdtweaks" / "setup-cdtweaks.tp2", """

@@ -372,8 +372,9 @@ python3 -m iemod_fetch --check-only -w WeiDU.log \
 ```
 
 That works because the mod declares its version in its own `.tp2` and the
-database records the version the rules were built against. Findings withheld
-this way never set a non-zero exit.
+database records the version it knows. That is not the version a rule was
+written for: the record moves on by itself while the rule stays as it was, and
+then nothing is said. Findings withheld this way never set a non-zero exit.
 
 Three other defences: a mod's own ini overrides community **ordering** rules for
 that mod (it ships with the version you downloaded, so it cannot be stale about
@@ -466,6 +467,32 @@ of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
 of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
 the wizard says. Read the component list again after downloading such a mod.
 
+## A ready preset, in the wizard
+
+On the mods page, *Choose a ready preset...* shows the lists of mods that come with the program
+for the games in your folders (ADR-0095). There is one, for EET with BG:EE and BG2:EE 2.7.3,
+both the native Linux games. **Nobody has ever installed it whole in a real game: back up both
+games first.** The window says what was tried and when, what was not, and what is to be done by hand.
+
+- It ticks its components and no other, before the download too. All of it can be changed after;
+  the page then says that what was tried no longer holds.
+- With Infinity UI++ and Sword Coast Stratagems, one line of `Mods/stratagems/stratagems.ini` is
+  to be changed by hand after the download. The question before installing says which, until it is.
+- **The *Conflicts* tab will show an error: infinity_ui against HiddenGameplayOptions.** Press *Accept...*
+  and write why. Not *Deselect*, though it says "(recommended)": it takes out 24 of the 26 Hidden Gameplay
+  Options. Their own installer forbids with Infinity UI++ only 29, 30, 300 to 304 and 306, which are not
+  in this preset. Nobody has tried the two together in a real game.
+- *Load preset...* takes a list of yours, a `WeiDU.log` too. If it has EET's core and not EET_end,
+  it asks whether to add it.
+
+**What today's list of mods does not have** - a list that loaded badly, a mod no list knows -
+stays in the saved selection and is not installed. The mods, download and installation pages name
+it; *Forget them* takes it out. A mod nothing can download holds the download page until then.
+From a list for another game, what this one's list does not have is left out, and said.
+On the command line the same selection makes a download run end with exit 1 ("no entry in ... for
+this WeiDU mod folder"), but `--plan-order` still writes those lines in `WeiDU.log`: take them
+out of `selection.json` yourself.
+
 ## Stopping an install in the wizard
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
@@ -480,8 +507,11 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
 
 - **A component fails with an error**: mod_installer stops there and ends with exit status
   1. Nothing after it is tried; what went in before it stays. The page names the component,
-  WeiDU's own error and the likely cause. Mend it - most often, download the mod again -
-  and press *Install*: it resumes from there. If it cannot be mended, take the component
+  WeiDU's own error and the likely cause. *Install*
+  resumes from there, with **the mod's copy in the game folder**: mod_installer copies a mod
+  there only when it is not there yet. Correct that copy; the one in the project's mods
+  folder, downloaded again or corrected, is read only after *Restore a backup...*. If it
+  cannot be mended, take the component
   out of the selection: when the page then says it cannot resume, *Restore a backup...*
   and install again.
 - **EET stops at its own core**: it checks the BG:EE mods it is about to import, and ends
@@ -490,6 +520,10 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   they are in BG:EE, take them out and use *Restore a backup...*.
 - **A component number the mod does not have**, or no longer offers (`DEPRECATED` in its tp2),
   stops the install as well.
+- **WeiDU cannot read a mod's tp2**: mod_installer goes on with the rest and ends with 0. The
+  page says "Not everything is in", with the component and WeiDU's error. What came after
+  it is in, so the install cannot resume: mend or take out the mod, *Restore a backup...*
+  and install again.
 - **WeiDU refuses a component**, because it is for another game or something it needs is
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too
