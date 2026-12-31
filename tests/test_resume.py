@@ -3,6 +3,12 @@ Resuming a stopped install (GUI-AUDIT M4 item 23): the game's WeiDU.log
 against the planned log - resumed when it is the plan's beginning, refused
 otherwise - and the log of what is left.
 """
+import os
+
+import pytest
+
+from iemod_fetch import api
+from iemod_fetch.errors import ConfigError
 from iemod_fetch.resume import Progress, Resume, components, progress
 
 PLAN = ("// Log of Currently Installed WeiDU Mods\n"
@@ -89,3 +95,35 @@ def test_a_component_weidu_skipped_is_passed_over_when_resuming():
     found = resume.progress(plan, game, {("m.tp2", 1), ("m.tp2", 3)})
     assert found.problem is None and (found.done, found.skipped) == (4, 2)
     assert found.rest().splitlines()[-1].endswith("// c4") and "c2" not in found.rest()
+
+
+# ------------------------------------------- an installation at work already
+@pytest.mark.parametrize("games", [("BGEE", "EET"), ("BGEE",), ("BG2EE",)])
+def test_nothing_starts_beside_an_installation_at_work(tmp_path, monkeypatch, games):
+    """Found in the review of #247: the program killed while mod_installer copied a
+    big mod, opened again and Install pressed, two ran on one game: components
+    went in twice, and it said Installed."""
+    from iemod_fetch import gamelock
+    folders = {}
+    for name in games:
+        folders[name] = str(tmp_path / name)
+        os.mkdir(folders[name])
+    plan = tmp_path / "plan"
+    plan.mkdir()
+    for log in ("WeiDU-BGEE.log", "WeiDU.log"):
+        (plan / log).write_text("~A/A.TP2~ #0 #0 // x\n~A/A.TP2~ #0 #1 // y\n")
+    first = folders[games[0]]                      # BG:EE's part, for EET
+    with open(os.path.join(first, "WeiDU.log"), "w") as fh:
+        fh.write("~A/A.TP2~ #0 #0 // x\n")
+    os.makedirs(os.path.join(first, "A", "backup", "1"))
+    open(os.path.join(first, "A", "backup", "1", "UNINSTALL.1"), "w").close()
+    assert "stopped half-way" in api.install_progress(str(plan), folders)["problem"]
+    monkeypatch.setattr(gamelock, "running_executables", lambda: [(7, "/x/mod_installer")])
+    monkeypatch.setattr(gamelock.at_work, "__defaults__", (lambda _pid: [first],))
+    found = api.install_progress(str(plan), folders)
+    assert (found["state"], found["problem"]) == ("working", None)
+    assert found["at_work"] == ["/x/mod_installer (pid 7)"]
+    for resume in (True, False):
+        with pytest.raises(ConfigError, match="still at work on these games: /x/mod_installer"):
+            api.start_install(str(plan), folders, str(tmp_path), "none", "none",
+                              ask=lambda *_: None, resume=resume, confirmed_closed=True)

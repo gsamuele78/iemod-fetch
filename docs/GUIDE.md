@@ -462,10 +462,12 @@ with the mod's own:
 The wizard's *Next* waits while the list is read again and the names are
 checked.
 
-**Not every number can be checked.** Where BWS-NG has no name for it, a change
-of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
-of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
-the wizard says. Read the component list again after downloading such a mod.
+**Not every number can be checked.** Where BWS-NG has no name for it - about one
+component in ten (EET 770 of 8,013, BGEE 655 of 7,016, BG2EE 760 of 7,659) - it is
+kept, and marked "check it" when its name and the mod's have nothing alike. A change
+to a name that is a little alike is not seen: more than one in three. For a preset
+that gives no names nothing can be checked, which the wizard says. Read the component
+list again after downloading such a mod.
 
 **Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
 under its details, *Download it to see its components* downloads that mod alone, and its row then lists
@@ -510,7 +512,8 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 ## When an install stops by itself, or ends with less than you chose
 
 The program can be closed meanwhile. Opened again, the first page says how far it went; go
-through the pages to the installation page, and *Install* goes on from there. Not when the program
+through the pages to the installation page, and *Install* goes on from there. If the program was closed
+by force, the installation may still be going on alone: the page says so, and waits for it. Not when the program
 or the computer was stopped inside a component: its files are half in the game, and the page says
 to restore the backup. *Save diagnostic report...* is in the *Game* menu too.
 
@@ -787,6 +790,12 @@ INSTALL ORDER PLAN
 
 `--plan-order` fixes order. What it cannot fix is two components that must not
 coexist. That is the second half of the same run:
+
+Every rule broken is a finding with its own id. Where two mods break several of
+one severity they come together ("14 rules on a and b"), the first three with
+their components and the rest in `--conflict-report`; the wizard's Conflicts tab
+does the same, with *List them all...*. `--resolve-conflicts` takes them one
+rule at a time.
 
 ```
 COMPONENT CONFLICT REPORT

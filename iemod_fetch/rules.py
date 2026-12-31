@@ -927,17 +927,18 @@ def load_suppressions(path: str | None) -> list[dict]:
 
 
 def check_all(installs: Sequence[Install], ruleset: RuleSet,
-              context: Context | None = None) -> list[Violation]:
-    """Check each install separately and label findings by the log they came from."""
+              context: Context | None = None, every: bool = False) -> list[Violation]:
+    """Check each install separately and label findings by the log they came from.
+    `every`: one violation for each rule broken, for the conflict report."""
     out = []
     multiple = len(installs) > 1
     for install in installs:
-        for violation in check(install, ruleset, context):
+        for violation in check(install, ruleset, context, every):
             if multiple:
                 violation.origin = f"{install.label} / {violation.origin}"
                 violation.summary = f"[{install.label}] {violation.summary}"
             out.append(violation)
-    return _dedupe(out)
+    return _dedupe(out, every)
 
 
 def _stands(spec: ModSpec) -> bool:
@@ -990,7 +991,7 @@ def core_first(components: Mapping[str, Collection[int]]) -> list[Rule]:
 
 
 def check(install: Install, ruleset: RuleSet,
-          context: Context | None = None) -> list[Violation]:
+          context: Context | None = None, every: bool = False) -> list[Violation]:
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
@@ -1074,7 +1075,7 @@ def check(install: Install, ruleset: RuleSet,
     for violation in violations:
         violation.stale_risk = context.stale_note(violation.mods)
         violation.suppressed = context.suppression(violation.kind, violation.mods)
-    return _dedupe(violations)
+    return _dedupe(violations, every)
 
 
 # The player's own Sorting Order file (sortorder.py): outranks every other order.
@@ -1130,14 +1131,18 @@ def _order_detail(install, rule, left_at, right_at, right):
     return f"{order} - {rule.message}" if rule.message else order
 
 
-def _dedupe(violations: list[Violation]) -> list[Violation]:
+def _dedupe(violations: list[Violation], every: bool = False) -> list[Violation]:
     """One violation per summary, severity and whether it counts: the first in
     the rules' order. By summary alone, a warning on a pair of mods hid an error
-    on it, and one held back hid one that counts."""
+    on it, and one held back hid one that counts. With `every`, only what says
+    the same of the same components is left out."""
     seen, out = set(), []
     rank = {"error": 0, "warning": 1}
     for violation in violations:
-        key = (violation.kind, violation.summary, violation.severity, violation.blocking)
+        key: tuple = (violation.kind, violation.summary, violation.severity,
+                      violation.blocking)
+        if every:
+            key += (violation.left_components, violation.right_components, violation.detail)
         if key in seen:
             continue
         seen.add(key)

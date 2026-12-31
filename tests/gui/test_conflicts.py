@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QGroupBox, QInputDialog, QLabel, QMessageBox  # no
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
+from iemod_fetch_gui.pages.conflicts import ConflictsPanel  # noqa: E402
 from iemod_fetch_gui.pages.mods import CHECK_DELAY_MS, ModsPage  # noqa: E402
 
 CHECK_WAIT_MS = CHECK_DELAY_MS + 300
@@ -679,3 +680,45 @@ def test_no_newer_version_is_proposed_where_none_works(qtbot, tmp_path):
     choose(qtbot, widget, (TW, 100))
     assert "taken out there by the program" in said(widget)
     assert "Take a newer version first" not in said(widget)
+
+
+def many(count):
+    """`count` rules on one pair of mods, each about its own component."""
+    return [{"id": f"conflict-{n:016x}", "kind": "incompatible", "severity": "error",
+             "log": "WeiDU.log", "fixed_by_plan": None, "evidence": "", "workaround": "",
+             "reason": f"Choose a portrait {n}", "decision": None,
+             "left": side("bg1ub", [n], [(UB, n)]), "right": side("cdtweaks", [200], [(TW, 200)]),
+             "options": [{"id": f"option-{n:016x}", "action": "deselect", "key": "bg1ub",
+                          "mod": "bg1ub", "components": [n], "whole_mod": False,
+                          "applicable": True, "recommended": False, "cost": 1,
+                          "description": f"deselect bg1ub #{n}", "chosen": [[UB, n]]}]}
+            for n in range(count)]
+
+
+def test_the_rules_of_one_pair_are_one_box_the_first_three_then_all(qtbot):
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result({"findings": many(120), "rules_checked": True, "planned": True})
+    boxes = panel.body.findChildren(QGroupBox)
+    assert boxes[0].title() == "Error: incompatible - 120 rules" and len(boxes) == 1 + 3
+    said = [label.text() for label in panel.body.findChildren(QLabel)]
+    # each rule says its own components, not only the pair's together
+    assert "bg1ub #1  vs  cdtweaks #200" in said and "Choose a portrait 1" in said
+    assert "Choose a portrait 3" not in said
+    removed = []
+    panel.deselect.connect(removed.append)
+    panel.buttons[f"side:bg1ub:conflict-{0:016x}"].click()
+    assert len(removed[0]) == 120
+    panel.buttons[f"all:conflict-{0:016x}"].click()
+    assert len(panel.body.findChildren(QGroupBox)) == 1 + 120
+    assert "Choose a portrait 119" in [x.text() for x in panel.body.findChildren(QLabel)]
+    assert panel.summary.text().startswith("120 conflict(s) to decide")
+
+
+def test_a_pair_within_one_mod_has_no_button_for_a_side(qtbot):
+    """Two buttons with one name would not say which of the two they take out."""
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    findings = [f | {"right": f["right"] | {"mod": "bg1ub"}} for f in many(2)]
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    assert not [key for key in panel.buttons if key.startswith("side:")]

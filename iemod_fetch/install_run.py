@@ -42,6 +42,7 @@ from .atomic import replace, write_text
 from . import childenv, timeline
 from .childenv import child_env
 from .errors import ConfigError
+from .gamedir import same_folder
 from .tp2 import component_texts, read_mod_tp2
 from .versions import compare_published
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
@@ -220,9 +221,38 @@ def last_games(plan_dir: str) -> list[str]:
         return []
 
 
+def has_eet(folder: str) -> bool:
+    """EET's core is in the game's WeiDU.log."""
+    return any((verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line
+               in resume.components(_game_log(folder)))
+
+
+def at_work(folders: Sequence[str]) -> list[str]:
+    """mod_installer or WeiDU installing into these games now: left behind by a
+    program that was closed by force, or another's."""
+    return gamelock.at_work([folder for folder in folders if folder],
+                            gamelock.running_executables())
+
+
+def _put_in_before(plan_dir: str, folders: Sequence[str]) -> list[str]:
+    """What the runs before the one to be recorded installed in the same games,
+    for a resume: run.json is of the last run alone."""
+    ran_in = last_games(plan_dir)
+    if not ran_in or not all(any(same_folder(one, folder) for folder in folders)
+                             for one in ran_in):
+        return []
+    try:
+        with open(os.path.join(plan_dir, RUN_FILE), encoding="utf-8") as fh:
+            run = json.load(fh)
+        said = [*(run.get("before") or []), *(one for batch in run["batches"] for one in batch["batch"])]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
+    return list(dict.fromkeys(map(str, said)))
+
+
 def not_ours(plan_dir: str, folder: str) -> list[str]:
     """The components in `folder`'s WeiDU.log that no record in `plan_dir` has:
-    not its plan, not its last run, not what came of it. Somebody else's."""
+    not its plan, not its runs, not what came of the last. Somebody else's."""
     ours: set[Key] = set()
     for name in (PRE_EET_LOG, EET_LOG):
         ours |= {(verdicts.tp2_name(tp2), number) for (tp2, _language, number), _line
@@ -230,12 +260,14 @@ def not_ours(plan_dir: str, folder: str) -> list[str]:
     for name, listed in ((RUN_FILE, "batches"), (RESULTS_FILE, "components")):
         with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError), \
                 open(os.path.join(plan_dir, name), encoding="utf-8") as fh:
-            for entry in json.load(fh)[listed]:
+            told = json.load(fh)
+            for entry in [*told[listed], {"batch": told.get("before") or [""]}]:
                 if entry.get("note") == verdicts.UNPLANNED:
                     continue                # found there after the run: somebody else's
                 for said in entry.get("batch") or [f"{entry['tp2']} #{entry['component']}"]:
-                    tp2, _sep, number = said.rpartition(" #")
-                    ours.add((tp2, int(number)))
+                    tp2, _sep, number = str(said).rpartition(" #")
+                    if tp2:
+                        ours.add((tp2, int(number)))
     return [f"{tp2} #{number}" for (tp2, _language, number), _line
             in resume.components(_game_log(folder))
             if (verdicts.tp2_name(tp2), number) not in ours]
@@ -1735,6 +1767,11 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     # when a resume runs the EET game alone (review of #89)
     bgee_dir = games.get("BGEE") if "EET" in games else None
     whole = list(games.values())                 # a resume may be of EET's game alone
+    busy = at_work(whole)            # first: inside a component it looks stopped half-way
+    if busy:
+        raise ConfigError(f"an installation is still at work on these games: {busy[0]} - wait for "
+                          f"it to end")
+    before = _put_in_before(plan_dir, whole) if resume_install else []
     if resume_install:
         state = resume_state(plan_dir, games)
         if state.state == "mismatch":
@@ -1756,7 +1793,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
     installed = phases(plan_dir, games)
-    record = dict(record or {}, resumed=resume_install, folders=whole, games=[
+    record = dict(record or {}, resumed=resume_install, folders=whole, before=before, games=[
         {"log": os.path.basename(log), "folder": folder,
          "debug_from": _size(os.path.join(folder, DEBUG_FILE))}
         for log, folder in installed])

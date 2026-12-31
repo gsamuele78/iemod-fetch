@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from iemod_fetch import api, results
+from iemod_fetch import api, gamedir, install_run, results
 from iemod_fetch.config import load_config, read_section, write_values
 from iemod_fetch.errors import ConfigError
 from test_gamedir import game
@@ -30,16 +30,18 @@ def test_eet_needs_a_bgee_with_sod_and_a_clean_bg2ee(tmp_path):
     assert result["sod"] == "merged"
 
 
-def begun(tmp_path, folders, log=1, eet=True, more="", record=None, results=()):
+def begun(tmp_path, folders, log=1, eet=True, more="", record=None, results=(), core=True):
     """The games as an install of this project left them, and its records."""
     plan = tmp_path / "project" / "install-plan"
     plan.mkdir(parents=True, exist_ok=True)
-    (plan / "WeiDU.log").write_text("".join(f"~a\\A.TP2~ #0 #{n} // x\n" for n in range(9)))
+    (plan / "WeiDU.log").write_text("~EET/EET.TP2~ #0 #0 // x\n" + "".join(
+        f"~a\\A.TP2~ #0 #{n} // x\n" for n in range(9)))
     (plan / "run.json").write_text(record if record is not None else json.dumps(
         {"batches": [{"batch": ["old.tp2 #3"]}], "games": [{"folder": f} for f in folders]}))
     (plan / "results.json").write_text(json.dumps({"components": list(results)}))
     two = folders[-1]
     with open(os.path.join(two, "WeiDU.log"), "w", encoding="utf-8") as fh:
+        fh.write("~EET\\EET.TP2~ #0 #0 // x\n" if eet and core else "")
         fh.writelines(f"~A/A.TP2~ #0 #{n} // x\n" for n in range(log))
         fh.write(more)
     if eet:
@@ -119,6 +121,44 @@ def test_mods_of_anything_else_are_refused_as_before(tmp_path, eet):
     # EET where BG:EE goes is no BG:EE, whoever made it
     project = begun(tmp_path, [one, two])
     assert not api.check_game_folders("EET", two, two, project)["ok"]
+
+
+def test_eet_without_its_core_in_the_log_is_refused(tmp_path):
+    """A WeiDU.log deleted by hand: the core would be installed over itself."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    for log in (0, 2):                                  # no component at all; not that one
+        project = begun(tmp_path, [one, two], log=log, core=False)
+        (problem,) = api.check_game_folders("EET", one, two, project)["problems"]
+        assert "does not list EET itself" in problem and "Restore a backup..." in problem
+
+
+def test_eet_where_bgee_goes_is_no_bgee_though_the_project_made_it(tmp_path):
+    two = bg2ee(tmp_path)
+    begun(tmp_path, [two])
+    clean = bg2ee(tmp_path / "b")
+    problems = gamedir.verify_eet(two, clean, {"dlcmerger"}, begun=True).problems
+    assert any("is already EET" in problem for problem in problems)
+
+
+@both
+def test_another_number_of_our_mod_is_not_ours(tmp_path, eet):
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two], eet=eet, more="~A/A.TP2~ #0 #99 // x\n")
+    (problem,) = api.check_game_folders("EET", one, two, project)["problems"]
+    assert "a/a.tp2 #99 is not of it" in problem
+
+
+@both
+def test_what_the_runs_before_the_last_put_in_is_ours(tmp_path, eet):
+    """Two resumes on, run.json and results.json are of the last alone."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two], eet=eet, more="~FIRST/FIRST.TP2~ #0 #5 // x\n",
+                    record=json.dumps({"batches": [{"batch": ["late.tp2 #1"]}],
+                                       "before": ["first.tp2 #5"], "folders": [one, two]}))
+    assert api.check_game_folders("EET", one, two, project)["ok"]
+    plan = os.path.join(project, "install-plan")
+    assert install_run._put_in_before(plan, [one, two]) == ["first.tp2 #5", "late.tp2 #1"]
+    assert install_run._put_in_before(plan, [one]) == []               # other games
 
 
 def test_an_install_that_stopped_in_bgee_leaves_a_clean_bg2ee(tmp_path):

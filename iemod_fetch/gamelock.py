@@ -263,6 +263,38 @@ def installers(running: Iterable[Running] | Unverifiable | None) -> list[str]:
                             re.split(r"[\\/]", path)[-1].lower())]
 
 
+def _what_it_works_on(pid: int) -> list[str] | None:
+    """The folder a process is in and the paths it was given; None where this
+    system does not say so without more rights or tools (all but Linux)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        here = os.readlink(f"/proc/{pid}/cwd")
+        said = _read(f"/proc/{pid}/cmdline").split(b"\0")
+    except OSError:
+        return None
+    return [here, *(os.path.join(here, os.fsdecode(one)) for one in said[1:] if one)]
+
+
+def at_work(folders: Iterable[str],
+            running: Iterable[Running] | Unverifiable | None,
+            works_on: Callable[[int], list[str] | None] = _what_it_works_on) -> list[str]:
+    """Those of installers() that install into one of the game `folders`. One
+    whose folders cannot be known is taken for it: a second installation
+    beside the first puts components in twice, and says all went well."""
+    folders = list(folders)
+    if running is None or isinstance(running, Unverifiable):
+        return []
+    found = []
+    for pid, path in dict.fromkeys(running):
+        if not installers([(pid, path)]):
+            continue
+        paths = works_on(pid)
+        if paths is None or any(_under(one, folder) for one in paths for folder in folders):
+            found.append(f"{path} (pid {pid})")
+    return found
+
+
 def _entries(folder: str) -> list[os.DirEntry]:
     try:
         with os.scandir(folder) as it:

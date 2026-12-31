@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 from . import backup, gamelock, resume
 from .errors import ConfigError, ModFetchError
+from .gamedir import same_folder
 
 LOG = "weidu.log"
 TRACE = re.compile(r"wsetup\.debug|setup-[^/]*\.(debug|exe|tp2)|[^/]+(/[^/]+)?\.tp2")
@@ -126,15 +127,6 @@ def forget(folder: str, backups_dir: str, even_whole: bool = False) -> None:
         if whole:
             raise ConfigError(f"{path} is whole: restoring it can still finish it")
     backup.supersede(folder, [backups_dir])
-
-
-def same_folder(one: str, other: str) -> bool:
-    """By what the disk says where both are there: a link, macOS' capitals."""
-    try:
-        return os.path.samefile(one, other)
-    except OSError:
-        pass
-    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
 
 
 def in_use(folders: dict[str, str], confirmed_closed: bool) -> list[str]:
