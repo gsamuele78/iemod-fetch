@@ -1150,7 +1150,10 @@ def test_the_summary_opens_in_plain_words_for_the_owner():
 
 # ------------------------------------------- the reviewer's five lines (bec5afc)
 # what real_mods.py imports to fetch and count, never to judge a component
-_NOT_JUDGING = {"net", "catalogues", "datasync", "archives", "manifest", "resolvers"}
+# what fetches, unpacks or names, never a verdict: readypresets only prints a
+# ready preset's list for its notes, in the plans' results
+_NOT_JUDGING = {"net", "catalogues", "datasync", "archives", "manifest", "resolvers",
+                "readypresets"}
 
 
 def _project_imports(path: str) -> set[str]:
@@ -2435,3 +2438,34 @@ def test_a_plan_reports_every_mod_of_its_list_and_is_partial_when_one_is_missing
     assert rm._plan_fields(plan)["mods"] == plan["mods"]
     text = rm.summary(out)
     assert "gone not tried" in text and "bggo not tried" in text
+
+
+def test_a_ready_presets_plan_gives_the_presets_own_list_print(tmp_path, monkeypatch):
+    """So that a night of a ready preset can be added to its notes' tries by
+    hand: the plan's result carries the list as readypresets prints it - its
+    own function, not a second one - and the summary line shows it."""
+    from iemod_fetch import readypresets
+    root = os.path.join(HERE, os.pardir)
+    preset = readypresets.ready()[0]
+    rel = f"iemod_fetch/ready/{preset['selection']}"
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "preset": rel}, {"name": "A", "steps": [
+        {"game": "EET", "tp2": "a/a.tp2", "components": [0]}]}]))
+    loaded = rm.load_plans(str(plans), root)
+    assert loaded[0]["list"] == readypresets.list_print(readypresets.selected(preset))
+    assert "list" not in loaded[1]                            # a plan of its own: none
+
+    class Args:
+        weidu = "w"
+        out = str(tmp_path / "o.json")
+    Args.plans = str(plans)
+    monkeypatch.setattr(rm, "download", lambda *a: pytest.fail("downloaded"))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 79, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 79},
+                                                   "not_tried": []})
+    monkeypatch.setattr(rm, "load_plans", lambda path, root=None: loaded)
+    out = rm.test_plans(Args, [], None, str(tmp_path / "s"), time.monotonic() + 7200)
+    plan = next(r for r in out if r.get("plan") == "C1")
+    assert plan["list"] == loaded[0]["list"]
+    assert rm._plan_fields(plan)["list"] == plan["list"]
+    assert f"preset list {plan['list']}" in rm.plan_in_plain_words(plan, "x")

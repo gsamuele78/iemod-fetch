@@ -519,6 +519,8 @@ def _plan_fields(record: dict) -> dict:
         out["sources"] = [{"mod": _s(m.get("mod")), "url": _s(m.get("url"))}
                           | ({"how": _s(m["how"])} if m.get("how") else {})
                           for m in record["sources"][:200] if isinstance(m, dict)]
+    if record.get("list"):
+        out["list"] = _s(record["list"], 64)
     if isinstance(record.get("mods"), list):
         out["mods"] = [{k: _s(m.get(k)) for k in ("mod", "status", "url", "why") if k in m}
                        for m in record["mods"][:500] if isinstance(m, dict)]
@@ -1146,6 +1148,11 @@ def load_plans(path: str, root: str | None = None) -> list[dict]:
                                               f"({type(exc).__name__})")
                 out.append(plan)
                 continue
+            # the list as the program prints it for a preset's tries (ADR-0095),
+            # by its own function: a night can be added to the notes by hand
+            from iemod_fetch.readypresets import list_print
+            plan["list"] = list_print((s["game"], s["tp2"], s["components"][0])
+                                      for s in plan["steps"])
         else:
             raw = json.dumps(plan["steps"], sort_keys=True).encode()
         plan["fingerprint"] = hashlib.sha256(raw).hexdigest()[:12]
@@ -1185,7 +1192,9 @@ def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
     installed without errors. A plan that did not run as its list says is an
     error, never a result; one with a mod or a step not tried is "partial";
     and at most "every step was tried", never passed."""
-    head = f"Plan {plan['plan']} (list {plan.get('fingerprint', '?')}), {today}, WeiDU {weidu}"
+    head = (f"Plan {plan['plan']} (list {plan.get('fingerprint', '?')}"
+            + (f", preset list {plan['list']}" if plan.get("list") else "")
+            + f"), {today}, WeiDU {weidu}")
     v = plan.get("verdicts", {})
     steps, listed = _n(plan.get("steps")), _n(plan.get("listed", plan.get("steps")))
     given = sum(_n(n) for n in v.values())
@@ -2373,7 +2382,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         if need > PLAN_TOTAL_BYTES:
             results.append({"plan": plan["name"], "steps": 0, "listed": len(plan_steps(plan)),
                             "fingerprint": plan["fingerprint"], "missing": missing,
-                            "mods": listing,
+                            "mods": listing, **_preset_list(plan),
                             "error": f"its mods need {need} bytes in its box, over "
                                      f"{PLAN_TOTAL_BYTES} - one copy for each game"})
             keep()
@@ -2387,12 +2396,16 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
                                      minutes=left / 60), name, left + 120)
         results.append({"plan": plan["name"], **answer, "fingerprint": plan["fingerprint"],
                         "listed": len(plan_steps(plan)), "missing": missing,
-                        "mods": listing,
+                        "mods": listing, **_preset_list(plan),
                         "sources": [{"mod": r["mod"], "url": r.get("url", "")}
                                     | ({"how": r["how"]} if r.get("how") else {}) for r in results
                                     if r.get("status") == "had" and r.get("mod") in mods]})
         keep()
     return results
+
+
+def _preset_list(plan: dict) -> dict:
+    return {"list": plan["list"]} if plan.get("list") else {}
 
 
 def _plan_listing(mods: Iterable[str], not_had: dict, had_from: dict) -> list[dict]:

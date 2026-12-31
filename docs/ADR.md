@@ -7050,7 +7050,11 @@ job gets only what it needs:
    preset the program offers, iemod_fetch/ready/eet-infinity-ui-linux.json
    (ADR-0095), so that the night tries the very list offered - its own copy
    had BGGO too, 80 steps for the preset's 79 - and a test fails when a ready
-   preset has no plan. Each plan's result names every mod of its list, had
+   preset has no plan. A ready preset's plan also gives its list as
+   readypresets prints it for a preset's tries (its own function), in the
+   result and the summary line, so that a night can be added to the notes by
+   hand in a pull request - nothing writes them on its own, and a partial plan
+   only as what was really tried. Each plan's result names every mod of its list, had
    and from where, or not tried and why (left out, not downloadable); with one
    not tried, or a step, the plan is "partial", never more than "every step
    was tried". A preset file not there, outside the repository (absolute, .., or
@@ -7345,7 +7349,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (159 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (160 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
