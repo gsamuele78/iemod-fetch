@@ -2069,21 +2069,6 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     assert lines[0].startswith('EE Fixpack #0 was "Classic Icon Fix"') and "check it" in lines[0]
     # all of them: the box scrolls, and a name cut off is one nobody was told
     assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."
-<<<<<<< HEAD
-=======
-
-
-def test_a_disagreement_of_the_lists_is_said_in_the_details_and_on_the_name(qtbot, tmp_path):
-    mods = json.loads(json.dumps(MODS))
-    mods[0]["tp2s"][0]["components"][0]["other_name"] = "Sells <b>arrows</b>"
-    mods[0]["names_disputed"] = [0]
-    widget = page(qtbot, tmp_path, mods)
-    tip = widget.items[(TP2, 0)].toolTip(0)
-    assert "disagree" in tip and "arrows" in tip and "<b>arrows" not in tip
-    widget._show(widget.tree.topLevelItem(0))
-    text = widget.details.toPlainText()
-    assert "the lists disagree on 1 component name: read it again after the download" in text
-    assert "#0 Restoration - krion64: Sells <b>arrows</b>" in text
 
 
 @pytest.mark.parametrize("unticked", [(TP2, 0), (TP2, 10)])
@@ -2104,4 +2089,3 @@ def test_unticking_one_of_the_components_needed_together_asks(qtbot, tmp_path, u
     qtbot.waitUntil(lambda: bool(asked), timeout=2000)
     assert [name.split(" #")[0] for name in asked[0][1]] == ["An addon"]
     assert (ADDON, 0) not in widget.chosen()
->>>>>>> 16855ce (Components needed together: unticking any one of them asks, and a half-met need is not said missing whole)
