@@ -122,6 +122,12 @@ they were written from, kept so that nothing is lost. The ADR named in each entr
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **The diagnostic report no longer tells where the game is by its backup** (in 4.5.0 too): the
+  game's folder was replaced by a placeholder and its backups', beside it, was not. Nor were
+  the folders of WeiDU and mod_installer, chosen by hand or in a cache out of the home, nor,
+  in the program's log, the game's when a project was opened again. Now **any other folder is hidden
+  too**, as `<ELSEWHERE>`: one nobody thought of is not told. A test looks for
+  every folder of a whole install in every file of the zip.
 - **Components that do not exist, and wrong names with them**: a `BEGIN` of
   code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
   number the mod has not stops the whole installation; a component whose name
