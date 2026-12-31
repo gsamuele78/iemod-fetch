@@ -798,8 +798,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
     listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
-    codes = parse_preferences(preferences) if preferences else []
-    tp2s = choices.merged(staged, _krion_tp2s(krion), choices.from_bws(records, codes, game))
+    preferred = parse_preferences(preferences) if preferences else []
+    tp2s = choices.merged(staged, _krion_tp2s(krion),
+                          choices.from_bws(records, preferred, game))
     in_bws = set(choices.from_bws(records))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
@@ -1037,7 +1038,7 @@ def loader_note(folder: str, chosen: Sequence[tuple[str, int]],
         return ""
     # EEex's own component was #0 until v0.11: the copy that came says which
     copy = install_run.unfit_copy(game, project_settings(folder).target, "EEex/EEex.tp2")
-    own = launch.LOADERS["eeex.tp2"].components
+    own: set[int] | frozenset[int] = launch.LOADERS["eeex.tp2"].components
     if copy:
         own = unfit.loading(copy) or own
     else:       # a list may have the old numbering (krion64: "EEex" #0): by its name
