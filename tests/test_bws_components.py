@@ -71,13 +71,16 @@ def test_a_presumed_name_is_the_file_that_came_or_is_said(tmp_path, files, found
     assert (problem is None) if said is None else (said in problem)
 
 
-def test_two_files_that_could_be_it_are_said(tmp_path, monkeypatch):
-    """Two names apart by their capitals are two files on Linux, one on
-    Windows: the listing is given, so that the case is tried on both."""
-    monkeypatch.setattr(api, "_tp2_on_disk", lambda *_: ["lantern/Setup-Lantern.tp2",
-                                                        "lantern/setup-lantern.tp2"])
-    real, said = api._real_tp2(str(tmp_path), GUESS, {GUESS})
-    assert real == GUESS and "two tp2 files" in said
+def test_two_files_that_could_be_it_are_said(tmp_path):
+    """Two names apart by their capitals are two files on Linux, and one on
+    Windows and macOS, which then is the file that came."""
+    target = mods_folder(tmp_path, "lantern/setup-lantern.tp2", "lantern/Setup-Lantern.tp2")
+    there = os.listdir(tmp_path / "Mods" / "lantern")
+    real, said = api._real_tp2(target, GUESS, {GUESS})
+    if len(there) == 2:
+        assert real == GUESS and "two tp2 files" in said
+    else:
+        assert (real, said) == (f"lantern/{there[0]}", None)
 
 
 def test_a_name_that_was_read_is_left_alone_when_the_mod_is_not_there(tmp_path):
