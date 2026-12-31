@@ -7253,6 +7253,106 @@ without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
 
 ---
 
+## ADR-0096 — BWS-NG's records are the third source of components
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A mod could be chosen only when its components were known: from its own tp2 once
+downloaded, or from krion64. For EET 435 of 1,151 listed mods had neither, so
+they could be neither chosen nor downloaded (measured with the real lists).
+BWS-NG's per-mod records carry components, translated names and SUBCOMPONENT
+groups for 268 of them. On the 695 mods krion64 and BWS-NG both list, the numbers
+are identical for 569, a subset on one side for 98, different for 28.
+
+A record names the tp2 (`sadoee`), not its file. On 716 krion64 mods the folder
+is the name, but the file is `x.tp2` 432 times and `setup-x.tp2` 279, and
+mod_installer looks for the exact name.
+
+### Decision
+
+- Order of sources: the mod's own tp2, then krion64, then BWS-NG. The mods page
+  says which in "Components from". Read at run time from the data cache; nothing
+  is copied into the repository (GPL-3.0, docs/CREDITS.md).
+- `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
+  the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
+  the saved ticks, the install plan and the command line's logs. With no file, or
+  two that are not the one named, the install plan stops and says so.
+- A LABEL is not shown as a name: without a translation the row says BWS-NG has
+  none.
+- A number the downloaded tp2 does not have is said before installing (ADR-0092).
+
+### Consequences
+
+- BWS-NG's lists can be older than the mod: a number can have moved, and one
+  that still exists can mean something else. Names are BWS-NG's until download.
+- A mod whose folder is not its tp2's name is not found by the realignment and
+  the plan stops.
+- Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### After the review
+
+- **A number can mean something else** in the downloaded mod (`iconfix` #0 is
+  "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
+  BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
+  are its own (151 of 451 differ on cdtweaks). Names are compared by their
+  letters and figures only, in every language of the tp2. Then, in this order:
+  1. the name chosen is the title of **one other** number: that component has
+     moved (krion64's lists swap numbers, which BWS-NG cannot show since it
+     agrees with the tp2). The wizard offers the other number; a title several
+     numbers share moves nothing. On krion64's names for the whole of cdtweaks
+     and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
+     with #1100 (measured in review on 705 real mods, 5,485 choices: 35 names
+     moved, in 14 mods);
+  2. else BWS-NG's name for that number is the witness. If it names something
+     else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
+     and planned under the mod's own name; anything else is unticked, the
+     install plan refuses and the command line does not plan it. Names that
+     differ only by their figures ("Party 1", "Party 2") are not rewordings;
+  3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
+     list had something else at that number): where another **chosen** number of
+     the same mod is proven moved, it stays ticked and is said, "check it". Only
+     the chosen ones are looked at: such a component chosen alone is not said,
+     though the mod may have moved others (`mih_ip` #5). Elsewhere it is
+     **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
+     nearly all are true rewordings, and a warning on each would be read by
+     none. A component changed in a mod with no proven move passes unseen;
+  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
+     can tell a rewording from another component.
+- Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
+  `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
+  the same component, reworded beyond 0.6.
+- While the list is read again after a download, and while the names are
+  checked, the wizard keeps the names chosen by and Next waits; what was
+  saved and looked at meanwhile is made again with the answer.
+- Presets and imported logs carry their names along for this check; a preset
+  with no names is said to be unchecked.
+- In the wizard the check reads each tp2 once, off the window's thread (a row at
+  a time, 451 names took 10.7 s).
+- On the command line what cannot be settled is a warning and a comment in the
+  planned log; only the installer script is refused.
+- A component is offered only for the games BWS-NG lists for it.
+- EEex chosen or needed with the native Linux game is said at the choice, by
+  ADR-0093's own test of the game folder (`launch.eeex_never`), and so are the
+  chosen mods BWS-NG says can use it (`plaguewielder`, `poisoned_pathways`),
+  which no finding names. EEex's own component was #0 until v0.11: the
+  downloaded copy says which number it is; before the download, #1.
+- Three mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
+  `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list. Two BWS-NG records, `bg1npc_portrait_pack`
+  and `realisticnpcportraitsforbgee`, are not paired with an entry of the list.
+
+### Validation
+
+`tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
+download.
+
+---
+
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted
@@ -8028,6 +8128,38 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
 
+### Amendment (2026-12-31): a group's first option
+
+What WeiDU will leave out includes an option of a SUBCOMPONENT group whose own
+requirements hold, when the group's first fails its own. WeiDU 251
+(src/tpwork.ml, the subcomp_fails loop, 786-806) looks from module 0 up for the
+first member of the group - the lowest DESIGNATED number, not the first in the
+file - and skips the option "because it fails its requirements" (message -1037)
+when `fails_requirements` holds for that first: its REQUIRE_COMPONENT,
+FORBID_COMPONENT, DEPRECATED, REQUIRE_PREDICATE, GROUP condition, REQUIRE_FILE
+and FORBID_FILE. Measured with WeiDU 251 on a tp2 written for it, both ways
+round, and on Sword Coast Stratagems: #3021, the first of #3022's group, asks
+for BGT, Tutu, BG:EE or EET.
+
+- tp2.parse_components gives each other member its `leader`, the lowest number
+  of its group; a group is its string as WeiDU compares it (~G~ and "G" one,
+  @1 and @01 one, ~~~~~G~~~~~ read whole).
+- simulate._check asks the first's requirements of each member - its flags
+  alone (`flag_games`, `flag_not_games`, taken before its body's ABORTs are
+  read: WeiDU does not ask the first's body, and DlcMerger #2 installs on
+  BG2:EE though #1 aborts there) - and says so in plain words: "WeiDU also asks
+  this of every option in the group: option #N needs ...". A condition of the
+  first not known here is said as the first's, not the chosen option's.
+- could_be_accepted (--resolve-conflicts) and constraints.tp2_rules count what
+  the first asks: its REQUIRE and conditions as needs and order, its FORBID as
+  order - not what it says of its own group, one of which is installed alone,
+  and not its warnings again. On the 12 mods measured: 53 rules more, none
+  less.
+- Measured on 12 real mods against WeiDU 251, each component alone on each
+  game: no false refusal; SCS's differences from 24 to 3, the ones left its
+  #100, which aborts itself with no game's files. Presets B and C1: no
+  component changes outcome.
+
 ---
 
 ## ADR-0093 — What cannot run on patch 2.7 is taken out by itself, and can be put back
@@ -8233,6 +8365,79 @@ and a long silence. Not tried in an install on a real game.
 
 ---
 
+## ADR-0098 — A project with choices in it says so when it is opened, and how to begin again
+
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
+
+### Context
+
+The owner started a new AppImage and found the game folders and the choices of earlier trials in
+it. That is on purpose: a project goes on from where it was, and the project is the folder the
+program is started in, whichever version is started. But nothing said so, and *Start over...*
+(ADR-0078) is in a menu. Nor did it forget the game folders, which a new installation on another
+copy of the games needs.
+
+### Decision
+
+- **Opened by another version than last time, a project with choices asks once**: what is in it -
+  game and folders, how many mods and components, from which day - and three ways on. *Continue*,
+  the default, changes nothing. *New installation, same game folders* is *Start over...* without
+  the downloaded mods. *New installation, other game folders* forgets the folders as well. Under each
+  is written what it leaves as it is. Escape goes on for now, and the question comes again.
+- **By the same version it asks nothing**: the first page has a line, "Choices from 2026-12-30: 112
+  mod(s), 796 component(s).", with *Start over...* beside it.
+- **Both say what is not as it was**: a game folder that is not there, a game at another patch than
+  the one the mods were chosen for, an installation or a restore that stopped half-way, components in
+  a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
+  the choices are changed - on the order and installation pages too - or begun again; not when the
+  program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
+  A backup is found from the game's folder: once that is forgotten, "before or after" is no
+  longer true. While a restore is half done the folders cannot be forgotten at all, for only
+  the same folders let it be finished.
+- ***Start over...* has a box, off: *Forget the game folders too*.** The games are not touched. The
+  ini as it was is first copied into the folder of what is moved aside, and read back; only then do the
+  lines go, and the moves come last. A disk that is full stops it with nothing changed, and
+  a program killed at any point leaves the paths in the ini or in the copy. When nothing can be moved,
+  the ini comes back as it was. While no game folder is set, the first page and the question say in
+  which file those used before are.
+- **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
+  Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
+  has none, and counts as another version's. It is written at *Continue*, at a new start, and when
+  the first page is left, and when the choices are changed; opening a folder writes nothing. Not readable, it says nothing: the
+  cost is a question.
+- **The day is the file's own**, `selection.json`'s: nothing more is kept for it.
+- **No new start under another window** of the program with the same project open, or while an
+  installation runs: the first would write the old choices back. A lock beside the log tells, one a
+  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen. The question
+  looks again every two seconds, apart from the window, until nothing is in the way.
+- **However the project was named**: `--project`, or the folder the program was started in. `--check`
+  asks nothing.
+
+**Alternatives**: a new project for each version - it would hide the player's choices, and an install
+half done; asking at every start - a question that is always there is not read; the line alone - a
+player who does not look at the first page goes on with old choices, which is what happened.
+
+### Consequences
+
+- One question for each project at each new version.
+- Two versions used in turn on one project ask each time, if both have this. 4.5.0 and before write
+  nothing down: after one of them, the version that asked last does not ask again, and
+  its first page shows the choices made meanwhile.
+- A selection copied from elsewhere has the day of the copy.
+
+### Validation
+
+`tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
+of before, the same version, a new one, folders that went, a file not readable or not writable, two
+windows (the lock, from another process), a disk that is full at the copy, a process killed before each
+of its writes, a restore half done, and the question on a 640x420 screen. The packages'
+tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
+(`tests/packages/drive.py`). Not tried by hand.
+
+---
+
 ## ADR-0095 — Ready presets, each with what was tried
 
 **Status:** accepted. Written: the exact list (part 1); the window, the level, the
@@ -8359,6 +8564,16 @@ What was found reading and running today's code:
    (ADR-0092), and in the Conflicts tab. A component not known until the download is kept, shown
    as "known once downloaded", saved in `selection.json`, and checked when its tp2 is there.
    A list loaded from a file is treated the same way.
+   **What was chosen and today's list does not have** stays in `selection.json` and is in no
+   plan: a list that loaded badly once lost it, on *Next*. It is named, as not going to be
+   installed, on the mods page, the download page, the installation page and in the question
+   before installing; *Forget them* takes it out from any of the three. Its mod is looked for
+   all the same, and one nothing can download holds the download page until it is forgotten.
+   A number the downloaded mod has no more is one of these: told once (`gone_told` in
+   `selection-notes.json`), and it keeps the name it was chosen by.
+   **With ADR-0096**: a choice is first realigned to the file its mod came with, its name with
+   it, and only then what no source has is kept; the preset's names are checked against the
+   downloaded mod like any other's.
    **EET_end is the one lack that is asked about** (review of part 1): a try on a real game
    stopped there. It is still not ticked unasked, but one click adds it: when the list is
    loaded, on the mods page and at the top of the installation page. Going on without it is

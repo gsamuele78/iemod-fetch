@@ -7,7 +7,9 @@ selection-notes.json: what is said of a selection, beside it (ADR-0093).
                     "source": "...", "put_back": false}],
      "preset": {"id": "eet-infinity-ui-linux", "revision": 1, "name": "..."}}
 
-`preset` is the ready preset the selection was begun from (ADR-0095).
+`preset` is the ready preset the selection was begun from (ADR-0095), and
+`gone_told` ([tp2, number] each) the choices whose downloaded mod has no such
+component, once that was said.
 
 What to install is only in selection.json, which refuses a key it does not know:
 an older version could not open a project that had these in it. Here a key, or an
@@ -97,6 +99,18 @@ def from_preset(data: dict) -> FromPreset | None:
 def with_preset(data: dict, preset: FromPreset | None) -> dict:
     rest = {key: value for key, value in data.items() if key != "preset"}
     return rest if preset is None else {**rest, "preset": asdict(preset)}
+
+
+def gone_told(data: dict) -> set[tuple[str, int]]:
+    raw = data.get("gone_told")
+    return {(each[0], each[1]) for each in (raw if isinstance(raw, list) else [])
+            if isinstance(each, list) and len(each) == 2 and isinstance(each[0], str)
+            and isinstance(each[1], int)}
+
+
+def with_gone_told(data: dict, keys: Iterable[tuple[str, int]]) -> dict:
+    all_of_them = sorted(gone_told(data) | set(keys))[-_MOST:]
+    return {**data, "gone_told": [list(key) for key in all_of_them]}
 
 
 def _entry(raw: object) -> TakenOut | None:

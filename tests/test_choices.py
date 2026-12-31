@@ -548,3 +548,11 @@ def test_eets_core_not_known_yet_still_asks_for_its_end():
     mods = [{"key": "eet", "tp2": "eet/eet.tp2", "tp2s": []}]
     api.keep_awaited(mods, [("EET/EET.tp2", 0)])
     assert mods[0]["tp2s"][0]["components"][0]["finished_by"] == "eetend"
+
+
+def test_the_second_tp2_of_a_mod_is_found_by_its_own_folder():
+    """EET's entry has EET_end's tp2 too, in a folder of its own."""
+    mods = [{"key": "eet", "tp2": "eet/eet.tp2", "tp2s": [
+        {"tp2": "EET_end/EET_end.tp2", "origin": KRION, "key": "eetend", "refused": None,
+         "components": []}]}]
+    assert api.keep_awaited(mods, [("EET_end/EET_end.tp2", 1)])["kept"] == [("EET_end/EET_end.tp2", 1)]

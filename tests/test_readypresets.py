@@ -265,7 +265,7 @@ def test_one_is_loaded_and_recognised_in_its_plan(tmp_path, monkeypatch):
         (plan / name).write_text("".join(
             f"~{tp2}~ #0 #{number} // x\n" for on, tp2, number in readypresets.selected(ours)
             if on == which))
-    monkeypatch.setattr(api.sys, "platform", "linux")
+    monkeypatch.setattr(api, "_PLATFORM", "linux")
     said = api.install_preset_notes(str(plan), str(mods))
     assert said[0].startswith("this is the ready preset") and "stratagems.ini" in said[-1]
     # the folders may change after the choice

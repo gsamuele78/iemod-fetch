@@ -25,6 +25,7 @@ from .pages.game import GamePage
 from .pages.mods import Checker, Loader, ModsPage, find_conflicts, load_choices
 from .pages.install import RESTORE, InstallPage, Services
 from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_selection
+from .resume import ELSEWHERE, ResumeDialog, ResumeServices, changes_text, chosen_text
 from .restore import RestoreDialog, RestoreServices
 from .startover import START_OVER, StartOverDialog, StartOverServices
 
@@ -44,6 +45,10 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
               "closes once they have stopped.\n\nCancel the install and close?")
 
 
+WAITING = ("Waiting: the mods list and the names chosen are being read again, with what "
+           "was downloaded.")
+NOTHING = "The mod list could not be loaded: nothing is chosen. Go back to the mods page."
+
 class MainWindow(QMainWindow):
     def __init__(self, project_dir: str, load: Loader = load_choices,
                  check: Checker = find_conflicts, plan: Planner = plan_selection,
@@ -51,7 +56,8 @@ class MainWindow(QMainWindow):
                  preview: Previewer = preview_selection,
                  install: Services | None = None,
                  restore: RestoreServices | None = None,
-                 over: StartOverServices | None = None) -> None:
+                 over: StartOverServices | None = None,
+                 resume: ResumeServices | None = None) -> None:
         super().__init__()
         # Before anything is drawn: the TLS context every download shares
         # reads Windows' certificate store holding the GIL (ADR-0048). Built
@@ -65,6 +71,9 @@ class MainWindow(QMainWindow):
         self.restore_services = restore
         self.restoring: RestoreDialog | None = None      # its window, while it is open
         self.over_services = over
+        self.resume_services = resume or ResumeServices()
+        self.asking: ResumeDialog | None = None         # the question at the start
+        self._held: object | None = None                # this project, as open here
         self.starting: StartOverDialog | None = None
         self._made = (load, check, plan, preview, download, install)    # for new pages
 
@@ -157,21 +166,33 @@ class MainWindow(QMainWindow):
             self.install.view = self.page_area
         for page in self.pages:
             self.stack.addWidget(page)
+        self.download.finished.connect(self.mods.reload)     # ADR-0096
+        self.mods.namesSettled.connect(self._names_settled)
+        self._resave = False            # the names were checked while a download ran
+        self.download.finished.connect(self._resave_if_due)     # after the reload
+        self.mods.loaded.connect(self._resave_if_due)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):
             signal.connect(lambda _complete: self._refresh())
+        self.game.startOver.connect(self.open_start_over)
         self.order.turn_off.connect(self._turn_off)
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
         self.install.removeWanted.connect(self._leave_out)
         self.install.endWanted.connect(self._add_end)
+        self.install.forgetWanted.connect(self._forget_absent)
+        self.download.forgetWanted.connect(self._forget_absent)
+        self.mods.loaded.connect(self._tell_absent)     # after a download too
         self.install.takeOutWanted.connect(self._take_out)
         self.install.putBackWanted.connect(self._put_back)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
         if self.busy() or self.starting is not None or self.restoring is not None:
+            return
+        if not self.alone():
+            qtext.information(self, "Start over", ELSEWHERE)
             return
         dialog = StartOverDialog(self, self.project_dir, self.over_services,
                                  self.install.programs())
@@ -194,6 +215,8 @@ class MainWindow(QMainWindow):
         first = self.game
         self._make_pages()
         self.game.take(first)
+        if done.get("forgot"):
+            self.game.forget_folders()
         self.install.given.update(given)
         self.install.restored.update(restored)
         for page in old:
@@ -203,13 +226,53 @@ class MainWindow(QMainWindow):
         where = [place for place in (done["aside"], done["mods"]) if place]
         self.status.setText("Started over. What there was is in " + " and ".join(where)
                             if where else "Started over.")
+        self._say_before()
         self._refresh()
+
+    def alone(self) -> bool:
+        """Whether no other window has this project open; from then on it is
+        held as open here, until the program ends."""
+        if self._held is None:
+            self._held = self.resume_services.hold(self.project_dir)
+        return self._held is not None
+
+    def ask_resume(self) -> None:
+        """Once, when the program starts: a project with choices in it that
+        another version used last is not gone on with in silence (ADR-0098)."""
+        self.alone()                            # held as open here from now on
+        seen = self._say_before()
+        if not seen.get("choices") or not seen.get("other_version"):
+            return
+        self.asking = ResumeDialog(self, self.project_dir, seen, self.resume_services,
+                                   self.install.programs(), self.alone)
+        self.asking.started.connect(self._started_over)
+        self.asking.restoreWanted.connect(self.open_restore)
+        self.asking.finished.connect(self._asked)
+        self.asking.open()
+
+    def _asked(self, _result: int) -> None:
+        if self.asking is not None:
+            self.asking.deleteLater()
+            self.asking = None
+
+    def _say_before(self) -> dict:
+        """On the first page, what was chosen before and what changed since."""
+        try:
+            seen = self.resume_services.look(self.project_dir)
+        except Exception:                   # a check that fails stops nothing
+            _LOG.exception("what is in the project could not be looked at")
+            seen = {}
+        self.game.say_before("\n".join(filter(None, [chosen_text(seen), *changes_text(seen)])))
+        return seen
 
     @property
     def current(self) -> int:
         return int(self.stack.currentIndex())
 
     def go_next(self) -> None:
+        if self._waiting() or self._list_lost():
+            self._refresh()
+            return
         if self.current == 0:
             if not self.game.check()["ok"]:      # what is typed now, not before
                 self._refresh()
@@ -220,31 +283,102 @@ class MainWindow(QMainWindow):
                 qtext.critical(self, "Cannot save the project", str(exc))
                 return
             self.status.setText(f"saved {path}")
+            with contextlib.suppress(Exception):     # it asks again the next time
+                self.resume_services.used(self.project_dir)
             self.mods.start(self.game.game() or "EET")
         elif self.current == 1:
-            try:
-                path = self.mods.save()
-            except Exception as exc:     # refused by selection.json's own checks
-                qtext.critical(self, "Cannot save the selection", str(exc))
+            if not self._save_selection():
                 return
-            self.status.setText(f"saved {path}")
             self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         elif self.current == 2:
-            self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+            self._prepare_download()
         elif self.current == 3:
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+            self._prepare_install()
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
 
-    def _leave_out(self, keys: list) -> None:
+    def _waiting(self) -> bool:
+        """Past the mods page, nothing goes on while it reads what was chosen."""
+        return self.current >= 1 and self.mods.settling()
+
+    def _list_lost(self) -> bool:
+        """Past the mods page, the list could not be loaded again: nothing is
+        chosen, and an install of nothing is not opened."""
+        return self.current >= 2 and self.mods.failed
+
+    def _resave_if_due(self) -> None:
+        if self._resave and not self.mods.settling():
+            self._names_settled()
+
+    def _names_settled(self) -> None:
+        """The downloaded mods' names were checked after the player went on:
+        what was saved, planned and looked at is made again."""
+        if self.current < 2:
+            return                              # saved when the page is left
+        self._resave = self.busy()
+        if self._resave:
+            return                              # saved when what runs has ended
+        if not self.mods.chosen():
+            self.stack.setCurrentIndex(1)
+        elif self._save_and_plan(chosen=False) and self.pages[self.current] is self.install:
+            self._prepare_install()
+        self._refresh()
+
+    def _save_selection(self, chosen: bool = True) -> bool:
+        """`chosen`: by the player. What changed is then chosen for the games
+        as they are now, and their earlier patch is said no more (ADR-0098)."""
+        before = self._selection_text()
+        try:
+            path = self.mods.save()
+        except Exception as exc:     # refused by selection.json's own checks
+            qtext.critical(self, "Cannot save the selection", str(exc))
+            return False
+        self.status.setText(f"saved {path}")
+        if chosen and self._selection_text() != before:
+            with contextlib.suppress(Exception):
+                self.resume_services.used(self.project_dir, chosen_now=True)
+        return True
+
+    def _selection_text(self) -> bytes:
+        try:
+            with open(os.path.join(self.project_dir, api.SELECTION_FILE), "rb") as fh:
+                return fh.read()
+        except OSError:
+            return b""
+
+    def _leave_out(self, keys: list, chosen: bool = True) -> None:
         """The components WeiDU would leave out, unticked from the install
         page: the selection saved, planned and looked at again."""
-        if self._turn_off(keys):
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+        if self._turn_off(keys, chosen):
+            self._prepare_install()
             self._refresh()
+
+    def _prepare_install(self) -> None:
+        self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                             self.mods.hidden_by_language(), self.mods.absent())
+
+    def _prepare_download(self) -> None:
+        self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+        self._tell_absent()
+
+    def _tell_absent(self) -> None:
+        """What is kept in the selection and in no plan, on the pages past the
+        mods one: it would be downloaded, and left out in silence."""
+        self.download.tell_absent(self.mods.absent())
+
+    def _forget_absent(self) -> None:
+        """The player's word, on a page past the mods one."""
+        if self.busy() or self.mods.settling():
+            return
+        gone = self.mods.absent_mods()
+        self.mods.forget_absent()
+        if not self._save_selection():
+            return
+        self.download.drop(gone)
+        self._tell_absent()
+        self.install.tell_absent(self.mods.absent())
+        self._refresh()
 
     def _add_end(self) -> None:
         """EET_end added from the install page: saved, planned and looked at
@@ -252,10 +386,9 @@ class MainWindow(QMainWindow):
         if self.busy() or not self.mods.add_end() or not self._save_and_plan():
             return
         if self.mods.end_is_here():
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+            self._prepare_install()
         else:
-            self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+            self._prepare_download()
             self.stack.setCurrentIndex(self.pages.index(self.download))
             self.status.setText("EET_end was added, and is not downloaded yet: download it "
                                 "here, then go on.")
@@ -275,26 +408,22 @@ class MainWindow(QMainWindow):
             _LOG.exception("what is taken out could not be written down")
             self.install.not_taken_out(str(exc))
             return
-        self._leave_out([pair for item in items for pair in item["chosen"]])
+        self._leave_out([pair for item in items for pair in item["chosen"]], chosen=False)
 
     def _put_back(self, items: list) -> None:
         if self.mods.put_back(items) and self._save_and_plan():
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self._prepare_install()
             self._refresh()
 
-    def _turn_off(self, keys: list) -> bool:
+    def _turn_off(self, keys: list, chosen: bool = True) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
-        return self._save_and_plan()
+        return self._save_and_plan(chosen)
 
-    def _save_and_plan(self) -> bool:
-        try:
-            path = self.mods.save()
-        except Exception as exc:     # refused by selection.json's own checks
-            qtext.critical(self, "Cannot save the selection", str(exc))
+    def _save_and_plan(self, chosen: bool = True) -> bool:
+        if not self._save_selection(chosen):
             return False
-        self.status.setText(f"saved {path}")
         self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         return True
 
@@ -307,7 +436,7 @@ class MainWindow(QMainWindow):
         if self.busy() or self.restoring is not None:
             return
         # over the window it was asked in: "Start over..." has its button too
-        dialog = RestoreDialog(self.starting or self, self.project_dir, self.restore_services)
+        dialog = RestoreDialog(self.starting or self.asking or self, self.project_dir, self.restore_services)
         self.restoring = dialog
         dialog.restored.connect(self.install.after_restore)
         dialog.finished.connect(self._restore_closed)
@@ -321,6 +450,10 @@ class MainWindow(QMainWindow):
             self.install.refresh()       # finished or not, what it said may no longer hold
         if self.starting is not None:           # the game may have no mods now
             self.starting.look()
+        if self.asking is not None:
+            self.asking.look()
+        if self.current == 0:
+            self._say_before()
         self._refresh()
 
     def writing(self) -> bool:
@@ -331,6 +464,8 @@ class MainWindow(QMainWindow):
     def go_back(self) -> None:
         if self.current > 0 and not self.busy():
             self.stack.setCurrentIndex(self.current - 1)
+            if self.current == 0:
+                self._say_before()
         self._refresh()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -383,6 +518,14 @@ class MainWindow(QMainWindow):
         self.back.setEnabled(self.current > 0 and not self.busy())
         for action in (self.restore_action, self.over_action):
             action.setEnabled(not self.busy())
+        if self._waiting():
+            complete = False
+            self.status.setText(WAITING)
+        elif self._list_lost():
+            complete = False
+            self.status.setText(NOTHING)
+        elif self.status.text() in (WAITING, NOTHING):
+            self.status.setText("")
         self.next.setEnabled(complete and self.current + 1 < len(self.pages))
         for row in range(self.phases.count()):
             item = self.phases.item(row)

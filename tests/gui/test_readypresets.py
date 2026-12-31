@@ -21,7 +21,8 @@ from .test_mods import MODS, TP2, check, component, page  # noqa: E402
 @pytest.fixture(autouse=True)
 def _on_linux(monkeypatch):
     """The one preset is for the native Linux games: on Windows it is not offered."""
-    monkeypatch.setattr(api.sys, "platform", "linux")
+    monkeypatch.setattr(api, "_PLATFORM", "linux")
+    monkeypatch.setattr(qtext, "information", lambda *a: None)
 
 
 def shown(kind, name="EET with Infinity UI++", ident="a"):
@@ -202,6 +203,40 @@ def test_a_broken_file_of_the_package_leaves_the_page_as_it_was(qtbot, tmp_path,
     again._look_at_games()
     again._count()
     assert "79 component(s) chosen" in again.status.text()
+
+
+def test_a_component_of_it_that_moved_in_the_mod_is_moved_and_said(qtbot, tmp_path, monkeypatch):
+    """The names it was tried by go with it (ADR-0096): a number that is
+    another thing now is not installed as if it were the one tried."""
+    yes = qtext.QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(ReadyPresets, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(qtext, "question_with_details", lambda *a: yes)
+    monkeypatch.setattr(qtext, "question", lambda *a: yes)
+    mods = ready_mods()
+    tod = next(m for m in mods if m["key"].startswith("tod/"))
+    tod["tp2s"][0].update(origin="tp2", components=[component(0, "A map"), component(5, "The tower")])
+    tp2, asked = tod["key"], []
+
+    def found(rows, labels, *_a):
+        asked.append(dict(labels))
+        return {(tp2, 0): api.NameCheck(labels[tp2, 0], "A map", 5)} if (tp2, 0) in rows else {}
+    monkeypatch.setattr(api, "changed_components", found)
+    widget = page(qtbot, tmp_path, mods)
+    widget.ready_preset.click()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert "Torre" in asked[-1][tp2, 0]                 # the preset's own name for it
+    assert (tp2, 5) in widget.chosen() and (tp2, 0) not in widget.chosen()
+    assert "and changed" in widget.status.text() and "as it is" not in widget.status.text()
+
+
+def test_a_new_installation_has_no_preset(qtbot, tmp_path, monkeypatch):
+    """Start over, and the question when another version opens the project (ADR-0098)."""
+    widget = begun(qtbot, tmp_path, monkeypatch)
+    assert "ready preset" in widget.status.text()
+    api.start_over(str(tmp_path))
+    fresh = page(qtbot, tmp_path, ready_mods())
+    assert fresh._ready is None and "ready preset" not in fresh.status.text()
+    assert api.noted_preset(str(tmp_path), "EET") is None
 
 
 @pytest.mark.parametrize("away,said", [("stratagems/", "65 of its 79"), ("EET_end/", "78 of its 79")])

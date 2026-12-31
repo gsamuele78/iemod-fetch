@@ -120,11 +120,13 @@ def _same_component(unit: dict, copy: bool | None = None) -> Callable[[Key], boo
     a mod that goes on both games (ADR-0091), whether the unit is BG2:EE's;
     None, either.
     """
-    mine = {(path.lower(), number) for path, number, _label in unit["components"]}
+    # by folder and name, not by path: a choice made before the download names
+    # the file the plan may call otherwise (ADR-0096)
+    mine = {(api.same_mod_file(path), number) for path, number, _label in unit["components"]}
 
     def same(key: Key) -> bool:
         tp2, marked = api.split_bg2ee(key[0])
-        return ((tp2.replace("\\", "/").lower(), key[1]) in mine
+        return ((api.same_mod_file(tp2), key[1]) in mine
                 and (copy is None or marked == copy))
     return same
 

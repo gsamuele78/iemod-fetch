@@ -390,7 +390,9 @@ hidden - counted, with a toggle to show them; a mod whose languages no source
 knows stays, marked so, and a chosen mod is never hidden (ADR-0024). The list loads in a background thread and works offline from the
 last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
-components WeiDU lists for 105 real mods (ADR-0035) - and each mod says which.
+components WeiDU lists for 105 real mods (ADR-0035) - else from BWS-NG's
+(ADR-0096), and each mod says which. A number the downloaded mod uses for
+something else than what was chosen is unticked and said.
 Choosing one of a SUBCOMPONENT's options clears the others, and a component
 brings the ones it needs; unticking one that chosen ones need asks first -
 untick those too, keep it, or untick it alone. *Resolve for this component*
@@ -592,8 +594,15 @@ The choice of mods, the order, the decisions, the answers and the install's plan
 moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
 languages, where the programs are, the backups, your presets and the downloaded mods
 stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
-things). The window lists all of it before
+things), and another, off, forgets the game folders too. The window lists all of it before
 anything moves, and offers the backup when a game still has mods in it.
+
+**A project goes on from where it was**, whichever version opens it (ADR-0098). When that
+is another version than last time and there are choices in it, the wizard asks once:
+*Continue*, a new installation with the same game folders, or with others. Otherwise the
+first page says from which day the choices are, with *Start over...* beside. If a game has mods in
+it, restore its backup first: the button is in the question. What it
+remembers for this is in `wizard-state.json`, in the project.
 
 ### Reporting a problem
 

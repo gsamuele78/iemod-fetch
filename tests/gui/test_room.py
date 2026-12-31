@@ -266,7 +266,8 @@ def test_a_place_that_cannot_be_read_or_kept_is_no_error(tmp_path):
     (state / room.WINDOW_FILE).unlink()
     (state / room.WINDOW_FILE).mkdir()
     assert child(tmp_path)["size"] == [1280, 720]
-    assert set(os.listdir(state)) <= {room.WINDOW_FILE, "iemod-fetch.log", "iemod-fetch-gui-crash.log"}
+    assert set(os.listdir(state)) <= {room.WINDOW_FILE, "iemod-fetch.log", "iemod-fetch-gui-crash.log",
+                                       "open"}          # the projects' locks (ADR-0098)
 
 
 def test_a_lock_another_computer_left_does_not_hold_the_start(tmp_path):

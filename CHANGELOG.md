@@ -9,6 +9,16 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods that could not be chosen before being downloaded now can** (ADR-0096):
+  BWS-NG's records are a third source of components, after the mod's own tp2 and
+  krion64. For EET, mods without components go from 435 to 167. The tp2 file's
+  name is presumed until the download, then read from the mod; it never reaches
+  an install log presumed.
+  A name chosen that the downloaded mod has at another number is offered there;
+  a number that now means something else is unticked and said. The wizard's
+  Next waits while this is checked.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -23,6 +33,13 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **A project with choices in it says so when a new version opens it** (ADR-0098): the game, its
+  folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
+  the same game folders, or with others. Nothing is deleted. With the same version there is no
+  question: the first page has a line with it, and *Start over...* beside. It also says when a game
+  folder is gone, a game is at another patch than the one the mods were chosen for, an install or
+  a restore stopped half-way, or a game has mods to be taken out first, with *Restore a backup...*
+  beside. *Start over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
@@ -74,6 +91,15 @@ Python API, which is internal.
 - **The plan says when something would install before the EET core** and may
   not, instead of "verified"; a mod your order or its ini puts above EET no
   longer drags the core late with other mods ahead of it.
+- **An option of a group is refused when the group's first option fails its
+  requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
+  requirements" even when its own hold. The first is the option with the lowest
+  number, wherever it is in the tp2; only its requirements count, never what its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 14 more of its
+  components, were said to install and were left out; the plan now says so -
+  "WeiDU also asks this of every option in the group: option #3021 needs ..." -
+  and orders each option by what the first asks. Measured on 12 real mods
+  against WeiDU 251: no option refused that WeiDU installs.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of
@@ -123,8 +149,9 @@ Python API, which is internal.
   asks about it apart, with No as the answer Enter gives. It is not added by itself to a
   loaded list: who installs in two times puts it off.
 - **What was chosen and is not in today's list of mods stays in the saved selection**, and
-  is named, until *Forget them* is pressed: a list that loaded badly once, then *Next*,
-  lost it. A mod that came with its tp2 under the other of its two names keeps its choice.
+  is named as not going to be installed, on the mods, download and installation pages and
+  before installing, until *Forget them* is pressed: a list that loaded badly once, then
+  *Next*, lost it. A mod that came with its tp2 under the other of its two names keeps its choice.
 - **A ready preset to choose** (ADR-0095): *Choose a ready preset...* on the mods page shows a
   list of mods that comes with the program, with what it was tried with and when, what nobody
   has tried and what is to be done by hand. There is one, for EET with both games at patch

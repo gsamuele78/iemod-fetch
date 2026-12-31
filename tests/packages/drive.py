@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 The packaged wizard driven from outside, as a player drives it (ADR-0066):
-its five pages, WeiDU downloaded, both games backed up, a mod's question
+the question on the choices it finds, its five pages, WeiDU downloaded, both games backed up, a mod's question
 answered, the plan installed, the window closed.
 
     python3 tests/packages/drive.py WORLD [--shots DIR] -- PROGRAM ARGS...
@@ -260,7 +260,19 @@ class Player:
         self.shoot("browse")
         self.say(f"BROWSE opened {sorted(opened)}")
 
+    def go_on(self):
+        """The world's project has choices no version used yet: the question at
+        the start, answered (ADR-0098). It is modal: a screen reader's names reach
+        the pages behind it, but the window would not close."""
+        if os.path.exists(os.path.join(self.world, "project", "wizard-state.json")):
+            return
+        self.label("What do you want to do?", 45)
+        self.shoot("go-on")
+        self.press("Continue")
+        self.until("the question closed", 30, lambda: not self.button("Continue"))
+
     def play(self):
+        self.go_on()
         self.label("1. Game and folders", 45)
         self.until("the folders accepted", 30, lambda: self.button("Next >"))
         self.read_page()
