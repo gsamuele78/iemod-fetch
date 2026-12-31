@@ -615,6 +615,16 @@ undifferentiated blob.
   updates the upstream or writes a suppression. Saying otherwise would be a lie
   about what automated drift detection can see.
 
+### Amendment (2026-12-31): a record's version is not the rule's
+
+Point 3 took the version in a BWS-NG record for the one its rules were written
+against. It is the one BWS-NG knows today. Between 4af413f (24 December) and
+e96985e (30 December) the record of Infinity UI++ went from 1.4 to 1.42, and its
+rule against Hidden Gameplay Options stayed the same to the letter: what was
+"may be out of date" on one day counted in full on the next, with nothing
+learned about the rule. A copy newer than the record is still one BWS-NG has
+not seen, so `stale_risk` stays as it is; its absence says nothing of the rule.
+
 ### Amendment (2026-12-22): the rules moved into the mod records
 
 **Context.** BWS-NG 1.0.0-beta (d9771e5, 2026-12-13) keeps `data/rules/*.json`
@@ -1603,8 +1613,8 @@ mods are one entry holding them all, the first three and then the rest on
 request. The id shown before for a pair is mostly still a finding's id, and an
 answer to it is about that rule alone. Not where the same components are said
 from both ends, which the first statement's id names; nor where 4.5.0 showed a
-warning over an error of the same components: the error takes an id of its own,
-and the old answer is said to be stale.
+warning over an error of the same components under one id: the error takes an id
+of its own, and the old answer is said to be stale.
 
 **Components `--resolve-conflicts` takes out**, on real plans (simulated), with
 BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
@@ -1618,7 +1628,8 @@ BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
 | five portrait packs, every component | 8 | 55 | 70 | 77 |
 
 The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
-`thepicturestandard`.
+`thepicturestandard`; the two, the first two. "Every component" is every one the
+mods page lists for them (169 and 383 chosen), not only those a rule names.
 
 **Rejected.** One finding holding the union of a pair's components: its removal
 takes out more than any rule asks (15 more on the five packs), and one decision

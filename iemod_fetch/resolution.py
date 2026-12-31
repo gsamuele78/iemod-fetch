@@ -26,7 +26,7 @@ Only the plan is edited. The operator's WeiDU logs are never touched, and the
 plan is re-checked against the same rules afterwards rather than trusted.
 """
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable, Set
+from collections.abc import Callable, Sequence, Set
 from typing import Any
 
 from .contract import SCHEMA_VERSION
@@ -346,16 +346,37 @@ def resolve_conflicts(plan, report: ConflictReport,
 
 
 def side_gone(plan, log: str, side: Side) -> bool:
-    """Nothing of `side` is in the plan any more."""
-    if _units_for(plan, log, side.key):
-        return not _present(plan, log, side)
-    return not any(unit.lines and side.key in (unit.key, normalize_key(unit.folder))
-                   for unit in plan.logs.get(log, []))
+    """Nothing of `side` is in the plan any more, in any tp2 of its name or of
+    its folder: where it is not certain which one is meant, it is not gone."""
+    wanted = set(side.numbers)
+    return not any(side.whole_mod or comp in wanted
+                   for unit in plan.logs.get(log, [])
+                   if side.key in (unit.key, normalize_key(unit.folder))
+                   for _path, _lang, comp, _comment in unit.lines)
 
 
 def settled(plan, finding: Finding) -> bool:
-    return finding.right is not None and (side_gone(plan, finding.log, finding.left)
-                                          or side_gone(plan, finding.log, finding.right))
+    """An incompatibility with a side no longer in the plan. Only that kind: what
+    a "needs" asks for is missing by definition."""
+    return (finding.kind == INCOMPATIBLE and finding.right is not None
+            and (side_gone(plan, finding.log, finding.left)
+                 or side_gone(plan, finding.log, finding.right)))
+
+
+def settled_by(plan, finding: Finding, removed: Sequence[Removal]) -> bool:
+    """`settled`, and by these removals: a side that only went to the other
+    game's install is not in this log either, and nothing took it out."""
+    if not settled(plan, finding):
+        return False
+    for side in (finding.left, finding.right):
+        assert side is not None             # settled: there are two
+        taken = {number for item in removed
+                 if item.log == finding.log
+                 and normalize_key(item.mod) in (side.key, normalize_key(side.mod))
+                 for number in item.components}
+        if taken and set(side.numbers) <= taken and side_gone(plan, finding.log, side):
+            return True
+    return False
 
 
 def drop_settled(plan, report: ConflictReport, result: ResolutionResult) -> None:

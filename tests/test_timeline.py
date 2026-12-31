@@ -68,6 +68,20 @@ def world(tmp_path, monkeypatch):
                     encoding="utf-8")
             return question
 
+        def hush(self, component, seen=lambda _line: True):
+            """That component is silent until the program has looked at the
+            silence and `seen` says so of its timeline: in a time of its own, a
+            reader held up meanwhile finds the next line and no silence."""
+            until, real = tmp_path / "seen", timeline.Timeline.silent
+            monkeypatch.setenv("FAKE_HUSH", component)
+            monkeypatch.setenv("FAKE_HUSH_UNTIL", str(until))
+
+            def silent(line, seconds):
+                real(line, seconds)
+                if seen(line):
+                    until.touch()
+            monkeypatch.setattr(timeline.Timeline, "silent", silent)
+
         def install(self, ask=lambda _q, _b: None, **extra):
             return api.start_install(str(plan), {"BG2EE": str(game)}, str(mods), str(program),
                                      str(program), ask=ask, on_event=self.events.append,
@@ -176,12 +190,34 @@ def test_a_silence_is_said_a_few_times_and_not_more(tmp_path):
 
 def test_a_real_silence_is_in_the_file(world, monkeypatch):
     world.speak("english")
-    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+    world.hush("ub.tp2#10", seen=lambda line: line._quiet and line._current == ("ub.tp2", 10))
     monkeypatch.setattr(timeline, "SAID_AT", (0.5, 1.0))
     world.install().run()
-    first = told(world.lines(), "quiet")[0]
+    # a slow start is a silence too, said before of mod_installer
+    first = next(q for q in told(world.lines(), "quiet") if not q.startswith("mod_installer"))
     assert first.startswith("ub.tp2 #10 (Ten): still at work or stuck, no output for")
     assert first.endswith("the last line: Working [31m for long")
+
+
+def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch):
+    """Red on Windows once: held up at the batch while mod_installer went on, the
+    reader found the next line where the silence had been, and nothing to say."""
+    world.speak("english")
+    world.hush("ub.tp2#10")
+    install = world.install()
+    started = install._game_started
+
+    def late(batch):
+        end = time.monotonic() + 20
+        while batch[0] == ("ub.tp2", 0) and time.monotonic() < end and not any(
+                "for long" in (line or "") for line in list(install._lines.queue)):
+            time.sleep(0.01)
+        time.sleep(1.2)                 # the silence lasted 1 s, whoever looked at it
+        started(batch)
+    monkeypatch.setattr(install, "_game_started", late)
+    monkeypatch.setattr(timeline, "SAID_AT", (0.0, 60.0))
+    assert install.run().ok
+    assert any("ub.tp2 #10" in line for line in told(world.lines(), "quiet"))
 
 
 def test_a_resume_goes_on_in_the_same_file_and_a_new_install_does_not(world, monkeypatch):
@@ -252,15 +288,15 @@ def test_a_failure_nothing_explains_says_so(world, monkeypatch):
 def test_a_program_stopped_during_a_long_work_says_since_when(world, monkeypatch):
     world.speak("english")
     monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
-    monkeypatch.setenv("FAKE_PAUSE", "4")
+    monkeypatch.setenv("FAKE_PAUSE", "30")                    # until it is cancelled
     install, seen = world.install(), {}
     thread = threading.Thread(target=install.run)
     thread.start()
     end = time.monotonic() + 20
-    while "ub.tp2 #10" not in (world.log.read_text("utf-8") if world.log.exists() else ""):
+    output = world.root / "install-plan" / "output.log"
+    while "for long" not in (output.read_text("utf-8") if output.exists() else ""):
         assert time.monotonic() < end
         time.sleep(0.05)
-    time.sleep(0.8)
     seen = world.report()                                     # what is on the disk now
     install.cancel()
     thread.join(20)
@@ -398,7 +434,7 @@ def test_a_fault_of_the_timeline_does_not_stop_an_install(world, monkeypatch, na
     monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
     monkeypatch.setattr(timeline, "SAID_AT", (0.0, 0.1))
     if name == "silent":
-        monkeypatch.setenv("FAKE_HUSH", "ub.tp2#10")
+        world.hush("ub.tp2#10")
     broken = {"begin": "_open", "batch": "_start_next", "output": "words", "silent": "_put",
               "asked": "label", "answered": "_put", "end": "_close_batch"}[name]
 
@@ -624,8 +660,7 @@ def test_what_is_made_ready_for_the_timeline_does_not_stop_it_either(world, monk
     answer it, and Cancel would not be read."""
     question = world.speak("english")
     monkeypatch.setenv("FAKE_QUESTIONS", json.dumps({"ub.tp2#10": [question]}))
-    monkeypatch.setenv("FAKE_HUSH", "ub.tp2#0")               # and a silence, warned of
-    monkeypatch.setenv("FAKE_PAUSE", "0.7")
+    world.hush("ub.tp2#0")                                    # and a silence, warned of
     monkeypatch.setattr(where, broken, lambda *_a, **_k: 1 / 0)
     got = []
     install = world.install(ask=lambda _q, _b: "2", silent_s=0.0)
@@ -635,7 +670,7 @@ def test_what_is_made_ready_for_the_timeline_does_not_stop_it_either(world, monk
     if not got:
         install.cancel()
         install._process.kill()
-    assert got and got[0].ok
+    assert got and got[0].ok and "watchdog" in [e.kind for e in world.events]
     assert json.loads((world.root / "install-plan" / "answers.json").read_text())
 
 

@@ -85,7 +85,7 @@ from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, drop_settled,
-                         keep_both_rules, resolve_conflicts, resolve_refusals, settled)
+                         keep_both_rules, resolve_conflicts, resolve_refusals, settled_by)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
                     check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, not_in, shown_errors
@@ -4656,9 +4656,8 @@ def _conflict_report(settings, analysis: RuleAnalysis, plan):
         accepted = {a.finding_id: a.why for a in resolution.accepted}
         removed = {r.finding_id: r for r in resolution.removed if r.finding_id}
         for finding in report.findings:
-            if (finding.kind == INCOMPATIBLE and finding.id not in removed
-                    and finding.id not in accepted and resolution.removed
-                    and settled(plan, finding)):
+            if (finding.id not in removed and finding.id not in accepted
+                    and settled_by(plan, finding, resolution.removed)):
                 finding.fixed_by_plan = True
                 finding.remedy = "settled by another removal of this resolution"
             if finding.id in accepted:
@@ -4798,7 +4797,7 @@ def _rule_context(settings, installed, ruleset, stream):
         context.baseline = ModDatabase.load(settings.mod_db)
         if not settings.quiet:
             print(f"  mod database: {len(context.baseline)} mods "
-                  f"(versions the rules were written against)", file=stream)
+                  f"(the versions their source knows)", file=stream)
 
     state = State.load(target)
     for key, entry in state.mods.items():

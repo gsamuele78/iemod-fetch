@@ -6,19 +6,33 @@ player, and from --resolve-conflicts (4.5.0 too).
 import io
 import itertools
 import json
+import os
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
+from iemod_fetch import api
 from iemod_fetch.conflicts import (
+    INSTALL,
+    Side,
+    _merge,
     build_conflict_report,
     group_findings,
     render_conflict_report,
 )
+from iemod_fetch.constraints import ModConstraints
 from iemod_fetch.decisions import parse_decisions
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
-from iemod_fetch.resolution import apply_decisions, resolve_conflicts
+from iemod_fetch.resolution import (
+    ResolutionResult,
+    apply_decisions,
+    drop_settled,
+    resolve_conflicts,
+    side_gone,
+)
 from iemod_fetch.rules import (
+    DEPENDS,
     INCOMPATIBLE,
     ORDER,
     Install,
@@ -98,7 +112,6 @@ def test_one_held_back_does_not_hide_one_that_counts(held):
 
 
 def test_the_order_page_gets_each_broken_sentence_once():
-    from iemod_fetch import api
     said = [Violation(ORDER, severity, "A should be installed before B")
             for severity in ("error", "warning")]
     assert api._sentences(said) == ["A should be installed before B"]
@@ -274,3 +287,143 @@ def test_two_opposite_orders_are_two_entries():
     orders = [entry(kind="order"),
               entry(kind="order", options=[{"description": "install y before x"}])]
     assert len(group_findings(orders)) == 2
+
+
+# ------------------------------------------------------ the review of 5a0095a
+def test_a_missing_mod_is_not_a_side_that_is_gone(tmp_path):
+    """The right side of a "needs" is missing by definition: nothing settled it."""
+    log = tmp_path / "WeiDU.log"
+    log.write_text("~beta/beta.tp2~ #0 #1 // b1\n", encoding="utf-8")
+    ruleset = RuleSet()
+    ruleset.rules.append(Rule(DEPENDS, ModSpec("beta", "beta", frozenset({1})),
+                              (ModSpec("delta", "delta"),), severity="error", origin="tp2"))
+    plan = plan_order([(str(log), EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    [needs] = [f for f in report.findings if f.kind == DEPENDS]
+    [install] = [o for o in needs.options if o.action == INSTALL]
+    decisions = parse_decisions(json.dumps({"schema_version": 1, "decisions": [
+        {"finding": needs.id, "choose": install.id(needs.id)}]}), source="d")
+    result = apply_decisions(plan, report, decisions, ruleset)
+    drop_settled(plan, report, result)
+    assert [u.finding_id for u in result.left_for_operator] == [needs.id]
+
+
+def test_a_speculative_error_takes_no_proof_from_a_warning(tmp_path):
+    warned = rule("warning", "1", "1") | {"translations": {"en_US": "w"}}
+    error = rule("error", "1", "1") | {"translations": {"en_US": "e"}}
+    _findings, log, ruleset = judged(tmp_path, [warned, error])
+    ruleset.rules = [replace(r, evidence="speculative" if r.message == "e" else "")
+                     for r in ruleset.rules]
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    [found] = report.findings
+    assert found.evidence == "speculative"
+    assert resolve_conflicts(plan, report, ruleset).removed == []
+
+
+@pytest.mark.parametrize("warned_first", [True, False])
+def test_an_answer_to_the_error_itself_stays(tmp_path, warned_first):
+    """Said from the other end, the warning had an id of its own: the error's
+    is what an earlier answer to the error names."""
+    warned = {"rule": "beta(1):alpha(1)", "severity": "warning",
+              "translations": {"en_US": "w"}}
+    error = rule("error", "1", "1")
+    [alone], _log, _rules = judged(tmp_path, [error])
+    rules = [warned, error] if warned_first else [error, warned]
+    [found], _log, _rules = judged(tmp_path, rules)
+    assert found.id == alone.id
+
+
+def test_neither_reason_nor_workaround_is_lost_in_one_finding(tmp_path):
+    findings, _log, _rules = judged(tmp_path, [
+        rule("error", "1", "1") | {"translations": {"en_US": "first"}},
+        rule("warning", "1", "1") | {"translations": {"en_US": "second"}}])
+    [found] = findings
+    other = replace(found, workaround="install it last", reason="third")
+    _merge(found, other, False)
+    assert "install it last" in found.workaround and "third" in found.reason
+
+
+def unit(key, folder, *numbers):
+    return SimpleNamespace(key=key, folder=folder,
+                           lines=[("p", "0", n, "") for n in numbers])
+
+
+def side(key, *numbers, whole=False):
+    return Side(key=key, mod=key, components=tuple((n, "") for n in numbers),
+                whole_mod=whole)
+
+
+@pytest.mark.parametrize("units, asked, gone", [
+    # the folder's other tp2 holds the component: still there
+    ([unit("foo", "foo", 1), unit("bar", "foo", 5)], side("foo", 5), False),
+    # two tp2s, neither named like the folder: not known to be gone
+    ([unit("a", "foo", 1), unit("b", "foo", 2)], side("foo", 2), False),
+    ([unit("foo", "foo", 1)], side("foo", 5), True),
+    ([], side("foo", whole=True), True),
+    ([unit("foo", "foo", 1)], side("foo", whole=True), False),
+])
+def test_a_side_is_gone_only_when_no_tp2_of_the_mod_holds_it(units, asked, gone):
+    assert side_gone(SimpleNamespace(logs={"l": units}), "l", asked) is gone
+
+
+def a_run(tmp_path, rules, logs, **extra):
+    """api.run over made-up logs and rules, planned and resolved."""
+    for name, lines in logs.items():
+        path = tmp_path / name.rsplit(":", 1)[0]
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ruledir = tmp_path / "rules"
+    ruledir.mkdir(exist_ok=True)
+    (ruledir / "incompatibilities.json").write_text(json.dumps(rules), encoding="utf-8")
+    here = os.path.dirname(__file__)
+    settings = api.Settings(
+        check_only=True, quiet=True, manifest=os.path.join(here, "data", "mod_downloads.json"),
+        weidu_log=[str(tmp_path / name) for name in logs], target=str(tmp_path / "Mods"),
+        rules=[str(ruledir)], order_catalogue=KRION, no_update_data=True,
+        no_default_data=True, conflict_report=str(tmp_path / "conflicts.json"), **extra)
+    api.run(settings)
+    with open(tmp_path / "conflicts.json", encoding="utf-8") as fh:
+        return json.load(fh)["findings"]
+
+
+EET = ["~eet/eet.tp2~ #0 #0 // core", "~bg1ub/bg1ub.tp2~ #0 #11 // Scar",
+       "~cdtweaks/cdtweaks.tp2~ #0 #1 // c1", "~cdtweaks/cdtweaks.tp2~ #0 #2 // c2",
+       "~stratagems/stratagems.tp2~ #0 #4 // s4", "~stratagems/stratagems.tp2~ #0 #5 // s5"]
+
+
+def pair(text):
+    return {"rule": text, "severity": "error", "translations": {"en_US": text}}
+
+
+def test_the_report_credits_what_a_removal_settled_and_nothing_else(tmp_path):
+    findings = a_run(tmp_path, [
+        pair("cdtweaks(1):stratagems(4)"),            # a tie, ended by the next one
+        pair("cdtweaks(1|2):stratagems(4)"),
+        pair("bg1ub(11):stratagems(5)"),              # bg1ub only changes game
+    ], {"WeiDU.log:EET": EET}, plan_order=str(tmp_path / "plan"),
+        resolve_conflicts=True, reassign_phase=True)
+    by_rule = {f["reason"]: f for f in findings}
+    assert by_rule["cdtweaks(1):stratagems(4)"]["fixed_by_plan"] is True
+    assert not by_rule["bg1ub(11):stratagems(5)"]["fixed_by_plan"]
+
+
+def test_two_logs_of_one_name_are_told_apart(tmp_path):
+    findings = a_run(tmp_path, [pair("cdtweaks(1):stratagems(4)")],
+                     {"one/WeiDU.log:EET": EET, "two/WeiDU.log:BGEE": EET})
+    assert len({f["log"] for f in findings}) == 2
+
+
+def test_a_tie_that_a_refusal_ended_is_not_left(tmp_path, monkeypatch):
+    def refuses(plan, *_args, **_kwargs):
+        for units in plan.logs.values():
+            for one in units:
+                one.lines = [line for line in one.lines if one.key != "stratagems"]
+        return ResolutionResult()
+    monkeypatch.setattr(api, "resolve_refusals", refuses)
+    monkeypatch.setattr(api, "_staged_constraints",
+                        lambda *_a: ModConstraints(by_mod={"x": {}}))
+    a_run(tmp_path, [pair("cdtweaks(1):stratagems(4)")], {"WeiDU.log:EET": EET},
+          plan_order=str(tmp_path / "plan"), resolve_conflicts=True)
+    with open(tmp_path / "plan" / "RESOLUTION.json", encoding="utf-8") as fh:
+        assert json.load(fh)["left_for_operator"] == []
