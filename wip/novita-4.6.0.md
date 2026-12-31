@@ -115,6 +115,14 @@ to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
 
+## In attesa: da mettere nel testo solo quando la #229 è unita
+
+**Alla fine dice che cosa manca.** Se una mod non è entrata, la pagina non scrive più "Installed": nomina
+il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
+
+**At the end it says what is missing.** If a mod did not go in, the page no longer says "Installed": it
+names the component, WeiDU's error, the likely cause and what to do.
+
 ## Lasciato fuori apposta
 
 - ADR-0090 (istantanee, installazioni affiancate): è deciso, non è nel programma. Annunciarlo
