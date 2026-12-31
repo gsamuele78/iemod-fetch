@@ -1307,7 +1307,8 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
         print(f"\n  NOT COMPLIANT: {len(plan.residual)} order rule(s) the plan "
               f"could not satisfy — the rules contradict each other:", file=stream)
         for violation in plan.residual:
-            print(f"    {violation.summary}", file=stream)
+            graded = "" if violation.severity == "error" else f" ({violation.severity})"
+            print(f"    {violation.summary}{graded}", file=stream)
 
     if plan.moved:
         print(f"\n  out of place ({len(plan.moved)}):", file=stream)
@@ -1334,8 +1335,9 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
         if incompatible:
             print(f"\n  reordering CANNOT fix these ({len(incompatible)}) — the mods "
                   f"must not coexist; drop one side:", file=stream)
-            for violation in incompatible:
-                print(f"    {violation.summary}", file=stream)
+            for violation in incompatible:      # a pair may have both: told apart
+                graded = "" if violation.severity == "error" else f" ({violation.severity})"
+                print(f"    {violation.summary}{graded}", file=stream)
         if missing:
             print(f"\n  missing prerequisites ({len(missing)}) — nothing to reorder, "
                   f"the mod is simply absent:", file=stream)
