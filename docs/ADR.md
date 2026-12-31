@@ -7016,14 +7016,21 @@ job gets only what it needs:
    through a link) or that cannot be read is that plan's error - "preset file
    not there" - and that plan is not tried; never the census's or the night's.
    A plan's mods are downloaded up to 1 GiB each, not 300 MB (HPS Portraits, in
-   that preset, is 772 MB), 5 GiB unpacked in all, and the downloads end 30
-   minutes before the job's time; each mod past either is named. Of each, only
-   its own top folder - the one its steps name, with a setup-<mod>.tp2 or
-   <mod>.tp2 beside it - is moved beside the others; a folder there already is
-   named, never written into (three mods with docs/ on top lost every plan, and
-   a mod shipping another's folder put the real one inside it). The plan's box
-   has 6 GB of tmpfs and 8 GB of memory, the tmpfs counted in it: every mod of
-   a plan is in it at once, one folder per game. The results are written after
+   that preset, is 772 MB), from the catalogue's first census line of a mod (EET
+   and EET_end each have a second, EET_Android's, after it), and the downloads
+   end 30 minutes before the job's time - checked before each download, so one
+   that starts just before may eat into those 30 minutes; each mod past it is
+   named. Of each, only its own top folder - the one its steps name, with a
+   setup-<mod>.tp2 or <mod>.tp2 beside it, which the box copies with it - is
+   moved beside the others, and a folder named as another of the plans' mods
+   that has no census line of its own is had from that archive (EET_end beside
+   EET, ADR-0075), BGGO still left out; a folder there already is named, never
+   written into (three mods with docs/ on top lost every plan, and a mod
+   shipping another's folder put the real one inside it). The plan's box has 6
+   GB of tmpfs and 8 GB of memory, the tmpfs counted in it: every mod of a plan
+   is in it at once, copied once for each game the plan has it on, so a plan
+   whose mods need more than 5 GiB that way is not run, said so; each plan is
+   counted alone. The results are written after
    each mod and each plan. A mod a plan cannot have - not downloaded, or only
    its tp2s - or a step not tried leaves the plan "not whole", named; at most
    "every step was tried", never "whole". Each plan ends in one plain line for
@@ -7031,8 +7038,9 @@ job gets only what it needs:
    apart what WeiDU installed to the end, what it accepted by its condition
    then stopped by an error (there is no game here), what was refused, what was
    not tried, and how many differ from WeiDU: with no game, accepted is not
-   "installed without errors". A plan with no step, an error, or a count unlike
-   its own list is "not tried as listed", never a result, and the plans' job
+   "installed without errors". A step not tried is said with the box's own
+   reason. A plan with no step, no verdict of WeiDU's, an error, or a count
+   unlike its own list is "not tried as listed", never a result, and the plans' job
    ends in failure after writing its results; the summary says when the plans'
    results are missing.
 4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a
@@ -7237,7 +7245,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (105 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (113 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

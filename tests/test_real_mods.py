@@ -1445,9 +1445,10 @@ def test_a_plan_moves_only_the_folders_it_needs_and_names_a_clash(tmp_path, monk
     assert json.loads((tmp_path / "o.json").read_text()) == out          # written as it went
 
 
-def test_the_plans_downloads_end_in_time_and_before_the_box_is_full(tmp_path, monkeypatch):
-    """9: the downloads end before the boxes' time, and before the plans' mods
-    outgrow the box: each mod after is named, and the results are written."""
+def test_the_plans_downloads_end_in_time(tmp_path, monkeypatch):
+    """9: the downloads end before the boxes' time: each mod after is named,
+    and the results are written. (A plan's room: counted per plan and per
+    game copy, below.)"""
     plans = tmp_path / "plans.json"
     plans.write_text(json.dumps([{"name": "C1", "steps": [
         {"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]} for m in ("a", "b")]}]))
@@ -1464,9 +1465,6 @@ def test_the_plans_downloads_end_in_time_and_before_the_box_is_full(tmp_path, mo
     assert all("time ran out" in r["why"] for r in late if "mod" in r)
     plan = next(r for r in late if "plan" in r)
     assert not rm.plan_ran(plan) and "code 137" in rm.plan_in_plain_words(plan, "x")
-    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 0)
-    full = rm.test_plans(Args, lines, None, str(tmp_path / "s2"), time.monotonic() + 3600)
-    assert all("no more fit the box" in r["why"] for r in full if "mod" in r)
 
 
 def test_the_plans_job_fails_when_a_plan_did_not_run(tmp_path, monkeypatch):
@@ -1496,3 +1494,151 @@ def test_the_summary_keeps_a_plans_own_fields_from_its_file(tmp_path):
     with contextlib.redirect_stdout(out):
         assert rm.main(["summary", str(results)]) == 0
     assert "0123456789ab" in out.getvalue() and "hps not tried" in out.getvalue()
+
+
+# ------------------------------------------- the plans, re-read (0c5f9a2)
+def _plans_args(tmp_path, steps, name="C1"):
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": name, "steps": steps}]))
+
+    class Args:
+        weidu = "w"
+        out = str(tmp_path / "o.json")
+    Args.plans = str(plans)
+    return Args
+
+
+def _archive_with(tops):
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        for top in tops(line["mod"]):
+            os.makedirs(os.path.join(folder, top), exist_ok=True)
+            with open(os.path.join(folder, top, "f"), "w") as fh:
+                fh.write("x" * 1000)
+        return folder, "0" * 64, ""
+    return download
+
+
+def test_eet_end_beside_eet_in_its_archive_is_had_when_it_has_no_line_of_its_own(tmp_path,
+                                                                                monkeypatch):
+    """N1: EET_end/ comes beside EET/ in EET's archive (ADR-0075); with no
+    census line of its own it was thrown away, "not in the census". A top
+    folder named as another mod the plans want, with no line of its own, is
+    had from that archive - and BGGO stays left out wherever it comes."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": t, "components": [0]} for t in (
+        "EET/EET.tp2", "EET_end/EET_end.tp2", "bggo/bggo.tp2")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("EET", "EET_end", "bggo")))
+    seen = {}
+    monkeypatch.setattr(rm, "run_box", lambda command, name, seconds: seen.update(
+        mods=sorted(os.listdir(next(a for a in command if a.endswith(":/mods:ro"))
+                               .rsplit(":", 2)[0]))) or {
+        "steps": 3, "same": 2, "verdicts": {"EET: accepted": 2}, "differ": [], "not_tried": []})
+    out = rm.test_plans(args, [{"mod": "EET", "url": "u"}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    by = {r["mod"]: r for r in out if "mod" in r}
+    assert by["eet_end"]["status"] == "had" and "eet" in by["eet_end"]["why"]
+    assert by["bggo"]["status"] == "not tried" and seen["mods"] == ["EET", "EET_end"]
+
+
+def test_the_first_census_line_of_a_mod_is_the_plans_not_the_last(tmp_path, monkeypatch):
+    """EET and EET_end each have two lines: Gibberlings3's, and EET_Android's
+    after it. The plans took the last; they take the first, the catalogue's."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: ("EET",))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    rm.test_plans(args, [{"mod": "EET", "url": "gibberlings3"}, {"mod": "EET", "url": "android"}],
+                  None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert asked == ["gibberlings3"]
+
+
+def test_a_folder_two_archives_both_bring_is_had_once_and_the_clash_named(tmp_path,
+                                                                          monkeypatch):
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]}
+                                  for m in ("a", "b", "c")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: (mod, "c")))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 3, "same": 3, "differ": [],
+                                                   "verdicts": {"EET: accepted": 3},
+                                                   "not_tried": []})
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}, {"mod": "b", "url": "v"}], None,
+                        str(tmp_path / "s"), time.monotonic() + 3600)
+    c = [r for r in out if r.get("mod") == "c"]
+    assert [r["status"] for r in c] == ["had"]
+    assert any("c is there already" in r.get("clash", "") for r in out if r.get("mod") == "b")
+
+
+def test_a_plan_with_no_verdict_did_not_run(tmp_path):
+    """N2: every download failed, the census empty, no time left: 0 verdicts
+    was a plan run, and green."""
+    plan = {"plan": "C1", "steps": 3, "listed": 3, "verdicts": {}, "differ": [],
+            "not_tried": [{"tp2": "a/a.tp2", "component": 0, "game": "EET",
+                           "why": "the mod could not be had"}] * 3, "missing": []}
+    assert not rm.plan_ran(plan) and "no verdict" in rm.plan_in_plain_words(plan, "x")
+
+
+def test_a_plans_room_is_counted_per_game_copy_and_per_plan(tmp_path, monkeypatch):
+    """N3: the box copies a mod once per game it is on: a plan needs the sum
+    over its games, and the plans are counted apart, never together."""
+    args = _plans_args(tmp_path, [{"game": g, "tp2": "a/a.tp2", "components": [0]}
+                                  for g in ("BGEE", "EET")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: (mod,)))
+    ran = []
+    monkeypatch.setattr(rm, "run_box", lambda *a: ran.append(1) or {
+        "steps": 2, "same": 2, "differ": [], "verdicts": {"EET: accepted": 2}, "not_tried": []})
+    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 1500)       # 1000 bytes a copy, two copies
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    plan = next(r for r in out if "plan" in r)
+    assert ran == [] and "2000 bytes" in plan["error"] and not rm.plan_ran(plan)
+    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 2000)
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}], None, str(tmp_path / "s2"),
+                        time.monotonic() + 3600)
+    assert ran == [1]
+
+
+def test_a_step_not_tried_is_said_with_the_boxs_own_reason():
+    """N5: "Not whole: 5 steps not tried" said not why."""
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "fingerprint": "f",
+            "verdicts": {"EET: accepted": 1}, "differ": [], "missing": [],
+            "not_tried": [{"tp2": "h/h.tp2", "component": n, "game": "EET",
+                           "why": "the mod could not be had"} for n in range(4)]
+            + [{"tp2": "t/t.tp2", "component": 0, "game": "EET", "why": "the plan's time ran out"},
+               {"tp2": "s/s.tp2", "component": 0, "game": "EET", "why": "WeiDU skipped it"}]}
+    assert rm.plan_in_plain_words(plan, "x").endswith(
+        "Not whole: 5 steps not tried (4 the mod could not be had; 1 the plan's time ran out).")
+
+
+def test_a_preset_with_a_number_too_big_or_too_deep_is_that_plans_error(tmp_path):
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "big.json").write_text('{"installs": [{"game": "EET", "components": [{"tp2": "a/a.tp2", '
+                                    '"component": 1e999}]}]}')
+    (ready / "deep.json").write_text("[" * 100000 + "]" * 100000)
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": n, "preset": f"iemod_fetch/ready/{n}.json"}
+                                 for n in ("big", "deep")]))
+    by = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path))}
+    assert all("could not be read" in by[n]["missing"] for n in ("big", "deep"))
+
+
+def test_the_census_resolves_a_presets_mods(tmp_path, monkeypatch):
+    """also = plan_mods(...) in the census: a preset's mods resolved too."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "p.json").write_text(json.dumps(_SELECTION))
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "preset": "iemod_fetch/ready/p.json"}]))
+    asked = {}
+    monkeypatch.setattr(rm, "ROOT", str(tmp_path))
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    monkeypatch.setattr(rm, "catalogue_entries", lambda d: ([], []))
+    monkeypatch.setattr(rm, "census", lambda entries, resolve, head, groups=None, of=14, also=():
+                        asked.update(also=set(also)) or [])
+    rm.main(["census", "--out", str(tmp_path / "c.json"), "--plans", str(plans)])
+    assert asked["also"] == {"dlcmerger", "eefixpack", "eet", "hps_portraits_project"}
