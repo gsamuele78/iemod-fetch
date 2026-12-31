@@ -1897,8 +1897,11 @@ def test_a_mod_no_repository_is_named_after_takes_the_one_its_plan_chose_by_name
 
 
 # ------------------------------------------- our verdict against WeiDU's: precision and recall
-def _rec(mod, pairs, group=0):
-    return {"mod": mod, "status": "tried", "group": group, "compared": 1, "pairs": pairs}
+def _rec(mod, pairs, group=0, **more):
+    answered = sum(n for k, n in pairs.items() if not k.startswith("decides|")
+                   and not k.endswith("|no answer"))
+    return {"mod": mod, "status": "tried", "group": group, "compared": answered,
+            "pairs": pairs, **more}
 
 
 def test_the_box_counts_our_verdict_against_weidus_per_component_and_game(tmp_path):
@@ -1921,7 +1924,7 @@ def test_precision_recall_and_f1_of_refused_with_their_counts_and_decides_as_cov
     assert "precision of refused: 0.75 (6 of 8)" in text
     assert "recall of refused: 0.67 (6 of 9)" in text
     assert "F1: 0.71" in text
-    assert "coverage: 0.84 (21 answered of 25)" in text
+    assert "coverage: 0.80 (20 answered of 25)" in text      # "no answer" is not answered
     assert "we refused what WeiDU takes: 2" in text and "we passed what WeiDU skips: 3" in text
     assert "| refused | 2 | 6 | 0 |" in text and "| WeiDU decides | 0 | 4 | 0 |" in text
 
@@ -1951,13 +1954,14 @@ def test_the_per_mod_view_and_the_spread_over_groups():
 def test_held_out_mods_are_a_fixed_split_by_name_and_the_seen_are_named():
     """A fixed split by whole mods, by a hash of the name - the same every
     night - and every mod used to write or fix a rule is seen."""
-    assert all(not rm.held_out(m) for m in rm.SEEN)
     names = [f"mod{n}" for n in range(1000)]
     share = sum(rm.held_out(m) for m in names) / len(names)
     assert 0.15 < share < 0.25 and rm.held_out("mod7") == rm.held_out("MOD7")
-    records = [_rec(m, {"refused|refused": 1}) for m in names[:200]]
+    records = [_rec(m, {"refused|refused": 1}) for m in names[:200]] + [
+        _rec(m, {"refused|refused": 1}) for m in rm.SEEN if rm.held_out(m)]
     text = "\n".join(rm.summary_tables(records, groups=1))
-    assert "Held out" in text and "Seen" in text
+    held = sum(rm.held_out(m) for m in names[:200])
+    assert f"#### Held out: {held} mods" in text and f"#### Seen: {len(records) - held} mods" in text
 
 
 def test_the_summary_tables_the_last_result_of_every_group_it_is_given(tmp_path):
@@ -1966,7 +1970,8 @@ def test_the_summary_tables_the_last_result_of_every_group_it_is_given(tmp_path)
     for g, mods in ((0, {"a": {"refused|refused": 2}}), (5, {"b": {"accepted|accepted": 3}}),
                     (9, {})):
         (tmp_path / f"cache-{g}.json").write_text(json.dumps({
-            m: {"mod": m, "status": "tried", "group": g, "compared": 1, "pairs": pairs}
+            m: {"mod": m, "status": "tried", "group": g, "compared": sum(pairs.values()),
+                "pairs": pairs, "verdicts": {"EET: refused": sum(pairs.values())}}
             for m, pairs in mods.items()}))
     results = tmp_path / "results-0.json"
     results.write_text("[]")
@@ -1976,3 +1981,174 @@ def test_the_summary_tables_the_last_result_of_every_group_it_is_given(tmp_path)
         rm.main(["summary", str(results), "--all", *(str(p) for p in sorted(tmp_path.glob("cache-*")))])
     text = out.getvalue()
     assert "the last result of 2 groups" in text and "precision of refused: 1.00 (2 of 2)" in text
+
+
+# ------------------------------------------- the table's review (round two)
+def _summary_of(*argv):
+    out = io.StringIO()
+    import contextlib
+    with contextlib.redirect_stdout(out):
+        rm.main(["summary", *argv])
+    return out.getvalue()
+
+
+def test_a_mod_with_only_weidus_verdicts_counts_in_tonights_coverage():
+    """T1: a mod with 50 "decides" vanished, its status "not tried" (nothing
+    compared), and coverage read 1.00 (9 of 9); the truth is 9 of 59."""
+    tried = _rec("a", {"refused|refused": 4, "accepted|accepted": 5})
+    left = dict(_rec("b", {"decides|refused": 20, "decides|accepted": 30}),
+                status="not tried", why="nothing compared: every verdict was WeiDU's")
+    text = rm.summary([tried, left])
+    assert "coverage: 0.15 (9 answered of 59)" in text, text
+
+
+def test_a_mod_tried_in_part_is_kept_for_the_table_never_for_reuse(tmp_path, monkeypatch):
+    """T2: "tried in part" was never cached, so the 14 groups' table never
+    had it - and those hold the errors: recall 0.88 tonight, 1.00 in the
+    last results. It is stored for the table, not for being reused."""
+    monkeypatch.setattr(rm, "download", lambda c, line, dest: (str(tmp_path), "sha", ""))
+    answer = {"components": 2, "compared": 1, "pairs": {"accepted|refused": 1},
+              "verdicts": {"EET: refused": 1, "BGEE: not tried": 1}, "differ": [],
+              "not_tried": []}
+    cache: dict = {}
+    line = {"mod": "p", "url": "https://github.com/o/p/archive/x.zip", "repo": "o/p", "group": 0}
+    out = rm.test_group([line], group=0, of=14, weidu="w", scratch=str(tmp_path / "s"),
+                        client=None, cache=cache, deadline=time.monotonic() + 60,
+                        out_path=str(tmp_path / "o.json"), cache_path=str(tmp_path / "c.json"),
+                        box=lambda name, mods: dict(answer))
+    assert out[0]["status"] == "tried in part"
+    assert cache[rm.cache_place(line)]["status"] == "tried in part"
+    assert rm.cached(cache, line, rm.judge_version()) is None            # never reused
+    (tmp_path / "cache-0.json").write_text(json.dumps({
+        "t|o/t": {"mod": "t", "status": "tried", "group": 0, "compared": 7,
+                  "verdicts": {"EET: refused": 7}, "pairs": {"refused|refused": 7}},
+        **json.loads((tmp_path / "c.json").read_text())}))
+    (tmp_path / "r.json").write_text("[]")
+    text = _summary_of(str(tmp_path / "r.json"), "--all", str(tmp_path / "cache-0.json"))
+    assert "recall of refused: 0.88 (7 of 8)" in text, text
+
+
+def test_one_repositorys_tp2s_are_counted_once_whatever_names_it_carries(tmp_path):
+    """T3: the box tries every tp2 of an archive, and 16 repositories carry
+    93 names: one (repository, tp2, component, game) is counted once."""
+    mod = mod_tree(tmp_path / "mod")
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu", lie=True), mod, str(tmp_path / "work"),
+                     time.monotonic() + 60)
+    by = out["by_tp2"]
+    assert by and sum(sum(c.values()) for c in by.values()) == sum(out["pairs"].values())
+    assert rm.valid_box(out)["by_tp2"] == by
+    one = {"a/a.tp2": {"refused|refused": 2}, "b/b.tp2": {"refused|accepted": 1}}
+    twice = [_rec("a", {"refused|refused": 2, "refused|accepted": 1}, repo="o/r", by_tp2=one),
+             _rec("b", {"refused|refused": 2, "refused|accepted": 1}, repo="O/R", by_tp2=one)]
+    t = rm.verdict_table(twice)
+    assert t["precision"] == (2, 3)
+    other = twice + [_rec("c", {"refused|refused": 2}, repo="o/other",
+                          by_tp2={"a/a.tp2": {"refused|refused": 2}})]
+    assert rm.verdict_table(other)["precision"] == (4, 5)
+    assert "mods with an error: 1 of 2 compared" in "\n".join(rm.table_lines(twice + other[2:],
+                                                                            "x"))
+
+
+def test_held_out_is_by_repository_and_the_seen_hold_every_mod_a_rule_came_from():
+    """T4: a hash of the name split one repository's mods; it is the
+    repository's. SEEN holds every mod that shaped a rule or a test."""
+    for mod in ("thepicturestandard", "randomizer", "stratagems", "eeuitweaks"):
+        assert mod in rm.SEEN, mod
+    names = [f"mod{n}" for n in range(200)]
+    records = [_rec(m, {"refused|refused": 1}, repo="o/one") for m in names]
+    sides = {rm.held_out(rm.place_of(r)) for r in records}
+    assert len(sides) == 1
+    seen_repo = [_rec("stratagems", {"refused|refused": 1}, repo="o/one"),
+                 _rec("other", {"refused|refused": 1}, repo="o/one")]
+    text = "\n".join(rm.summary_tables(seen_repo, groups=1))
+    assert "#### Seen: 2 mods" in text and "#### Held out: 0 mods" in text
+
+
+def test_the_held_out_are_those_whose_hash_leaves_no_remainder():
+    """The surviving mutant: any remainder held out passed the old test."""
+    import hashlib
+    rest = {n: int(hashlib.sha256(f"o/r{n}".encode()).hexdigest(), 16) % 5 for n in range(40)}
+    for n, r in rest.items():
+        assert rm.held_out(f"o/r{n}") == (r == 0), (n, r)
+    assert rm.held_out("O/R1") == rm.held_out("o/r1")
+
+
+def test_a_box_answer_with_a_count_that_cannot_be_is_refused():
+    """T5: a negative count, answered pairs not the components compared, or
+    more pairs than verdicts, cannot come from our box: refused."""
+    ok = {"compared": 2, "verdicts": {"EET: refused": 3},
+          "pairs": {"refused|refused": 2, "decides|refused": 1}}
+    assert rm.valid_box(ok)["pairs"] == ok["pairs"]
+    for bad in (dict(ok, pairs={"refused|refused": -1}), dict(ok, compared=3),
+                dict(ok, verdicts={"EET: refused": 2}),
+                dict(ok, by_tp2={"a.tp2": {"refused|refused": 5}})):
+        with pytest.raises(ValueError):
+            rm.valid_box(bad)
+    cache = rm.valid_cache({"x|": dict(ok, compared=3, mod="x"), "y|": dict(ok, mod="y")})
+    assert list(cache) == ["y|"]                               # the one, not the whole cache
+
+def test_a_result_whose_counts_cannot_be_is_said_and_not_counted(tmp_path):
+    """T5, in the summary: the results file is read as untrusted too."""
+    (tmp_path / "r.json").write_text(json.dumps([
+        {"mod": "x", "status": "tried", "compared": 1, "verdicts": {"EET: refused": 1},
+         "pairs": {"refused|refused": -4}}]))
+    text = _summary_of(str(tmp_path / "r.json"))
+    assert "its counts cannot be: a negative count" in text and "refused|refused" not in text
+
+
+def test_f1_is_zero_when_there_are_only_errors_and_the_classes_are_named():
+    """T6: F1 = 2tp/(2tp+fp+fn): 0 when there are only errors, never "not
+    measurable"; WeiDU's refused and "no answer" are said for what they are."""
+    text = "\n".join(rm.table_lines([_rec("a", {"refused|accepted": 2,
+                                                  "accepted|refused": 1})], "x"))
+    assert "F1: 0.00" in text
+    assert "aborted by the component" in text and "failed its requirements" in text
+    assert "not tried or not offered" in text
+    assert "F1: not measurable" in "\n".join(rm.table_lines([_rec("a", {"accepted|accepted": 1})],
+                                                             "x"))
+
+
+def test_weidus_abort_and_requirements_are_refused():
+    """The surviving mutant: ABORT and requirements counted as refused."""
+    for theirs in (rm.ABORTED, rm.REQUIREMENTS, rm.REFUSED):
+        assert rm.pair_of(rm.REFUSED, theirs) == "refused|refused"
+    for theirs in (rm.ACCEPTED, rm.ACCEPTED_THEN_ERROR):
+        assert rm.pair_of(rm.REFUSED, theirs) == "refused|accepted"
+    assert rm.pair_of(rm.ACCEPTED, rm.NOT_TRIED) == "accepted|no answer"
+
+
+def test_a_mod_whose_only_error_is_passing_what_weidu_skips_has_an_error():
+    """The surviving mutant: "passed what WeiDU skips" in the mods with an error."""
+    text = "\n".join(rm.table_lines([_rec("a", {"accepted|refused": 1, "accepted|accepted": 2}),
+                                      _rec("b", {"accepted|accepted": 2})], "x"))
+    assert "mods with an error: 1 of 2 compared" in text
+
+
+def test_the_last_results_say_how_many_versions_of_our_code_they_come_from(tmp_path,
+                                                                            monkeypatch):
+    """T6: the last result of 14 groups can mix versions of our code: said,
+    and each cached result records its commit."""
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setattr(rm, "download", lambda c, line, dest: (str(tmp_path), "sha", ""))
+    cache: dict = {}
+    answer = {"components": 1, "compared": 1, "pairs": {"refused|refused": 1},
+              "verdicts": {"EET: refused": 1}, "differ": [], "not_tried": []}
+    rm.test_group([{"mod": "m", "url": "https://x/m.zip", "group": 0}], group=0, of=14, weidu="w",
+                  scratch=str(tmp_path / "s"), client=None, cache=cache,
+                  deadline=time.monotonic() + 60, out_path=str(tmp_path / "o.json"),
+                  cache_path=str(tmp_path / "c.json"), box=lambda name, mods: dict(answer))
+    assert rm.valid_cache(cache)["m|"]["commit"] == "a" * 40
+    records = [_rec("a", {"refused|refused": 1}, judge="j1", commit="c1"),
+               _rec("b", {"refused|refused": 1}, judge="j2", commit="c2")]
+    assert "2 versions of our code" in "\n".join(rm.summary_tables(records, groups=2))
+
+
+def test_a_group_whose_last_cache_failed_is_named_and_a_missing_table_said(tmp_path):
+    """W1: one failing group wrote nothing and the table was quietly
+    smaller; no table at all was not said."""
+    (tmp_path / "r.json").write_text("[]")
+    (tmp_path / "cache-0.json").write_text("{}")
+    text = _summary_of(str(tmp_path / "r.json"), "--all", str(tmp_path / "cache-0.json"),
+                       "--failed-groups", "3,5")
+    assert "Groups 3, 5: their last cache could not be taken" in text, text
+    assert "The table of every group's last result is missing" in text

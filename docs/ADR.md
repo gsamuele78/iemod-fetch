@@ -7152,7 +7152,9 @@ job gets only what it needs:
    the imports by a test - the tool and the box's Dockerfile)
    are those of a complete earlier result; a partial one - a component on a game WeiDU did
    not get to, or a tp2 not run (BGGO inside another entry's archive is not run,
-   and said so) - is "tried in part", shown so in the summary, and never kept.
+   and said so) - is "tried in part", shown so in the summary, and never reused:
+   it is kept in the cache for the table below only, as is any result with
+   pairs of verdicts whatever its status ("nothing compared" included).
 8. Nothing of a mod is kept - not in the results, the artifacts, the job's
    log: its name, version, sha256, the components' numbers and, where ours
    and WeiDU's differ, a line of why in our words. Mods whose licence forbids
@@ -7196,21 +7198,36 @@ job gets only what it needs:
 - **Our verdict against WeiDU's, as numbers.** The summary gives a table, per
   component and game - rows ours (accepted, refused, "WeiDU decides"), columns
   WeiDU's (accepted, refused, no answer) - tonight's, and over the last result
-  of every group, saying how many groups are in it. "Refused" is the class:
-  precision, recall and F1, each with its counts beside it; "WeiDU decides" is
-  an abstention, never right or wrong, said as coverage (answered of all); an
-  error after acceptance - there is no game here - is accepted. A 0 in a
-  denominator is "not measurable", never 0 or 1. The two errors in plain words:
-  we refused what WeiDU takes, we passed what WeiDU skips. A mod's components
-  are not independent (SCS alone has hundreds): beside the pooled numbers, the
-  mods with an error of the mods compared, and the spread of the precision over
-  the groups. Nothing is trained, so no k-fold: a split by whole mods is what
-  keeps one mod on one side. Held out: a fifth of the mods, fixed by a hash of
-  the name (sha256, modulo 5), the same every night, shown apart from the seen
-  ones; every mod already used to write or fix a rule is seen (SEEN, with its
-  date: SCS, EEUITweaks and the 16 mods measured for this ADR). When a held-out
-  mod's error is then fixed, the mod moves to SEEN with that day's date, and its
-  numbers count as seen from then on. No threshold and no red night from these
+  of every group, saying how many groups are in it - every result with pairs
+  of verdicts, whatever its status. "Refused" is the class: precision, recall
+  and F1 (2tp / (2tp + fp + fn), so 0 when there are only errors), each with
+  its counts beside it; WeiDU's refused is skipped by its condition, failed its
+  requirements, or aborted by the component; "no answer" is not tried or not
+  offered. "WeiDU decides" is an abstention, never right or wrong, said as
+  coverage: the pairs both answered, of all; an error after acceptance -
+  there is no game here - is accepted. A 0 in a denominator is "not
+  measurable", never 0 or 1. The two errors in plain words: we refused what
+  WeiDU takes, we passed what WeiDU skips. The box tries every tp2 of an
+  archive and one repository carries several names (16 carry 93): each
+  (repository, tp2, component, game) is counted once. A box's answer whose
+  counts cannot be - a negative one, answered pairs that are not the
+  components compared, more pairs than verdicts - is refused. A mod's
+  components are not independent (SCS alone has hundreds): beside the pooled
+  numbers, the repositories with an error of those compared, and the spread
+  of the precision over the groups. The last result of every group can come
+  from several versions of our code: each cached result keeps its commit, and
+  the summary says how many versions there are; a group whose last cache
+  could not be taken is named, and a table that could not be made is said.
+  Nothing is trained, so no k-fold: a split by whole repositories is what keeps
+  one mod, and one archive's names, on one side. Held out: a fifth of the
+  repositories, fixed by a hash of the repository (sha256, modulo 5; a mod with
+  none by its address), the same every night, shown apart from the seen ones;
+  every mod that shaped a rule or a test - measured for this ADR, or named by
+  the code, the tests or the ADRs (thepicturestandard in tra.py, Randomizer in
+  results.py and some 150 more) - is in SEEN with its date, and its
+  repository is seen whole. When a held-out mod's error is then fixed, the mod
+  moves to SEEN with that day's date, and its numbers count as seen from then
+  on. No threshold and no red night from these
   numbers yet: first some real nights.
 - Every combination of every mod cannot be tried (the plans' are); a
   difference between two mods outside the plans is not found here.
@@ -7283,7 +7300,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (123 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (142 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7303,7 +7320,7 @@ groups only, and GitHub's hour waited for; LANGUAGE over lines, and seven
 .tra in one; names as bytes; a condition on the game's files;
 robots.txt without its redirects; a mod bigger than the box; the workflow's
 guards (`cache-mode`, `permissions`); the plans in their order and their
-languages; the summary escaped; and, where Docker runs, a hostile mod in a
+languages; the summary escaped; the table: each class, F1 with only errors, a partial result kept for it, one repository counted once, counts that cannot be, the held out by repository, the versions of our code, a group whose cache failed; and, where Docker runs, a hostile mod in a
 real box. The workflow is checked by zizmor with the
 others.
 
