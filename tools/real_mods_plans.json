@@ -23,7 +23,7 @@
   {"game": "EET", "tp2": "stratagems", "components": [5900, 6000, 6010, 6030, 6040, 6100, 6300, 6310, 6320, 6520, 6540, 6550, 6560, 6570]},
   {"game": "EET", "tp2": "eet_end", "components": [0]},
   {"game": "EET", "tp2": "hps_portraits_project", "components": [0, 1, 2, 3, 9]}]},
- {"name": "C1", "preset": "iemod_fetch/ready/eet-infinity-ui-linux.json"},
+ {"name": "C1", "preset": "iemod_fetch/ready/eet-infinity-ui-linux.json", "lang": "it_IT"},
  {"name": "C2", "steps": [
   {"game": "BGEE", "tp2": "DlcMerger/DlcMerger.tp2", "components": [1, 10], "language": 6},
   {"game": "BGEE", "tp2": "eefixpack/setup-eefixpack.tp2", "components": [0, 1], "language": 0},

@@ -336,6 +336,9 @@ if "--hostile" in text and n == 0:
             os.kill(os.getppid(), signal.SIGINT)
         except OSError:
             pass
+if "--strings" in text and "--use-lang" in args:    # a new string, in the language asked
+    with open(os.path.join("lang", args[args.index("--use-lang") + 1], "dialog.tlk"), "ab") as fh:
+        fh.write(b"a new string")
 if "--flood" in text and n == 1:
     while True:
         sys.stdout.write("x" * 65536)
@@ -2469,3 +2472,105 @@ def test_a_ready_presets_plan_gives_the_presets_own_list_print(tmp_path, monkeyp
     assert plan["list"] == loaded[0]["list"]
     assert rm._plan_fields(plan)["list"] == plan["list"]
     assert f"preset list {plan['list']}" in rm.plan_in_plain_words(plan, "x")
+
+
+# ------------------------------------------- the made-up game, recognised by WeiDU
+def _key_resources(path):
+    import struct
+    data = Path(path).read_bytes()
+    assert data[:8] == b"KEY V1  "
+    bifs, res, _bif_off, res_off = struct.unpack("<IIII", data[8:24])
+    out = []
+    for n in range(res):
+        at = res_off + 14 * n
+        name, kind = data[at:at + 8].rstrip(b"\0").decode(), struct.unpack("<H", data[at + 8:at + 10])[0]
+        out.append((name, kind))
+    return bifs, out
+
+
+def test_the_made_up_games_key_lists_its_area(tmp_path):
+    """An empty chitin.key is a GENERIC game to WeiDU: --use-lang is ignored,
+    EE_LANGUAGE is not set and new strings land in lang/en_US whatever the
+    language (measured with WeiDU 251; EEFixpack #2 refused for it). The key
+    lists the game's area, OH1000 for BG:EE and OH6000 for BG2:EE and EET,
+    and the language's dialog.tlk is there."""
+    for game, area in (("BGEE", "OH1000"), ("BG2EE", "OH6000"), ("EET", "OH6000")):
+        root = tmp_path / game
+        rm.make_game(str(root), game, "it_IT")
+        bifs, listed = _key_resources(root / "chitin.key")
+        assert bifs == 1 and listed == [(area, 0x3F2)], listed
+        assert (root / "lang" / "it_IT" / "dialog.tlk").exists()
+        assert (root / "lang" / "en_US" / "dialog.tlk").exists()
+
+
+def test_every_install_is_told_its_language(tmp_path, monkeypatch):
+    """A recognised game asks for its language when WeiDU is not told it,
+    and every verdict is "not tried": each install passes --use-lang - en_US
+    for a mod alone, the plan's own `lang` for a plan."""
+    seen = []
+
+    def call(weidu, cwd, args, **kw):
+        if "--force-install" in args:
+            seen.append(args[args.index("--use-lang") + 1] if "--use-lang" in args else None)
+            assert args.index("--use-lang") < args.index("--force-install")
+        return ("~MYMOD/MYMOD.TP2~ #0 #0 // Anywhere\n" if "--list-components" in args
+                else "SKIPPING: [x]\n"), False
+    monkeypatch.setattr(rm, "weidu_call", call)
+    mods = mod_tree(tmp_path / "mods")
+    rm.box_mod("weidu", str(tmp_path / "mods"), str(tmp_path / "work"), time.monotonic() + 60)
+    assert seen and set(seen) == {"en_US"}
+    seen.clear()
+    plan = {"name": "L", "lang": "it_IT", "steps": [{"game": "BGEE", "tp2": "mymod/mymod.tp2",
+                                                     "components": [0]}]}
+    rm.box_plan("weidu", plan, mods, str(tmp_path / "w"), time.monotonic() + 60)
+    assert seen == ["it_IT"]
+
+
+def test_a_plans_language_is_checked_and_said_where_its_strings_went(tmp_path):
+    """A plan's `lang` is a game language (xx_YY) or the plan is not tried;
+    the plan's result says in which lang/ folder each game's new strings
+    landed."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([
+        {"name": "ok", "lang": "it_IT", "steps": [{"game": "EET", "tp2": "a/a.tp2",
+                                                   "components": [0]}]},
+        {"name": "bad", "lang": "../x", "steps": [{"game": "EET", "tp2": "a/a.tp2",
+                                                   "components": [0]}]}]))
+    ok, bad = rm.load_plans(str(plans))
+    assert ok["lang"] == "it_IT" and not ok.get("missing")
+    assert bad["steps"] == [] and "language" in bad["missing"]
+    mod_tree(tmp_path / "mods", TP2 + "// --strings\n")
+    plan = {"name": "L", "lang": "it_IT", "steps": [{"game": "BGEE", "tp2": "mymod/mymod.tp2",
+                                                     "components": [0]}]}
+    got = rm.box_plan(fake_weidu(tmp_path / "weidu"), plan, str(tmp_path / "mods"),
+                      str(tmp_path / "w"), time.monotonic() + 60)
+    assert got["lang"] == "it_IT" and got["strings_in"] == {"BGEE": ["it_IT"]}, got
+    clean = rm.valid_box(got)
+    assert clean["lang"] == "it_IT" and clean["strings_in"] == {"BGEE": ["it_IT"]}
+    assert "knows each made-up game for what it is" in rm.summary([])
+    words = rm.plan_in_plain_words(dict(got, plan="L", listed=1), "x")
+    assert "in it_IT" in words and "new strings in lang/it_IT on BGEE" in words, words
+
+
+@pytest.mark.skipif(not os.environ.get("IEMOD_WEIDU"), reason="needs the real WeiDU: "
+                    "IEMOD_WEIDU names it - a skip is not a pass")
+def test_the_real_weidu_takes_the_made_up_game_in_its_language(tmp_path):
+    """With WeiDU itself: the made-up game is recognised, EE_LANGUAGE is the
+    language asked for, and a new string lands in lang/<it>/dialog.tlk."""
+    root = tmp_path / "game"
+    rm.make_game(str(root), "BGEE", "it_IT")
+    (root / "probe").mkdir()
+    (root / "probe" / "probe.tp2").write_text(
+        "BACKUP ~probe/backup~\nAUTHOR ~x~\nBEGIN ~probe~\n"
+        "PRINT ~P: EE_LANGUAGE=%EE_LANGUAGE%~\n"
+        "ACTION_IF GAME_IS ~bgee~ BEGIN PRINT ~P: bgee~ END\n"
+        "OUTER_SET s = RESOLVE_STR_REF(~probe string~)\n")
+    before = {lang: (root / "lang" / lang / "dialog.tlk").stat().st_size
+              for lang in ("en_US", "it_IT")}
+    out, late = rm.weidu_call(os.environ["IEMOD_WEIDU"], str(root), [
+        "--game", ".", "--no-exit-pause", "--noautoupdate", "--language", "0",
+        "--skip-at-view", "--use-lang", "it_IT", "--force-install", "0", "probe/probe.tp2"])
+    assert "P: EE_LANGUAGE=it_IT" in out and "P: bgee" in out, out[-2000:]
+    after = {lang: (root / "lang" / lang / "dialog.tlk").stat().st_size
+             for lang in ("en_US", "it_IT")}
+    assert after["it_IT"] > before["it_IT"] and after["en_US"] == before["en_US"]

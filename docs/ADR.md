@@ -7099,8 +7099,21 @@ job gets only what it needs:
    site's mods all in one group, so two jobs never ask one site at once; a
    forge's (GitHub, GitLab) spread by name - two groups a night, after the
    plans: two jobs at a time at most. On a BG:EE, a BG2:EE and an EET folder
-   with no game (the marker files, an empty chitin.key and dialog.tlk), each
-   component:
+   with no game (the marker file, a chitin.key that lists the game's own
+   area, OH1000 or OH6000, in a BIF that is not there, and an empty
+   dialog.tlk in lang/ for the language), each component, WeiDU told the
+   language (`--use-lang`: en_US for a mod alone, a plan's own `lang`, which is
+   checked, else the plan is not tried). An empty chitin.key was a GENERIC game
+   to WeiDU 251: --use-lang ignored, EE_LANGUAGE not set, new strings in
+   lang/en_US whatever the language - EEFixpack #2, whose condition asks
+   EE_LANGUAGE, was refused for it on BG:EE and BG2:EE; and a game it knows
+   asks for its language when not told it. GAME_IS and ENGINE_IS were right
+   either way (measured). On the 12 mods measured for this ADR, the table
+   with the game WeiDU knows is the one before but for EEFixpack #2's two
+   pairs, "WeiDU decides" against refused become against accepted: 2,190
+   pairs, precision of refused 1.00 (584 of 584), recall 0.99 (584 of 588),
+   coverage 0.66 (1,450 of 2,190), the same before and after. C1 runs in it_IT, the preset's language, and the
+   plan's result says in which lang/ each game's new strings landed;
    - its name, ours against `weidu --nogame --list-components`, byte for byte;
    - our verdict (simulate._check: refused, accepted, WeiDU decides - a
      REQUIRE_FILE or a condition we do not read is WeiDU's) against what
@@ -7349,7 +7362,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (160 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (164 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

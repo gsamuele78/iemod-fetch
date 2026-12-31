@@ -20,7 +20,8 @@ the program's own extractor, then handed READ-ONLY to a container thrown away
 after it (`box`): no network, a read-only root, no capability, no new
 privilege, user nobody, limits on processes, memory, CPU and time, the work
 in a tmpfs. Inside, for each tp2, on a BG:EE, a BG2:EE and an EET folder that
-hold no game (WeiDU's marker, an empty chitin.key and dialog.tlk):
+hold no game (WeiDU's marker, a chitin.key that lists the game's area so
+that WeiDU knows it, and an empty dialog.tlk), WeiDU told the language:
 
   * our names against `weidu --nogame --list-components`, byte for byte;
   * our verdict (simulate._check, the tp2 read as the program reads it)
@@ -460,6 +461,13 @@ def valid_box(answer) -> dict:
     for name in ("steps", "same", "compared"):
         if name in answer:
             out[name] = _n(answer[name])
+    if isinstance(answer.get("lang"), str) and _LANG.match(answer["lang"]):
+        out["lang"] = answer["lang"]
+    if isinstance(answer.get("strings_in"), dict):
+        out["strings_in"] = {game: [each for each in langs[:8]
+                                    if isinstance(each, str) and _LANG.match(each)]
+                             for game, langs in answer["strings_in"].items()
+                             if game in GAMES and isinstance(langs, list)}
     if "error" in answer:
         out["error"] = _s(answer["error"])
     _counts_can_be(out)
@@ -800,14 +808,33 @@ def counted(lines: list[dict], tried: Iterable[str] = ()) -> list[str]:
 MARKER = {"BGEE": "oh1000.are", "BG2EE": "oh6000.are", "EET": "oh6000.are"}
 
 
-def make_game(root: str, game: str) -> None:
+GAME_LANG = "en_US"                 # a mod alone is tried in it; a plan says its own
+_LANG = re.compile(r"^[a-z]{2}_[A-Z]{2}$")
+
+
+def game_key(area: str) -> bytes:
+    """A chitin.key that lists one resource, the game's own area, in one BIF
+    that is not there: WeiDU 251 then knows the game (an empty key is a
+    GENERIC one, where --use-lang is ignored, EE_LANGUAGE is not set and new
+    strings go to lang/en_US whatever the language - measured)."""
+    import struct
+    bif = b"data\\made-up.bif\0"
+    bifs_at, entry = 24, 12
+    res_at = bifs_at + entry + len(bif)
+    return (b"KEY V1  " + struct.pack("<IIII", 1, 1, bifs_at, res_at)
+            + struct.pack("<IIHH", 0, bifs_at + entry, len(bif), 1) + bif
+            + area.upper().encode().ljust(8, b"\0") + struct.pack("<HI", 0x3F2, 0))
+
+
+def make_game(root: str, game: str, lang: str = GAME_LANG) -> None:
     import struct
     os.makedirs(os.path.join(root, "override"), exist_ok=True)
-    os.makedirs(os.path.join(root, "lang", "en_US"), exist_ok=True)
     with open(os.path.join(root, "chitin.key"), "wb") as fh:
-        fh.write(b"KEY V1  " + struct.pack("<IIII", 0, 0, 24, 24))
+        fh.write(game_key(MARKER[game][:-4]))
     tlk = b"TLK V1  " + struct.pack("<HII", 0, 0, 18)
-    for path in ("dialog.tlk", os.path.join("lang", "en_US", "dialog.tlk")):
+    for path in ("dialog.tlk", *(os.path.join("lang", each, "dialog.tlk")
+                                 for each in sorted({GAME_LANG, lang}))):
+        os.makedirs(os.path.dirname(os.path.join(root, path)) or root, exist_ok=True)
         with open(os.path.join(root, path), "wb") as fh:
             fh.write(tlk)
     open(os.path.join(root, "override", MARKER[game]), "wb").close()
@@ -1076,7 +1103,9 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                 out["ours"][f"{game}: {mine[0]}"] += 1
                 output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
                                                           "--noautoupdate", "--language", "0",
-                                                          "--skip-at-view", "--force-install",
+                                                          "--skip-at-view",
+                                                          "--use-lang", GAME_LANG,
+                                                          "--force-install",
                                                           str(number), tp2])
                 out["calls"] += 1
                 said = weidu_verdict(output, words, late)
@@ -1121,6 +1150,10 @@ def load_plans(path: str, root: str | None = None) -> list[dict]:
     base = os.path.realpath(root or ROOT)
     for given in plans:
         plan = dict(given)
+        if "lang" in plan and not (isinstance(plan["lang"], str) and _LANG.match(plan["lang"])):
+            plan.update(steps=[], missing=f"its language is not a game's: {_s(plan['lang'], 40)}")
+            out.append(plan)
+            continue
         if "preset" in plan:
             rel = str(plan["preset"])
             where = os.path.realpath(os.path.join(base, rel))
@@ -1194,7 +1227,7 @@ def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
     and at most "every step was tried", never passed."""
     head = (f"Plan {plan['plan']} (list {plan.get('fingerprint', '?')}"
             + (f", preset list {plan['list']}" if plan.get("list") else "")
-            + f"), {today}, WeiDU {weidu}")
+            + f"), {today}, WeiDU {weidu}" + (f", in {plan['lang']}" if plan.get("lang") else ""))
     v = plan.get("verdicts", {})
     steps, listed = _n(plan.get("steps")), _n(plan.get("listed", plan.get("steps")))
     given = sum(_n(n) for n in v.values())
@@ -1215,6 +1248,13 @@ def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
             f"an error (there is no game here), {refused} refused, {not_tried} not tried; "
             f"{installed + stopped} accepted by their condition; {differ} "
             f"{'differs' if differ == 1 else 'differ'} from WeiDU.")
+    by_lang: dict[str, list[str]] = {}
+    for game, langs in (plan.get("strings_in") or {}).items():
+        for each in langs:
+            by_lang.setdefault(each, []).append(game)
+    if by_lang:
+        line += " " + "; ".join(f"new strings in lang/{each} on {', '.join(games)}"
+                                for each, games in sorted(by_lang.items())) + "."
     missing = plan.get("missing", [])
     if missing:
         return line + " Partial: " + "; ".join(
@@ -1287,8 +1327,9 @@ def _installed(folder: str) -> set[tuple[str, int]]:
 def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float) -> dict:
     """Inside the container: the plan in its order, one folder per game, our
     verdict taken with what WeiDU.log holds by then."""
+    lang = plan.get("lang") or GAME_LANG
     out: dict = {"plan": plan["name"], "steps": 0, "same": 0, "differ": [], "not_tried": [],
-                 "verdicts": Counter()}
+                 "verdicts": Counter(), "lang": lang}
     folders: dict[str, str] = {}
     for game, tp2, number, language in plan_steps(plan):
         out["steps"] += 1
@@ -1311,7 +1352,7 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
             folder = folders[game] = os.path.join(work, f"plan-{game}")
             shutil.rmtree(folder, ignore_errors=True)
             os.makedirs(folder)
-            make_game(folder, game)
+            make_game(folder, game, lang)
         if not os.path.isdir(os.path.join(folder, mod)):
             shutil.copytree(source, os.path.join(folder, os.path.basename(source)),
                             symlinks=True, dirs_exist_ok=True)
@@ -1335,7 +1376,8 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
                 else (NOT_TRIED, ""))
         output, late = weidu_call(weidu, folder, ["--game", ".", "--no-exit-pause",
                                                   "--noautoupdate", "--language", str(language),
-                                                  "--skip-at-view", "--force-install",
+                                                  "--skip-at-view", "--use-lang", lang,
+                                                  "--force-install",
                                                   str(number), os.path.relpath(path, folder)])
         words = Words().with_tra(language_tras(text, language, _reader(folder)))
         said = weidu_verdict(output, words, late)
@@ -1350,7 +1392,20 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
             out["not_tried"].append({"tp2": tp2, "component": number, "game": game,
                                      "why": said[1] or mine[1]})
     out["verdicts"] = dict(out["verdicts"])
+    out["strings_in"] = {game: strings_in(folder) for game, folder in sorted(folders.items())}
     return out
+
+
+def strings_in(game_root: str) -> list[str]:
+    """The lang/ folders whose dialog.tlk has grown from the empty one
+    make_game writes: where WeiDU put the new strings."""
+    found = []
+    with contextlib.suppress(OSError):
+        for each in sorted(os.listdir(os.path.join(game_root, "lang"))):
+            path = os.path.join(game_root, "lang", each, "dialog.tlk")
+            if _LANG.match(each) and os.path.isfile(path) and os.path.getsize(path) > 18:
+                found.append(each)
+    return found
 
 
 def not_dumpable() -> None:
@@ -2057,7 +2112,10 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
                 f"{md(d.get('game'))}: {md(d.get('why'))}" for d in plan.get("not_tried", [])]
     out += ["", ("No game was used: a component accepted by its condition then failing "
                  "is the missing game's files, not the mod. IEX and EEex are not started: "
-                 "only what WeiDU does is tried. BGGO is left out, waiting for the owner.")]
+                 "only what WeiDU does is tried. BGGO is left out, waiting for the owner."),
+            ("WeiDU knows each made-up game for what it is (its chitin.key lists the game's "
+             f"area) and is told its language: {GAME_LANG} for a mod alone, a plan's own "
+             "where it has one.")]
     return "\n".join(out) + "\n"
 
 
