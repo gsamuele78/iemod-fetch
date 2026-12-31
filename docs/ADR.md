@@ -7066,12 +7066,60 @@ job gets only what it needs:
    one made in this repository - not by a fork's branch called main - by
    this workflow on a schedule or by hand. Only its cache.json is taken, into
    an empty folder outside the checkout, its shape checked, and handed on as
-   an artifact of this run.
+   an artifact of this run - an empty one on a group's first night, never a
+   missing one. One gone by the time it is asked for (410), unreadable,
+   nested too deep or over 64 MB is said in the log, and the next older
+   trusted one is tried; with none, the cache is empty. The summary is also
+   printed in the summary job's log, between `::stop-commands::` and a random
+   token, so that no name from a mod is read as a command of the workflow;
+   when the plans' job wrote no results, the summary says so.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ - each in one
    box, in its order, each step in its language, our
    verdict taken with what WeiDU.log holds by then. C2 is a Windows game's:
-   here only its conditions are tried, as for every plan.
+   here only its conditions are tried, as for every plan. A plan may be a
+   ready preset's own file (`"preset": "iemod_fetch/ready/....json"`, a
+   selection.json), read from there and never copied - C1 is to be the native
+   Linux preset the owner is offered once that file is in main; a
+   workflow on main runs main's code and data alone, so until then C1 stays as
+   it is. A preset file not there, outside the repository (absolute, .., or
+   through a link) or that cannot be read is that plan's error - "preset file
+   not there" - and that plan is not tried; never the census's or the night's.
+   A plan's mods are downloaded up to 1 GiB each, not 300 MB (HPS Portraits, in
+   that preset, is 772 MB), from the census line the catalogue's own lookup
+   would take - a repository named after the mod first, so EET's own over
+   EET_Android's, which ships the same tp2s - chosen before the lines that
+   failed are dropped: when the chosen line failed (EET's own answered 502 and
+   the first night's plan ran EET_Android, green), the mod is not had, never
+   taken from another repository. A mod no repository is named after
+   (EET_end, beside EET and EET_Android) takes the repository chosen by name
+   for another mod of its plan (EET's); only with none, the first of several,
+   and the plan's result says so. The downloads
+   end 30 minutes before the job's time - checked before each download, so one
+   that starts just before may eat into those 30 minutes; each mod past it is
+   named. Of each, only its own top folder - the one its steps name, with a
+   setup-<mod>.tp2 or <mod>.tp2 beside it, which the box copies with it - is
+   moved beside the others, and a folder named as another of the plans' mods
+   that has no census line of its own is had from that archive (EET_end beside
+   EET, ADR-0075), BGGO still left out; a folder there already is named, never
+   written into (three mods with docs/ on top lost every plan, and a mod
+   shipping another's folder put the real one inside it). The plan's box has 6
+   GB of tmpfs and 8 GB of memory, the tmpfs counted in it: every mod of a plan
+   is in it at once, copied once for each game the plan has it on, so a plan
+   whose mods need more than 5 GiB that way is not run, said so; each plan is
+   counted alone. The results are written after
+   each mod and each plan. A mod a plan cannot have - not downloaded, or only
+   its tp2s - or a step not tried leaves the plan "not whole", named; at most
+   "every step was tried", never "whole". Each plan ends in one plain line for
+   its notes - its list's fingerprint, the date, WeiDU's version - counting
+   apart what WeiDU installed to the end, what it accepted by its condition
+   then stopped by an error (there is no game here), what was refused, what was
+   not tried, and how many differ from WeiDU: with no game, accepted is not
+   "installed without errors". A step not tried is said with the box's own
+   reason. A plan with no step, no verdict of WeiDU's, an error, or a count
+   unlike its own list is "not tried as listed", never a result, and the plans' job
+   ends in failure after writing its results; the summary says when the plans'
+   results are missing.
 4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a
    site's mods all in one group, so two jobs never ask one site at once; a
    forge's (GitHub, GitLab) spread by name - two groups a night, after the
@@ -7156,7 +7204,9 @@ job gets only what it needs:
    Unpacked by the program's own extractor; over 300 MB, a mod with a GitHub
    repository gives its tp2s, tph, tpa and .tra by a sparse clone of its tag
    ("tp2 only"), one without is named, not tried. Deleted before the next.
-7. A mod is not downloaded again when its file (address and ETag or size) and
+7. A result's place in the cache is the mod and its repository (EET and
+   EET_Android, one mod's name, had one place, and one's result stood for the
+   other's). A mod is not downloaded again when its file (address and ETag or size) and
    our code (the hash of every module of the project a verdict comes from -
    simulate, tp2, predicates, weidu_lex, tra, results and theirs, found from
    the imports by a test - the tool and the box's Dockerfile)
@@ -7190,6 +7240,19 @@ job gets only what it needs:
   the game: a component accepted then failing is the missing game's files.
   The game is tried on a player's machine (F5). IEX and EEex are programs
   that start with the game: only what WeiDU does with them is tried.
+- The native Linux preset of fb7c109 (79 steps, 15 mods), measured here as
+  plan C1 in the box with WeiDU 251, HPS not had: "Plan C1 (list
+  d3a9da58c90a), 2026-12-31, WeiDU 251: 79 steps - 2 installed to the end, 46
+  stopped by an error (there is no game here), 26 refused, 5 not tried; 48
+  accepted by their condition; 1 differs from WeiDU. Not whole:
+  hps_portraits_project not tried." With no game, nearly every component that
+  its condition accepts then stops by an error: this job cannot say "tested
+  and without errors" of a
+  preset - only that its conditions are read as WeiDU reads them. The 14 mods
+  without HPS: 707 MB of archives, 855 MB unpacked, 75 s in the box. HPS's
+  size unpacked is not measured here (its release is not reachable from this
+  development container): the first run by hand says it, in the plans' line
+  "The plans' mods: N had, M MB unpacked".
 - Every combination of every mod cannot be tried (the plans' are); a
   difference between two mods outside the plans is not found here.
 - About 16,000 components on three games at the measured times: a group takes
@@ -7261,7 +7324,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (89 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (123 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7269,7 +7332,9 @@ its shape; the cache's key; each component alone on each game with a fake
 WeiDU; a difference named in our words; the folder put back without writing
 through a link; a folder 0555; a call that floods or never ends; the box's
 answer checked and cut, taken only with its secret and a box ended well;
-a lone surrogate and a deep JSON; a group going on after our own error; a mod
+a lone surrogate, a control or direction mark, and a deep JSON; an earlier
+cache gone, too deep or too big, and the next older taken; the line the
+catalogue's lookup would take, and a failed one not replaced; a group going on after our own error; a mod
 with nothing read or not put back neither tried nor kept; an archive's outer
 folder, and the game's folder from the main tp2 in each form an archive
 comes in; what WeiDU decides - a stop that hangs on the game and fires

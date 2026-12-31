@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -283,11 +284,11 @@ def test_a_cache_is_checked_as_untrusted():
 def test_the_same_file_tried_by_the_same_code_is_not_tried_again():
     """M5: the key is the file's address and ETag or size, and our code."""
     line = {"mod": "MyMod", "url": "https://x/m.zip", "etag": '"1"'}
-    cache = {"mymod": {"status": "tried", "key": rm.cache_key(line, "abc")}}
+    cache = {rm.cache_place(line): {"status": "tried", "key": rm.cache_key(line, "abc")}}
     assert rm.cached(cache, line, "abc")
     assert rm.cached(cache, dict(line, etag='"2"'), "abc") is None
     assert rm.cached(cache, line, "new") is None
-    cache["mymod"]["status"] = "not tried"                           # never a partial one
+    cache[rm.cache_place(line)]["status"] = "not tried"                           # never a partial one
     assert rm.cached(cache, line, "abc") is None
 
 
@@ -497,7 +498,7 @@ def test_a_group_goes_on_after_our_own_error_and_writes_after_each_mod(tmp_path,
                                                        "compared": 1})
     assert [r["status"] for r in results] == ["not tried", "tried"]
     assert results[0]["why"] == "our error: RuntimeError"
-    assert json.loads(out.read_text())[1]["mod"] == "b" and "b" in json.loads(cache.read_text())
+    assert json.loads(out.read_text())[1]["mod"] == "b" and "b|" in json.loads(cache.read_text())
 
 
 # ------------------------------------------------------------- the plans
@@ -825,6 +826,12 @@ def test_the_workflow_keeps_its_guards():
         text = fh.read()
     import re
     assert re.search(r"^cache-mode: none$", text, re.MULTILINE)
+    assert "The plans' results are missing" in text          # said, when the plans wrote none
+    # the summary in the log too, never read as workflow commands
+    block = text.split("cat summary.md >> \"$GITHUB_STEP_SUMMARY\"", 1)[1]
+    assert block.index('echo "::stop-commands::$token"') < block.index("cat summary.md") \
+        < block.index('echo "::$token::"')
+    assert "secrets.token_hex" in block
     assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
     assert "pull_request" not in text.split("\njobs:")[0]
     for job in ("plans", "mods", "summary"):
@@ -1204,3 +1211,695 @@ def test_a_mod_tried_in_part_is_said_so_and_not_kept(tmp_path):
     text = rm.summary(out)
     assert "1 mods tried, 1 of them only in part" in text
     assert "tried in part: m" in text
+
+
+# ------------------------------------------- the plans: a preset's own file, four counts
+_SELECTION = {"schema_version": 1, "installs": [
+    {"game": "BGEE", "components": [
+        {"tp2": "DlcMerger/DlcMerger.tp2", "component": 1, "language": 6},
+        {"tp2": "DlcMerger/DlcMerger.tp2", "component": 10, "language": 6},
+        {"tp2": "eefixpack/setup-eefixpack.tp2", "component": 0, "language": 0}]},
+    {"game": "EET", "components": [
+        {"tp2": "EET/EET.tp2", "component": 0, "language": 8},
+        {"tp2": "hps_portraits_project/hps_portraits_project.tp2", "component": 0,
+         "language": 0}]}]}
+
+
+def test_a_plan_is_read_from_a_presets_own_file_or_said_missing(tmp_path):
+    """C1 is to be the native Linux preset the owner is offered, read from its
+    own selection.json - never a second copy. A file not there is said so,
+    and the plan is not tried."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    raw = json.dumps(_SELECTION).encode()
+    (ready / "eet-infinity-ui-linux.json").write_bytes(raw)
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([
+        {"name": "C1", "preset": "iemod_fetch/ready/eet-infinity-ui-linux.json"},
+        {"name": "C9", "preset": "iemod_fetch/ready/gone.json"},
+        {"name": "A", "steps": [{"game": "BGEE", "tp2": "x/x.tp2", "components": [0]}]}]))
+    loaded = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path))}
+    assert rm.plan_steps(loaded["C1"]) == [
+        ("BGEE", "DlcMerger/DlcMerger.tp2", 1, 6), ("BGEE", "DlcMerger/DlcMerger.tp2", 10, 6),
+        ("BGEE", "eefixpack/setup-eefixpack.tp2", 0, 0), ("EET", "EET/EET.tp2", 0, 8),
+        ("EET", "hps_portraits_project/hps_portraits_project.tp2", 0, 0)]
+    import hashlib
+    assert loaded["C1"]["fingerprint"] == hashlib.sha256(raw).hexdigest()[:12]
+    assert loaded["C9"]["missing"] == "preset file not there: iemod_fetch/ready/gone.json"
+    assert rm.plan_steps(loaded["C9"]) == []
+    assert len(loaded["A"]["fingerprint"]) == 12
+
+
+def test_a_plans_result_tells_installed_stopped_refused_and_not_tried_apart():
+    """With no game, "accepted" is not "installed without errors": the four
+    are counted apart, with the differences from WeiDU, in one plain line for
+    the notes - date, WeiDU's version, the list's fingerprint. Never "whole":
+    at most "every step was tried"."""
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "same": 4, "fingerprint": "0123456789ab",
+            "verdicts": {"BGEE: accepted": 2, f"BGEE: {rm.ACCEPTED_THEN_ERROR}": 1,
+                         "EET: refused": 1, f"EET: {rm.ABORTED}": 1},
+            "differ": [{"tp2": "a/a.tp2", "component": 1}], "not_tried": [],
+            "missing": [{"mod": "hps_portraits_project", "why": "over 1024 MB"}]}
+    line = rm.plan_in_plain_words(plan, today="2026-12-31")
+    assert line == ("Plan C1 (list 0123456789ab), 2026-12-31, WeiDU 251: 6 steps - 2 installed "
+                    "to the end, 1 stopped by an error (there is no game here), 2 refused, 1 "
+                    "not tried; 3 accepted by their condition; 1 differs from WeiDU. Not whole: "
+                    "hps_portraits_project not tried (over 1024 MB).")
+    tried = dict(plan, missing=[], steps=5, listed=5)
+    assert rm.plan_in_plain_words(tried, today="2026-12-31").endswith(
+        "1 differs from WeiDU. Every step was tried.")
+    assert "Whole" not in rm.plan_in_plain_words(tried, today="x")
+    steps_left = dict(plan, missing=[])                       # the other cause: a step not tried
+    assert rm.plan_in_plain_words(steps_left, "x").endswith(" Not whole: 1 step not tried.")
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    assert rm.md(rm.plan_in_plain_words(plan, today), 600) in rm.summary([plan])   # rendered
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"steps": 0, "listed": 0, "verdicts": {}}, "no step"),
+    ({"steps": 2, "listed": 6}, "the box counted 2 steps, the list has 6"),
+    ({"steps": 2, "listed": 2}, "5 verdicts for 2 steps"),
+    ({"error": "the box ended with code 137: its answer is not taken", "verdicts": {}},
+     "code 137")])
+def test_a_plan_that_did_not_run_as_listed_is_an_error_never_a_result(change, why):
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "fingerprint": "f",
+            "verdicts": {"BGEE: accepted": 5}, "differ": [], "not_tried": [], "missing": []}
+    plan.update(change)
+    line = rm.plan_in_plain_words(plan, "x")
+    assert why in line and "not tried as listed" in line and "installed" not in line, line
+    assert not rm.plan_ran(plan)
+
+
+
+def test_a_plans_mod_had_only_as_its_tp2s_leaves_the_plan_not_whole(tmp_path, monkeypatch):
+    """HPS Portraits is 772 MB, over the cap: had as its tp2s alone it cannot
+    be installed, so the plan names it not tried and is never whole. A plan
+    whose preset file is not there is not run at all."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([
+        {"name": "C1", "steps": [{"game": "EET", "tp2": "hps/hps.tp2", "components": [0]},
+                                 {"game": "EET", "tp2": "m/m.tp2", "components": [0]}]},
+        {"name": "C9", "preset": "iemod_fetch/ready/gone.json"}]))
+    lines = [{"mod": "hps", "url": "u1"}, {"mod": "m", "url": "u2"}]
+
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        os.makedirs(os.path.join(folder, line["mod"]))
+        return folder, "0" * 64, "tp2 only" if line["mod"] == "hps" else ""
+    ran = []
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda command, name, seconds: ran.append(name) or {
+        "steps": 2, "same": 1, "verdicts": {"EET: accepted": 1}, "differ": [],
+        "not_tried": [{"tp2": "hps/hps.tp2", "component": 0, "game": "EET",
+                       "why": "the mod could not be had"}]})
+
+    class Args:
+        weidu = "w"
+    Args.plans = str(plans)
+    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    by = {r["plan"]: r for r in out if "plan" in r}
+    assert len(ran) == 1                                          # C9 is not run
+    assert by["C9"]["error"] == "preset file not there: iemod_fetch/ready/gone.json"
+    assert by["C1"]["missing"] == [{"mod": "hps", "why": "over 300 MB: only its tp2s could "
+                                                        "be had"}]
+    assert "Not whole: hps not tried" in rm.plan_in_plain_words(by["C1"], "x")
+
+
+def test_a_plans_mods_have_room_of_their_own():
+    """HPS Portraits, 772 MB, never fit the 300 MB of a mod alone: a plan's
+    mods are downloaded up to PLAN_MAX_BYTES, and a plan's box has the room
+    for every mod of it at once - the tmpfs counts against its memory."""
+    assert rm.PLAN_MAX_BYTES >= 1024 * 2**20 > 772 * 2**20 > rm.MAX_BYTES
+    alone = rm.box_command("n", "w", "m")
+    plan = rm.box_command("n", "w", "m", plan="p.json")
+    assert "/work:rw,size=3g,mode=1777" in alone and "4g" in alone
+    assert "/work:rw,size=6g,mode=1777" in plan
+    assert plan[plan.index("--memory") + 1] == "8g" == plan[plan.index("--memory-swap") + 1]
+    assert rm.polite_client(None, max_bytes=rm.PLAN_MAX_BYTES).max_bytes == rm.PLAN_MAX_BYTES
+
+
+def test_a_plans_mods_had_are_not_said_not_tried_and_their_size_is_said():
+    """The plans' job lists the mods it had for its plans: they were said
+    "not tried", with no why. They are had, with the room they took - which
+    the first run is to measure for HPS."""
+    text = rm.summary([{"mod": "eet", "status": "had", "why": "", "unpacked_mb": 216},
+                       {"mod": "tod", "status": "had", "why": "", "unpacked_mb": 48},
+                       {"mod": "hps", "status": "not tried", "why": "over 1024 MB"}])
+    assert "not tried: eet" not in text and "not tried: tod" not in text
+    assert "The plans' mods: 2 had, 264 MB unpacked" in text
+    assert "1 could not be tried - 1 could not be downloaded" in text
+
+
+def test_what_the_groups_first_asks_and_we_cannot_work_out_is_weidus():
+    """After #228 a component's group's first is asked of it too: a condition
+    of the first not known here leaves the component to WeiDU, and one the
+    first cannot read makes it WeiDU's - never taken for accepted."""
+    from iemod_fetch.tp2 import parse_components
+    first, second = parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "REQUIRE_PREDICATE IS_AN_INT m_flag ~x~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")
+    assert second.leader is first
+    assert rm.our_verdict(second, "BGEE")[0] == rm.DECIDES
+    unread = Tp2Component(number=1, group="H", unread=1)
+    assert rm.our_verdict(Tp2Component(number=2, group="H", leader=unread), "BGEE")[0] \
+        == rm.DECIDES
+
+
+def test_a_preset_file_that_is_bad_or_outside_the_repository_is_that_plans_error(tmp_path):
+    """4, 5: a malformed preset stopped the census and the night; a path
+    with .., absolute or through a link reached outside the repository."""
+    ready = tmp_path / "repo" / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "bad.json").write_text("{not json")
+    (ready / "keys.json").write_text('{"installs": [{"game": "EET"}]}')
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps(_SELECTION))
+    os.symlink(outside, ready / "link.json")
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": n, "preset": p} for n, p in (
+        ("bad", "iemod_fetch/ready/bad.json"), ("keys", "iemod_fetch/ready/keys.json"),
+        ("up", "../outside.json"), ("abs", str(outside)), ("link", "iemod_fetch/ready/link.json"))]))
+    by = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path / "repo"))}
+    assert "could not be read" in by["bad"]["missing"] and "could not be read" in by["keys"]["missing"]
+    for name in ("up", "abs", "link"):
+        assert "outside the repository" in by[name]["missing"], name
+        assert by[name]["steps"] == []
+    assert rm.plan_mods(by.values()) == set()
+
+
+def test_the_plans_mods_are_in_the_census_and_the_cap_is_the_plans_alone(tmp_path, monkeypatch):
+    """The census resolves the plans' mods, a preset's included; the 1 GiB
+    cap is given to the plans' job, never to a group's."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "p.json").write_text(json.dumps(_SELECTION))
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "preset": "iemod_fetch/ready/p.json"}]))
+    assert rm.plan_mods(rm.load_plans(str(plans), root=str(tmp_path))) == {
+        "dlcmerger", "eefixpack", "eet", "hps_portraits_project"}
+    caps = []
+    monkeypatch.setattr(rm, "polite_client", lambda token, polite=None, max_bytes=rm.MAX_BYTES:
+                        caps.append(max_bytes) or None)
+    monkeypatch.setattr(rm, "test_plans", lambda *a, **k: [])
+    monkeypatch.setattr(rm, "test_group", lambda *a, **k: [])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": []}))
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--plans", str(plans), "--out", str(tmp_path / "o.json")])
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--group", "3", "--of", "14", "--out", str(tmp_path / "g.json")])
+    assert caps == [rm.PLAN_MAX_BYTES, rm.MAX_BYTES]
+
+
+def test_a_plan_moves_only_the_folders_it_needs_and_names_a_clash(tmp_path, monkeypatch):
+    """3: three mods each with a docs/ or .github/ folder on top - the second
+    move raised and every plan was lost; a mod shipping b/ put the real b in
+    b/b, said had. Only the plan's own folders are moved; a clash is named."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "steps": [
+        {"game": "EET", "tp2": "a/a.tp2", "components": [0]},
+        {"game": "EET", "tp2": "b/b.tp2", "components": [0]},
+        {"game": "EET", "tp2": "c/c.tp2", "components": [0]}]}]))
+    lines = [{"mod": m, "url": f"u-{m}"} for m in ("a", "b", "c")]
+
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        for top in (line["mod"], "docs", ".github") + (("b",) if line["mod"] == "a" else ()):
+            os.makedirs(os.path.join(folder, top), exist_ok=True)
+            with open(os.path.join(folder, top, f"from-{line['mod']}"), "w") as fh:
+                fh.write("x")
+        return folder, "0" * 64, ""
+    monkeypatch.setattr(rm, "download", download)
+    seen = {}
+
+    def box(command, name, seconds):
+        root = next(a for a in command if a.endswith(":/mods:ro")).rsplit(":", 2)[0]
+        seen.update({n: sorted(os.listdir(os.path.join(root, n))) for n in os.listdir(root)})
+        return {"steps": 3, "same": 3, "verdicts": {"EET: accepted": 3}, "differ": [],
+                "not_tried": []}
+    monkeypatch.setattr(rm, "run_box", box)
+
+    class Args:
+        weidu = "w"
+        plans = str(tmp_path / "plans.json")
+        out = str(tmp_path / "o.json")
+    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert set(seen) == {"a", "b", "c"} and seen["b"] == ["from-b"], seen
+    plan = next(r for r in out if "plan" in r)
+    assert plan["fingerprint"] and plan["listed"] == 3
+    assert json.loads((tmp_path / "o.json").read_text()) == out          # written as it went
+
+
+def test_the_plans_downloads_end_in_time(tmp_path, monkeypatch):
+    """9: the downloads end before the boxes' time: each mod after is named,
+    and the results are written. (A plan's room: counted per plan and per
+    game copy, below.)"""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "steps": [
+        {"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]} for m in ("a", "b")]}]))
+    lines = [{"mod": m, "url": f"u-{m}"} for m in ("a", "b")]
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"error": "the box ended with code 137: its "
+                                                            "answer is not taken"})
+    monkeypatch.setattr(rm, "download", lambda c, line, dest: pytest.fail("downloaded"))
+
+    class Args:
+        weidu = "w"
+        plans = str(tmp_path / "plans.json")
+        out = str(tmp_path / "o.json")
+    late = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 60)
+    assert all("time ran out" in r["why"] for r in late if "mod" in r)
+    plan = next(r for r in late if "plan" in r)
+    assert not rm.plan_ran(plan) and "code 137" in rm.plan_in_plain_words(plan, "x")
+
+
+def test_the_plans_job_fails_when_a_plan_did_not_run(tmp_path, monkeypatch):
+    """2: no plan ran - a preset missing, a box ended 137 - and the job was
+    green. The results are written, then the job ends with 1."""
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    monkeypatch.setattr(rm, "test_plans", lambda *a, **k: [
+        {"plan": "C1", "error": "preset file not there: x.json", "steps": 0}])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": []}))
+    code = rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+                    "--plans", str(tmp_path / "p.json"), "--out", str(tmp_path / "o.json")])
+    assert code == 1 and json.loads((tmp_path / "o.json").read_text())[0]["plan"] == "C1"
+
+
+def test_the_summary_keeps_a_plans_own_fields_from_its_file(tmp_path):
+    """The summary job reads the results from their file: a plan's list
+    length, its fingerprint and the mods it could not have were dropped."""
+    results = tmp_path / "results-plans.json"
+    results.write_text(json.dumps([{"plan": "C1", "steps": 1, "listed": 1, "same": 1,
+                                    "fingerprint": "0123456789ab",
+                                    "verdicts": {"EET: accepted": 1}, "differ": [],
+                                    "not_tried": [],
+                                    "missing": [{"mod": "hps", "why": "over 1024 MB"}]}]))
+    out = io.StringIO()
+    import contextlib
+    with contextlib.redirect_stdout(out):
+        assert rm.main(["summary", str(results)]) == 0
+    assert "0123456789ab" in out.getvalue() and "hps not tried" in out.getvalue()
+
+
+# ------------------------------------------- the plans, re-read (0c5f9a2)
+def _plans_args(tmp_path, steps, name="C1"):
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": name, "steps": steps}]))
+
+    class Args:
+        weidu = "w"
+        out = str(tmp_path / "o.json")
+    Args.plans = str(plans)
+    return Args
+
+
+def _archive_with(tops):
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        for top in tops(line["mod"]):
+            os.makedirs(os.path.join(folder, top), exist_ok=True)
+            with open(os.path.join(folder, top, "f"), "w") as fh:
+                fh.write("x" * 1000)
+        return folder, "0" * 64, ""
+    return download
+
+
+def test_eet_end_beside_eet_in_its_archive_is_had_when_it_has_no_line_of_its_own(tmp_path,
+                                                                                monkeypatch):
+    """N1: EET_end/ comes beside EET/ in EET's archive (ADR-0075); with no
+    census line of its own it was thrown away, "not in the census". A top
+    folder named as another mod the plans want, with no line of its own, is
+    had from that archive - and BGGO stays left out wherever it comes."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": t, "components": [0]} for t in (
+        "EET/EET.tp2", "EET_end/EET_end.tp2", "bggo/bggo.tp2")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("EET", "EET_end", "bggo")))
+    seen = {}
+    monkeypatch.setattr(rm, "run_box", lambda command, name, seconds: seen.update(
+        mods=sorted(os.listdir(next(a for a in command if a.endswith(":/mods:ro"))
+                               .rsplit(":", 2)[0]))) or {
+        "steps": 3, "same": 2, "verdicts": {"EET: accepted": 2}, "differ": [], "not_tried": []})
+    out = rm.test_plans(args, [{"mod": "EET", "url": "u"}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    by = {r["mod"]: r for r in out if "mod" in r}
+    assert by["eet_end"]["status"] == "had" and "eet" in by["eet_end"]["why"]
+    assert by["bggo"]["status"] == "not tried" and seen["mods"] == ["EET", "EET_end"]
+
+
+def test_the_first_census_line_of_a_mod_is_the_plans_not_the_last(tmp_path, monkeypatch):
+    """EET and EET_end each have two lines: Gibberlings3's, and EET_Android's
+    after it. The plans took the last; they take the first, the catalogue's."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: ("EET",))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    rm.test_plans(args, [{"mod": "EET", "url": "gibberlings3"}, {"mod": "EET", "url": "android"}],
+                  None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert asked == ["gibberlings3"]
+
+
+def test_a_folder_two_archives_both_bring_is_had_once_and_the_clash_named(tmp_path,
+                                                                          monkeypatch):
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]}
+                                  for m in ("a", "b", "c")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: (mod, "c")))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 3, "same": 3, "differ": [],
+                                                   "verdicts": {"EET: accepted": 3},
+                                                   "not_tried": []})
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}, {"mod": "b", "url": "v"}], None,
+                        str(tmp_path / "s"), time.monotonic() + 3600)
+    c = [r for r in out if r.get("mod") == "c"]
+    assert [r["status"] for r in c] == ["had"]
+    assert any("c is there already" in r.get("clash", "") for r in out if r.get("mod") == "b")
+
+
+def test_a_plan_with_no_verdict_did_not_run(tmp_path):
+    """N2: every download failed, the census empty, no time left: 0 verdicts
+    was a plan run, and green."""
+    plan = {"plan": "C1", "steps": 3, "listed": 3, "verdicts": {}, "differ": [],
+            "not_tried": [{"tp2": "a/a.tp2", "component": 0, "game": "EET",
+                           "why": "the mod could not be had"}] * 3, "missing": []}
+    assert not rm.plan_ran(plan) and "no verdict" in rm.plan_in_plain_words(plan, "x")
+
+
+def test_a_plans_room_is_counted_per_game_copy_and_per_plan(tmp_path, monkeypatch):
+    """N3: the box copies a mod once per game it is on: a plan needs the sum
+    over its games, and the plans are counted apart, never together."""
+    args = _plans_args(tmp_path, [{"game": g, "tp2": "a/a.tp2", "components": [0]}
+                                  for g in ("BGEE", "EET")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: (mod,)))
+    ran = []
+    monkeypatch.setattr(rm, "run_box", lambda *a: ran.append(1) or {
+        "steps": 2, "same": 2, "differ": [], "verdicts": {"EET: accepted": 2}, "not_tried": []})
+    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 1500)       # 1000 bytes a copy, two copies
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    plan = next(r for r in out if "plan" in r)
+    assert ran == [] and "2000 bytes" in plan["error"] and not rm.plan_ran(plan)
+    monkeypatch.setattr(rm, "PLAN_TOTAL_BYTES", 2000)
+    out = rm.test_plans(args, [{"mod": "a", "url": "u"}], None, str(tmp_path / "s2"),
+                        time.monotonic() + 3600)
+    assert ran == [1]
+
+
+def test_a_step_not_tried_is_said_with_the_boxs_own_reason():
+    """N5: "Not whole: 5 steps not tried" said not why."""
+    plan = {"plan": "C1", "steps": 6, "listed": 6, "fingerprint": "f",
+            "verdicts": {"EET: accepted": 1}, "differ": [], "missing": [],
+            "not_tried": [{"tp2": "h/h.tp2", "component": n, "game": "EET",
+                           "why": "the mod could not be had"} for n in range(4)]
+            + [{"tp2": "t/t.tp2", "component": 0, "game": "EET", "why": "the plan's time ran out"},
+               {"tp2": "s/s.tp2", "component": 0, "game": "EET", "why": "WeiDU skipped it"}]}
+    assert rm.plan_in_plain_words(plan, "x").endswith(
+        "Not whole: 5 steps not tried (4 the mod could not be had; 1 the plan's time ran out).")
+
+
+def test_a_preset_with_a_number_too_big_or_too_deep_is_that_plans_error(tmp_path):
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "big.json").write_text('{"installs": [{"game": "EET", "components": [{"tp2": "a/a.tp2", '
+                                    '"component": 1e999}]}]}')
+    (ready / "deep.json").write_text("[" * 100000 + "]" * 100000)
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": n, "preset": f"iemod_fetch/ready/{n}.json"}
+                                 for n in ("big", "deep")]))
+    by = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path))}
+    assert all("could not be read" in by[n]["missing"] for n in ("big", "deep"))
+
+
+def test_the_census_resolves_a_presets_mods(tmp_path, monkeypatch):
+    """also = plan_mods(...) in the census: a preset's mods resolved too."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    (ready / "p.json").write_text(json.dumps(_SELECTION))
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([{"name": "C1", "preset": "iemod_fetch/ready/p.json"}]))
+    asked = {}
+    monkeypatch.setattr(rm, "ROOT", str(tmp_path))
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    monkeypatch.setattr(rm, "catalogue_entries", lambda d: ([], []))
+    monkeypatch.setattr(rm, "census", lambda entries, resolve, head, groups=None, of=14, also=():
+                        asked.update(also=set(also)) or [])
+    rm.main(["census", "--out", str(tmp_path / "c.json"), "--plans", str(plans)])
+    assert asked["also"] == {"dlcmerger", "eefixpack", "eet", "hps_portraits_project"}
+
+
+def test_the_census_counts_keep_host_names_and_the_reason_left_out():
+    """The first run by hand: "its links are on hosts this job never reads
+    (www.gibberlingsNnet)" - the numbers folded ate a host's digit and dot -
+    and BGGO's "not tried: left out, waiting for the owner" said "not tried"."""
+    lines = [{"mod": "a", "games": "EE", "why": "its links are on hosts this job never reads "
+                                                "(www.gibberlings3.net)"},
+             {"mod": "bggo", "games": "EE", "why": "not tried: left out, waiting for the owner"},
+             {"mod": "c", "games": "EE", "why": "not resolved: HTTP 404 on 12 tries"},
+             {"mod": "d", "games": "EE", "why": "not resolved: HTTP 404 on 3 tries"}]
+    text = "\n".join(rm.counted(lines))
+    assert rm.md("(www.gibberlings3.net)") in text
+    assert "left out, waiting for the owner" in text
+    assert "not tried: 2 - not resolved" in text
+
+
+def test_a_groups_first_night_has_an_empty_earlier_cache_not_a_missing_one(tmp_path, monkeypatch):
+    """The first run by hand: "Artifact not found for name: real-mods-prior-0"
+    as an error, for a group with no earlier run. The prior job writes an
+    empty cache.json then, which the group's job finds and reads as nothing."""
+    monkeypatch.setattr(rm, "prior", lambda group, out_dir, repo, token, **k: None)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    out = tmp_path / "prior"
+    assert rm.main(["prior", "--group", "0", "--out", str(out)]) == 0
+    assert json.loads((out / "cache.json").read_text()) == {}
+    assert rm.valid_cache({}) == {}
+
+
+def test_where_each_mod_came_from_is_said_and_the_undownloadable_by_host(tmp_path, monkeypatch):
+    """The plans ran EET from EET_Android, and no one could see it: each
+    plan says where each of its mods came from, and the summary says by host
+    what could not be downloaded here."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("EET",)))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    url = "https://github.com/Gibberlings3/EET/archive/abc.zip"
+    out = rm.test_plans(args, [{"mod": "EET", "url": url}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    plan = next(r for r in out if "plan" in r)
+    assert plan["sources"] == [{"mod": "eet", "url": url}]
+    text = rm.summary(out + [
+        {"mod": "x", "status": "not tried", "why": "not downloaded: HTTP 404",
+         "url": "https://www.example.org/x.zip"},
+        {"mod": "y", "status": "not tried", "why": "not downloaded: HTTP 403",
+         "url": "https://www.example.org/y.zip"},
+        {"mod": "z", "status": "not tried", "why": "not downloaded: timed out",
+         "url": "https://other.example/z.zip"}])
+    assert rm.md("eet from https://github.com/Gibberlings3/EET/archive/abc.zip") in text
+    assert "Not downloadable here, by host: www.example.org 2, other.example 1" in text
+    kept = rm._plan_fields({"sources": plan["sources"]})
+    assert kept["sources"] == plan["sources"]
+
+
+# ------------------------------------------- the plans' second review, round one
+def test_the_plans_take_the_line_the_catalogue_would_and_a_failed_one_is_not_had(tmp_path,
+                                                                                monkeypatch):
+    """E1: the first line was luck. EET's own line failed (502), EET_Android's
+    was fine, and the plan ran EET_Android, green. The catalogue's rule picks
+    the line - the repository named after the mod first - before the failed
+    lines are dropped; a chosen line that failed leaves the mod not had."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: ("EET",))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    android = {"mod": "EET", "repo": "Someone/EET_Android", "url": "android"}
+    own = {"mod": "EET", "repo": "Gibberlings3/EET", "url": "g3"}
+    rm.test_plans(args, [android, own], None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert asked == ["g3"]                                  # not the first line: the rule's
+    asked.clear()
+    failed = {"mod": "EET", "repo": "Gibberlings3/EET",
+              "why": "not resolved: HTTP Error 502: Bad Gateway"}
+    (tmp_path / "again").mkdir()
+    again = _plans_args(tmp_path / "again", [{"game": "EET", "tp2": "EET/EET.tp2",
+                                              "components": [0]}])
+    out = rm.test_plans(again, [android, failed], None, str(tmp_path / "t"),
+                        time.monotonic() + 3600)
+    assert asked == []
+    eet = next(r for r in out if r.get("mod") == "eet")
+    assert eet["status"] == "not tried" and "502" in eet["why"]
+    plan = next(r for r in out if "plan" in r)
+    assert plan["missing"] == [{"mod": "eet", "why": eet["why"]}]
+
+
+def test_the_plans_are_given_the_census_lines_that_failed_too(tmp_path, monkeypatch):
+    """E1: the failed lines were dropped before the plans could choose."""
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    got = {}
+    monkeypatch.setattr(rm, "test_plans", lambda args, lines, *a: got.update(lines=lines) or [])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": [{"mod": "EET", "repo": "G/EET", "why": "502"},
+                                           {"mod": "EET", "repo": "S/EET_Android", "url": "u"}]}))
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--plans", str(tmp_path / "p.json"), "--out", str(tmp_path / "o.json")])
+    assert [ln["repo"] for ln in got["lines"]] == ["G/EET", "S/EET_Android"]
+
+
+def test_a_census_line_keeps_its_repository_when_it_fails():
+    """E1: the rule needs the repository of a line that did not resolve."""
+    class Entry:
+        tp2, name, games, urls, github = "EET", "EET", ["EET"], ["https://github.com/G/EET"], "G/EET"
+
+    def resolve(entry):
+        raise RuntimeError("HTTP Error 502: Bad Gateway")
+    line = rm.census([Entry], resolve, lambda url: (None, None), of=14)[0]
+    assert line["repo"] == "G/EET" and "502" in line["why"]
+
+
+def test_two_repositories_of_one_mod_have_two_cache_places():
+    """E1/T3: EET and EET_Android shared the cache's place `eet`: one's
+    result stood for the other's. The place is the mod and its repository."""
+    own = {"mod": "EET", "repo": "Gibberlings3/EET", "url": "g3", "etag": '"1"'}
+    fork = {"mod": "EET", "repo": "Someone/EET_Android", "url": "android", "etag": '"1"'}
+    assert rm.cache_place(own) != rm.cache_place(fork)
+    cache = {rm.cache_place(fork): {"status": "tried", "key": rm.cache_key(fork, "abc")}}
+    assert rm.cached(cache, fork, "abc") and rm.cached(cache, own, "abc") is None
+
+
+class _PriorClient:
+    """GitHub's answers for prior(): the repository, the artifacts, the runs
+    and the downloads, each of which is a function of the artifact."""
+
+    def __init__(self, archives):
+        self.archives = archives            # artifact id -> callable(dest) or an exception
+
+    def get_json(self, url):
+        if url.endswith("/repos/o/r"):
+            return {"id": 1}
+        if "/actions/artifacts" in url:
+            return {"artifacts": [
+                {"id": i, "name": "real-mods-cache-0", "expired": False,
+                 "created_at": f"2026-12-{30 - i:02d}T01:00:00Z",
+                 "archive_download_url": f"https://api/{i}",
+                 "workflow_run": {"id": 100 + i, "head_branch": "main",
+                                  "head_repository_id": 1, "repository_id": 1}}
+                for i in self.archives]}
+        return {"path": rm.WORKFLOW, "event": "schedule", "head_repository": {"id": 1}}
+
+    def download(self, url, dest, require_archive=True):
+        made = self.archives[int(url.rsplit("/", 1)[1])]
+        if isinstance(made, Exception):
+            raise made
+        made(dest)
+
+
+def _cache_zip(text):
+    def make(dest):
+        import zipfile
+        with zipfile.ZipFile(dest, "w") as zf:
+            zf.writestr("cache.json", text)
+    return make
+
+
+def test_an_earlier_cache_gone_or_too_deep_or_too_big_gives_the_next_older(tmp_path,
+                                                                          monkeypatch):
+    """The newest artifact can be gone by the time it is asked for (410), or
+    be nested too deep to read (RecursionError), or too big: each is said and
+    the next older trusted one is tried."""
+    from iemod_fetch.errors import HttpStatusError
+    monkeypatch.setattr(rm, "PRIOR_MAX_BYTES", 300000)
+    # how deep json.loads goes before RecursionError is the Python's own: 3.14
+    # on GitHub's runner read 100,000 levels. The error is made here, as deep
+    # JSON gives it where it does.
+    loads = json.loads
+
+    def deep(text, *a, **k):
+        if text.startswith("[[[["):
+            raise RecursionError("maximum recursion depth exceeded")
+        return loads(text, *a, **k)
+    monkeypatch.setattr(rm.json, "loads", deep)
+    good = json.dumps({"eet|g/eet": {"mod": "EET", "status": "tried", "key": "k"}})
+    client = _PriorClient({
+        1: HttpStatusError("https://api/1", 410, "Gone"),
+        2: _cache_zip("[" * 100000 + "]" * 100000),
+        3: _cache_zip(json.dumps({"x": "y" * 400000})),
+        4: _cache_zip("[1, 2]"),                                   # not an object
+        5: _cache_zip(good)})
+    said: list[str] = []
+    path = rm.prior(0, str(tmp_path / "out"), "o/r", "t", client=client, said=said)
+    assert path and "eet|g/eet" in json.loads(Path(path).read_text())
+    text = " ".join(said)
+    assert "HTTP 410" in text and "too deep" in text and "too big" in text, said
+    assert "not an object" in text and "https://api/1" not in text        # no ask's text
+    said.clear()
+    none = _PriorClient({1: HttpStatusError("https://api/1", 410, "Gone")})
+    assert rm.prior(0, str(tmp_path / "none"), "o/r", "t", client=none, said=said) is None
+    assert "410" in " ".join(said)
+
+
+def test_text_from_a_mod_loses_its_control_and_direction_marks():
+    """Third parties' text: C0 and C1 controls (an escape that colours a
+    log, a NEL) and the marks that turn text around (U+202E) are dropped;
+    a tab and a newline stay."""
+    assert rm._clean("a\x1b[31mb\u202ec\x85d\u200fe\u2066f\x7fg\th\ni\ud800") == \
+        "a[31mbcdefg\th\ni?"
+    assert rm.md("ok\u202edone\x1b") == "okdone"
+
+
+def test_a_mods_own_folder_already_there_is_named_and_not_moved(tmp_path, monkeypatch):
+    """The clash check on a mod's own folder: never written into."""
+    root = tmp_path / "mods"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / "keep").write_text("first")
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("a",)))
+    got = rm._had_for_plans(None, {"mod": "a", "url": "u"}, "a", str(tmp_path / "dl"),
+                            str(root), set())
+    assert got.get("status") != "had" and "its a is there already" in got["why"]
+    assert os.listdir(root / "a") == ["keep"]
+
+
+def test_a_mod_no_repository_is_named_after_takes_the_one_its_plan_chose_by_name(tmp_path,
+                                                                                monkeypatch):
+    """EET_end: neither EET nor EET_Android is named after it, so the rule
+    took the first line - luck, wrong once the catalogue's order changes.
+    It takes the repository chosen by name for another mod of its plan
+    (EET's); only with none, the first of several, and the plan says so."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": t, "components": [0]}
+                                  for t in ("EET/EET.tp2", "EET_end/EET_end.tp2")])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: (line["mod"],))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 2, "same": 2, "differ": [],
+                                                   "verdicts": {"EET: accepted": 2},
+                                                   "not_tried": []})
+    lines = [{"mod": m, "repo": r, "url": f"{r}/{m}"}
+             for r in ("Someone/EET_Android", "Gibberlings3/EET") for m in ("EET", "EET_end")]
+    out = rm.test_plans(args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert sorted(asked) == ["Gibberlings3/EET/EET", "Gibberlings3/EET/EET_end"]
+    plan = next(r for r in out if "plan" in r)
+    how = {s["mod"]: s.get("how", "") for s in plan["sources"]}
+    assert how["eet"] == "" and "chosen by name" in how["eet_end"] and "Gibberlings3/EET" in \
+        how["eet_end"]
+    # alone in its plan, nothing chosen by name: the first of several, said
+    (tmp_path / "alone").mkdir()
+    alone = _plans_args(tmp_path / "alone", [{"game": "EET", "tp2": "EET_end/EET_end.tp2",
+                                              "components": [0]}])
+    asked.clear()
+    out = rm.test_plans(alone, lines, None, str(tmp_path / "t"), time.monotonic() + 3600)
+    assert asked == ["Someone/EET_Android/EET_end"]
+    plan = next(r for r in out if "plan" in r)
+    assert "the first of 2 repositories" in plan["sources"][0]["how"]
+    assert rm._plan_fields(plan)["sources"][0]["how"] == plan["sources"][0]["how"]
+    assert "the first of 2 repositories" in rm.summary(out)

@@ -63,6 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
+from iemod_fetch.naming import normalize_key  # noqa: E402
 from iemod_fetch.results import Words  # noqa: E402
 from iemod_fetch.predicates import State, evaluate  # noqa: E402
 from iemod_fetch.simulate import _check  # noqa: E402
@@ -72,6 +73,15 @@ GAMES = ("BGEE", "BG2EE", "EET")
 EE_GAMES = {"bgee", "bg2ee", "eet", "sod"}          # a fake game for each
 OTHER_EE = {"iwdee", "pstee"}                         # EE, but no fake game here
 MAX_BYTES = 300 * 1024 * 1024
+# a plan's mods, downloaded once for the plan: HPS Portraits, in the native Linux
+# preset, is 772 MB. Measured without it: the preset's 14 other mods are 707 MB
+# of archives, 855 MB unpacked, the plan 75 s in its box
+PLAN_MAX_BYTES = 1024 * 1024 * 1024
+# a plan's mods, unpacked, once for each game a plan has them on - the box copies
+# them so - in its 6 GB tmpfs; each plan counted alone
+PLAN_TOTAL_BYTES = 5 * 1024 * 1024 * 1024
+# the plans' downloads end this long before the job's time: the boxes need it
+PLAN_BOX_RESERVE = 30 * 60
 CALL_TIMEOUT = 60                                     # one WeiDU call
 CALL_OUTPUT = 1024 * 1024                             # what one call may say
 BOX_OUTPUT = 8 * 1024 * 1024                          # what one container may answer
@@ -250,11 +260,13 @@ def our_verdict(component: Tp2Component, game: str,
     if refusal:
         return REFUSED, refusal[0]
     state = State(game, set(installed), labels or {}, tp2_identity)
-    if any(evaluate(condition, state) is None for condition in component.conditions):
+    # and its SUBCOMPONENT group's first, which WeiDU asks of it too
+    own = [component, *([component.leader] if component.leader is not None else [])]
+    if any(evaluate(condition, state) is None for one in own for condition in one.conditions):
         return DECIDES, "a condition whose value is not known here, which only WeiDU works out"
-    if component.unread or reads_files:
+    if any(one.unread for one in own) or reads_files:
         return DECIDES, ("a file it needs, which only WeiDU looks for" if reads_files else
-                         f"{component.unread} condition(s) only WeiDU can read")
+                         f"{sum(one.unread for one in own)} condition(s) only WeiDU can read")
     return ACCEPTED, ""
 
 
@@ -375,9 +387,16 @@ def cache_key(line: dict, judge: str) -> str:
 _STR = 300
 
 
+# C0 and C1 controls but a tab and a newline, DEL, and the marks that turn
+# text around (U+061C, U+200E/F, U+202A-E, U+2066-9)
+_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e"
+                       "\u2066-\u2069]")
+
+
 def _clean(text: str) -> str:
-    """What can be written as UTF-8: a lone surrogate (\\ud800) becomes '?'."""
-    return text.encode("utf-8", "replace").decode("utf-8")
+    """What can be written as UTF-8 and shown as it reads: a lone surrogate
+    (\\ud800) becomes '?'; controls and direction marks are dropped."""
+    return _CONTROLS.sub("", text.encode("utf-8", "replace").decode("utf-8"))
 
 
 def _s(value, limit: int = _STR) -> str:
@@ -424,6 +443,24 @@ def valid_box(answer) -> dict:
     return out
 
 
+def _plan_fields(record: dict) -> dict:
+    """A plan's own fields, checked as the rest: its list's length, the mods
+    it could not have, the plans' mods' room."""
+    out: dict = {}
+    if "listed" in record:
+        out["listed"] = _n(record["listed"])
+    if "unpacked_mb" in record:
+        out["unpacked_mb"] = _n(record["unpacked_mb"])
+    if isinstance(record.get("sources"), list):
+        out["sources"] = [{"mod": _s(m.get("mod")), "url": _s(m.get("url"))}
+                          | ({"how": _s(m["how"])} if m.get("how") else {})
+                          for m in record["sources"][:200] if isinstance(m, dict)]
+    if isinstance(record.get("missing"), list):
+        out["missing"] = [{"mod": _s(m.get("mod")), "why": _s(m.get("why"))}
+                          for m in record["missing"][:200] if isinstance(m, dict)]
+    return out
+
+
 def valid_cache(value) -> dict:
     """A cache artifact of an earlier run, checked as the container's answer:
     a mod's name to its result, nothing else."""
@@ -435,7 +472,7 @@ def valid_cache(value) -> dict:
             continue
         clean = valid_box(record)
         clean.update({k: _s(record.get(k)) for k in ("mod", "version", "sha256", "status",
-                                                      "key", "judge")})
+                                                      "key", "judge", "url")})
         out[mod[:_STR]] = clean
     return out
 
@@ -446,6 +483,12 @@ def pick_cache(listing: dict, group: int, repository_id: int,
     """The run whose `real-mods-cache-<group>` is the newest one to trust:
     unexpired, made in this repository - not a fork's branch named main - by
     real-mods.yml on a schedule or by hand."""
+    return next(iter(trusted_caches(listing, group, repository_id, run_of)), None)
+
+
+def trusted_caches(listing: dict, group: int, repository_id: int,
+                   run_of: Callable[[int], dict | None]):
+    """The runs whose cache can be trusted, as pick_cache judges, newest first."""
     name = f"real-mods-cache-{group}"
     found = [a for a in listing.get("artifacts") or []
              if a.get("name") == name and not a.get("expired")
@@ -456,8 +499,7 @@ def pick_cache(listing: dict, group: int, repository_id: int,
         run = run_of(item["workflow_run"]["id"]) or {}
         if (run.get("path") == WORKFLOW and run.get("event") in ("schedule", "workflow_dispatch")
                 and (run.get("head_repository") or {}).get("id") == repository_id):
-            return item["workflow_run"]["id"]
-    return None
+            yield item["workflow_run"]["id"]
 
 
 # ---------------------------------------------------------------- a polite client
@@ -534,7 +576,8 @@ class NotAsked(urllib.error.URLError):
     """A request Polite does not let go out."""
 
 
-def polite_client(token: str | None, polite: Polite | None = None):
+def polite_client(token: str | None, polite: Polite | None = None,
+                  max_bytes: int = MAX_BYTES):
     """The program's HttpClient, every request and every redirect through
     Polite, our own name in User-Agent, no retry (a 429 is an answer)."""
     from iemod_fetch.net import HttpClient, SafeRedirectHandler, https_context
@@ -545,7 +588,7 @@ def polite_client(token: str | None, polite: Polite | None = None):
             headers["User-Agent"] = AGENT
             return headers
 
-    client = Client(token=token, max_bytes=MAX_BYTES, retries=1)
+    client = Client(token=token, max_bytes=max_bytes, retries=1)
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
@@ -619,7 +662,7 @@ def census(entries, resolve: Callable, head: Callable, groups: set[int] | None =
     also = {name.lower() for name in also}
     lines = []
     for entry in entries:
-        line = {"mod": entry.tp2, "games": games_kind(entry.games)}
+        line = {"mod": entry.tp2, "games": games_kind(entry.games), "repo": entry.github or ""}
         urls = list(entry.urls)
         where = "" if entry.github else next((u for u in urls if not never_read(u)), "")
         line["group"] = group_of({"mod": entry.tp2, "url": where}, of)
@@ -665,7 +708,10 @@ def counted(lines: list[dict], tried: Iterable[str] = ()) -> list[str]:
             f"{sum(1 for ln in ee if ln['mod'] in tried)} tried)"),
            f"- the rest: {len(rest)} (" + ", ".join(
                f"{n} {k}" for k, n in sorted(Counter(ln.get("games") for ln in rest).items())) + ")"]
-    why = Counter(re.sub(r"\d[\d,.]*", "N", ln["why"].split(":")[0]) for ln in ee if ln.get("why"))
+    # a reason without its detail, numbers folded - never a host's (gibberlings3.net)
+    why = Counter(re.sub(r"(?<![\w.])\d[\d,.]*\b", "N",
+                         ln["why"].removeprefix("not tried: ").split(":")[0])
+                  for ln in ee if ln.get("why"))
     out += [f"  - not tried: {n} - {md(k)}" for k, n in why.most_common()]
     big = [ln for ln in ee if (ln.get("size") or 0) > MAX_BYTES]
     if big:
@@ -981,6 +1027,117 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
     return out
 
 
+def load_plans(path: str, root: str | None = None) -> list[dict]:
+    """The plans of `path`, each with its steps and the fingerprint of its
+    list. A plan may be a ready preset's own file, `preset` (a selection.json
+    under `root`), read from there and never copied. One not there, outside
+    the repository (absolute, .., or through a link), or that cannot be read
+    is that plan's error, "missing", with no steps: never the night's."""
+    with open(path, encoding="utf-8") as fh:
+        plans = json.load(fh)
+    out = []
+    base = os.path.realpath(root or ROOT)
+    for given in plans:
+        plan = dict(given)
+        if "preset" in plan:
+            rel = str(plan["preset"])
+            where = os.path.realpath(os.path.join(base, rel))
+            if os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/") or \
+                    os.path.commonpath([base, where]) != base:
+                plan.update(steps=[], missing=f"preset path outside the repository: {rel}")
+                out.append(plan)
+                continue
+            try:
+                with open(where, "rb") as fh:
+                    raw = fh.read()
+            except OSError:
+                plan.update(steps=[], missing=f"preset file not there: {rel}")
+                out.append(plan)
+                continue
+            try:
+                plan["steps"] = [{"game": str(install["game"]), "tp2": str(c["tp2"]),
+                                  "components": [int(c["component"])],
+                                  "language": int(c.get("language", 0))}
+                                 for install in json.loads(raw.decode("utf-8"))["installs"]
+                                 for c in install["components"]]
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError,
+                    RecursionError) as exc:
+                plan.update(steps=[], missing=f"preset file could not be read: {rel} "
+                                              f"({type(exc).__name__})")
+                out.append(plan)
+                continue
+        else:
+            raw = json.dumps(plan["steps"], sort_keys=True).encode()
+        plan["fingerprint"] = hashlib.sha256(raw).hexdigest()[:12]
+        out.append(plan)
+    return out
+
+
+def _mod_of(tp2: str) -> str:
+    return tp2.replace("\\", "/").split("/")[0].lower()
+
+
+def plan_mods(plans: Iterable[dict]) -> set[str]:
+    """The mods the plans' steps name, by their top folder."""
+    return {_mod_of(step["tp2"]) for plan in plans for step in plan.get("steps", [])}
+
+
+def plan_ran(plan: dict) -> bool:
+    """Whether a plan ran as its list says: no error, steps, as many as its
+    list and as its verdicts."""
+    v = plan.get("verdicts", {})
+    steps = _n(plan.get("steps"))
+    given = sum(_n(n) for n in v.values())
+    return (not plan.get("error") and steps > 0 and steps == _n(plan.get("listed", steps))
+            and 0 < given <= steps)
+
+
+# what box_plan says of a step it did not run - its not_tried also holds steps
+# run but not compared
+_NOT_RUN = ("the plan's time ran out", "the mod could not be had",
+            "the tp2 is not in the mod as had")
+
+
+def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
+    """A plan's result in one line for its notes: installed to the end,
+    stopped by an error (there is no game here), refused, not tried, and how
+    many differ from WeiDU - with no game, accepted by its condition is not
+    installed without errors. A plan that did not run as its list says is an
+    error, never a result; and at most "every step was tried", never whole."""
+    head = f"Plan {plan['plan']} (list {plan.get('fingerprint', '?')}), {today}, WeiDU {weidu}"
+    v = plan.get("verdicts", {})
+    steps, listed = _n(plan.get("steps")), _n(plan.get("listed", plan.get("steps")))
+    given = sum(_n(n) for n in v.values())
+    if not plan_ran(plan):
+        why = (plan.get("error") or ("no step" if steps == 0 else
+               f"the box counted {steps} steps, the list has {listed}" if steps != listed else
+               "no verdict of WeiDU's: no step ran" if given == 0 else
+               f"{given} verdicts for {steps} steps"))
+        return f"{head}: not tried as listed - {why}."
+    said: Counter = Counter()
+    for key, n in v.items():
+        said[key.split(": ", 1)[-1]] += _n(n)
+    installed, stopped = said[ACCEPTED], said[ACCEPTED_THEN_ERROR]
+    refused = sum(said[k] for k in _REFUSED)
+    not_tried = steps - installed - stopped - refused
+    differ = len(plan.get("differ", []))
+    line = (f"{head}: {steps} steps - {installed} installed to the end, {stopped} stopped by "
+            f"an error (there is no game here), {refused} refused, {not_tried} not tried; "
+            f"{installed + stopped} accepted by their condition; {differ} "
+            f"{'differs' if differ == 1 else 'differ'} from WeiDU.")
+    missing = plan.get("missing", [])
+    if missing:
+        return line + " Not whole: " + "; ".join(
+            f"{m.get('mod', '?')} not tried ({m.get('why', '?')})" for m in missing) + "."
+    if not_tried:
+        reasons = Counter(d.get("why", "?") for d in plan.get("not_tried", [])
+                          if d.get("why") in _NOT_RUN or d.get("why") in LEFT_OUT.values())
+        said_why = "; ".join(f"{n} {why}" for why, n in reasons.most_common())
+        return line + (f" Not whole: {not_tried} step{'s' if not_tried != 1 else ''} not tried"
+                       + (f" ({said_why})" if said_why else "") + ".")
+    return line + " Every step was tried."
+
+
 def plan_steps(plan: dict) -> list[tuple[str, str, int, int]]:
     """(game, tp2, component, language) in the plan's order."""
     return [(step["game"], step["tp2"], int(n), int(step.get("language", 0)))
@@ -1068,6 +1225,10 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
         if not os.path.isdir(os.path.join(folder, mod)):
             shutil.copytree(source, os.path.join(folder, os.path.basename(source)),
                             symlinks=True, dirs_exist_ok=True)
+            for name in os.listdir(mods_root):  # a setup-<mod>.tp2 beside its folder
+                if name.lower() in (f"setup-{mod}.tp2", f"{mod}.tp2") and \
+                        os.path.isfile(os.path.join(mods_root, name)):
+                    shutil.copy2(os.path.join(mods_root, name), os.path.join(folder, name))
             writable(folder)
         path = locate_tp2(folder, tp2)
         if path is None:
@@ -1142,12 +1303,15 @@ def box_command(name: str, weidu: str, mods: str, *, plan: str | None = None,
     """The container: no network, a read-only root, no capability, no new
     privilege, user nobody, limits; the repository, WeiDU and the mod mounted
     read-only; the work in a tmpfs."""
+    # a plan holds every mod of it at once, one folder per game; the tmpfs
+    # counts against the memory, and the runner has 16 GB
+    memory, room = ("8g", "6g") if plan else ("4g", "3g")
     command = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none", "--read-only",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-               "--user", "65534:65534", "--pids-limit", "256", "--memory", "4g",
-               "--memory-swap", "4g", "--cpus", "2",
+               "--user", "65534:65534", "--pids-limit", "256", "--memory", memory,
+               "--memory-swap", memory, "--cpus", "2",
                # the container's own /tmp, a tmpfs, not the host's
-               "--tmpfs", "/work:rw,size=3g,mode=1777",
+               "--tmpfs", f"/work:rw,size={room},mode=1777",
                "--tmpfs", "/tmp:rw,size=64m,mode=1777",  # noqa: S108
                "-v", f"{ROOT}:/repo:ro", "-v", f"{weidu}:/weidu:ro", "-v", f"{mods}:/mods:ro"]
     inner = ["python", "-E", "-s", "-B", "/repo/tools/real_mods.py", "box", "--weidu", "/weidu",
@@ -1233,7 +1397,8 @@ def download(client, line: dict, dest: str) -> tuple[str | None, str, str]:
         got = client.download(line["url"], archive)
     except TooLarge:
         if not line.get("repo"):
-            return None, "", f"over {MAX_BYTES // 2**20} MB, and no git repository for its tp2"
+            cap = getattr(client, "max_bytes", MAX_BYTES)
+            return None, "", f"over {cap // 2**20} MB, and no git repository for its tp2"
         folder = _tp2_only(line, os.path.join(dest, "mod"))
         return ((game_root(folder, line.get("mod", "")), "", "tp2 only") if folder
                 else (None, "", "its tp2s could not be had from git"))
@@ -1319,8 +1484,14 @@ def game_root(root: str, name: str = "") -> str:
         current = only
 
 
+def cache_place(line: dict) -> str:
+    """A result's place in the cache: the mod and its repository - EET and
+    EET_Android ship the same tp2, and one's result never stands for the other's."""
+    return f"{line['mod'].lower()}|{(line.get('repo') or '').lower()}"
+
+
 def cached(cache: dict, line: dict, judge: str) -> dict | None:
-    hit = cache.get(line["mod"].lower())
+    hit = cache.get(cache_place(line))
     if hit and hit.get("key") == cache_key(line, judge) and hit.get("status") in ("tried",
                                                                                   "tp2 only"):
         return hit
@@ -1352,7 +1523,8 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
     results: list[dict] = []
     for i, line in enumerate(ln for ln in lines
                              if ln.get("group", group_of(ln, of)) == group and ln.get("url")):
-        record = {"mod": line["mod"], "version": line.get("version", "")}
+        record = {"mod": line["mod"], "version": line.get("version", ""),
+                  "url": line.get("url", "")}
         try:
             if time.monotonic() > deadline:
                 record.update(status="not tried", why="the job's time ran out before it")
@@ -1385,7 +1557,7 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                     else:
                         record.update(status="tp2 only" if why == "tp2 only" else "tried",
                                       key=cache_key(line, judge), judge=judge)
-                        cache[line["mod"].lower()] = record
+                        cache[cache_place(line)] = record
         except Exception as exc:          # ours: the mod is not tried, the group goes on
             record.update(status="not tried", why=f"our error: {type(exc).__name__}")
         finally:
@@ -1474,17 +1646,18 @@ _WHY_NOT = (("needs Windows", ("windows",)),
                                "could not be put back")))
 
 
+def _why_not(record: dict) -> str:
+    text = str(record.get("why", "")).lower()
+    return next((name for name, words in _WHY_NOT if any(w in text for w in words)),
+                "other reasons")
+
+
 def plain_words(results: list[dict]) -> str:
     """The night in a sentence, for the owner: tried, how many could not be
     and why, how many differ."""
-    mods = [r for r in results if "mod" in r]
+    mods = [r for r in results if "mod" in r and r.get("status") != "had"]
     tried = [r for r in mods if r.get("status") in TRIED]
-    why: Counter = Counter()
-    for r in mods:
-        if r not in tried:
-            text = str(r.get("why", "")).lower()
-            why[next((name for name, words in _WHY_NOT if any(w in text for w in words)),
-                     "other reasons")] += 1
+    why: Counter = Counter(_why_not(r) for r in mods if r not in tried)
     differ = sum(1 for r in tried if r.get("differ"))
     part = sum(1 for r in tried if r.get("status") == "tried in part")
     out = (f"In plain words: {len(tried)} mods tried"
@@ -1503,9 +1676,15 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     if census_lines is not None:
         out += counted(census_lines, [r.get("mod") for r in results if r.get("status") == "tried"])
         out.append("")
-    mods = [r for r in results if "mod" in r]
+    had = [r for r in results if r.get("status") == "had"]        # a plan's, downloaded
+    mods = [r for r in results if "mod" in r and r not in had]
     tried = [r for r in mods if r.get("status") in TRIED]
     left = len(mods) - len(tried)
+    if had:
+        biggest = max(had, key=lambda r: _n(r.get("unpacked_mb")))
+        out.append(f"The plans' mods: {len(had)} had, "
+                   f"{sum(_n(r.get('unpacked_mb')) for r in had)} MB unpacked in all; the "
+                   f"biggest {md(biggest['mod'])}, {_n(biggest.get('unpacked_mb'))} MB.")
     out.append(f"Tried {len(tried)} of {len(mods)} mods of this job"
                + (f"; {left} not tried, each named below." if left else "."))
     calls = sum(r.get("calls", 0) for r in mods)
@@ -1528,6 +1707,11 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
             out.append(f"| {md(r['mod'], 60)} | {_n(r.get('compared'))} | "
                        f"{sum(n for k, n in mine.items() if k.endswith(DECIDES))} | "
                        f"{sum(n for k, n in v.items() if k.endswith(NOT_TRIED))} |")
+    hosts = Counter(host_of(r["url"]) for r in mods if r.get("status") not in TRIED
+                    and r.get("url") and _why_not(r) == "could not be downloaded")
+    if hosts:
+        out.append("Not downloadable here, by host: " + ", ".join(
+            f"{md(h, 100)} {n}" for h, n in hosts.most_common(30)) + ".")
     for r in tried:
         if not _n(r.get("compared")):
             out.append(f"- nothing compared: {md(r['mod'])} - every verdict was left to WeiDU "
@@ -1547,7 +1731,14 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
             out.append(f"- tried in part: {md(r['mod'])}: {md(r.get('why', '?'))}")
         elif r.get("status") not in TRIED:
             out.append(f"- not tried: {md(r['mod'])}: {md(r.get('why', '?'))}")
+    today = time.strftime("%Y-%m-%d", time.gmtime())
     for plan in (r for r in results if "plan" in r):
+        out += ["", md(plan_in_plain_words(plan, today), 600)]
+        if plan.get("sources"):
+            out.append("Its mods came from: " + "; ".join(
+                md(f"{m.get('mod')} from {m.get('url')}"
+                   + (f" ({m['how']})" if m.get("how") else ""), 300)
+                for m in plan["sources"]) + ".")
         out += ["", (f"### Plan {md(plan['plan'])}: {plan.get('steps', 0)} steps, "
                      f"{plan.get('same', 0)} the same, {len(plan.get('differ', []))} different, "
                      f"{len(plan.get('not_tried', []))} not tried")]
@@ -1595,11 +1786,19 @@ def _head(client):
     return head
 
 
-def prior(group: int, out_dir: str, repo: str, token: str) -> str | None:
+PRIOR_MAX_BYTES = 64 * 1024 * 1024
+
+
+def prior(group: int, out_dir: str, repo: str, token: str, client=None,
+          said: list[str] | None = None) -> str | None:
     """The cache of a group's last trusted run, its cache.json alone, its
-    shape checked, written in `out_dir` (empty, outside the checkout)."""
-    from iemod_fetch.net import HttpClient
-    client = HttpClient(token=token, retries=2)
+    shape checked, written in `out_dir` (empty, outside the checkout). An
+    artifact gone by the time it is asked for (410), unreadable, too deep or
+    too big is said in `said`, and the next older trusted one is tried."""
+    if client is None:
+        from iemod_fetch.net import HttpClient
+        client = HttpClient(token=token, retries=2)
+    said = [] if said is None else said
     api = f"https://api.github.com/repos/{repo}"
     repository_id = client.get_json(api)["id"]
     listing = client.get_json(f"{api}/actions/artifacts?name=real-mods-cache-{group}&per_page=100")
@@ -1609,28 +1808,46 @@ def prior(group: int, out_dir: str, repo: str, token: str) -> str | None:
             return client.get_json(f"{api}/actions/runs/{int(run_id)}")
         except Exception:
             return None
-    run_id = pick_cache(listing, group, repository_id, run_of)
-    if run_id is None:
-        return None
-    artifact = next(a for a in listing["artifacts"] if a["workflow_run"]["id"] == run_id
-                    and a["name"] == f"real-mods-cache-{group}")
     os.makedirs(out_dir, exist_ok=True)
     zipped = os.path.join(out_dir, "artifact.zip")
-    client.download(artifact["archive_download_url"], zipped, require_archive=True)
-    try:
-        with zipfile.ZipFile(zipped) as zf:
-            info = zf.getinfo("cache.json")
-            if info.file_size > 64 * 1024 * 1024:
-                return None
-            value = json.loads(zf.read(info).decode("utf-8"))
-    except (KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError):
-        return None
-    finally:
-        os.remove(zipped)
-    path = os.path.join(out_dir, "cache.json")
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(valid_cache(value), fh)
-    return path
+    for run_id in trusted_caches(listing, group, repository_id, run_of):
+        artifact = next(a for a in listing["artifacts"] if a["workflow_run"]["id"] == run_id
+                        and a["name"] == f"real-mods-cache-{group}")
+        try:
+            try:
+                client.download(artifact["archive_download_url"], zipped, require_archive=True)
+            except Exception as exc:        # gone (410), refused, cut: the next older one
+                # its status or its kind, never its text: nothing of the ask in the log
+                status = getattr(exc, "status", None) or getattr(exc, "code", None)
+                said.append(f"run {run_id}: its cache could not be had ("
+                            + (f"HTTP {int(status)}" if isinstance(status, int)
+                               else type(exc).__name__) + ")")
+                continue
+            with zipfile.ZipFile(zipped) as zf:
+                info = zf.getinfo("cache.json")
+                if info.file_size > PRIOR_MAX_BYTES:
+                    said.append(f"run {run_id}: its cache is too big ({info.file_size} bytes, "
+                                f"over {PRIOR_MAX_BYTES})")
+                    continue
+                value = json.loads(zf.read(info).decode("utf-8"))
+        except RecursionError:
+            said.append(f"run {run_id}: its cache is nested too deep to read")
+            continue
+        except (KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError, OSError) as exc:
+            said.append(f"run {run_id}: its cache could not be read ({type(exc).__name__})")
+            continue
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(zipped)
+        if not isinstance(value, dict):
+            said.append(f"run {run_id}: its cache is not an object")
+            continue
+        path = os.path.join(out_dir, "cache.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(valid_cache(value), fh)
+        said.append(f"run {run_id}: its cache taken")
+        return path
+    return None
 
 
 def main(argv=None) -> int:
@@ -1683,9 +1900,7 @@ def main(argv=None) -> int:
                   else None)
         also: set[str] = set()
         if args.plans:
-            with open(args.plans, encoding="utf-8") as fh:
-                also = {s["tp2"].replace("\\", "/").split("/")[0].lower()
-                        for p in json.load(fh) for s in p["steps"]}
+            also = plan_mods(load_plans(args.plans))
         lines = census(entries, _resolver(client), _head(client), groups=groups, of=args.of,
                        also=also)
         with open(args.out, "w", encoding="utf-8") as fh:
@@ -1693,8 +1908,15 @@ def main(argv=None) -> int:
         print("\n".join(counted(lines)))
         return 0
     if args.command == "prior":
+        said: list[str] = []
         found = prior(args.group, args.out, os.environ["GITHUB_REPOSITORY"],
-                      os.environ["GITHUB_TOKEN"])
+                      os.environ["GITHUB_TOKEN"], said=said)
+        for note in said:
+            print(f"group {args.group}: {md(note, 200)}")
+        if not found:               # a group's first night: an empty cache, not a missing one
+            os.makedirs(args.out, exist_ok=True)
+            with open(os.path.join(args.out, "cache.json"), "w", encoding="utf-8") as fh:
+                json.dump({}, fh)
         print(f"group {args.group}: {'cache of an earlier run' if found else 'no earlier cache'}")
         return 0
     if args.command == "summary":
@@ -1702,8 +1924,9 @@ def main(argv=None) -> int:
         for path in args.results:
             with open(path, encoding="utf-8") as fh:
                 loaded = json.load(fh)
-            results += [valid_box(r) | {k: _s(r.get(k)) for k in ("mod", "status", "why", "plan")
-                                        if k in r}
+            results += [valid_box(r) | {k: _s(r.get(k)) for k in ("mod", "status", "why", "plan",
+                                                                  "fingerprint", "url")
+                                        if k in r} | _plan_fields(r)
                         for r in (loaded if isinstance(loaded, list) else []) if isinstance(r, dict)]
         census_lines = None
         if args.census:
@@ -1716,13 +1939,14 @@ def main(argv=None) -> int:
     for name in ("GITHUB_TOKEN", "GH_TOKEN"):
         os.environ.pop(name, None)
     with open(args.census, encoding="utf-8") as fh:
-        lines = [ln for ln in json.load(fh)["mods"] if not ln.get("why")]
+        every = json.load(fh)["mods"]
+    lines = [ln for ln in every if not ln.get("why")]
     deadline = time.monotonic() + args.minutes * 60
     scratch = tempfile.mkdtemp(prefix="real-mods-", dir=args.scratch)
-    client = polite_client(None)
+    client = polite_client(None, max_bytes=PLAN_MAX_BYTES if args.plans else MAX_BYTES)
     try:
         if args.plans:
-            results = test_plans(args, lines, client, scratch, deadline)
+            results = test_plans(args, every, client, scratch, deadline)  # chosen, then dropped
         else:
             cache = {}
             if args.prior and os.path.exists(args.prior):
@@ -1736,39 +1960,86 @@ def main(argv=None) -> int:
         shutil.rmtree(scratch, ignore_errors=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(results, fh, indent=1, default=dict)
-    return 0
+    failed = [r["plan"] for r in results if "plan" in r and not plan_ran(r)]
+    for name in failed:
+        print(f"::error::plan {name} did not run as its list says")
+    return 1 if failed else 0
 
 
 def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
-    """The plans' mods downloaded once, each plan run in one box."""
-    with open(args.plans, encoding="utf-8") as fh:
-        plans = json.load(fh)
-    wanted = {s["tp2"].replace("\\", "/").split("/")[0].lower() for p in plans for s in p["steps"]}
-    by_mod = {ln["mod"].lower(): ln for ln in lines}
+    """The plans' mods downloaded once - each one's own top folder, the one
+    its steps name, and a folder named as another of the plans' mods that has
+    no census line of its own (EET_end beside EET) - then each plan run in one
+    box, if its mods fit it. The results written after each mod and each plan;
+    the downloads end in time for the boxes."""
+    plans = load_plans(args.plans)
+    wanted = plan_mods(plans)
+    of_mod: dict[str, list[dict]] = {}
+    for ln in lines:
+        if ln["mod"].lower() in wanted:
+            of_mod.setdefault(ln["mod"].lower(), []).append(ln)
+    by_mod, how = choose_lines(plans, of_mod)
+    orphans = {m for m in wanted if m not in by_mod and tp2_identity(m) not in LEFT_OUT}
     mods_root = os.path.join(scratch, "mods")
     os.makedirs(mods_root)
     results: list[dict] = []
-    for i, mod in enumerate(sorted(wanted)):
+    sizes: dict[str, int] = {}
+    out_path = getattr(args, "out", None)
+
+    def keep() -> None:
+        if out_path:
+            with open(out_path, "w", encoding="utf-8") as fh:
+                json.dump(results, fh, indent=1, default=dict)
+    for i, mod in enumerate(sorted(wanted, key=lambda m: (m not in by_mod, m))):
+        if mod in sizes:                # had already, from another mod's archive
+            continue
         line = by_mod.get(mod)
+        record: dict = {"mod": mod, "status": "not tried"}
+        if line is not None:
+            record["url"] = line.get("url", "")
+            if how.get(mod):
+                record["how"] = how[mod]
         if tp2_identity(mod) in LEFT_OUT:
-            results.append({"mod": mod, "status": "not tried", "why": LEFT_OUT[tp2_identity(mod)]})
-            continue
-        if line is None:
-            results.append({"mod": mod, "status": "not tried",
-                            "why": "not in the census, or not to be tried"})
-            continue
-        try:
-            folder, sha, why = download(client, line, os.path.join(scratch, f"dl-{i}"))
-        except Exception as exc:
-            folder, sha, why = None, "", f"our error: {type(exc).__name__}"
-        if folder:
-            # the mod's top folders, side by side, as a game folder holds them
-            for name in os.listdir(folder):
-                shutil.move(os.path.join(folder, name), os.path.join(mods_root, name))
+            record["why"] = LEFT_OUT[tp2_identity(mod)]
+        elif line is not None and line.get("why"):      # the chosen line failed: no other taken
+            record["why"] = line["why"]
+        elif line is None:
+            record["why"] = "not in the census, nor in another of the plans' mods' archives"
+        elif time.monotonic() > deadline - PLAN_BOX_RESERVE:
+            record["why"] = "the job's time ran out before it: the plans' boxes need the rest"
+        else:
+            record.update(_had_for_plans(client, line, mod, os.path.join(scratch, f"dl-{i}"),
+                                         mods_root, orphans))
+            for extra in record.pop("also", []):
+                sizes[extra["mod"]] = extra.pop("bytes")
+                extra["url"] = line.get("url", "")
+                results.append(extra)
+            if record.get("status") == "had":
+                sizes[mod] = record.pop("bytes")
         shutil.rmtree(os.path.join(scratch, f"dl-{i}"), ignore_errors=True)
-        results.append({"mod": mod, "version": line.get("version", ""), "sha256": sha,
-                        "status": "had" if folder else "not tried", "why": why})
+        results.append(record)
+        keep()
+    not_had = {r["mod"]: r.get("why", "") for r in results
+               if r.get("status") != "had" and r.get("mod") not in sizes}
     for plan in plans:
+        if plan.get("missing"):
+            results.append({"plan": plan["name"], "error": plan["missing"], "steps": 0,
+                            "listed": 0, "fingerprint": plan.get("fingerprint", "")})
+            keep()
+            continue
+        mods = plan_mods([plan])
+        missing = [{"mod": m, "why": not_had[m]} for m in sorted(mods) if m in not_had]
+        # the box copies a mod once for each game the plan has it on
+        need = sum(sizes.get(mod, 0) for mod in {(game, _mod_of(tp2))
+                                                  for game, tp2, _n, _l in plan_steps(plan)}
+                   for mod in [mod[1]])
+        if need > PLAN_TOTAL_BYTES:
+            results.append({"plan": plan["name"], "steps": 0, "listed": len(plan_steps(plan)),
+                            "fingerprint": plan["fingerprint"], "missing": missing,
+                            "error": f"its mods need {need} bytes in its box, over "
+                                     f"{PLAN_TOTAL_BYTES} - one copy for each game"})
+            keep()
+            continue
         path = os.path.join(scratch, f"plan-{plan['name']}.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(plan, fh)
@@ -1776,9 +2047,112 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         left = max(60.0, deadline - time.monotonic())
         answer = run_box(box_command(name, args.weidu, mods_root, plan=path,
                                      minutes=left / 60), name, left + 120)
-        results.append({"plan": plan["name"], **answer})
+        results.append({"plan": plan["name"], **answer, "fingerprint": plan["fingerprint"],
+                        "listed": len(plan_steps(plan)), "missing": missing,
+                        "sources": [{"mod": r["mod"], "url": r.get("url", "")}
+                                    | ({"how": r["how"]} if r.get("how") else {}) for r in results
+                                    if r.get("status") == "had" and r.get("mod") in mods]})
+        keep()
     return results
 
+
+def _named_after(line: dict, mod: str) -> bool:
+    return normalize_key(str(line.get("repo") or "").split("/", 1)[-1]) == normalize_key(mod)
+
+
+def chosen_line(lines: list[dict], mod: str, prefer: Iterable[str] = ()) -> tuple[dict, str]:
+    """The census line of `mod` the catalogue's lookup would take, failed or
+    not, and how, when it was not by name: one with a repository named after
+    the mod (EET's own over EET_Android, which ships the same tp2s); else one
+    whose repository is in `prefer` (chosen by name for another mod of its
+    plan: EET_end takes EET's); else the first with a repository - said when
+    there were several; else the first."""
+    mine = [ln for ln in lines if ln["mod"].lower() == mod]
+    with_repo = [ln for ln in mine if ln.get("repo")]
+    named = [ln for ln in with_repo if _named_after(ln, mod)]
+    if named:
+        return named[0], ""
+    prefer = {p.lower() for p in prefer}
+    kin = [ln for ln in with_repo if str(ln["repo"]).lower() in prefer]
+    if kin:
+        return kin[0], f"the repository chosen by name for another mod of its plan, {kin[0]['repo']}"
+    repos = {str(ln["repo"]).lower() for ln in with_repo}
+    if len(repos) > 1:
+        return with_repo[0], (f"the first of {len(repos)} repositories, none named after it "
+                              f"nor chosen for another mod of its plan")
+    return (with_repo or mine)[0], ""
+
+
+def choose_lines(plans: list[dict], of_mod: dict[str, list[dict]]) -> tuple[dict, dict]:
+    """Each plan mod's line, and how it was chosen when not by name: the
+    mods with a repository named after them first, then the others, which
+    prefer a repository chosen so for a mod of one of their plans."""
+    by_mod, how = {}, {}
+    for mod, mine in of_mod.items():
+        if any(ln.get("repo") and _named_after(ln, mod) for ln in mine):
+            by_mod[mod] = chosen_line(mine, mod)[0]
+    for mod, mine in of_mod.items():
+        if mod in by_mod:
+            continue
+        kin = {by_mod[other].get("repo", "") for plan in plans if mod in plan_mods([plan])
+               for other in plan_mods([plan]) if other in by_mod}
+        by_mod[mod], how[mod] = chosen_line(mine, mod, kin)
+    return by_mod, how
+
+
+def _top_size(path: str) -> int:
+    return tree_size(path) if os.path.isdir(path) else os.path.getsize(path)
+
+
+def _had_for_plans(client, line: dict, mod: str, dest: str, mods_root: str,
+                   orphans: set[str]) -> dict:
+    """One plan mod downloaded and its own top folder - named as its steps
+    name it, with a setup-<mod>.tp2 or <mod>.tp2 beside it - moved beside the
+    others, and any folder named as one of `orphans` (another plan mod with no
+    census line of its own) as had too, under "also"; a folder already there
+    is named, never written into."""
+    try:
+        folder, sha, why = download(client, line, dest)
+    except Exception as exc:
+        return {"why": f"our error: {type(exc).__name__}"}
+    if why == "tp2 only":           # its tp2s alone cannot be installed: not had for a plan
+        cap = getattr(client, "max_bytes", MAX_BYTES)
+        return {"sha256": sha, "why": f"over {cap // 2**20} MB: only its tp2s could be had"}
+    if folder is None:
+        return {"sha256": sha, "why": why}
+
+    def own_of(name: str) -> list[str]:
+        return [n for n in os.listdir(folder)
+                if n.lower() in (name, f"{name}.tp2", f"setup-{name}.tp2")]
+    own = own_of(mod)
+    if not any(os.path.isdir(os.path.join(folder, n)) for n in own):
+        return {"sha256": sha, "why": f"its archive has no folder {mod}/"}
+    clash = [n for n in own if os.path.lexists(os.path.join(mods_root, n))]
+    if clash:
+        return {"sha256": sha, "why": f"its {clash[0]} is there already, from another mod"}
+    record: dict = {"version": line.get("version", ""), "sha256": sha, "status": "had", "why": "",
+                    "also": []}
+    try:
+        size = sum(_top_size(os.path.join(folder, n)) for n in own)
+        for name in own:
+            shutil.move(os.path.join(folder, name), os.path.join(mods_root, name))
+        for other in sorted(orphans - {mod}):
+            names = own_of(other)
+            if not any(os.path.isdir(os.path.join(folder, n)) for n in names):
+                continue
+            there = [n for n in names if os.path.lexists(os.path.join(mods_root, n))]
+            if there:
+                record["clash"] = f"its {there[0]} is there already, from another mod"
+                continue
+            extra = sum(_top_size(os.path.join(folder, n)) for n in names)
+            for name in names:
+                shutil.move(os.path.join(folder, name), os.path.join(mods_root, name))
+            record["also"].append({"mod": other, "status": "had", "why": f"in {mod}'s archive",
+                                   "unpacked_mb": extra // 2**20, "bytes": extra})
+    except OSError as exc:          # a full disk: this mod, said; the others go on
+        return {"sha256": sha, "why": f"not moved beside the others: {type(exc).__name__}"}
+    record.update(unpacked_mb=size // 2**20, bytes=size)
+    return record
 
 if __name__ == "__main__":
     sys.exit(main())
