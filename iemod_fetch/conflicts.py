@@ -27,7 +27,7 @@ from collections.abc import Sequence
 
 from .atomic import write_text
 from .contract import SCHEMA_VERSION, stable_id
-from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet,
+from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, Rule, RuleSet,
                     check_all)
 
 # Not a rule kind - a per-mod known issue, reported alongside the pairwise ones.
@@ -69,6 +69,8 @@ class Side:
 
 
 TP2_ORIGIN = "mod tp2"            # constraints.ORIGIN: a mod's own tp2 says it
+CHOOSE_ONE = ("choose one: a later one replaces the earlier where they write the same "
+              "picture")
 
 
 @dataclass
@@ -100,6 +102,9 @@ class Finding:
     # error order rule puts them first, or an error incompatibility covers
     # the same pair, so "keep both" that way is not offered.
     last_blocked: tuple[str, ...] = ()
+    # both sides are portrait mods: the later one replaces the earlier where
+    # they write the same picture, so nothing is taken out by itself
+    choose_one: bool = False
     # DEPENDS: when any one of several would do, all of them, `right` included
     alternatives: list[Side] = field(default_factory=list)
 
@@ -155,7 +160,7 @@ class Finding:
             "reason": self.reason, "evidence": self.evidence,
             "source": self.source, "workaround": self.workaround,
             "origin": self.origin, "rule_origin": self.rule_origin or self.origin,
-            "remedy": self.remedy,
+            "remedy": self.remedy, "choose_one": self.choose_one,
             "order_fixable": self.order_fixable,
             "fixed_by_plan": self.fixed_by_plan,
             "stale_risk": self.stale_risk, "suppressed": self.suppressed,
@@ -232,7 +237,7 @@ def finding_options(finding: Finding) -> list[Option]:
         return [_deselect(left, True, "keep the last option, deselect"),
                 _deselect(right, False, "keep the earlier option, deselect")]
     decides = (finding.kind == INCOMPATIBLE and finding.severity == "error"
-               and finding.evidence != "speculative"
+               and finding.evidence != "speculative" and not finding.choose_one
                and not (left.whole_mod and right.whole_mod)
                and _pinned_cost(left) != _pinned_cost(right))
     cheaper = left if _pinned_cost(left) < _pinned_cost(right) else right
@@ -505,6 +510,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
         if rule.kind == INCOMPATIBLE and right is not None:
             same = (finding.log, frozenset(
                 (side.key, side.numbers, side.whole_mod) for side in (left, right)))
+        _portraits(finding, rule, ruleset)
         before = said.get(same)
         if before is None:
             said[same] = finding
@@ -516,8 +522,19 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
     report.findings.extend(_subcomponent_clashes(installs))
-    report.findings.sort(key=lambda f: (f.rank, f.kind, f.left.mod))
+    # of one severity, what must be answered first; "choose one" after it
+    report.findings.sort(key=lambda f: (f.rank, f.choose_one, f.kind, f.left.mod))
     return report
+
+
+def _portraits(finding: Finding, rule: Rule, ruleset: RuleSet) -> None:
+    """An error between two portrait mods, not one their own tp2s state, is
+    "choose one": the later replaces the earlier where both write."""
+    right = finding.right
+    if (finding.kind == INCOMPATIBLE and right is not None and finding.severity == "error"
+            and rule.origin != TP2_ORIGIN
+            and {finding.left.key, right.key} <= ruleset.portraits):
+        finding.choose_one, finding.remedy = True, CHOOSE_ONE
 
 
 def _subcomponent_clashes(installs: Sequence[Install]) -> list[Finding]:
@@ -614,7 +631,7 @@ def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
             key = (finding["kind"], finding["severity"], finding.get("log"),
                    finding["left"]["mod"], right["mod"],
                    bool(finding.get("suppressed") or finding.get("stale_risk")),
-                   bool(finding.get("fixed_by_plan")),
+                   bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
                    # two opposite orders are two things
                    finding["options"][0]["description"]
                    if finding["kind"] == ORDER and finding.get("options") else "")

@@ -1620,6 +1620,30 @@ what the rules leave as a tie, which is the player's to settle.
 **Consequences.** The JSON report lists more findings for the same selection.
 What the resolution cannot settle stays listed as an error.
 
+### Amendment (2026-12-31): portraits are "choose one"
+
+BWS-NG states "choose a portrait for X" as an error. With its data of e96985e the
+error rules about portraits went from 42 to 577: five packs gave 11 pairs of
+errors where there were 2, the one real clash of the trial was 14th of 22, and
+`--resolve-conflicts` took components out of four mods for one character.
+
+**Read, not run**: the tp2s of three pairs (`da_portraits` v8 #31, PaintBG v2.0
+#26, `bmpp` 0.14.2 #117, all one character) have no `FORBID`, `ABORT` or `FAIL`,
+and write portrait files into `override`. A later one replaces the earlier only
+**where they write the same file**: PaintBG writes `nimoen*` alone on BG2, so the
+result can be one pack's picture in BG1 and another's in BG2.
+
+**Decision.** An error incompatibility whose two sides are both mods of the kind
+"portraits and sound" (`kinds.py`, from lcc-docs and BWS-NG), and which no mod's
+own tp2 states, is shown as "choose one: a later one replaces the earlier where
+they write the same picture": after the other errors, with no recommended
+removal, left to the player by `--resolve-conflicts`, which says how many. With a
+kind not known on either side it is an error as before. The rule's words are not
+read.
+
+**Consequences.** This grades down BWS-NG's judgement for these pairs. A pack
+tagged otherwise keeps the old behaviour.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI
