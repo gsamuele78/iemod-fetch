@@ -321,10 +321,10 @@ def test_a_list_that_comes_takes_its_room_from_the_steps(qtbot, tmp_path):
         return steps == least if page > right else main.page_area.horizontalScrollBar().maximum() == 0
     # laid out some turns of the event loop later: 20 ms were not enough on a slow Mac
     qtbot.waitUntil(lambda: shared() and main.phases.width() < main._widths()[1], timeout=5000)
+    asked = main._widths()[2]
     main.install.report_button.setText("Save")
     main.mods.resolve.setText("Resolve for this component...")
-    qtbot.wait(20)
-    qtbot.waitUntil(shared, timeout=5000)
+    qtbot.waitUntil(lambda: main._widths()[2] > asked and shared(), timeout=5000)
 
 
 def test_a_bigger_font_gives_the_steps_their_names(qtbot, tmp_path):
