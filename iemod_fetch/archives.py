@@ -8,6 +8,7 @@ symlinks pointing at the game install, or be a decompression bomb.
 import contextlib
 import enum
 import gzip
+import io
 import os
 import posixpath
 import re
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from . import atomic
 from . import childenv
 from .childenv import child_env
-from .errors import ExtractionError, UnsafeArchive
+from .errors import Cancelled, ExtractionError, UnsafeArchive
 
 MAX_TOTAL_BYTES = 2 * 1024 ** 3       # 2 GiB uncompressed ceiling
 MAX_ENTRIES = 100_000
@@ -154,8 +155,26 @@ def _audit_extracted_tree(root: str) -> None:
 
 
 # --------------------------------------------------------------- extraction
-def _extract_zip(path: str, dest: str) -> None:
-    with zipfile.ZipFile(path, "r") as zf:
+def _go_on(cancel: threading.Event | None) -> None:
+    if cancel is not None and cancel.is_set():
+        raise Cancelled("cancelled")
+
+
+class _Stoppable(io.FileIO):
+    """An archive read to be unpacked, until the player cancels: one member may be a
+    gigabyte, so not only between two."""
+
+    def __init__(self, path: str, cancel: threading.Event | None) -> None:
+        super().__init__(path)
+        self._cancel = cancel
+
+    def readinto(self, buffer) -> int | None:
+        _go_on(self._cancel)
+        return super().readinto(buffer)
+
+
+def _extract_zip(path: str, dest: str, cancel: threading.Event | None = None) -> None:
+    with io.BufferedReader(_Stoppable(path, cancel)) as read, zipfile.ZipFile(read) as zf:
         infos = zf.infolist()
         if len(infos) > MAX_ENTRIES:
             raise UnsafeArchive(f"archive has {len(infos)} entries (limit {MAX_ENTRIES})")
@@ -179,13 +198,15 @@ def _extract_zip(path: str, dest: str) -> None:
         # library ultimately resolves are two different facts. Extracting one
         # entry at a time keeps them the same fact, and costs nothing.
         for info in infos:
+            _go_on(cancel)                      # an empty file reads nothing
             written = zf.extract(info, dest)
             _assert_within(dest, written)
 
 
-def _extract_tar(path: str, dest: str) -> None:
+def _extract_tar(path: str, dest: str, cancel: threading.Event | None = None) -> None:
     try:
-        with tarfile.open(path, "r:*") as tf:
+        with (io.BufferedReader(_Stoppable(path, cancel)) as read,
+              tarfile.open(fileobj=read, mode="r:*") as tf):
             members = tf.getmembers()
             if len(members) > MAX_ENTRIES:
                 raise UnsafeArchive(f"archive has {len(members)} entries")
@@ -338,7 +359,7 @@ def _unescaped(name: bytes) -> str:
     return plain.decode("utf-8", "replace")
 
 
-def _names_by_bsdtar(binary: str, path: str) -> None:
+def _names_by_bsdtar(binary: str, path: str, cancel: threading.Event | None = None) -> None:
     """How many members, and their names as they are in the archive. bsdtar
     writes nothing for it, but a solid RAR is unpacked to get at them. Sizes are not asked here: each way bsdtar has to say them can
     be made to lie or to unpack it all (review of #235); _watched counts them."""
@@ -347,6 +368,7 @@ def _names_by_bsdtar(binary: str, path: str) -> None:
         with contextlib.suppress(_NotListed), \
                 contextlib.closing(_lines(binary, ["-tf", path], locale)) as lines:
             for count, line in enumerate(lines, 1):
+                _go_on(cancel)
                 if count > MAX_ENTRIES:
                     raise UnsafeArchive(f"archive has more entries than the limit {MAX_ENTRIES}")
                 name = _unescaped(line)
@@ -358,8 +380,10 @@ def _names_by_bsdtar(binary: str, path: str) -> None:
 
 
 def _written(folder: str) -> tuple[int, int]:
-    """How many entries are under `folder`, and the bytes of its files."""
+    """How many entries are under `folder`, and the bytes of its files: one with
+    more names than one, by hard links, is on the disk once."""
     count = total = 0
+    seen: set[tuple[int, int]] = set()
     left = [folder]
     while left:
         with contextlib.suppress(OSError), os.scandir(left.pop()) as entries:
@@ -371,7 +395,12 @@ def _written(folder: str) -> tuple[int, int]:
                         left.append(entry.path)
                     else:
                         # of the file, not of its folder: Windows writes there only at its close
-                        total += os.stat(entry.path, follow_symlinks=False).st_size
+                        found = os.stat(entry.path, follow_symlinks=False)
+                        if found.st_nlink > 1 and found.st_ino:
+                            if (found.st_dev, found.st_ino) in seen:
+                                continue
+                            seen.add((found.st_dev, found.st_ino))
+                        total += found.st_size
     return count, total
 
 
@@ -384,11 +413,13 @@ def _over_the_limits(folder: str) -> None:
             f"uncompressed size exceeds {MAX_TOTAL_BYTES} bytes (archive bomb?)")
 
 
-def _watched(args: list[str], work: str) -> tuple[int, bytes]:
+def _watched(args: list[str], work: str,
+             cancel: threading.Event | None = None) -> tuple[int, bytes]:
     """An unpacker run into the folder `work`: its exit status and the start of
     what it said. Stopped as soon as what it has written is over the limits,
     whatever a list of the archive says: what is there is the one thing that
-    cannot lie. UnsafeArchive then, once it has ended."""
+    cannot lie. UnsafeArchive then, once it has ended; Cancelled when the player
+    cancels."""
     with tempfile.TemporaryFile() as said:
         with childenv.popen(args, stdin=subprocess.DEVNULL, stdout=said,
                             stderr=subprocess.STDOUT, env=child_env()) as proc:
@@ -401,9 +432,11 @@ def _watched(args: list[str], work: str) -> tuple[int, bytes]:
                         raise subprocess.TimeoutExpired(args, _TOOL_TIMEOUT)
                     # a large tree takes longer to look at: a tenth of the time, but never
                     # left alone for long - many small files, then one without end
+                    pause = min(_LONGEST_WAIT,
+                                max(_LOOK_EVERY, 9 * (time.monotonic() - began)))
+                    _go_on(cancel)
                     with contextlib.suppress(subprocess.TimeoutExpired):
-                        proc.wait(min(_LONGEST_WAIT,
-                                      max(_LOOK_EVERY, 9 * (time.monotonic() - began))))
+                        proc.wait(pause)
             except BaseException:
                 proc.kill()
                 raise
@@ -412,7 +445,7 @@ def _watched(args: list[str], work: str) -> tuple[int, bytes]:
         return proc.returncode, said.read(4096)
 
 
-def _preflight_external(path: str) -> None:
+def _preflight_external(path: str, cancel: threading.Event | None = None) -> None:
     """
     Hold an archive bound for an external unpacker to the zip/tar rules
     before anything is written: names, entry count and total size by 7-Zip's
@@ -422,7 +455,7 @@ def _preflight_external(path: str) -> None:
     members = _seven_zip_listing(path)
     if members is None:
         if bsdtar := find_tool("bsdtar"):
-            _names_by_bsdtar(bsdtar, path)
+            _names_by_bsdtar(bsdtar, path, cancel)
         return
     if len(members) > MAX_ENTRIES:
         raise UnsafeArchive(f"archive has {len(members)} entries (limit {MAX_ENTRIES})")
@@ -452,12 +485,13 @@ def _remove(path: str) -> None:
         os.remove(path)
 
 
-def _extract_external(path: str, dest: str, kind: Kind) -> None:
+def _extract_external(path: str, dest: str, kind: Kind,
+                      cancel: threading.Event | None = None) -> None:
     """
     Hand the container to an unpacker. A .exe is never executed - it is only
     read as a data file by 7z/unar, which understand SFX headers.
     """
-    _preflight_external(path)
+    _preflight_external(path, cancel)
     candidates = _external_tools(kind)
     if not candidates:
         raise ExtractionError(
@@ -474,7 +508,7 @@ def _extract_external(path: str, dest: str, kind: Kind) -> None:
         work = tempfile.mkdtemp(prefix=".unpack-", dir=os.path.dirname(os.path.abspath(dest)))
         try:
             try:
-                status, output = _watched([binary, *_COMMANDS[tool](path, work)], work)
+                status, output = _watched([binary, *_COMMANDS[tool](path, work)], work, cancel)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 failures.append(f"{tool}: {exc}")
                 continue
@@ -501,32 +535,34 @@ def _extract_external(path: str, dest: str, kind: Kind) -> None:
                           + "; ".join(failures))
 
 
-def safe_extract(path: str, dest: str, allow_exe: bool = False) -> Kind:
+def safe_extract(path: str, dest: str, allow_exe: bool = False,
+                 cancel: threading.Event | None = None) -> Kind:
     """
     Extract `path` into `dest`, which must already exist and be empty-ish.
 
     Returns the detected Kind. Raises UnsafeArchive on any member that would
-    escape `dest`, and ExtractionError if the format cannot be handled here.
+    escape `dest`, and ExtractionError if the format cannot be handled here;
+    Cancelled once `cancel` is set, with what was written so far left in `dest`.
     """
     kind = detect_file(path)
     os.makedirs(dest, exist_ok=True)
 
     if kind is Kind.ZIP:
         try:
-            _extract_zip(path, dest)
+            _extract_zip(path, dest, cancel)
         except _DAMAGED as exc:
             raise _damaged(path, exc) from exc
     elif kind is Kind.TAR:
-        _extract_tar(path, dest)
+        _extract_tar(path, dest, cancel)
     elif kind is Kind.MSDOS:
         if not allow_exe:
             raise ExtractionError(
                 f"{os.path.basename(path)} is a Windows executable. Self-extracting "
                 f"installers are not unpacked unless --allow-exe is given, and are "
                 f"never run.")
-        _extract_external(path, dest, kind)
+        _extract_external(path, dest, kind, cancel)
     elif kind in EXTERNAL_ONLY:
-        _extract_external(path, dest, kind)
+        _extract_external(path, dest, kind, cancel)
     elif kind in (Kind.GZIP, Kind.BZIP2, Kind.XZ):
         raise ExtractionError(
             f"{os.path.basename(path)} is a compressed single file, not a mod archive")
