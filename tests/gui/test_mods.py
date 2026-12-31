@@ -1585,6 +1585,76 @@ def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path)
     assert widget.labels()[FIXPACK, 0] == "Core"
 
 
+def test_a_presets_names_are_read_in_the_players_language(qtbot, tmp_path, monkeypatch):
+    """The ready preset was made in Italian: who has English read its names in the
+    conflicts, and after the download in the plan and the results too."""
+    asked, shown = [], []
+    monkeypatch.setattr(api, "changed_components",
+                        lambda _rows, labels, *_: asked.append(dict(labels)) or {})
+    named = {(FIXPACK, 0): "Correzioni di base"}
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.check = lambda _game, _chosen, labels, _project: shown.append(dict(labels)) or {"findings": []}
+    widget.apply_preset([(FIXPACK, 0)], named)
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+    assert shown[-1][FIXPACK, 0] == "Core"                      # read, not kept:
+    assert widget.labels()[FIXPACK, 0] == "Correzioni di base"  # what the check after goes by
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"                       # it came
+    widget.load = lambda *_args: mods
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    qtbot.waitUntil(lambda: bool(asked) and not widget.settling(), timeout=5000)
+    assert asked == [named] and widget.labels()[FIXPACK, 0] == "Core"
+
+
+def test_a_name_the_mod_does_not_answer_to_is_kept_as_it_was_chosen(qtbot, tmp_path, monkeypatch):
+    """Forgotten, the next check would have nothing to compare, and say nothing."""
+    odd = api.NameCheck("Correzioni di base", "Something else", reworded=True, unsure=True)
+    monkeypatch.setattr(api, "changed_components", lambda *_: {(FIXPACK, 0): odd})
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(ModsPage, "_say_changed", lambda _self, lines, _new: said.extend(lines))
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.apply_preset([(FIXPACK, 0)], {(FIXPACK, 0): "Correzioni di base"})
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget.load = lambda *_args: mods
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    qtbot.waitUntil(lambda: bool(said) and not widget.settling(), timeout=5000)
+    assert "check it" in said[0] and widget.labels()[FIXPACK, 0] == "Correzioni di base"
+
+
+def test_what_is_known_once_downloaded_is_read_by_the_presets_name(qtbot, tmp_path, monkeypatch):
+    """The list has only a stand-in for it."""
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *_: None)
+    widget = page(qtbot, tmp_path, both_mods())
+    key = (FIXPACK, 77)
+    widget._take({"chosen": [], "unknown": [key], "labels": {key: "Una voce"}, "notes": [],
+                  "unmatched": [], "kind": "selection"})
+    assert key in widget.chosen() and widget.shown_names()[key] == "Una voce"
+
+
+def test_the_order_is_planned_with_the_names_that_are_read(qtbot, tmp_path, monkeypatch):
+    """Before the download too: the plan is shown, and had the preset's Italian names."""
+    window = MainWindow(str(tmp_path), load=lambda *_: both_mods(), check=lambda *_: {}, plan=lambda *_a, **_k: {})
+    qtbot.addWidget(window)
+    with qtbot.waitSignal(window.mods.loaded, timeout=5000):
+        window.mods.start("EET")
+    window.mods.apply_preset([(FIXPACK, 0)], {(FIXPACK, 0): "Correzioni di base"})
+    named = []
+    monkeypatch.setattr(window.order, "start", lambda _game, _chosen, labels, **_how: named.append(labels))
+    window.stack.setCurrentIndex(1)
+    window.go_next()
+    assert named and named[0][FIXPACK, 0] == "Core"
+    window.stack.setCurrentIndex(3)
+    window._mods_arrived()                                  # and when it is planned again for the mods' own rules
+    assert len(named) == 2 and named[1][FIXPACK, 0] == "Core"
+    saved = api.load_selection(str(tmp_path / api.SELECTION_FILE))
+    assert [c.label for i in saved.installs for c in i.components][0] == "Correzioni di base"    # kept to be checked
+
+
 def test_the_window_reloads_the_list_after_a_download(qtbot, tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(ModsPage, "reload", lambda self: called.append(1))

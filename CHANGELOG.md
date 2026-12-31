@@ -134,6 +134,15 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **Components that do not exist, and wrong names with them**: a `BEGIN` of
+  code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
+  number the mod has not stops the whole installation; a component whose name
+  runs over several lines was not read at all. In DetailedDescription that put
+  every number one off: one component was chosen and WeiDU installed another.
+  `VERSION` is now read as WeiDU prints it: empty (`Name: `), without quotes, or
+  translated (`@7`), and never taken from a `version` in the code or a text. A
+  component is also read where its name is glued to `BEGIN`, stands below a
+  blank line or a comment, or is very long.
 - **A conflict the plan had ended was still shown as to decide**: where the side
   had been moved to the other game's install and removed there, or the rule
   named the folder and the mod was refused under its tp2's name.
@@ -184,6 +193,12 @@ Python API, which is internal.
 - **An error of the rules did not count for the very version they were written with** (in 4.5.0
   too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
   looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
+- **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
+  1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
+  than the tab has its text cut in the middle, whole in its tooltip.
+- **An answer to a conflict keeps the place and the focus**: the list went back to its top.
+- **A preset made in another language is read in yours**: the ready one, made in Italian, had its
+  components' Italian names in the conflicts, the plan and the results.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -237,10 +252,25 @@ Python API, which is internal.
   installing said rules were broken "in red on the order page", where nothing was red.
 - **A mod that declares no language is no longer said to be missing** ("not staged yet -
   fetch them and plan again") in the output, with its files in place.
+- **The diagnostic report no longer tells where the game is by its backup** (in 4.5.0 too): the
+  game's folder was replaced by a placeholder and its backups', beside it, was not. Nor were
+  the folders of WeiDU and mod_installer, chosen by hand or in a cache out of the home, nor,
+  in the program's log, the game's when a project was opened again. Now **any other folder is hidden
+  too**, as `<ELSEWHERE>`: one nobody thought of is not told. A test looks for
+  every folder of a whole install in every file of the zip.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
   `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **The download page says what *Next* waits for** after one mod was retried or supplied by hand,
+  and no longer says "Nothing downloaded yet" of mods that are here. An installation that is over
+  no longer asks for a backup "before installing", but before installing anything more.
+- **Rules that your own order breaks are not said to contradict each other**: the page says that your
+  order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
+- **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
+  "Mages"), and a *Cancel* that falls between two components no longer says the one just
+  installed "was being installed".
 - **A pinned manifest names the release's tag, not the mod's VERSION** (from
   GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
   resolve again.

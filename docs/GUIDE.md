@@ -510,8 +510,8 @@ out of `selection.json` yourself.
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
 stops mod_installer and WeiDU at once: the component being installed may be left
-half done. *Restore a backup...* gets the game back as it was, or use *Resume*
-when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
+half done, and then only *Restore a backup...* helps: it gets the game back as it was. When
+none was, *Install* on the installation page goes on from there, now or after the program was closed. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
 
 ## When an install stops by itself, or ends with less than you chose
@@ -522,12 +522,17 @@ by force, the installation may still be going on alone: the page says so, and wa
 or the computer was stopped inside a component: its files are half in the game, and the page says
 to restore the backup. *Save diagnostic report...* is in the *Game* menu too.
 
+It goes on in the language it was begun in, and the page says which: half the texts in one language
+and half in another would be wrong in both. One begun with 4.5.0 or older goes on in the game's
+English texts, whatever you had chosen. For your own, *Restore a backup...* and install again. Two games of an EET begun in
+different languages cannot be gone on with: the backup too.
+
 Measured with mod_installer 16.0.0 and WeiDU 251:
 
 - **A component fails with an error**: mod_installer stops there and ends with exit status
   1. Nothing after it is tried; what went in before it stays. The page names the component,
   WeiDU's own error and the likely cause. *Install*
-  resumes from there, with **the mod's copy in the game folder**: mod_installer copies a mod
+  resumes from there, also after the program was closed, with **the mod's copy in the game folder**: mod_installer copies a mod
   there only when it is not there yet. Correct that copy; the one in the project's mods
   folder, downloaded again or corrected, is read only after *Restore a backup...*. If it
   cannot be mended, take the component
@@ -598,6 +603,37 @@ the game in your store's launcher, then use *Forget the interrupted restore...*.
 too if you deleted the game and installed it again since. Otherwise do not: the game may
 be incomplete.
 
+## The language you play in, in the wizard
+
+A game keeps the texts of each language in a folder of its own, `lang/it_IT` for Italian, and an
+install writes into one of them. The first page asks two things:
+
+- ***Install in*, *else in***: the language the mods' texts are in, and the one for the mods that do
+  not have it.
+- ***Play the game in***: the language you play in, which is the folder all of them go into. With EET
+  the game is set to it as well. *Automatic* is the first of the two above that every one of your
+  games has, else English, and shows which; when it is not the first you chose, the page says so. The
+  others offered are those they all have. If the one you chose is no longer in a game, *Next* waits
+  and nothing is installed until you choose another. Keep `lang/en_US` in the game, whatever you play
+  in: without it WeiDU installs nothing.
+
+So with a mod that has no Italian you play in Italian and read that mod in English.
+
+**"EET would take BG:EE's texts in ..., and not in ..."**, before installing: BG:EE had mods put in it by
+hand, in another language, and nothing is left to install in it now, so EET would take Baldur's Gate 1's texts
+in that one. Nothing starts until you do one of three things:
+
+1. choose that language in *Play the game in*;
+2. bring BG:EE back to how it was before those mods;
+3. delete `weidu.conf` in BG:EE's folder, only if those mods add no texts, as DLC Merger does not.
+
+**A game installed with 4.5.0 or older has them in English's folder**, whatever you had chosen. If
+you play in another language, the mods' texts are missing there, and with EET those of Baldur's Gate 1.
+To see: `weidu.conf`, in the game's folder, says `lang_dir = en_US`. To mend it, *Restore a
+backup...*, look at *Play the game in* on the first page and install again. Or play that game in English: the mods'
+texts are there, in the language they were installed in. If you play in English there is nothing to do, nor
+after an install by the command line's scripts, which used your first language.
+
 ## A new installation from the beginning, in the wizard
 
 The wizard opens a project where you left it, a new version too: the first time it does, it asks
@@ -625,19 +661,23 @@ need it.
 
 ---
 
-## Trying 4.5.0 on a real EET
+## Trying 4.6.0 on a real EET
 
-4.5.0's EET fixes are measured on EET's own files and on mock installs only: **no
-complete EET install on a real game at patch 2.7 has been done yet**. On copies of
-BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking: before installing, what
-would stop the install and the components WeiDU would leave out, named with why,
-and at the end those left out; what patch 2.7 breaks in your interface mods; "A or
-B" choices on the mods page; the EE Fixpack on BG2:EE; BG2:EE alone. From 4.4.0:
-EET and EET_end found and installed; a failure named with WeiDU's reason, in your
-language; *Restore a backup...* and *Start over...*; the log; the language filter;
-the order page's *Up*, *Down* and *Move to...*; a newer release offered for a mod
-downloaded from GitHub. Whatever fails, send the diagnostic report (below).
-docs/GUIDA-TEST-REALE.md is the step-by-step test.
+4.6.0 was tried on EET's own files, with the real WeiDU and mod_installer, on **made-up games and mods
+only** (docs/TESTING.md): **no complete EET install on a real game at patch 2.7 has been done yet**. On copies of
+BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking:
+
+- **the language**, if you do not play in English: *Play the game in* names yours, `weidu.conf` in the
+  game's folder says it after, the mods' texts are there in the game, and EET opens in it;
+- **going on after the program was closed** in the middle: the first page lets you past, and the
+  installation page goes on, or sends to the backup;
+- **at the end**, what is not in is named, with why and what to do;
+- **after the download**, the names that differ are said by mod, and the order is made again if it has to;
+- a mod nobody knows, downloaded to see its components; the ready list; two portrait mods as *choose one*;
+- *Save diagnostic report...*, in the *Game* menu too: no folder of yours in it.
+
+Whatever fails, and what works, send the diagnostic report (below). docs/GUIDA-TEST-REALE.md is the
+step-by-step test, in Italian.
 
 ## The official EET list
 
@@ -984,8 +1024,9 @@ others moved too is left for you. The EET core itself is never removed. The mods
 `--language-preference` is optional: each mod is set to the first listed
 language it offers (read from its own tp2, so the mods must be fetched first);
 a mod offering none keeps the language its log had and is listed. The game
-language handed to mod_installer follows the first preference unless
-`--game-language` says otherwise.
+language handed to mod_installer - whose texts the mods' are added to, the one to play in - is the
+first preferred that the games have, when `--bgee-dir` and `--bg2ee-dir` say where they are, else the
+first preferred. `--game-language` sets another, and one the games given do not have ends with status 2.
 
 The plan is component-level: where krion64 places a component in another
 category, or a rule names specific components, a mod is split across the order
@@ -1071,7 +1112,7 @@ log onto BG2EE, handing EET's core the BGEE path, and stops at the first error.
 | `WEIDU` | `weidu` on PATH | |
 | `MOD_INSTALLER` | `mod_installer` on PATH | |
 | `MODS_DIR` | the `-t` directory, relative to the plan | |
-| `LANGUAGE` | `--game-language` (en_US) | |
+| `LANGUAGE` | `--game-language`, else the first preferred that the games have | the game's texts it writes into |
 | `DRY_RUN=1` | off | print, do not run |
 | `ALLOW_EXISTING=1` | off | install over a modded game |
 | `ALLOW_MIXED_CASE=1` | off | skip the Linux lower-case check |

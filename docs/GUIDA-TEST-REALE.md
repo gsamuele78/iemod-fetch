@@ -1,6 +1,6 @@
 # Guida al test reale (Linux, giochi GOG o Steam)
 
-Questa guida serve a provare iemod-fetch 4.5.0 su una macchina vera, con i
+Questa guida serve a provare iemod-fetch 4.6.0 su una macchina vera, con i
 giochi veri, su **Debian trixie**, **Ubuntu 24.04 LTS e successive**,
 **Bazzite** e **CachyOS**. È scritta per chi ha i giochi da **GOG** o da
 **Steam**. Alla fine dice cosa raccogliere e come spedirlo.
@@ -226,7 +226,7 @@ completezza di `ldd` è la misura di riferimento.
 
 ---
 
-## 5. Scaricare e verificare iemod-fetch 4.5.0
+## 5. Scaricare e verificare iemod-fetch 4.6.0
 
 **Dalla 4.2.0 la via principale su Linux è l'AppImage**
 (ADR-0060): un solo file, niente da estrarre, e le librerie di Qt sono già
@@ -256,14 +256,14 @@ chmod +x iemod-fetch-gui-linux-x86_64.AppImage
   `--appimage-extract-and-run`.
 
 **Con lo zip** (resta disponibile, ed è l'unica via per la 4.1.0): dalla pagina della release
-<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.5.0> scarica
+<https://github.com/gsamuele78/iemod-fetch/releases/tag/v4.6.0> scarica
 `iemod-fetch-gui-linux-x86_64.zip` e `SHA256SUMS`.
 
 ```bash
 cd ~/iemod-test
 sha256sum --check --ignore-missing SHA256SUMS      # deve dire OK
 unzip iemod-fetch-gui-linux-x86_64.zip -d gui
-./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.5.0
+./gui/iemod-fetch-gui/iemod-fetch-gui --version    # 4.6.0
 ./gui/iemod-fetch-gui/iemod-fetch-gui --check      # apre la finestra e la chiude
 ```
 
@@ -290,7 +290,9 @@ Due giri, nell'ordine: prima piccolo, poi grande.
 ### Giro A - BG2:EE da solo, poche mod (15-30 minuti)
 
 1. **Fase 1, gioco e cartelle:** scegli **BG2EE**, cartella
-   `~/iemod-test/games/bg2ee`, la tua lingua.
+   `~/iemod-test/games/bg2ee`. In *Install in* metti la tua lingua, quella delle
+   mod; *Play the game in* è quella in cui giochi, e deve dire *Automatic* con la
+   stessa. Se dice inglese e tu giochi in un'altra, fermati e annotalo.
 2. **Fase 2, mod:** scegli **3-5 mod piccole** che scaricano da GitHub (la
    colonna della sorgente lo dice), almeno una che fa una domanda durante
    l'installazione se la conosci.
@@ -307,7 +309,8 @@ Due giri, nell'ordine: prima piccolo, poi grande.
 6. Alla fine leggi il riepilogo: quanti componenti installati, con avvisi, non
    installati, non raggiunti.
 7. **Avvia il gioco** dalla copia e controlla che arrivi al menu e carichi una
-   partita nuova. Lancia il programma **dentro la copia**, non da Steam o GOG
+   partita nuova, e che un testo di una mod (un oggetto, una magia, un dialogo) ci
+   sia nella tua lingua. Lancia il programma **dentro la copia**, non da Steam o GOG
    Galaxy/Heroic, che avvierebbero la cartella originale:
    ```bash
    cd ~/iemod-test/games/bg2ee && ./BaldursGateII     # nome esatto: ls
@@ -326,52 +329,50 @@ passo 3, con o senza `tolower` come ha detto il giro A), poi scegli il nucleo EE
 installazione puoi lasciare la finestra aperta: se una domanda si ferma o il
 watchdog avvisa (`!!` nell'output), annota mod e ora.
 
-### Cosa provare con la 4.5.0
+### Cosa provare con la 4.6.0
 
 **Nessuna installazione EET completa su un gioco vero alla patch 2.7 è ancora
-stata fatta con la 4.5.0**: le correzioni per EET sono misurate sui file di EET
-e su installazioni simulate, non su un gioco vero. Nel giro B, su copie di BG:EE
-(con SoD) e BG2:EE alla patch 2.7, controlla e annota in `note.txt`:
+stata fatta**: la 4.6.0 è provata con mod_installer e WeiDU veri, ma su giochi e
+mod finti. Nel giro B, su copie di BG:EE (con SoD) e BG2:EE alla patch 2.7,
+controlla e annota in `note.txt`:
 
-- **prima di installare:** la pagina di installazione e la scheda *Conflicts*
-  dicono cosa fermerebbe l'installazione e quali componenti WeiDU salterebbe, e
-  perché; alla fine il riepilogo nomina quelli saltati;
-- **patch 2.7:** la pagina delle mod dice cosa la patch 2.7 rompe nelle mod
-  d'interfaccia del piano, e quale mod lo corregge;
-- **"A o B":** la pagina delle mod nomina i componenti fra cui scegliere;
-- **EE Fixpack su BG2:EE:** in un progetto EET c'è una casella per averlo anche
-  lì (spenta di partenza);
-- **BG2:EE da solo:** un progetto con il solo BG2:EE si installa.
+- **lingua, la cosa più importante:** fino alla 4.5.0 i testi delle mod finivano
+  sempre in quelli inglesi. Dopo l'installazione `weidu.conf`, nelle due cartelle,
+  dice la tua (`lang_dir = it_IT`); EET si apre in quella lingua; a Candlekeep i
+  dialoghi di Baldur's Gate 1 ci sono;
+- **ripresa:** chiudi il programma a metà e riaprilo. La prima pagina dice a che
+  punto era e ti lascia passare; *Install*, nell'ultima, riprende. Se era dentro un
+  componente chiede la copia di sicurezza: è previsto;
+- **esito:** se una mod non è entrata, la pagina non dice "Installed": nomina il
+  componente, l'errore, la causa probabile e che cosa fare;
+- **dopo il download:** se un nome non corrisponde, un avviso dice di quale mod;
+  se serve, l'ordine viene rifatto;
+- **mod sconosciute:** una mod senza componenti noti si scarica da sola con
+  *Download it to see its components*, e poi si può scegliere;
+- **lista pronta:** *Choose a ready preset...* ne offre una per EET su Linux nativo
+  alla 2.7.3. Nessuno l'ha mai installata intera in un gioco vero: provala solo
+  dopo un EET da solo andato bene. Nella scheda *Conflicts* premi *Accept...*, non
+  *Deselect*;
+- **progetto vecchio:** se la cartella ne ha già uno, la prima volta il programma
+  chiede se continuare o ricominciare;
+- **patch 2.7:** la copia di EEex che non può funzionare viene tolta dalle scelte e
+  te lo dice. Sul gioco Linux nativo EEex non funziona in nessuna versione.
 
-E dalla 4.4.0:
+Dalle versioni prima, se non l'hai già provato: *Restore a backup...*, *Start
+over...*, l'EE Fixpack anche su BG2:EE, BG2:EE da solo, *Up*, *Down* e *Move to...*
+nell'ordine, le release più recenti offerte per le mod prese da GitHub.
 
-- **EET ed EET_end:** il nucleo EET si installa su Linux; EET_end compare tra
-  le mod da scegliere una volta scaricato EET, e si installa alla fine;
-- **errori spiegati:** se un componente fallisce, il riepilogo dice quale e
-  perché, nella tua lingua; un componente saltato da WeiDU è detto saltato;
-- **ripristino:** *Game → Restore a backup...* rimette i giochi com'erano
-  (prima mostra cosa cambia e chiede);
-- **Start over...:** ricomincia nello stesso progetto, sposta le scelte in una
-  cartella datata senza cancellarle;
-- **log:** *Open the log folder* apre `iemod-fetch.log`;
-- **filtro lingua:** con una lingua scelta nella fase 1, la pagina delle mod
-  nasconde quelle in nessuna delle tue lingue e dice quante;
-- **ordine:** nella fase 3 *Up*, *Down* e *Move to...* spostano le righe, e
-  la lista resta dov'era dopo ogni spostamento;
-- **aggiornamenti:** se una mod scaricata da GitHub ha una release più recente,
-  la pagina dei download la offre (casella *Newer release*) e chiede conferma.
-
-Se qualcosa fallisce, il file da mandare è il **rapporto diagnostico**: *Save
-diagnostic report...* nella pagina di installazione (o `iemod-fetch
---diagnostics report.zip --project ~/iemod-test/project`), insieme a
+In ogni caso, bene o male, il file da mandare è il **rapporto diagnostico**: *Save
+diagnostic report...*, nel menu *Game* o nella pagina di installazione (o
+`iemod-fetch --diagnostics report.zip --project ~/iemod-test/project`), insieme a
 `note.txt`. Aprilo e controllalo prima di allegarlo.
 
 ---
 
 ## 7. Cosa raccogliere
 
-**Dalla 4.4.0:** nella pagina di installazione premi
-*Save diagnostic report...* (dopo la fine, un errore o un Cancel), apri lo zip,
+**Dalla 4.4.0:** nella pagina di installazione, e dalla 4.6.0 anche nel menu *Game*,
+premi *Save diagnostic report...* (dopo la fine, un errore o un Cancel), apri lo zip,
 controllalo e allegalo insieme a `note.txt`. Home, nome utente e nome della
 macchina sono sostituiti da segnaposto (ADR-0073); un nome vero scritto altrove
 può restare. Con la **4.3.0**, o se il pulsante non va, usa lo script qui sotto,
@@ -500,7 +501,8 @@ che la CI non può vedere:
 | EEex | se installato: alla fine dice di avviare InfinityLoader.exe (solo versione Windows del gioco) |
 | Gioco | parte e carica una partita nuova |
 | `tolower` | servito o no, e il gioco parte ancora dopo |
-| Ripresa | se annulli a metà e ripeti *Install*: riprende da dove si era fermato |
+| Ripresa | se annulli a metà e ripeti *Install*, anche dopo aver chiuso e riaperto il programma: riprende da dove si era fermato, o chiede la copia di sicurezza |
+| Lingua | i testi delle mod sono nella lingua in cui giochi, e `weidu.conf` la dice |
 
 Ogni riga che non va come atteso è un difetto da correggere: mandami il
 pacchetto del passo 7 con la riga della checklist.

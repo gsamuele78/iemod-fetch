@@ -22,7 +22,7 @@ from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
-from iemod_fetch_gui.pages.install import InstallPage, Services  # noqa: E402
+from iemod_fetch_gui.pages.install import RESTORE, InstallPage, Services  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 FAKE = os.path.join(DATA, "fake_mod_installer.py")
@@ -547,6 +547,15 @@ def test_a_stopped_install_resumes_with_only_what_is_left(qtbot, world, monkeypa
     assert [line.split("#")[-1].split()[0] for line in game_lines(world)] == ["0", "10"]
     settled(qtbot, page)
     assert page.resume_state.text() == "Every planned component is in the games."
+    page.backed_up.clear()                              # the game is not as it was then
+    page._buttons()
+    assert page.needs.text().startswith("Before installing anything more:\n- no backup of")
+
+
+def test_before_the_first_install_it_is_not_said_that_one_is_over(qtbot, world):
+    page = page_of(qtbot, world)
+    settled(qtbot, page)
+    assert page.needs.text().startswith("Before installing:\n- no backup of")
 
 
 def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, world):
@@ -2136,6 +2145,8 @@ def test_the_copy_the_game_has_is_the_one_to_correct(qtbot, world, monkeypatch):
     page._installed(page.outcome)
     said = page.summary.text()
     assert "take that folder out of the game, which the backup has too, and install again" in said
+    way_back = said.split("For a new download to be used, ")[1]
+    assert way_back.startswith(f'use "{RESTORE}", take that folder'), way_back    # named once, above
     assert f"{world['game']}-backup (it already holds 1 component(s))" in said
 
 
