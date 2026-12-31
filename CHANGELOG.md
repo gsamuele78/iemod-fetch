@@ -16,53 +16,62 @@ Python API, which is internal.
   ticked, and a name you had chosen stays with your choice. About 300 components
   on EET. BWS-NG can be wrong too: read the names again once the mod is
   downloaded.
-- ***Resolve for this component* asks in one sentence**: "To keep Infinity UI++ #0, 24 components of
-  Hidden Gameplay Options are deselected. Go on?", with the list in the details and *No* already
-  chosen. It was one line for each component, and *Yes* chosen.
-  The list is all that changes: what a choice brings with it and what it clears too. It waits for
-  the check under way, and is read with the keyboard as well.
+
+## [4.6.1] - 2026-12-31
+
+Corrections after 4.6.0: a possible problem a catalogue records is advice to read, not a conflict
+to decide - the ready preset keeps only the one error it announces; fewer names read "UNDEFINED
+STRING"; a rule that needs several components is met only by all of them; a game folder renamed
+half-way can be named back; the diagnostic report tells less of you.
+
+### Changed
+- **A possible problem krion64 records is advice, not a conflict**: its whole text is shown, for you
+  to read and judge, and no whole mod - EET_end included - is offered to be dropped. It was counted
+  as a conflict, some as errors. With the ready preset one error is left, the one it announces.
+  `--check-only` lists them as advice, with the same exit code. (#268)
+- **The *Conflicts* tab keeps its buttons in sight** with large text, *List them all* is ten times
+  faster and stays open after an answer, and the keyboard stays on what asks before it acts. (#269)
+- ***Resolve for this component* asks in one sentence**, with *No* already chosen: "To keep
+  Infinity UI++ #0, 24 components of Hidden Gameplay Options are deselected. Go on?". It was one
+  line for each component, and *Yes* chosen. The list is in the details. (#262)
 
 ### Fixed
-- **A possible problem krion64 records was counted as a conflict**, some as errors, with a
-  button that took the whole mod out - `EET_end` too. A known issue that says what the
-  installer would print is now *advice*: its whole text is shown, it is not counted as
-  a conflict but is for you to read and judge (one graded critical says so, and comes
-  first), and no whole mod is offered to be dropped. With the ready preset one error is
-  left, the one it announces. `--check-only` lists them as advice; its exit code is as
-  before. A saved choice to drop a mod for one is still followed, but for EET's: that one
-  is listed as left to you.
-- **"There is more above" is said of a message only where it scrolls.**
-- **A rule that needs every listed component was met by one of them**
-  (`"mode": "all"` in BWS-NG's `dependencies.json`), and, in a rule with one mod
-  on each side, `3183.4.1` was read as components 3183, 4 and 1 rather than a
-  choice inside 3183. Unticking any one of the components wanted together now
-  asks what needs it, and where some are there they are not said missing whole.
-- **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
-  written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
-  downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU
-  rejects all of it. A tp2 with many comments never closed is read at once.
-- **Texts of a mod were lost where its .tra had a comment before the `=`**
-  (`@1 /*Begin*/ = ~…~`): some component names read "UNDEFINED STRING".
-- **Component names of a mod that backs up outside its folder** (HPS
-  Portraits, and others with `BACKUP ~weidu_external/backup/…~`): the tp2's
-  `.tra` files were looked for under the BACKUP path and every name read
-  "UNDEFINED STRING: @0". `%MOD_FOLDER%` is now worked out as WeiDU does: the
-  tp2's own folder when it is named like the tp2, else BACKUP's first folder.
-- **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
-  It said to restore a backup.
-- **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
-  the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
-- **In *Conflicts***: with large text the buttons stay inside the panel; one cut short has all of its
-  name in its tooltip; *List them all* is ten times faster, and stays open after an answer for up to
-  500 rules on two mods. After an answer or *Undo* the keyboard is on what asks before it acts: a
-  second press never answers another rule.
-- **The download page no longer says "nothing to download" while a mod is missing**, and the order
-  page says that the downloaded mods brought a rule also when their components' names differ.
-- **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
-  could fill it. A tar whose link leads to nothing is said to be damaged; it ended in a raw error.
-- **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a
-  folder written without its drive letter could stay; a traceback now says which of the program's files it is of.
-- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so. Nor does one error or component name in it.
+- **Fewer component names read "UNDEFINED STRING"**: a .tra comment before the `=`, and a mod that
+  backs up outside its folder (HPS Portraits), lost them. Fewer lists of code are read as
+  components, and `VERSION@7` is read; a tp2 that writes `Version` is warned about. (#263)
+- **A rule that needs every listed component is no longer met by one of them** (BWS-NG's
+  `"mode": "all"`), and unticking one of them asks what needs it. (#267, #272)
+- **A game folder renamed or moved after this project installed in it is told where to be put
+  back**, and you can go on; it said to restore a backup. (#264, ADR-0098)
+- **Cancel stops the unpacking of an archive too**; nothing of that mod is left. (#265, ADR-0047)
+- **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small
+  archive could fill it; a link to nothing is a damaged archive. Simulated only, not tried on a
+  real exFAT disk. (#270, #271, ADR-0047)
+- **The download page no longer says "nothing to download" while a mod is missing.** (#269)
+- **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a
+  file you named, a folder without its drive letter are hidden; one file with your name still in
+  it is left out, and said, instead of costing the whole report. (#266, #270, #271, ADR-0073)
+
+Every change: [docs/CHANGES-4.6.1.md](https://github.com/gsamuele78/iemod-fetch/blob/main/docs/CHANGES-4.6.1.md).
+
+**Known in 4.6.1:**
+- Nobody has installed the ready preset in a real game yet.
+- A game folder that was renamed must get its old name back.
+
+**Tested:** on made-up games, with the real WeiDU 251 and mod_installer 16.0.0, on Linux and
+Windows; exFAT and Windows links were simulated. **Not tested:** a whole install in a real game;
+macOS Intel, where its job ran out of time.
+
+### Install / update
+- **Which file**: as for 4.6.0 - Windows `iemod-fetch-gui-windows-x86_64-setup.exe`, Linux the
+  `.AppImage` or `.flatpak` (experimental), macOS the `-macos-arm64.zip` files, which may come
+  hours later, any system with Python 3.14 `iemod-fetch.pyz`.
+- **From 4.6.0**: on Windows run the new installer over the old one; with the AppImage use the new
+  file and delete the old one; the Flatpak installs over the old one. Your projects and your
+  decisions are kept, a known issue you accepted stays accepted, and the ready preset's three
+  false errors become advice.
+- **To report**: *Save diagnostic report...* in the *Game* menu, read it, attach it to an issue;
+  docs/TRY-IT.md says how.
 
 ## [4.6.0] - 2026-12-31
 
