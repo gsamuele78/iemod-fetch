@@ -547,6 +547,7 @@ def test_bws_ng_rule_files_all_of_them_and_quoted_names(tmp_path):
     "x(1):" + "|(" * 100_000,
     "x(1):" + "|" * 100_000,
     " " * 100_000 + "(:y",
+    "x(1):" + "|(" * 400_000,      # one pass: four times the text, four times the time
 ])
 def test_a_hostile_rule_is_read_at_once(tmp_path, text):
     """Rule data comes from the network: overlapping `\\s*` took hours."""
