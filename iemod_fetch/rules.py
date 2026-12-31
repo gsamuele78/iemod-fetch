@@ -882,7 +882,7 @@ class Context:
             installed = self.installed_versions.get(key)
             recorded = self.baseline_version(key)
             if installed and recorded and is_newer(installed, recorded):
-                notes.append(f"{key} {installed} installed, rules written against "
+                notes.append(f"{key} {installed} installed, the rules' source knows "
                              f"{recorded}")
         if not notes:
             return ""

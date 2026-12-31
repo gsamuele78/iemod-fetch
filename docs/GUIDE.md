@@ -368,7 +368,7 @@ python3 -m iemod_fetch --check-only -w WeiDU.log \
  NOT COUNTED - the rule may no longer apply
    ?  infinity_ui and HiddenGameplayOptions are incompatible
       this rule may be out of date - HiddenGameplayOptions v5.2 installed,
-      rules written against 5.0. Check the mod's changelog before acting on it.
+      the rules' source knows 5.0. Check the mod's changelog before acting on it.
 ```
 
 That works because the mod declares its version in its own `.tp2` and the
@@ -486,8 +486,9 @@ games first.** The window says what was tried and when, what was not, and what i
   to be changed by hand after the download. The question before installing says which, until it is.
 - **The *Conflicts* tab will show an error: infinity_ui against HiddenGameplayOptions.** Press *Accept...*
   and write why. Not *Deselect*, though it says "(recommended)": it takes out 24 of the 26 Hidden Gameplay
-  Options. Their own installer forbids with Infinity UI++ only 29, 30, 300 to 304 and 306, which are not
-  in this preset. Nobody has tried the two together in a real game.
+  Options. Their readme (v5.3, commit 199e52d) says "fully compatible with [...] Infinity UI++", since
+  4.5, and their own installer forbids with it only 29, 30, 300 to 304 and 306, which are not in this
+  preset. That is the author's word, not a trial. Nobody has tried the two together in a real game.
 - *Load preset...* takes a list of yours, a `WeiDU.log` too. If it has EET's core and not EET_end,
   it asks whether to add it.
 
