@@ -36,8 +36,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume, unfit
+from . import casing, gamelock, gametext, launch, mi_parser, patchbreaks, redact, resume, unfit
 from . import results as verdicts
+from .langcodes import canonical
 from .atomic import replace, write_text
 from . import childenv, timeline
 from .childenv import child_env
@@ -1718,6 +1719,58 @@ def copy_in_game(plan_dir: str, games: dict[str, str], log: str, component: str 
     return found if found and os.path.isdir(found) else ""
 
 
+def texts_begun_in(plan_dir: str, games: dict[str, str]) -> list[str]:
+    """The languages the texts went to of what is in `games` of this plan: what
+    each game's weidu.conf says and what run.json does, [] when nothing of it is in.
+    One, or it cannot go on: a text's number is another text in another language.
+    4.5.0 recorded none, and knew English alone. Of the logs: the window asks."""
+    ran_in = [os.path.normcase(os.path.realpath(one)) for one in last_games(plan_dir)]
+    if not games or not any(os.path.normcase(os.path.realpath(folder)) in ran_in and _game_log(folder)
+                            for folder in games.values()):
+        return []                       # by hand: a DLC Merger put in before this plan was made
+    begun = [folder for log, folder in _phases(plan_dir, games)
+             if {key for key, _line in resume.components(_game_log(folder))}
+             & {key for key, _line in resume.components(_read(os.path.join(plan_dir, log)))}]
+    if not begun:
+        return []
+    try:
+        with open(os.path.join(plan_dir, RUN_FILE), encoding="utf-8") as fh:
+            said = [json.load(fh).get("language")]
+    except (OSError, ValueError, AttributeError):
+        said = []
+    found = [str(code) for code in (*map(gametext.kept, begun), *said) if code]
+    return list(dict.fromkeys(found)) or [gametext.ENGLISH]
+
+
+def only_imported(plan_dir: str, games: dict[str, str],
+                  mods_dir: str) -> tuple[str, str | None] | None:
+    """The folder of a BG:EE that `plan_dir`'s plan has nothing (left) to install in,
+    before EET's core reads it, and the language EET is installed in; None when there
+    is none, or EET has read it. A step already in, by hand too, changes nothing there."""
+    if "BGEE" not in games or "EET" not in games:
+        return None
+    if any((verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line
+           in resume.components(_game_log(games["EET"]))):
+        return None
+    phase = resume_state(plan_dir, games).phases.get(PRE_EET_LOG)
+    if phase is not None and not phase.finished:
+        return None
+    return games["BGEE"], _eet_language(plan_dir, mods_dir)
+
+
+def _eet_language(plan_dir: str, mods_dir: str) -> str | None:
+    """That of EET's own texts, by the number the plan gives it."""
+    for (tp2, language, number), _line in resume.components(_read(os.path.join(plan_dir, EET_LOG))):
+        if (verdicts.tp2_name(tp2), number) == ("eet.tp2", 0):
+            folder = _in_folder(mods_dir, tp2.split("/")[0])
+            info = read_mod_tp2(folder, "eet.tp2") if folder else None
+            if info is None or language >= len(info.language_decls):
+                return None
+            shown, directory = info.language_decls[language]
+            return canonical(directory) or canonical(shown)
+    return None
+
+
 def _write_rest(plan_dir: str, games: dict[str, str],
                 state: resume.Resume) -> tuple[str, dict[str, str]]:
     """The logs of what is left, in plan_dir/resume/, and the games to run
@@ -1746,7 +1799,7 @@ def _write_rest(plan_dir: str, games: dict[str, str],
 def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: str,
           weidu: str, ask: Callable[[str, tuple], str | None],
           on_event: Callable[[Event], None] = lambda _event: None,
-          language: str = "en_US", allow_existing: bool = False,
+          language: str | None = None, allow_existing: bool = False,
           resume_install: bool = False,
           expected: dict[Key, list[tuple[str, str]]] | None = None,
           by_key: dict[Key, dict[str, str]] | None = None,
@@ -1760,7 +1813,13 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     (resume.py) - only the rest is installed; a game whose log is not the
     plan's beginning is refused. `confirmed_closed`: the player confirmed
     the games are closed (needed where that cannot be seen, ADR-0063).
+    `language`: the game's texts', ADR-0100; a resume goes on in its own.
     """
+    texts = gametext.choose(games, asked=language, begun=texts_begun_in(plan_dir, games)
+                            if resume_install else (), imported=only_imported(plan_dir, games, mods_dir))
+    if texts.problem:                            # WeiDU would end with status 0
+        raise ConfigError(texts.problem)
+    record = dict(record or {}, language=texts.code)
     asked_file = os.path.join(plan_dir, ASKED_FILE)   # beside the plan, not its rest
     results_dir = plan_dir
     # EET's core asks for BG:EE's folder: known from the games as given, also
@@ -1790,7 +1849,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
         prepare_eet(games["EET"], mods_dir)
         if bgee_dir:
             tell_eet(games["EET"], bgee_dir)
-    argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
+    argv = command(plan_dir, games, mods_dir, mod_installer, weidu, texts.code)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
     installed = phases(plan_dir, games)
     record = dict(record or {}, resumed=resume_install, folders=whole, before=before, games=[

@@ -158,6 +158,18 @@ Python API, which is internal.
 - **After a failure the page says which copy of the mod to correct**: the one in the game
   folder, which is what the resumed install reads. It said to download the mod again,
   which changed nothing.
+- **The mods' texts go to the language you play in** (ADR-0100; in 4.5.0 too, always English). A game
+  has its texts once for each language, and WeiDU adds a mod's to one of them alone: the wizard
+  always said English, so with the game in Italian the mods' texts were missing. Now it is your
+  first language that every game of the plan has, else the next, else English; the first page
+  shows it, *Play the game in*, and lets you choose another the games have, and it is said before
+  and after installing. EET sets the game to it by itself. **An installation
+  begun with 4.5.0 goes on in the game's English texts**, and says so: play it in English, or restore the
+  backup and install again. With EET and nothing to install in BG:EE, a BG:EE that had mods in another
+  language is said before installing: EET would take Baldur's Gate 1's texts in that one.
+- **No installation starts in a language the game has not**, from the wizard, or from the command line
+  when it is given the game's folder: WeiDU ends there with an error, and says to the system
+  that all went well.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"

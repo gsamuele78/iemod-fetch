@@ -25,7 +25,7 @@ def game(tmp_path):
     write(root / "chitin.key", b"KEY V1  original")
     write(root / "Baldur.exe", b"MZ" + b"\0" * 64)
     write(root / "override" / "spwi101.spl", b"SPL original")
-    write(root / "lang" / "en_US" / "dialog.tlk", b"TLK english")
+    write(root / "lang" / "en_US" / "dialog.tlk", b"TLK V1  english texts")
     write(root / "lang" / "de_DE" / "dialogF.tlk", b"TLK deutsch")
     write(root / "lang" / "en_US" / "fonts" / "font.ttf", b"font")   # listed only
     write(root / "data" / "AREA000A.bif", b"BIFF original")          # listed only
@@ -38,7 +38,7 @@ def install(root):
     """What an install does to a game folder."""
     write(root / "override" / "spwi101.spl", b"SPL patched by a mod")
     write(root / "override" / "newitem.itm", b"ITM added")
-    write(root / "lang" / "en_US" / "dialog.tlk", b"TLK english with new strings")
+    write(root / "lang" / "en_US" / "dialog.tlk", b"TLK V1  english with new strings")
     write(root / "chitin.key", b"KEY V1  with a new biff")
     write(root / "data" / "modded.bif", b"BIFF added")
     write(root / "WeiDU.log", b"~MYMOD/SETUP-MYMOD.TP2~ #0 #0 // My mod\n")
@@ -75,7 +75,7 @@ def test_a_restore_brings_the_game_back_and_deletes_nothing(tmp_path):
 
     result = backup.restore(path, str(root))
     assert (root / "override" / "spwi101.spl").read_bytes() == b"SPL original"
-    assert (root / "lang" / "en_US" / "dialog.tlk").read_bytes() == b"TLK english"
+    assert (root / "lang" / "en_US" / "dialog.tlk").read_bytes() == b"TLK V1  english texts"
     assert (root / "chitin.key").read_bytes() == b"KEY V1  original"
     for gone in ("WeiDU.log", "data/modded.bif", "mymod", "override/newitem.itm"):
         assert not (root / gone).exists(), gone
