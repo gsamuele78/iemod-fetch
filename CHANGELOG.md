@@ -71,6 +71,9 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
+  are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
+  short page for an AI agent. The README said the program needs no library: it carries two.
 - **The mouse wheel changes a list's choice only once you clicked it or came to it with
   Tab**: passing over it scrolls the page.
 - **Tab brings into sight what it reaches**, a list's current row too.
