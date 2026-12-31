@@ -83,8 +83,8 @@ from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
-from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet, check_all,
-                    load_suppressions)
+from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
+                    check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, not_in, shown_errors
 from .runner import Options, Runner, changed_components_of, title_key
 from .tagscan import TagScan
@@ -4079,7 +4079,8 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
         _fetch_metadata(settings, installed, stream)
     authors = _authors_order(settings, installed)
     sorting = _sorting_rules(settings, installed)
-    if not settings.rules and not constraints.by_mod and not authors and not sorting:
+    listed = _catalogue_conflicts(settings, installed)
+    if not (settings.rules or constraints.by_mod or authors or sorting or listed):
         return RuleAnalysis(constraints=constraints)
     ruleset = RuleSet.load(settings.rules) if settings.rules else RuleSet()
     # The author's own Before/After, fetched before download (ADR-0037); a staged
@@ -4097,6 +4098,7 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
         if not settings.quiet:
             print(f"  own tp2s    : {constraints.summary()}", file=stream)
     context = _rule_context(settings, installed, ruleset, stream)
+    _add_listed_conflicts(ruleset, listed)
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
@@ -4601,6 +4603,34 @@ def _rule_context(settings, installed, ruleset, stream):
                 ruleset.rules.extend(own.rules)
                 ruleset.notes.extend(own.notes)
     return context
+
+
+def _catalogue_conflicts(settings, installed) -> list[tuple]:
+    """The pairs of installed mods a catalogue lists as not working together."""
+    if not settings.catalogue:
+        return []
+    # tp2_key, as the catalogue's records are keyed: "foo/setup-bar.tp2" is bar
+    present = {normalize_key(name) for mod in installed.mods.values()
+               for name in (mod.folder, *(tp2_key(c.tp2_file) for c in mod.components))}
+    return CatalogueSet.load(settings.catalogue).conflicting_pairs(present)
+
+
+def _add_listed_conflicts(ruleset: RuleSet, listed: list[tuple]) -> None:
+    """
+    Each listed pair as a warning, never more: the catalogue names whole mods
+    and no reason. A pair another source already calls incompatible is left to
+    it - that rule names the components, and may clear the ones installed.
+    """
+    known = {frozenset((rule.left.mod, spec.mod)) for rule in ruleset.rules
+             if rule.kind == INCOMPATIBLE for spec in rule.right}
+    for source, (left, left_name), (right, right_name) in listed:
+        if frozenset((left, right)) in known:
+            continue
+        ruleset.rules.append(Rule(
+            INCOMPATIBLE, ModSpec(left, left_name), (ModSpec(right, right_name),),
+            severity="warning", origin=source,
+            message=(f"{source} lists {left_name} and {right_name} as not working "
+                     f"together; it names no component and gives no reason")))
 
 
 def _game_language(settings) -> str:
