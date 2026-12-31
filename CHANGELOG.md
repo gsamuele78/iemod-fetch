@@ -230,6 +230,15 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: what
+  the unpacker writes is measured while it writes, and it is stopped at 2 GiB or 100,000
+  files. A few KB could unpack to any size. Names that lead out of the folder are
+  refused before, by bsdtar's list (Windows' own `tar.exe`).
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, one
+  with a `;` in it is not cut there, and of two names the exact one (`filename*`) is taken.
+- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
+  whole paths**, as their specification says: the data and the log went under the
+  folder the program was started in.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
 - The packages' tests give up a registry or a mirror that has stopped answering, say so
   and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test

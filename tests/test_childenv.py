@@ -54,6 +54,23 @@ def test_every_program_started_gets_that_environment(monkeypatch, tmp_path, call
     # Popen under the DLL-directory lock, tested below
     monkeypatch.setattr(childenv, "_dll_directory_api", lambda: None)
     monkeypatch.setattr(archives, "find_tool", lambda name: "/usr/bin/" + name)
+
+    class Program:                               # an unpacker, watched while it runs
+        returncode, stdout = 1, None
+
+        def __init__(self, _cmd, env=None, **_kw):
+            seen.append(env)
+
+        def poll(self):
+            return 1
+        wait = kill = poll
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+    monkeypatch.setattr(childenv, "popen", Program)
     archive = tmp_path / "a.7z"
     archive.write_bytes(b"7z\xbc\xaf\x27\x1c" + b"\0" * 32)
     if call == "gh":
@@ -219,3 +236,25 @@ def test_a_child_gets_no_qt_plugins_of_the_bundle(monkeypatch, tmp_path):
     assert "QT_PLUGIN_PATH" not in childenv.child_env()
     monkeypatch.setenv("QT_PLUGIN_PATH", os.pathsep.join([str(inside / "plugins"), str(own)]))
     assert childenv.child_env()["QT_PLUGIN_PATH"] == str(own)
+
+
+# ------------------------------------------------- the folders of the XDG specification
+@pytest.mark.skipif(sys.platform in ("win32", "darwin"), reason="these systems have their own")
+def test_a_relative_xdg_folder_is_ignored(monkeypatch, tmp_path):
+    """"All paths set in these environment variables must be absolute": the data
+    and the log went under the folder the program was started in."""
+    from iemod_fetch import api, applog, datasync
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", "/home/p")
+    for name in ("IEMOD_DATA_DIR", "IEMOD_FETCH_LOG_DIR", "FLATPAK_ID"):
+        monkeypatch.delenv(name, raising=False)
+    for given, base in (("rel/dir", "/home/p/"), ("", "/home/p/"), ("/abs", "/abs")):
+        for name in ("XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
+            monkeypatch.setenv(name, given)
+        assert datasync.default_data_dir().startswith(base)
+        assert applog.folder().startswith(base)
+        assert api.sandbox_data().startswith(base)
+    monkeypatch.setenv("FLATPAK_ID", "org.x")
+    assert applog.folder() == "/abs/iemod-fetch/logs"
+    monkeypatch.setenv("XDG_DATA_HOME", "rel")
+    assert applog.folder() == "/abs/iemod-fetch/logs" and api.sandbox_data() == "/home/p/.var/app/org.x/data"

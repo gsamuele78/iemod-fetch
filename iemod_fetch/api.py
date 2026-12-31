@@ -44,6 +44,7 @@ from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
 from .childenv import start_apart  # noqa: F401
+from .childenv import xdg_home
 from . import casing
 from . import datasync
 from . import diagnostics
@@ -2446,8 +2447,8 @@ def sandbox_data() -> str:
     """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
     Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
     app = os.environ.get("FLATPAK_ID")
-    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
-        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
+    return xdg_home("XDG_DATA_HOME", os.path.join("~", ".var", "app", app, "data") if app
+                    else "~/.local/share")
 
 
 def games_unseen() -> str | None:
