@@ -9013,6 +9013,30 @@ copy of the games needs.
   a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
   the choices are changed - on the order and installation pages too - or begun again; not when the
   program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **What this project's own installation put in BG2:EE is a note, not a refusal** (added
+  2026-12-31). EET wants a clean BG2:EE, and the first page refused one that is EET already or
+  has mods: once the program was closed, an installation that had stopped could not be gone on
+  with, nor a report of one that had ended be saved, for the page that does both comes after.
+  "Its own" is by the records in `install-plan`: `run.json` names the folder (the same by a link or
+  other capitals), and every component in the game's WeiDU.log is in the plan, in the last run or
+  in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
+  readable: refused, and it says that the record is what is missing. *Start over...* moves the
+  records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
+  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
+  `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
+  mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to
+  83; killed with `kill -9` inside a component, the page is reached and sends to the backup.
+- **One installation at a time on a game.** mod_installer outlives the program that is killed, and works on
+  until a question comes. While it or WeiDU is at work on these games nothing is installed, nor is it said how
+  far it went - inside a component it looks stopped half-way, and it is not - and the page looks again
+  every 3 seconds. On Linux whose games it works on is read from its folder and arguments; elsewhere
+  that is not told without more, and any one at work counts, as for a restore. In a sandbox no other
+  program is seen, and the player is asked, as before (ADR-0063). Measured with the real two: killed while a
+  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended. Killed while a mod's
+  question is open, mod_installer waits for hours for an answer nobody can give: what stops says to
+  restart the computer if it does not end.
+- ***Save diagnostic report...* is in the *Game* menu**, for the page with its button is the last one.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no
   longer true. While a restore is half done the folders cannot be forgotten at all, for only

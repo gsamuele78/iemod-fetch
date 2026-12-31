@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 from . import backup, gamelock, resume
 from .errors import ConfigError, ModFetchError
+from .gamedir import same_folder
 
 LOG = "weidu.log"
 TRACE = re.compile(r"wsetup\.debug|setup-[^/]*\.(debug|exe|tp2)|[^/]+(/[^/]+)?\.tp2")
@@ -80,7 +81,7 @@ def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[st
         listed: list[dict] = []
         oldest: tuple[str, dict] | None = None
         entries = backup.list_backups(backups_dir(folder)) if folder else []
-        for entry in reversed([e for e in entries if _same(e["game_dir"], folder)]):
+        for entry in reversed([e for e in entries if same_folder(e["game_dir"], folder)]):
             manifest = backup.read_manifest(entry["path"])
             seen = {**entry, "components": _components(entry["path"]),
                     "traces": _traces(manifest["inventory"]), "unlike": None}
@@ -128,15 +129,12 @@ def forget(folder: str, backups_dir: str, even_whole: bool = False) -> None:
     backup.supersede(folder, [backups_dir])
 
 
-def _same(one: str, other: str) -> bool:
-    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
-
-
 def in_use(folders: dict[str, str], confirmed_closed: bool) -> list[str]:
     """Why the games cannot be written into now, in words; [] when nothing."""
     seen = gamelock.running_executables()
     found = gamelock.problems(folders, lambda: seen, confirmed_closed=confirmed_closed)
-    return found + [f"an installation is at work: {line} - let it end, or stop it, and try again"
+    return found + [f"an installation is at work: {line} - let it end, or stop it, and try again. "
+                    f"{gamelock.NEVER_ENDS}"
                     for line in gamelock.installers(seen)]
 
 

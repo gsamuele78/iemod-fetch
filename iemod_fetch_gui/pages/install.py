@@ -48,6 +48,7 @@ PROGRESS_EVERY_S = 0.1
 RESTORE = "Restore a backup..."                 # the button the messages name
 LEFT_OUT_SHOWN = 5                              # above all the rest: the button lists all
 OUTPUT_HEIGHT = 110                             # pixels, the least of mod_installer's output
+AGAIN_MS = 3000               # an installation at work that is not this page's: looked at again
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
 
 _LOG = logging.getLogger("iemod_fetch.page")
@@ -193,6 +194,10 @@ class InstallPage(QWidget):
         self._backups_of: dict[str, list] = {}  # -> all of that folder, newest first
         self._held: dict[str, dict] = {}        # a backup's path -> what mods it has (_before_mods)
         self.restored: dict[str, str] = {}      # -> the one it was brought back to here
+        self._again = QTimer(self)            # while an install that is not this page's goes on
+        self._again.setSingleShot(True)
+        self._again.setInterval(AGAIN_MS)
+        self._again.timeout.connect(self._look_again)
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
         self.last_error: str | None = None      # what stopped an install, for the report
@@ -620,8 +625,18 @@ class InstallPage(QWidget):
             _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
+        if self.progress.get("state") == "working":
+            self._again.start()
         if self.refusals:                 # which of them the games have by now
             self._show_refusals(self.refusals)
+
+    def _look_again(self) -> None:
+        if self.running() or self.progress.get("state") != "working":
+            return
+        self._refresh_progress()
+        if self.progress.get("state") != "working":        # over: the games are other than they were
+            self._refresh_backups()
+        self._buttons()
 
     def _refresh_tools(self) -> None:
         self.found = self.services.find(self.given["mod_installer"], self.given["weidu"])
@@ -929,6 +944,8 @@ class InstallPage(QWidget):
     # ------------------------------------------------------------ the install
     def ready(self) -> list[str]:
         """What still stops the install, in words; [] when nothing does."""
+        if self.progress.get("state") == "working":      # nor a backup of a game that changes
+            return ["an installation is at work on these games: wait for it to end"]
         missing = []
         if self.wanted is None:
             missing.append("no selection: go through the earlier phases first")
@@ -987,6 +1004,10 @@ class InstallPage(QWidget):
         game, chosen, _labels = self.wanted or ("", [], {})
         progress = self.services.progress(plan["plan_dir"], self.games)
         state = progress.get("state")
+        if state == "working":
+            self._refresh_progress()
+            self._say(f"Not installed: {_progress_text(progress)}")
+            return
         if state == "mismatch":
             self._say(f"Not installed: {progress.get('problem')}. \"{RESTORE}\" to start "
                       f"again.")
@@ -1598,6 +1619,8 @@ class InstallPage(QWidget):
                        self.over_button, self.add_eet_end, self.forget_absent, self.remove_stops,
                        self.remove_refused, self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
+        for button in self.backup_button.values():
+            button.setEnabled(not busy and self.progress.get("state") != "working")
         # an install that cannot resume says so above, with the only way on
         shown = [] if busy or self.progress.get("state") == "mismatch" else missing
         self.needs.setText("Before installing:\n" + "\n".join(f"- {m}" for m in shown)
@@ -1848,6 +1871,10 @@ def _not_checked_text(found: dict) -> str:
 def _progress_text(progress: dict) -> str:
     state = progress.get("state")
     left_out = progress.get("skipped") or 0
+    if state == "working":
+        return (f"An installation is still at work on these games: {progress['at_work'][0]}. It was "
+                f"begun before this program was closed, or by another. Wait for it to end: this "
+                f"page looks again by itself, and then says how far it went. {api.NEVER_ENDS}")
     if state == "partial":
         nexts = [p["next"] for p in progress.get("phases", []) if p.get("next")]
         return (f"An install stopped here: {progress['done'] - left_out} of {progress['total']} "

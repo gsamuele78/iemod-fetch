@@ -122,7 +122,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "NOTES_FILE", "take_out", "put_back", "keep_unfit", "forget_taken_out",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "NEVER_ENDS", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
@@ -697,20 +697,51 @@ GAMES = ("EET", "BGEE", "BG2EE")
 
 
 def check_game_folders(game: str, bgee_dir: str | None = None,
-                       bg2ee_dir: str | None = None) -> dict:
+                       bg2ee_dir: str | None = None, project: str | None = None) -> dict:
     """
     Whether the folders are what `game` needs, as WeiDU's GAME_IS sees them:
     {"ok", "games": {"bgee", "bg2ee"}, "sod", "patches": {"bgee", "bg2ee"},
-    "problems", "warnings", "notes"}: a problem makes "ok" false, a warning (two
-    games at different patch levels) does not.
+    "problems", "warnings", "notes", "begun"}: a problem makes "ok" false, a warning (two
+    games at different patch levels) does not. "begun": this BG2:EE has mods, and
+    `project`'s own install put them there: no problem then, for the page that
+    goes on with it is past this check.
     """
-    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir)
+    begun, why = _begun_here(project, bg2ee_dir) if project and bg2ee_dir else (False, "")
+    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir, begun, why)
     return {"game": game.upper(), "ok": not report.problems,
+            "begun": any(gamedir.GO_ON in note for note in report.notes),
             "games": {"bgee": report.games[0], "bg2ee": report.games[1]},
             "sod": report.sod, "problems": list(report.problems),
             "patches": {"bgee": report.patches[0], "bg2ee": report.patches[1]},
             "warnings": list(report.warnings),
             "notes": list(report.notes)}
+
+
+def _begun_here(project: str, folder: str) -> tuple[bool, str]:
+    """Whether what is installed in `folder` is `project`'s own installation, by
+    its records; and where it is not, what to add to the refusal: why, what to do."""
+    plan_dir = os.path.join(project, INSTALL_PLAN_DIR)
+    if not os.path.isdir(plan_dir):
+        return False, ""
+    way = (". To install in it, bring it back to a backup of before: the menu Game, "
+           "\"Restore a backup...\"")
+    ran_in = install_run.last_games(plan_dir)
+    if not ran_in:
+        return False, (f". Whether this project's own installation did it is not known: its record, "
+                       f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
+                       f"read{way}")
+    if not any(restoring.same_folder(one, folder) for one in ran_in):
+        return False, way
+    if gamedir.identify(folder) == "EET" and not install_run.has_eet(folder):
+        # a WeiDU.log deleted by hand: EET's core would go in a second time
+        return False, (f". Its WeiDU.log does not list EET itself, so what is in it is not "
+                       f"known{way}")
+    others = install_run.not_ours(plan_dir, folder)
+    if others:
+        return False, (f". This project's own installation was begun in it, but {others[0]}"
+                       + (f" and {len(others) - 1} more are" if len(others) > 1 else " is")
+                       + f" not of it{way}")
+    return True, ""
 
 
 def languages() -> list[dict]:
@@ -767,6 +798,7 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
 
 
 SELECTION_FILE = "selection.json"
+NEVER_ENDS = gamelock.NEVER_ENDS          # what the wizard says of an installation at work
 
 
 # the wizard imports only this module (ADR-0091)
@@ -2530,21 +2562,26 @@ def install_readiness(games: dict[str, str], mods_dir: str, weidu: str | None,
 def install_progress(plan_dir: str, games: dict[str, str]) -> dict:
     """
     How far the planned install in `plan_dir` went in `games` (GUI-AUDIT M4
-    item 23): {"state": "fresh" | "partial" | "finished" | "mismatch",
+    item 23): {"state": "fresh" | "partial" | "finished" | "mismatch" | "working",
     "done", "total", "skipped": how many of "done" WeiDU left out, "problem",
     "phases": [{"log", "done", "total", "next", "in": [[mod's key, number]] the
     game has, "copy": the game's copy of `next`'s mod, "" when it has none}],
-    "ran_in": the folders the last run of this plan installed into} - `next`
-    names the first component left. The games' own WeiDU.logs are the state;
+    "ran_in": the folders the last run of this plan installed into, "at_work":
+    what is installing into the games now ("path (pid N)")} - `next` names the
+    first component left. "working": while it is, how far it went is not known. The games' own WeiDU.logs are the state;
     nothing is written.
     """
-    if not any(os.path.isfile(os.path.join(plan_dir, name)) for name in (PRE_EET_LOG, EET_LOG)):
-        return {"state": "fresh", "done": 0, "total": 0, "skipped": 0, "problem": None,
-                "phases": [], "ran_in": []}
+    busy = install_run.at_work(list(games.values()))
+    if busy or not any(os.path.isfile(os.path.join(plan_dir, name))
+                       for name in (PRE_EET_LOG, EET_LOG)):
+        return {"state": "working" if busy else "fresh", "done": 0, "total": 0, "skipped": 0,
+                "problem": None, "phases": [], "at_work": busy,
+                "ran_in": install_run.last_games(plan_dir) if busy else []}
     state = install_run.resume_state(plan_dir, games)
     return {"state": state.state, "done": state.done, "total": state.total,
             "skipped": sum(phase.skipped for phase in state.phases.values()),
             "problem": state.problem, "ran_in": install_run.last_games(plan_dir),
+            "at_work": [],
             "phases": [{"log": log, "done": phase.done, "total": phase.total,
                         "next": phase.next,
                         "copy": install_run.copy_in_game(plan_dir, games, log, phase.next),
