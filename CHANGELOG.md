@@ -9,6 +9,23 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods that could not be chosen before being downloaded now can** (ADR-0096):
+  BWS-NG's records are a third source of components, after the mod's own tp2 and
+  krion64. For EET, mods without components go from 435 to 167. The tp2 file's
+  name is presumed until the download, then read from the mod; it never reaches
+  an install log presumed.
+  A name chosen that the downloaded mod has at another number is offered there;
+  a number that now means something else is unticked and said. The wizard's
+  Next waits while this is checked.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
+- **The pairs lcc-docs lists as not working together are now shown**: its
+  `conflicts` were read and never used. Two installed mods of a listed pair
+  are a warning in the conflict report and the wizard, naming lcc-docs - never
+  an error and never removed, since the list names whole mods and no reason. A
+  pair that BWS-NG, krion64 or a tp2 already calls incompatible is left to that
+  rule. On a 146-mod EET log it adds none.
+  Its few conflicts written as words ("ToB") are a note on the mod.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -79,14 +96,11 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
-- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: size,
-  number of files, names and links are looked at with bsdtar (Windows' own `tar.exe`)
-  before anything is written. A few KB could unpack to any size.
-- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, and
-  one with a `;` in it is whole.
-- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
-  whole paths**, as their specification says: the data and the log went under the
-  folder the program was started in.
+- **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
+  EET_end or BP-BGT Worldmap says "install me before it", which the planned
+  order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
+  the mod (or EET_end) as the way out; only the order rule remains, broken only
+  by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -131,6 +145,14 @@ Python API, which is internal.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: size,
+  number of files, names and links are looked at with bsdtar (Windows' own `tar.exe`)
+  before anything is written. A few KB could unpack to any size.
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, and
+  one with a `;` in it is whole.
+- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
+  whole paths**, as their specification says: the data and the log went under the
+  folder the program was started in.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
@@ -258,6 +280,9 @@ yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **A required or forbidden file is now said to be unknown** (`REQUIRE_FILE`,
+  `FORBID_FILE`), not silently accepted, and a refusal for IWD-in-BG2 names the
+  game instead of "(none)".
 - **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
   given both games' logs and BG:EE's was not written, so it ended with
   "FileNotFoundError" and nothing was installed. It is now written with its header

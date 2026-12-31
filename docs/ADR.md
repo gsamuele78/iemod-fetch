@@ -1275,6 +1275,24 @@ component first. Neither simulates the install.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
+**Amendment (2026-12-30): `REQUIRE_FILE` is read.** `REQUIRE_FILE` and
+`FORBID_FILE` are a test of a file, which a plan cannot answer: "not known",
+never a silent yes. A group's first component is asked of them as of its other
+requirements (#228). Left: an `ABORT` inside `ACTION_IF 0` is read as one that
+runs, a false refusal (older than this, in how a body's `ABORT` is read).
+The directive is looked for in the component's whole text, so `PRINT ~see
+REQUIRE_FILE "x"~` or one inside `ACTION_IF 0` gives a needless "not known";
+and a name without quotes (`x.itm`), with `%x%` or `"a~b"` is not read, and
+passes in silence where WeiDU skips the component if the file is missing.
+
+**Amendment (2026-12-30): a FORBID of what closes the install is only an
+order.** A one-sided FORBID stays ambiguous in general - an order rule plus a
+coexistence warning - but one naming `EET_end` or `BP-BGT Worldmap` says
+"install me before it": no warning, as BWS-NG classes them
+(`util/mod_sync/order_forbids.json`). Consequence: such a pair is reported only
+when the order breaks it. BWS-NG's other order-only pairs (Ascension's, SCS's)
+are not taken over.
+
 ---
 
 ## ADR-0026 — Verified game folders, reorder before removing, and the real WeiDU as the test oracle
@@ -1681,6 +1699,14 @@ Measured: the files the tool reads are about 25 MB in total (lcc-docs
   fetched again until upstream moves. An accepted update records what changed
   (counts, mods added and removed, versions and statuses), so an update that
   changes the advice the tool gives is never silent.
+
+**Amendment (2026-12-30): lcc-docs' `conflicts` are warnings.** Context: the
+catalogue names whole mods, by record id, with no reason (98 pairs). Decision:
+a listed pair of installed mods is a warning with lcc-docs as its source, unless
+another rule already calls the two incompatible; two records sharing a tp2 are
+one mod. Never an error, so nothing resolves it on its own. Its `requires` is
+still not read: on a 146-mod EET log both of the two mods it would call missing
+were wrong (TobEx on an Enhanced Edition; a mod needing its own original).
 
 ---
 
@@ -7557,6 +7583,108 @@ without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
 
 ---
 
+## ADR-0096 — BWS-NG's records are the third source of components
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A mod could be chosen only when its components were known: from its own tp2 once
+downloaded, or from krion64. For EET 435 of 1,151 listed mods had neither, so
+they could be neither chosen nor downloaded (measured with the real lists).
+BWS-NG's per-mod records carry components, translated names and SUBCOMPONENT
+groups for 268 of them. On the 695 mods krion64 and BWS-NG both list, the numbers
+are identical for 569, a subset on one side for 98, different for 28.
+
+A record names the tp2 (`sadoee`), not its file. On 716 krion64 mods the folder
+is the name, but the file is `x.tp2` 432 times and `setup-x.tp2` 279, and
+mod_installer looks for the exact name.
+
+### Decision
+
+- Order of sources: the mod's own tp2, then krion64, then BWS-NG. The mods page
+  says which in "Components from". Read at run time from the data cache; nothing
+  is copied into the repository (GPL-3.0, docs/CREDITS.md).
+- `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
+  the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
+  the saved ticks, the install plan and the command line's logs. With no file, or
+  two that are not the one named, the install plan stops and says so.
+- A LABEL is not shown as a name: without a translation the row says BWS-NG has
+  none.
+- A number the downloaded tp2 does not have is said before installing (ADR-0092).
+
+### Consequences
+
+- BWS-NG's lists can be older than the mod: a number can have moved, and one
+  that still exists can mean something else. Names are BWS-NG's until download.
+- A mod whose folder is not its tp2's name is not found by the realignment and
+  the plan stops.
+- Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### After the review
+
+- **A number can mean something else** in the downloaded mod (`iconfix` #0 is
+  "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
+  BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
+  are its own (151 of 451 differ on cdtweaks). Names are compared by their
+  letters and figures only, in every language of the tp2. Then, in this order:
+  1. the name chosen is the title of **one other** number: that component has
+     moved (krion64's lists swap numbers, which BWS-NG cannot show since it
+     agrees with the tp2). The wizard offers the other number; a title several
+     numbers share moves nothing. On krion64's names for the whole of cdtweaks
+     and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
+     with #1100 (measured in review on 705 real mods, 5,485 choices: 35 names
+     moved, in 14 mods);
+  2. else BWS-NG's name for that number is the witness. If it names something
+     else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
+     and planned under the mod's own name; anything else is unticked, the
+     install plan refuses and the command line does not plan it. Names that
+     differ only by their figures ("Party 1", "Party 2") are not rewordings;
+  3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
+     list had something else at that number): where another **chosen** number of
+     the same mod is proven moved, it stays ticked and is said, "check it". Only
+     the chosen ones are looked at: such a component chosen alone is not said,
+     though the mod may have moved others (`mih_ip` #5). Elsewhere it is
+     **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
+     nearly all are true rewordings, and a warning on each would be read by
+     none. A component changed in a mod with no proven move passes unseen;
+  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
+     can tell a rewording from another component.
+- Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
+  `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
+  the same component, reworded beyond 0.6.
+- While the list is read again after a download, and while the names are
+  checked, the wizard keeps the names chosen by and Next waits; what was
+  saved and looked at meanwhile is made again with the answer. Answered on the
+  mods page, what the check unticks is saved by the player's own Next, after
+  they have seen it.
+- Presets and imported logs carry their names along for this check; a preset
+  with no names is said to be unchecked.
+- In the wizard the check reads each tp2 once, off the window's thread (a row at
+  a time, 451 names took 10.7 s).
+- On the command line what cannot be settled is a warning and a comment in the
+  planned log; only the installer script is refused.
+- A component is offered only for the games BWS-NG lists for it.
+- EEex chosen or needed with the native Linux game is said at the choice, by
+  ADR-0093's own test of the game folder (`launch.eeex_never`), and so are the
+  chosen mods BWS-NG says can use it (`plaguewielder`, `poisoned_pathways`),
+  which no finding names. EEex's own component was #0 until v0.11: the
+  downloaded copy says which number it is; before the download, #1.
+- Three mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
+  `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list. Two BWS-NG records, `bg1npc_portrait_pack`
+  and `realisticnpcportraitsforbgee`, are not paired with an entry of the list.
+
+### Validation
+
+`tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
+download.
+
+---
+
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted
@@ -8173,7 +8301,7 @@ component. Community rules alone - they restate these by hand, for some mods.
   with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
   mods have one, on 11 components. ADR-0092 reads it for a warning.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
-  `REQUIRE_FILE` is still not read.
+  `REQUIRE_FILE` is read since the amendment of ADR-0025, as not known.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
   reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
