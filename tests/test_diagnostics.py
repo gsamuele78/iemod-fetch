@@ -6,13 +6,15 @@ name; what the player would have attached by hand holds them all.
 """
 import io
 import json
+import logging
 import os
+import shutil
 import sys
 import zipfile
 
 import pytest
 
-from iemod_fetch import api, cli, diagnostics, redact
+from iemod_fetch import api, applog, cli, diagnostics, redact
 from iemod_fetch.install_run import Journal
 
 HERE = os.path.dirname(__file__)
@@ -350,6 +352,47 @@ def test_the_applications_log_goes_in_without_the_players_names(world):
     assert b"iemod_fetch.command" in said and b"<USER> asked" in said
     assert b"question" in said or b"install: " in said
     assert leaks(said, world["home"]) == []
+
+
+def test_no_folder_of_this_computer_is_in_the_report_wherever_it_is(world, monkeypatch, tmp_path):
+    """The trial of 4.6.0: the game was <GAME_BG2EE>, and beside it its backup's
+    whole path. Each folder of a real install on another disk, of a person's
+    name: none of the zip's files has any, nor any path of this test."""
+    disk = tmp_path / "media" / "Slartibartfast"
+    game, cache, tools = disk / "bg2ee", disk / "cache", disk / "tools"
+    shutil.copytree(world["game"], game)
+    tools.mkdir()
+    program = shutil.copy(world["program"], tools)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setenv("XDG_STATE_HOME", str(disk / "state"))
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(disk / "state" / "logs"))
+    (world["project"] / "iemod-fetch.ini").write_text(
+        f"[iemod-fetch]\nbg2ee_dir = {game}\ntarget = Mods\n[iemod-fetch-gui]\ngame = BG2EE\n",
+        encoding="utf-8")
+    api.start_log("test", [], {})
+    api.load_project(str(world["project"]))             # as the first page does
+    try:
+        kept = api.backup_game(str(game))
+        log = logging.getLogger("iemod_fetch.test")
+        log.info("Backed up %s to %s", game, kept)
+        log.info("kept in %s", cache / "iemod-fetch" / "tools")
+        api.find_tools(program, program, str(cache / "iemod-fetch" / "tools"))
+        monkeypatch.setenv("LEAKY", f"[{tools}{os.sep}weidu] in {game} and {kept}")
+        assert api.start_install(str(world["plan"]), {"BG2EE": str(game)}, str(world["mods"]), program,
+                                 weidu=program, ask=lambda *_: None, quiet_s=0.3).run().ok
+    finally:
+        applog.stop()
+    applog._folders.clear()                             # the program was closed since
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = {name: data.decode("utf-8") for name, data in entries(world["out"]).items()}
+    assert "app/iemod-fetch.log" in found
+    for name, text in found.items():
+        flat = text.replace("\\\\", "\\").casefold()
+        assert "slartibartfast" not in flat, name
+        assert str(tmp_path).casefold() not in flat, name
+        assert USER not in flat and HOST not in flat, name
+    assert "<BACKUPS_BG2EE>" in found["app/iemod-fetch.log"] and "<CACHE>" in found["app/iemod-fetch.log"]
+    assert "<PROGRAMS>" in found["output.log"] and "<BACKUPS_BG2EE>" in found["output.log"]
 
 
 def test_the_report_names_what_weidu_left_out(world):

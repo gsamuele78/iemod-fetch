@@ -26,7 +26,8 @@ _SPACELESS = re.compile("[\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 ROUNDS = 3                      # an escape of an escape: read until nothing changes
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
-_PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|APP|USER|HOST|"
+_PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|BACKUPS|BACKUPS_BGEE|BACKUPS_BG2EE|"
+                          r"CACHE|STATE|DATA|PROGRAMS|APP|USER|HOST|"
                           r"FOLDER|UID|TOKEN|removed)>")
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
@@ -301,8 +302,9 @@ def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
         if path:
             inside = plain(after[0]) or after[0] in "-_" or (
                 after[0] == "." and plain(after[1:2] or " "))
-            # not one folder further down: drive_c/users/x is not /users/x
-            inside = inside or (needle.startswith("/") and (plain(before) or before in "._-"))
+            # not one folder further down: drive_c/users/x is not /users/x,
+            # nor is <USER>/x (a placeholder is \0 here)
+            inside = inside or (needle.startswith("/") and (plain(before) or before in "._-\0"))
         else:
             paired = at > 1 and not text[at - 2].isascii()
             inside = plain(after[0]) or (plain(before) and not paired)

@@ -298,6 +298,9 @@ def _emit(on_progress: Progress, **event) -> None:
         on_progress(event)
 
 
+BESIDE = "-iemod-backups"           # after the game folder's own name, beside it
+
+
 def read_manifest(backup: str) -> dict:
     path = os.path.join(backup, MANIFEST)
     try:

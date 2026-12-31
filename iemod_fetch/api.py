@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import stat
 import struct
 import sys
@@ -735,6 +736,10 @@ def load_project(folder: str) -> dict:
         # A file the CLI would refuse too: say so, and start from nothing chosen.
         project["problem"] = str(exc)
         return project
+    # from the first page on: a project opened again is saved only when it is left
+    mods = values.get("target")
+    applog.note_folders({"GAME_BGEE": values.get("bgee_dir"), "GAME_BG2EE": values.get("bg2ee_dir"),
+                         "MODS": os.path.join(folder, mods) if mods else None})
     game = (_config.read_section(path, _GUI_SECTION).get("game") or "").upper()
     project.update(game=game if game in GAMES else None,
                    bgee_dir=values.get("bgee_dir"), bg2ee_dir=values.get("bg2ee_dir"),
@@ -2342,6 +2347,7 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
         recorded = list(component.get("recorded", []))
         if recorded and recorded == row[:len(recorded)] and len(recorded) == len(row):
             row_keys[key] = [q["key"] for q in component["questions"][:len(row)]]
+    programs = _note_programs(mod_installer, weidu)
     return install_run.start(plan_dir, games, mods_dir, mod_installer, weidu, ask,
                              on_event or (lambda _event: None), language=language,
                              allow_existing=allow_existing, resume_install=resume,
@@ -2350,7 +2356,8 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                              record={"versions": diagnostics.versions({
                                  "weidu": toolchain.version_of(toolchain.WEIDU, weidu),
                                  "mod_installer": toolchain.version_of(
-                                     toolchain.MOD_INSTALLER, mod_installer)})},
+                                     toolchain.MOD_INSTALLER, mod_installer)}),
+                                     "programs": programs},
                              **timing)
 
 
@@ -2373,7 +2380,8 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
         games = {"BGEE": bgee_dir, "EET": bg2ee_dir} if bgee_dir else {"BG2EE": bg2ee_dir}
     elif bgee_dir:
         games = {"BGEE": bgee_dir}
-    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files())
+    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files(),
+                             also=applog.noted())
 
 
 def start_log(program: str, argv: Sequence[str] = (),
@@ -2556,6 +2564,16 @@ def default_tools_dir() -> str:
                         "tools")
 
 
+def _note_programs(*paths: str | None) -> list[str]:
+    """Where the programs are, not told in the log nor in the report: chosen by
+    the player, they may be in any folder. Not the system's own, which name nobody."""
+    folders = [os.path.dirname(os.path.abspath(path)) for path in paths if path]
+    folders = [f for f in dict.fromkeys(folders) if not f.startswith(("/usr/", "/bin", "/opt/bin"))]
+    for folder in folders:
+        applog.note_folders({"PROGRAMS": folder})
+    return folders
+
+
 def find_tools(mod_installer: str | None = None, weidu: str | None = None,
                tools_dir: str | None = None) -> dict[str, toolchain.Found]:
     """
@@ -2565,6 +2583,8 @@ def find_tools(mod_installer: str | None = None, weidu: str | None = None,
     not one this program was tested with.
     """
     folder = tools_dir or default_tools_dir()
+    _note_programs(mod_installer, weidu, *(shutil.which(name) for name in (
+        toolchain.MOD_INSTALLER, toolchain.WEIDU)), os.path.join(folder, "x"))
     return {toolchain.MOD_INSTALLER: toolchain.find(toolchain.MOD_INSTALLER, mod_installer,
                                                     folder),
             toolchain.WEIDU: toolchain.find(toolchain.WEIDU, weidu, folder)}
@@ -3875,7 +3895,7 @@ def backups_dir(game_dir: str) -> str:
         # every game's are in one place there: two called alike are told by their path
         return os.path.join(sandbox_data(), "backups",
                             f"{name}-{backup.path_digest(game_dir)[:8]}")
-    return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
+    return os.path.join(os.path.dirname(game_dir), name + backup.BESIDE)
 
 
 def backups_note(games: Sequence[str]) -> str:

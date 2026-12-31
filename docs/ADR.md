@@ -6362,6 +6362,10 @@ duration was recorded. The command line runs no install (ADR-0022).
   credentials and queries; GitHub tokens. In the forms logs write them: either
   slash, doubled, %-encoded, Wine's `Z:`, 8.3 names, UTF-16 and code pages.
   File names too.
+  Added 2026-12-31, for the game's folder was told by what is beside it: each game's
+  backups (`<BACKUPS_BGEE>`), the folders WeiDU and mod_installer are in (`run.json` keeps them, so
+  that a report made another day knows them), and `XDG_CACHE_HOME`, `XDG_STATE_HOME` and
+  `XDG_DATA_HOME` where they are set. A backup's own name still begins with the game folder's.
 - **Fail closed**: the result is looked through again by plain comparison, not
   by the patterns that removed. If anything is left, no zip is written, and the
   message names the file and the rule, never the value.

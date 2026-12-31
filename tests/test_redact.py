@@ -354,3 +354,13 @@ def test_an_escape_three_deep_is_read():
 def test_a_letter_that_folds_to_two_does_not_hide_a_neighbour():
     redactor = Redactor(Identity(users=("jerome",)))
     assert redactor.residue("ßgjerome") == ["name:USER"]
+
+
+def test_a_short_folder_under_the_players_name_is_not_taken_for_one_at_the_root():
+    """`/x` chosen once in a file dialog, and `/games/Anna Rossi/x` in a log: the name
+    goes, and what is left is not `/x`. The whole report was refused for it."""
+    who = Identity(roots=(("/x", "FOLDER"),), users=("Rossi",))
+    red = Redactor(who)
+    text = red.text("Copying /games/Anna Rossi/x and /x/y")
+    assert text == "Copying /games/Anna <USER>/x and <FOLDER>/y" and red.residue(text) == []
+    assert red.residue("at /x/y") == ["path:FOLDER"]

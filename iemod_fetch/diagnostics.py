@@ -23,7 +23,7 @@ import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from . import __version__, gamelock, install_run, redact, timeline
+from . import __version__, backup, gamelock, install_run, redact, timeline
 from . import results as verdicts
 from .atomic import replace
 from .errors import ConfigError
@@ -229,8 +229,10 @@ def _full_name() -> str:
         return ""
 
 
-def identity(folders: dict[str, str] | None = None) -> redact.Identity:
-    """This computer's names, and the folders ({label: path}) to name."""
+def identity(folders: dict[str, str] | None = None,
+             also: Sequence[tuple[str, str]] = ()) -> redact.Identity:
+    """This computer's names, and the folders ({label: path}) to name; `also`:
+    (label, path), more than one of a label."""
     env = os.environ.get
     home = os.path.expanduser("~")
     homes = [home, env("HOME", ""), env("USERPROFILE", "")]
@@ -241,10 +243,17 @@ def identity(folders: dict[str, str] | None = None) -> redact.Identity:
     hosts = [socket.gethostname(), platform.node(), env("COMPUTERNAME", ""),
              env("HOSTNAME", "")]
     roots = dict(folders or {})
+    # beside each game, so its path is the game's; and where the player moved ours
+    for label, path in tuple(roots.items()):
+        if path and label.startswith("GAME"):
+            roots[label.replace("GAME", "BACKUPS")] = path.rstrip("/\\") + backup.BESIDE
+    for label in ("CACHE", "STATE", "DATA"):
+        path = env(f"XDG_{label}_HOME", "")
+        roots[label] = path if os.path.isabs(path) else ""
     if getattr(sys, "frozen", False):
         roots["APP"] = env("APPDIR") or os.path.dirname(sys.executable)
     found: list[tuple[str, str]] = []
-    for label, path in [*roots.items(), *(("HOME", h) for h in homes)]:
+    for label, path in [*roots.items(), *also, *(("HOME", h) for h in homes)]:
         if path:
             found += [(os.path.abspath(path) if os.path.exists(path) else path, label)]
             if os.path.exists(path):
@@ -359,7 +368,8 @@ def _for_versions(who: redact.Identity) -> redact.Identity:
 def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None = None,
           tools: dict[str, str | None] | None = None, error: str | None = None,
           who: redact.Identity | None = None,
-          clock: Callable[[], float] = time.time, logs: Sequence[str] = ()) -> dict:
+          clock: Callable[[], float] = time.time, logs: Sequence[str] = (),
+          also: Sequence[tuple[str, str]] = ()) -> dict:
     """
     The diagnostic zip at `dest`: {"path", "bytes", "files": [(name, size)],
     "redactions", "excluded": [(name, why)], "note"}. ConfigError when there
@@ -371,7 +381,9 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     folders = {"PROJECT": project, "MODS": mods_dir or ""}
     for name, folder in games.items():
         folders.setdefault(LABELS.get(name, "GAME"), folder or "")
-    who = who or identity(folders)
+    programs = run.get("programs")
+    who = who or identity(folders, [*also, *(
+        ("PROGRAMS", str(p)) for p in (programs if isinstance(programs, list) else ()))])
     redactor = redact.Redactor(who, _fallback())
     version_redactor = redact.Redactor(_for_versions(who), _fallback())
     recorded = run.get("versions")
