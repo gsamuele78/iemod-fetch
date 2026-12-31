@@ -41,8 +41,9 @@ _INSIDE = "(?:(?<!>)|" + "".join(f"(?<!(?-i:<{label}>))" for label in _LABELS) +
 # a path right after an option's letter: 7-Zip's -o/home/anna
 _OPTION = r"(?:(?<=[^\w./\\-]-[A-Za-z])|(?<=^-[A-Za-z]))"
 
-# a word that begins as a person's name does, not one all in capitals; a letter with no case too
-_CAPITAL = r"(?-i:[^\W\d_a-z\u00df-\u00ff\u03ac-\u03ce\u0430-\u045f](?![A-Z]))"
+# a word that begins as a person's name does, not one all in capitals; a letter with no case too;
+# nor the letter of another path's disk
+_CAPITAL = r"(?-i:(?![A-Za-z]:)[^\W\d_a-z\u00df-\u00ff\u03ac-\u03ce\u0430-\u045f](?![A-Z]))"
 # ---- any absolute path. A name in it: no more than six words when it goes on; an
 # apostrophe inside, a ~ only of a short name (~ closes WeiDU's strings), a placeholder
 _CHAR = r"(?:[^\\/\s\"'<>|:*?~%]|%(?!0[9AaDd])|'(?=\w)|~(?=\d)|<(?:USER|HOST|UID)>)"

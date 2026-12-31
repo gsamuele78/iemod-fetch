@@ -6444,7 +6444,10 @@ duration was recorded. The command line runs no install (ADR-0022).
   `.exe`..., a log by the name a program gives it): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
   cannot tell where the name ends - and that is the side to be wrong on. Without quotes a last folder of two
   words leaves its second, unless it begins as a surname does: "/mnt/x/Mario Rossi: no such file" is hidden whole, at the
-  price of a word like "Stopping" after a path; "mario rossi" is not. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
+  price of a word like "Stopping" after a path; a drive's letter is no surname, or the path after it could be read.
+  Still told, with no quotes: a surname in small letters ("mario rossi") or after a particle ("Anna de Rossi"), a folder
+  "Giochi di Slarti" at the end of a path, a path from the root of a Windows disk without its letter (`\Slarti\x`,
+  unless it is one of the folders above). With quotes too, what follows `\\?\UNC`. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
   absolute paths changed. A line of 100,000 slashes took minutes, before this too; each of 15 such lines takes under 5 s.
   The games a run was in are in `run.json`: they are `<GAME>` when the project has others now.
   In a folder chosen once (`<FOLDER>`) what is in it is hidden by the same rule. A Python file is told from its package on

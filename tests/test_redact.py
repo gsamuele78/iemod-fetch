@@ -429,6 +429,22 @@ def test_a_home_whose_name_goes_on_is_no_option():
     assert "ford" not in out and red.residue(out) == []
 
 
+FIRST = ["/mnt/a", "/home/x", "/mnt/disk/Mario Rossi", "/mnt/x/a.log", "/x", r"D:\Backup\a", r"C:\Tools", "E:/Scelta/a",
+         r"C:\Users\giulia", r"\\nas\share\a", r"D:\Giochi\bg2", r"-oD:\a\b"]
+
+
+@pytest.mark.parametrize("first", FIRST)
+@pytest.mark.parametrize("second", ["/mnt/Slarti/Prefect/x", "/mnt/Slarti Prefect/x", "/home/Slarti/Prefect", r"C:\Slarti\Prefect\x",
+                                    r"D:\Slarti Prefect\bin", "E:/Slarti/Prefect", r"\\nas\Slarti\Prefect\x",
+                                    r"C:\Users\Slarti\Prefect", r"-oD:\Slarti\Prefect", "-o/mnt/Slarti/Prefect"])
+def test_the_second_of_two_paths_is_never_read(first, second):
+    """The drive's letter was taken for the first one's surname (review of #266)."""
+    red = Redactor(Identity(roots=(("/x", "FOLDER"), (r"D:\Giochi\bg2", "GAME"))))
+    for text in (f"copy {first} {second}", f"{first} {second} now", f"{first} {second}: {first}"):
+        out = red.text(text)
+        assert "Slarti" not in out and "Prefect" not in out and red.residue(out) == [], (text, out)
+
+
 def test_what_is_hidden_is_not_hidden_again():
     red = Redactor(Identity(roots=(("/x", "FOLDER"),), users=("ford",)))
     once = red.text(r"/x\Users\ford\a, '/x/Users/ford'")
