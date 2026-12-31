@@ -9,8 +9,8 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
-- **A game folder renamed with an installation half done is told to be named back**, and it goes on. It
-  said to restore a backup, which is found by the old name.
+- **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
+  It said to restore a backup.
 
 ## [4.6.0] - 2026-12-31
 
