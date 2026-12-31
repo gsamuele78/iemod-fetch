@@ -67,7 +67,7 @@ from .manifest import Manifest, load_manifest
 from .kinds import KindHint
 from .moddb import ModDatabase
 from .modmeta import find_metadata
-from .naming import normalize_key, tp2_stem
+from .naming import normalize_key
 from .net import DEFAULT_MAX_BYTES, HttpClient, https_context
 from .ordering import (EET_LOG, HEADER, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
                        bws_sequence, plan_order, render_plan_summary, reverse, tp2_key)
@@ -4183,8 +4183,9 @@ def _catalogue_conflicts(settings, installed) -> list[tuple]:
     """The pairs of installed mods a catalogue lists as not working together."""
     if not settings.catalogue:
         return []
+    # tp2_key, as the catalogue's records are keyed: "foo/setup-bar.tp2" is bar
     present = {normalize_key(name) for mod in installed.mods.values()
-               for name in (mod.folder, *(tp2_stem(c.tp2_file) for c in mod.components))}
+               for name in (mod.folder, *(tp2_key(c.tp2_file) for c in mod.components))}
     return CatalogueSet.load(settings.catalogue).conflicting_pairs(present)
 
 

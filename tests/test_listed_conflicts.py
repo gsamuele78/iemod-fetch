@@ -73,3 +73,28 @@ def test_the_wizard_shows_it_too(tmp_path, catalogue):
     result = api.selection_conflicts("BG2EE", [("alpha/alpha.tp2", 0), ("beta/beta.tp2", 0)],
                                      folder=str(tmp_path), data_dir=str(data))
     assert [f["severity"] for f in result["findings"]] == ["warning"]
+
+
+def test_a_setup_prefix_does_not_lose_the_pair(tmp_path, catalogue):
+    """"foo/setup-beta.tp2" is beta to the catalogue, not "setupbeta"."""
+    path = tmp_path / "WeiDU.log"
+    path.write_text("~alpha/alpha.tp2~ #0 #0 // a\n~foo/setup-beta.tp2~ #0 #0 // b\n",
+                    encoding="utf-8")
+    settings = api.Settings(weidu_log=[str(path)], catalogue=[catalogue], manifest=None,
+                            selection=None)
+    installed = api.parse_weidu_files([(str(path), None)])
+    assert len(api._catalogue_conflicts(settings, installed)) == 1
+
+
+def test_an_entry_that_is_no_id_is_passed_over(tmp_path):
+    path = tmp_path / "mods.json"
+    path.write_text(json.dumps([_record(1, "alpha", [[2], {"a": 1}, None, 2]),
+                                _record(2, "beta")]), encoding="utf-8")
+    assert len(CatalogueSet.load([str(path)]).conflicting_pairs({"alpha", "beta"})) == 1
+
+
+def test_a_version_in_the_words_is_said_to_be_the_games(tmp_path):
+    path = tmp_path / "mods.json"
+    path.write_text(json.dumps([_record(1, "alpha", ["version >= 2.6"])]), encoding="utf-8")
+    notes = CatalogueSet.load([str(path)]).lookup("alpha").advisories()
+    assert any("does not work with game version >= 2.6" in note for note in notes)

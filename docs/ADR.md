@@ -1275,7 +1275,8 @@ component first. Neither simulates the install.
 **Amendment (2026-12-30): `REQUIRE_FILE` is read.** `REQUIRE_FILE` and
 `FORBID_FILE` are a test of a file, which a plan cannot answer: "not known",
 never a silent yes. A group's first component is asked of them as of its other
-requirements (#228).
+requirements (#228). Left: an `ABORT` inside `ACTION_IF 0` is read as one that
+runs, a false refusal (older than this, in how a body's `ABORT` is read).
 
 **Amendment (2026-12-30): a FORBID of what closes the install is only an
 order.** A one-sided FORBID stays ambiguous in general - an order rule plus a

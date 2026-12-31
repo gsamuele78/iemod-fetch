@@ -147,7 +147,8 @@ class CatalogueEntry:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[0]}'")
         elif self.safe == 1:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[1]}'")
-        notes.extend(f"{self.origin}: does not work with {what}"
+        notes.extend(f"{self.origin}: does not work with "
+                     f"{'game ' if what.startswith('version ') else ''}{what}"
                      for what in self.conflicts
                      if isinstance(what, str) and not what.startswith("EE version"))
         if {"EE version == 2.6", "EE version < 2.6"} & set(map(str, self.requires)) \
@@ -282,7 +283,7 @@ class SupplementaryCatalogue:
         for ident, (keys, entry) in records.items():
             mine = sorted(keys.intersection(present))
             for other in entry.conflicts if mine else ():
-                if other not in records or keys & records[other][0]:
+                if not isinstance(other, int) or other not in records or keys & records[other][0]:
                     continue
                 theirs = sorted(records[other][0].intersection(present))
                 if theirs:

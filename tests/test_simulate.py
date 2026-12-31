@@ -11,6 +11,8 @@ claims:
   NOT MOD_IS_INSTALLED must not be, and a refusal cascades to what needs it;
 * the result says, per refused component, exactly which constraint refused it.
 """
+import pytest
+
 from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG
 from iemod_fetch.simulate import simulate_install
 from iemod_fetch.tp2 import Tp2Component
@@ -338,3 +340,25 @@ def test_another_order_is_looked_for_with_the_groups_firsts_conditions():
     constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
     order = [("amod", 1), ("xmod", 0)]
     assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")
+
+
+@pytest.mark.parametrize("token, name", [("iwd1", "IWD"), ("ca", "CA"), ("tutu+totsc", "Tutu"),
+                                         ("iwd-in-bg2", "IWD-in-BG2"),
+                                         ("iwdinbg2", "IWD-in-BG2")])
+def test_a_game_nobody_plans_for_is_named_in_the_refusal(token, name):
+    tp2 = f"BEGIN ~a~ DESIGNATED 0\nREQUIRE_PREDICATE GAME_IS ~{token}~ ~why~\n"
+    constraints = {"m": {c.number: c for c in parse_components(tp2)}}
+    result = simulate_install({EET_LOG: [("m", 0)]}, constraints)
+    assert f"needs game {name}," in result.refused[0].reason
+
+
+@pytest.mark.parametrize("directive, said", [("REQUIRE_FILE", "the file x.itm"),
+                                             ("FORBID_FILE", "no file x.itm")])
+def test_a_file_on_disk_is_not_known_and_said_as_a_file(directive, said):
+    """Not the game's resources: x.itm in override alone is not this file.
+    FORBID_FILE read as REQUIRE_FILE, or not at all, fails here."""
+    tp2 = f"BEGIN ~a~ DESIGNATED 0\n{directive} ~x.itm~ ~no~\n"
+    constraints = {"m": {c.number: c for c in parse_components(tp2)}}
+    result = simulate_install({EET_LOG: [("m", 0)]}, constraints)
+    assert result.refused == []
+    assert [why for _log, _mod, _n, why in result.not_known] == [said]

@@ -14,7 +14,7 @@ Python API, which is internal.
   are a warning in the conflict report and the wizard, naming lcc-docs - never
   an error and never removed, since the list names whole mods and no reason. A
   pair that BWS-NG, krion64 or a tp2 already calls incompatible is left to that
-  rule. On a 146-mod EET log it adds none; on BWS-NG's 365-mod sequence, 4.
+  rule. On a 146-mod EET log it adds none.
   Its few conflicts written as words ("ToB") are a note on the mod.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which

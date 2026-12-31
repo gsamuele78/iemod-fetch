@@ -194,9 +194,8 @@ _REQUIRE_COMPONENT = re.compile(rf"\bREQUIRE_COMPONENT\s+{_STR}\s+{_STR}", re.IG
 _FORBID_COMPONENT = re.compile(rf"\bFORBID_COMPONENT\s+{_STR}\s+{_STR}", re.IGNORECASE)
 _REQUIRE_PREDICATE = re.compile(r"\bREQUIRE_PREDICATE\b", re.IGNORECASE)
 _NEG = r"(?:NOT\s+|!\s*)"
-# A component that refuses in its body rather than its header: DlcMerger's
 _REQUIRE_FILE = re.compile(rf"\b(?P<kind>REQUIRE|FORBID)_FILE\s+{_QUOTED}", re.IGNORECASE)
-
+# A component that refuses in its body rather than its header: DlcMerger's
 # `ACTION_IF (NOT GAME_IS ~bgee~) BEGIN ABORT @50`.
 _BODY_ABORT = re.compile(
     rf"\bACTION_IF\s*\(?\s*(?P<neg>{_NEG})?GAME_IS\s+(?P<game>{_ARG})\s*\)?\s*"
@@ -427,10 +426,10 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.unread += 1
                 continue
             _add_condition(component, condition)
-        # a file in the game or beside the mod: a plan does not know it
+        # a file on disk, relative to the game folder (not the game's resources:
+        # one only in override does not count): a plan does not know it
         for match in _REQUIRE_FILE.finditer(chunk):
-            test = "FILE_EXISTS_IN_GAME" if match["kind"].upper() == "REQUIRE" \
-                else "NOT FILE_EXISTS_IN_GAME"
+            test = "FILE_EXISTS" if match["kind"].upper() == "REQUIRE" else "NOT FILE_EXISTS"
             condition, _end = parse(f"{test} ~{_first(match.groups()[1:])}~ ~~", 0)   # its message
             if condition is not None:
                 _add_condition(component, condition)
