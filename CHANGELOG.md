@@ -162,6 +162,11 @@ Python API, which is internal.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.
+- **The order is planned again once the mods are downloaded**: their own files say what
+  goes before what, and the order page had been planned without them. The question before
+  installing said rules were broken "in red on the order page", where nothing was red.
+- **A mod that declares no language is no longer said to be missing** ("not staged yet -
+  fetch them and plan again") in the output, with its files in place.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
