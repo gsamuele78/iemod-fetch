@@ -128,6 +128,15 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **Components that do not exist, and wrong names with them**: a `BEGIN` of
+  code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
+  number the mod has not stops the whole installation; a component whose name
+  runs over several lines was not read at all. In DetailedDescription that put
+  every number one off: one component was chosen and WeiDU installed another.
+  `VERSION` is now read as WeiDU prints it: empty (`Name: `), without quotes, or
+  translated (`@7`), and never taken from a `version` in the code or a text. A
+  component is also read where its name is glued to `BEGIN`, stands below a
+  blank line or a comment, or is very long.
 - **A conflict the plan had ended was still shown as to decide**: where the side
   had been moved to the other game's install and removed there, or the rule
   named the folder and the mod was refused under its tp2's name.
