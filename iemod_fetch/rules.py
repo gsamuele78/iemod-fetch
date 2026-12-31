@@ -158,7 +158,8 @@ def _one_mod(text: str) -> bool:
     name, opened, rest = text.partition("(")
     if opened and (not rest.endswith(")") or "(" in rest or ")" in rest[:-1]):
         return False
-    return bool(name.strip()) and not any(character in name for character in "):|&")
+    return (bool(name.strip()) and not any(character in name for character in "):|&")
+            and not name.count('"') % 2)
 
 
 def _numbers(raw: str) -> frozenset[int] | None:
@@ -261,7 +262,9 @@ def _listed_rules(entry: Any, kind: str, origin: str) -> list[Rule] | None:
     translations = _translations(entry)
     message = (translations.get("en_US") or translations.get("en")
                or str(entry.get("description") or "") or next(iter(translations.values()), ""))
-    return [replace(rule, id_origin="", message=message,
+    # the id stays the records' "BWS-NG mod records": what 4.5.0 showed for these
+    # pairs came from there, and a saved decision names it
+    return [replace(rule, message=message,
                     evidence=str(entry.get("evidenceLevel") or ""),
                     source=str(entry.get("source") or "")) for rule in rules]
 
@@ -682,6 +685,8 @@ def _bws_spec(text: str) -> ModSpec | None:
         if not match:
             return None
         mod, raw = match
+        if any(character in mod for character in '()"'):
+            return None         # `y(1),z(2)`: two mods run together, not a name
     numbers = _numbers(raw)
     if numbers is None or not mod or (raw not in ("-", "*", "") and not numbers):
         return None
@@ -790,10 +795,26 @@ def _side_key(spec: ModSpec) -> tuple[str, list[int]]:
     return spec.mod, sorted(spec.components or ())
 
 
+def _sides_as_stated(files: list[Rule]) -> dict:
+    """{two mods: the one a rule file names first}, of the plain statements."""
+    out: dict = {}
+    for rule in files:
+        if rule.kind == INCOMPATIBLE and len(rule.right) == 1 and not rule.id_origin:
+            out.setdefault(frozenset({rule.left.mod, rule.right[0].mod}), rule.left.mod)
+    return out
+
+
 def _keep_who_says(kept: list[Rule], at: int, dropped: Rule) -> None:
     """That the mod's own tp2 states it stays with the statement kept."""
     if dropped.tp2_says:
         kept[at] = replace(kept[at], tp2_says=True)
+
+
+def _keep_words(kept: list[Rule], at: int, dropped: Rule) -> None:
+    """A file's statement in the records' notation takes the words of the first
+    record that repeats it: what was shown for the pair before it was read."""
+    if kept[at].id_origin:
+        kept[at] = replace(kept[at], message=dropped.message)
 
 
 def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
@@ -808,20 +829,24 @@ def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
       statement is dropped.
     """
     seen: dict = {}                 # the two sides: where the one kept stands
-    curated_left: dict = {}
+    curated_left = _sides_as_stated(rules[:curated])
     kept: list[Rule] = []
+    worded: set = set()
     for index, stated in enumerate(rules):
         rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
             left, right = rule.left, rule.right[0]
             mods = frozenset({left.mod, right.mod})
             key = frozenset({(left.mod, left.components), (right.mod, right.components)})
-            if index < curated:
-                curated_left.setdefault(mods, left.mod)
-            else:
-                if key in seen:
-                    _keep_who_says(kept, seen[key], stated)
-                    continue
+            if index >= curated and key in seen:
+                _keep_who_says(kept, seen[key], stated)
+                if seen[key] < curated and stated.id_origin and key not in worded:
+                    worded.add(key)
+                    _keep_words(kept, seen[key], stated)
+                continue
+            # a file's statement in the records' notation is turned as a
+            # record's is, and kept
+            if index >= curated or stated.id_origin:
                 first = curated_left.get(mods)
                 turn = (left.mod != first if first and left.mod != right.mod
                         else _side_key(right) < _side_key(left))
