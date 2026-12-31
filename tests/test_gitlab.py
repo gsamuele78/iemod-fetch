@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from iemod_fetch import cli
+from iemod_fetch import auth, cli
 from iemod_fetch.errors import Cancelled, HttpStatusError
 from iemod_fetch.manifest import ModSource
 from iemod_fetch.net import HttpClient
@@ -284,13 +284,16 @@ def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_pat
         {"tp2": "slow", "name": "slow", "url": "https://gitlab.com/o/slow"},
         {"tp2": "fine", "name": "fine", "url": "https://x.example/fine.zip"}]}))
     monkeypatch.chdir(tmp_path)
-    # else the machine's own gh and git are asked for one: 20 s on a Windows runner
-    monkeypatch.setenv("GH_TOKEN", "not-a-token")
+    # what it waits, not how long it takes: the machine's own gh and git, asked
+    # for a token, may take 15 s each
+    waits = []
+    monkeypatch.setattr(HttpClient, "_wait", lambda _self, _url, delay, _stop: waits.append(delay))
+    for ask in ("_from_gh_cli", "_from_git_credential"):
+        monkeypatch.setattr(auth, ask, lambda: None)
     out = io.StringIO()
-    started = time.monotonic()
     code = cli.main(["--manifest", "m.json", "--all-manifest-entries", "--target", "Mods",
                      "--no-discovery", "--json-report", "r.json"], stream=out)
-    assert time.monotonic() - started < 20 and code == 1
+    assert waits == [] and code == 1
     records = {r["folder"]: r for r in json.loads((tmp_path / "r.json").read_text())["records"]}
     assert records["fine"]["status"] == "ok"
     assert records["slow"]["status"] == "failed"          # "Retry the failed" takes it
