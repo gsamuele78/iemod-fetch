@@ -117,16 +117,36 @@ def test_the_report_says_to_check_it_and_what_happened(world):
     assert run["seconds"] >= 0 and run["batches"][0]["batch"] == ["setup-ub.tp2 #0"]
 
 
-def test_a_leftover_writes_nothing_and_names_the_file_and_rule_not_the_value(
+def test_with_nothing_hidden_no_file_that_names_the_player_is_in_the_zip(
         world, monkeypatch):
     install(world)
     monkeypatch.setattr(redact.Redactor, "text", lambda _self, text: text)
-    with pytest.raises(diagnostics.LeftOver) as stopped:
-        api.write_diagnostics(str(world["out"]), str(world["project"]))
-    said = str(stopped.value)
-    assert "output.log: name:USER" in said and "output.log: path:HOME" in said
-    assert not leaks(said.encode(), world["home"])
-    assert not world["out"].exists() and not list(world["out"].parent.glob("*.zip"))
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    said = dict(done["excluded"])
+    assert "name:USER" in said["output.log"] and "path:HOME" in said["output.log"]
+    assert "were left out" in done["note"]
+    for name, data in entries(world["out"]).items():
+        assert leaks(data, world["home"]) == [], name
+
+
+def test_one_file_with_a_name_left_stays_out_and_the_rest_is_written(world, monkeypatch):
+    """One line of a mod refused the whole report, and there was none to send (review of #266)."""
+    install(world)
+    real = redact.Redactor.text
+    with open(world["plan"] / "output.log", "a", encoding="utf-8") as fh:
+        fh.write(f"a line that is missed: {USER}\n")
+    monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
+        text if "that is missed" in text else real(self, text)))
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    assert "plan/run.json" in found and "output.log" not in found
+    assert [n for n, why in done["excluded"] if "names you" in why] == ["output.log"]
+    report = found["report.md"].decode()
+    assert "## Left out" in report and "- `output.log`: something that names you was still in it (" in report
+    assert "name:USER" in report
+    assert "output.log" in str(json.loads(found["manifest.json"])["excluded"])
+    for name, data in found.items():
+        assert leaks(data, world["home"]) == [], name
 
 
 def test_a_computer_named_like_the_system_keeps_the_systems_name(world, monkeypatch):
@@ -483,5 +503,7 @@ def test_the_second_look_reads_the_reports_first_sentence(world, monkeypatch):
     monkeypatch.setattr(diagnostics, "_where", lambda _run, _plan: f"It stopped, {USER}")
     monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
         text if text.startswith("It stopped") else real(self, text)))
-    with pytest.raises(diagnostics.LeftOver, match="report.md: "):
+    with pytest.raises(diagnostics.LeftOver, match="report.md: ") as stopped:
         api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert not leaks(str(stopped.value).encode(), world["home"])
+    assert not world["out"].exists() and not list(world["out"].parent.glob("*.zip"))

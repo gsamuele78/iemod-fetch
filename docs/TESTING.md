@@ -735,8 +735,8 @@ up, with their area in `chitin.key`, so WeiDU takes them for Enhanced Editions, 
 | Text at 175% | all five pages gone through; the first one scrolls |
 | The games' folder renamed with an installation half done | refused, and it sends to the backup; with the old name back, all is as before |
 
-Not good enough, and known: a renamed folder is not told to be named back; *Resolve for this component* lists
-24 components to take out without a question.
+Not good enough then, and mended since: a renamed folder was not told to be named back; *Resolve for this
+component* listed 24 components to take out line by line, with *Yes* already chosen.
 
 ## What is deliberately not done
 
