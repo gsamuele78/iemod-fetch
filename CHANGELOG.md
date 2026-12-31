@@ -19,6 +19,14 @@ Python API, which is internal.
   Next waits while this is checked.
   With the native Linux game, a chosen mod that needs or can use EEex is said
   at the choice.
+- **A ready preset to choose** (ADR-0095): *Choose a ready preset...* on the mods page shows a
+  list of mods that comes with the program, with what it was tried with and when, what nobody
+  has tried and what is to be done by hand. There is one, for EET with both games at patch
+  2.7.3, the native Linux ones: 79 components, checked, 24 of them installed on a made-up game,
+  **never installed whole in a real one: back up both games first**. That is said, and asked
+  about, before it is taken.
+- **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
+  said** when it is not made: the file, the line and why.
 - **The pairs lcc-docs lists as not working together are now shown**: its
   `conflicts` were read and never used. Two installed mods of a listed pair
   are a warning in the conflict report and the wizard, naming lcc-docs - never
@@ -166,6 +174,19 @@ Python API, which is internal.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
+- **A loaded preset ticks its own components and no other, before the download too**
+  (ADR-0095). What the program does not know yet was dropped: with one preset of 78
+  components, 7. It is kept now, shown as "known once downloaded" and saved, and once
+  the mod is here its own files decide.
+- **EET without EET_end is said, and one click adds it**: when a list that has not it is
+  loaded, on the mods page, and at the top of the installation page, where *Install* then
+  asks about it apart, with No as the answer Enter gives. It is not added by itself to a
+  loaded list: who installs in two times puts it off.
+- **What was chosen and is not in today's list of mods stays in the saved selection**, and
+  is named as not going to be installed, on the mods, download and installation pages and
+  before installing, until *Forget them* is pressed: a list that loaded badly once, then
+  *Next*, lost it. So is what a loaded preset or log
+  asks for; from one for another game, what this game's list lacks is left out, and counted. A mod that came with its tp2 under the other of its two names keeps its choice.
 - When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30

@@ -98,6 +98,7 @@ forbidden_modules =
     iemod_fetch.gamelock
     iemod_fetch.casing
     iemod_fetch.readiness
+    iemod_fetch.readypresets
     iemod_fetch.restoring
     iemod_fetch.startover
     iemod_fetch.lastuse
@@ -243,6 +244,7 @@ forbidden_modules =
     iemod_fetch.gamelock
     iemod_fetch.casing
     iemod_fetch.readiness
+    iemod_fetch.readypresets
     iemod_fetch.restoring
     iemod_fetch.startover
     iemod_fetch.lastuse
