@@ -745,6 +745,16 @@ def test_what_is_dropped_before_any_download_changes_no_word(qtbot, tmp_path):
     assert widget.summary.text() == said
 
 
+@pytest.mark.parametrize("failing, said", [((), "Cancelled. Every mod chosen is here."),
+                                           (("C",), "Cancelled. Still missing: C.")])
+def test_a_cancel_that_counted_nothing_reads_as_two_sentences(qtbot, tmp_path, failing, said):
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "C"), failing=failing))
+    run(qtbot, widget)
+    widget._only = ["C"]
+    widget._sum_up({**widget.result, "records": [], "counts": {}, "cancelled": True})
+    assert widget.summary.text() == said
+
+
 def test_after_a_cancel_next_is_not_said_to_wait(qtbot, tmp_path):
     fake = Fake(hold=True)
     widget = page(qtbot, tmp_path, fake)

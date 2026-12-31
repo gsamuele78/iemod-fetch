@@ -56,6 +56,7 @@ from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
 from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
 from .conflicts import group_findings as group_findings
+from .conflicts import group_key as group_key
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import TRY_LATER, ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
