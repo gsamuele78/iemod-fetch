@@ -834,6 +834,9 @@ def test_the_workflow_keeps_its_guards():
     assert "secrets.token_hex" in block
     assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
     assert "pull_request" not in text.split("\njobs:")[0]
+    last = re.split(r"\n  [a-z]+:\n", text.split("\n  last:\n", 1)[1])[0]
+    assert re.search(r"permissions:\n      actions: read  #", last) and "contents" not in last
+    assert '--all "${last[@]}"' in text
     for job in ("plans", "mods", "summary"):
         block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
         assert "permissions: {}" in block, job
@@ -1891,3 +1894,85 @@ def test_a_mod_no_repository_is_named_after_takes_the_one_its_plan_chose_by_name
     assert "the first of 2 repositories" in plan["sources"][0]["how"]
     assert rm._plan_fields(plan)["sources"][0]["how"] == plan["sources"][0]["how"]
     assert "the first of 2 repositories" in rm.summary(out)
+
+
+# ------------------------------------------- our verdict against WeiDU's: precision and recall
+def _rec(mod, pairs, group=0):
+    return {"mod": mod, "status": "tried", "group": group, "compared": 1, "pairs": pairs}
+
+
+def test_the_box_counts_our_verdict_against_weidus_per_component_and_game(tmp_path):
+    mod = mod_tree(tmp_path / "mod")
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu", lie=True), mod, str(tmp_path / "work"),
+                     time.monotonic() + 60)
+    assert sum(out["pairs"].values()) == 9                     # 3 components on 3 games
+    assert set(out["pairs"]) <= {f"{o}|{w}" for o in rm.OURS_CLASSES for w in rm.WEIDU_CLASSES}
+    assert rm.valid_box(dict(out, pairs={**out["pairs"], "x|y": 3}))["pairs"] == out["pairs"]
+
+
+def test_precision_recall_and_f1_of_refused_with_their_counts_and_decides_as_coverage():
+    """Made-up: refused is the class; WeiDU decides is an abstention, never
+    right or wrong, said as coverage; each number with its counts."""
+    records = [_rec("a", {"refused|refused": 6, "refused|accepted": 2, "accepted|refused": 3,
+                          "accepted|accepted": 9, "decides|refused": 4, "accepted|no answer": 1})]
+    t = rm.verdict_table(records)
+    assert t["precision"] == (6, 8) and t["recall"] == (6, 9)
+    text = "\n".join(rm.table_lines(records, "tonight"))
+    assert "precision of refused: 0.75 (6 of 8)" in text
+    assert "recall of refused: 0.67 (6 of 9)" in text
+    assert "F1: 0.71" in text
+    assert "coverage: 0.84 (21 answered of 25)" in text
+    assert "we refused what WeiDU takes: 2" in text and "we passed what WeiDU skips: 3" in text
+    assert "| refused | 2 | 6 | 0 |" in text and "| WeiDU decides | 0 | 4 | 0 |" in text
+
+
+def test_a_zero_denominator_is_not_measurable_never_0_or_1():
+    records = [_rec("a", {"accepted|accepted": 5, "decides|refused": 2})]
+    text = "\n".join(rm.table_lines(records, "tonight"))
+    assert "precision of refused: not measurable (0 of 0)" in text
+    assert "recall of refused: not measurable (0 of 0)" in text
+    assert "F1: not measurable" in text
+    empty = "\n".join(rm.table_lines([], "tonight"))
+    assert "coverage: not measurable (0 answered of 0)" in empty
+
+
+def test_the_per_mod_view_and_the_spread_over_groups():
+    """Components of one mod are not independent: beside the pooled numbers,
+    the mods with an error of the mods compared, and the spread by group."""
+    records = [_rec("a", {"refused|refused": 1, "refused|accepted": 1}, group=0),
+               _rec("b", {"refused|refused": 4}, group=1),
+               _rec("c", {"accepted|accepted": 3}, group=1),
+               _rec("d", {"decides|refused": 3}, group=2)]
+    text = "\n".join(rm.table_lines(records, "the last result of 3 groups"))
+    assert "mods with an error: 1 of 3 compared" in text
+    assert "precision of refused by group: 0.50 to 1.00 (2 groups measurable of 3)" in text
+
+
+def test_held_out_mods_are_a_fixed_split_by_name_and_the_seen_are_named():
+    """A fixed split by whole mods, by a hash of the name - the same every
+    night - and every mod used to write or fix a rule is seen."""
+    assert all(not rm.held_out(m) for m in rm.SEEN)
+    names = [f"mod{n}" for n in range(1000)]
+    share = sum(rm.held_out(m) for m in names) / len(names)
+    assert 0.15 < share < 0.25 and rm.held_out("mod7") == rm.held_out("MOD7")
+    records = [_rec(m, {"refused|refused": 1}) for m in names[:200]]
+    text = "\n".join(rm.summary_tables(records, groups=1))
+    assert "Held out" in text and "Seen" in text
+
+
+def test_the_summary_tables_the_last_result_of_every_group_it_is_given(tmp_path):
+    """Over the last result of the 14 groups - their caches - saying how many
+    groups are in it; an empty cache, a group's first night, counts none."""
+    for g, mods in ((0, {"a": {"refused|refused": 2}}), (5, {"b": {"accepted|accepted": 3}}),
+                    (9, {})):
+        (tmp_path / f"cache-{g}.json").write_text(json.dumps({
+            m: {"mod": m, "status": "tried", "group": g, "compared": 1, "pairs": pairs}
+            for m, pairs in mods.items()}))
+    results = tmp_path / "results-0.json"
+    results.write_text("[]")
+    out = io.StringIO()
+    import contextlib
+    with contextlib.redirect_stdout(out):
+        rm.main(["summary", str(results), "--all", *(str(p) for p in sorted(tmp_path.glob("cache-*")))])
+    text = out.getvalue()
+    assert "the last result of 2 groups" in text and "precision of refused: 1.00 (2 of 2)" in text

@@ -7005,9 +7005,14 @@ job gets only what it needs:
    one made in this repository - not by a fork's branch called main - by
    this workflow on a schedule or by hand. Only its cache.json is taken, into
    an empty folder outside the checkout, its shape checked, and handed on as
-   an artifact of this run. One gone by the time it is asked for (410),
-   unreadable, nested too deep or over 64 MB is said in the log, and the
-   next older trusted one is tried; with none, the cache is empty.
+   an artifact of this run - an empty one on a group's first night, never a
+   missing one. One gone by the time it is asked for (410), unreadable,
+   nested too deep or over 64 MB is said in the log, and the next older
+   trusted one is tried; with none, the cache is empty. After the groups, a
+   job of the same rights takes each of the 14 groups' last cache the same
+   way, for the table of our verdict against WeiDU's; the summary is also
+   printed in the job's log, between `::stop-commands::` and a random token,
+   so that no name from a mod is read as a command of the workflow.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
    them - each in one box, in its order, each step in its language, our
@@ -7188,6 +7193,25 @@ job gets only what it needs:
   size unpacked is not measured here (its release is not reachable from this
   development container): the first run by hand says it, in the plans' line
   "The plans' mods: N had, M MB unpacked".
+- **Our verdict against WeiDU's, as numbers.** The summary gives a table, per
+  component and game - rows ours (accepted, refused, "WeiDU decides"), columns
+  WeiDU's (accepted, refused, no answer) - tonight's, and over the last result
+  of every group, saying how many groups are in it. "Refused" is the class:
+  precision, recall and F1, each with its counts beside it; "WeiDU decides" is
+  an abstention, never right or wrong, said as coverage (answered of all); an
+  error after acceptance - there is no game here - is accepted. A 0 in a
+  denominator is "not measurable", never 0 or 1. The two errors in plain words:
+  we refused what WeiDU takes, we passed what WeiDU skips. A mod's components
+  are not independent (SCS alone has hundreds): beside the pooled numbers, the
+  mods with an error of the mods compared, and the spread of the precision over
+  the groups. Nothing is trained, so no k-fold: a split by whole mods is what
+  keeps one mod on one side. Held out: a fifth of the mods, fixed by a hash of
+  the name (sha256, modulo 5), the same every night, shown apart from the seen
+  ones; every mod already used to write or fix a rule is seen (SEEN, with its
+  date: SCS, EEUITweaks and the 16 mods measured for this ADR). When a held-out
+  mod's error is then fixed, the mod moves to SEEN with that day's date, and its
+  numbers count as seen from then on. No threshold and no red night from these
+  numbers yet: first some real nights.
 - Every combination of every mod cannot be tried (the plans' are); a
   difference between two mods outside the plans is not found here.
 - About 16,000 components on three games at the measured times: a group takes

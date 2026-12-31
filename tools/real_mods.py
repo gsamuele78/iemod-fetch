@@ -296,6 +296,17 @@ def weidu_verdict(output: str, words: Words | None = None,
 
 _ACCEPTED = {ACCEPTED, ACCEPTED_THEN_ERROR}
 _REFUSED = {REFUSED, ABORTED, REQUIREMENTS}
+# our verdict against WeiDU's, as classes: an error after acceptance - there is
+# no game here - is accepted
+OURS_CLASSES = ("accepted", "refused", "decides")
+WEIDU_CLASSES = ("accepted", "refused", "no answer")
+
+
+def pair_of(ours: str, theirs: str) -> str:
+    mine = "decides" if ours == DECIDES else "refused" if ours in _REFUSED else "accepted"
+    said = ("accepted" if theirs in _ACCEPTED else "refused" if theirs in _REFUSED
+            else "no answer")
+    return f"{mine}|{said}"
 
 
 def agree(ours: str, theirs: str) -> str | None:
@@ -435,6 +446,9 @@ def valid_box(answer) -> dict:
                       for k, v in item.items()
                       if k in ("tp2", "component", "game", "ours", "weidu", "why")}
                      for item in items[:2000] if isinstance(item, dict)]
+    pairs = answer.get("pairs") if isinstance(answer.get("pairs"), dict) else {}
+    known = {f"{o}|{w}" for o in OURS_CLASSES for w in WEIDU_CLASSES}
+    out["pairs"] = {k: _n(n) for k, n in list(pairs.items())[:16] if k in known}
     for name in ("steps", "same", "compared"):
         if name in answer:
             out[name] = _n(answer[name])
@@ -447,6 +461,8 @@ def _plan_fields(record: dict) -> dict:
     """A plan's own fields, checked as the rest: its list's length, the mods
     it could not have, the plans' mods' room."""
     out: dict = {}
+    if "group" in record:
+        out["group"] = _n(record["group"])
     if "listed" in record:
         out["listed"] = _n(record["listed"])
     if "unpacked_mb" in record:
@@ -473,6 +489,8 @@ def valid_cache(value) -> dict:
         clean = valid_box(record)
         clean.update({k: _s(record.get(k)) for k in ("mod", "version", "sha256", "status",
                                                       "key", "judge", "url")})
+        if "group" in record:
+            clean["group"] = _n(record["group"])
         out[mod[:_STR]] = clean
     return out
 
@@ -948,7 +966,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                          f"{room // 2**20} MB"}
     out: dict = {"components": 0, "calls": 0, "names_same": 0, "names_differ": [],
                  "differ": [], "not_tried": [], "verdicts": Counter(), "ours": Counter(),
-                 "compared": 0}
+                 "compared": 0, "pairs": Counter()}
     for tp2 in tp2_files(mod_dir):
         if tp2_identity(tp2) in LEFT_OUT:       # one inside another entry's archive
             out["not_tried"].append({"tp2": tp2, "why": LEFT_OUT[tp2_identity(tp2)]})
@@ -1006,6 +1024,8 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                 out["verdicts"][f"{game}: {said[0]}"] += 1
                 verdict = agree(mine[0], said[0]) if component is not None else None
                 out["compared"] += verdict is not None
+                if component is not None:
+                    out["pairs"][pair_of(mine[0], said[0])] += 1
                 if component is None:
                     out["differ"].append({"tp2": tp2, "component": number, "game": game,
                                           "why": "WeiDU lists it, we do not read it"})
@@ -1024,6 +1044,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
             shutil.rmtree(folder, ignore_errors=True)
     out["seconds"] = time.monotonic() - started
     out["verdicts"], out["ours"] = dict(out["verdicts"]), dict(out["ours"])
+    out["pairs"] = dict(out["pairs"])
     return out
 
 
@@ -1524,7 +1545,7 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
     for i, line in enumerate(ln for ln in lines
                              if ln.get("group", group_of(ln, of)) == group and ln.get("url")):
         record = {"mod": line["mod"], "version": line.get("version", ""),
-                  "url": line.get("url", "")}
+                  "url": line.get("url", ""), "group": group}
         try:
             if time.monotonic() > deadline:
                 record.update(status="not tried", why="the job's time ran out before it")
@@ -1635,6 +1656,104 @@ def probe_box(scratch: str) -> list[str]:
     return wrong
 
 
+# ---------------------------------------------------------------- our verdict against WeiDU's
+# Held out: a fixed share of the mods by a hash of the name, the same every
+# night, kept apart from the ones a rule was written or fixed with. A held-out
+# mod whose error is then fixed moves here, with the date (ADR-0094).
+SEEN = dict.fromkeys((
+    "bgqe", "tod", "stratagems", "cdtweaks", "dlcmerger", "eeuitweaks", "eet", "eet_end",
+    "eefixpack", "leui", "hiddengameplayoptions", "remastered_spell_icons", "c#sb_silber",
+    "infinity_ui", "arestorationp", "hps_portraits_project"), "2026-12-31")
+
+
+def held_out(mod: str) -> bool:
+    name = mod.lower()
+    return name not in SEEN and int(hashlib.sha256(name.encode()).hexdigest(), 16) % 5 == 0
+
+
+def verdict_table(records: list[dict]) -> dict:
+    """The pairs of our verdict and WeiDU's, summed; "refused" the class -
+    precision and recall as (hits, of) - and "WeiDU decides" an abstention."""
+    cells: Counter = Counter()
+    for r in records:
+        for key, n in (r.get("pairs") or {}).items():
+            cells[key] += _n(n)
+    tp, fp, fn = cells["refused|refused"], cells["refused|accepted"], cells["accepted|refused"]
+    every = sum(cells.values())
+    abstained = sum(n for k, n in cells.items() if k.startswith("decides|"))
+    return {"cells": cells, "precision": (tp, tp + fp), "recall": (tp, tp + fn),
+            "coverage": (every - abstained, every), "refused_taken": fp, "passed_skipped": fn}
+
+
+def _ratio(hits: int, of: int) -> str:
+    return f"{hits / of:.2f}" if of else "not measurable"
+
+
+def _mod_errors(records: list[dict]) -> tuple[int, int]:
+    compared = errors = 0
+    for r in records:
+        cells = r.get("pairs") or {}
+        if any(_n(cells.get(f"{o}|{w}")) for o in ("accepted", "refused")
+               for w in ("accepted", "refused")):
+            compared += 1
+            errors += bool(_n(cells.get("refused|accepted")) + _n(cells.get("accepted|refused")))
+    return errors, compared
+
+
+def table_lines(records: list[dict], label: str) -> list[str]:
+    """The table and its numbers, each with its counts beside it; 0 in a
+    denominator is "not measurable", never 0 or 1."""
+    t = verdict_table(records)
+    cells = t["cells"]
+    names = {"accepted": "accepted", "refused": "refused", "decides": "WeiDU decides"}
+    out = [f"Our verdict against WeiDU's, {label}, per component and game:", "",
+           "| ours \\ WeiDU | accepted | refused | no answer |", "|---|---|---|---|"]
+    out += [f"| {names[o]} | " + " | ".join(str(cells[f"{o}|{w}"]) for w in WEIDU_CLASSES)
+            + " |" for o in OURS_CLASSES]
+    (tp, pof), (_tp, rof), (answered, every) = t["precision"], t["recall"], t["coverage"]
+    p, r = (tp / pof if pof else None), (tp / rof if rof else None)
+    f1 = (f"{2 * p * r / (p + r):.2f}" if p is not None and r is not None and p + r
+          else "not measurable")
+    errors, compared = _mod_errors(records)
+    out += ["",
+            (f"- precision of refused: {_ratio(tp, pof)} ({tp} of {pof}); "
+             f"recall of refused: {_ratio(tp, rof)} ({tp} of {rof}); F1: {f1}"),
+            (f"- coverage: {_ratio(answered, every)} ({answered} answered of {every}) - "
+             f"\"WeiDU decides\" is neither right nor wrong"),
+            (f"- we refused what WeiDU takes: {t['refused_taken']}; we passed what WeiDU "
+             f"skips: {t['passed_skipped']}"),
+            (f"- mods with an error: {errors} of {compared} compared (a mod's components are "
+             f"not independent)")]
+    groups = sorted({_n(r.get("group")) for r in records if "group" in r})
+    if len(groups) > 1:
+        measured = []
+        for g in groups:
+            hits, of = verdict_table([r for r in records if _n(r.get("group")) == g])["precision"]
+            if of:
+                measured.append(hits / of)
+        spread = (f"{min(measured):.2f} to {max(measured):.2f}" if measured
+                  else "not measurable")
+        out.append(f"- precision of refused by group: {spread} ({len(measured)} groups "
+                   f"measurable of {len(groups)})")
+    return out
+
+
+def summary_tables(records: list[dict], groups: int, label: str = "") -> list[str]:
+    """The table over all the mods given, then the seen and the held out
+    apart; no threshold, no red night from them yet."""
+    label = label or f"the last result of {groups} group{'s' if groups != 1 else ''}"
+    usable = [r for r in records if r.get("pairs")]
+    out = table_lines(usable, label)
+    if len(usable) < len(records):
+        out.append(f"- {len(records) - len(usable)} mod(s) with no pairs of verdicts (an "
+                   f"earlier result, or not compared) are not in it")
+    seen = [r for r in usable if not held_out(str(r.get("mod", "")))]
+    kept = [r for r in usable if held_out(str(r.get("mod", "")))]
+    for title, part in (("Seen", seen), ("Held out", kept)):
+        out += ["", f"#### {title}: {len(part)} mods", ""] + table_lines(part, f"{label}, {title.lower()}")
+    return out
+
+
 # ---------------------------------------------------------------- the summary
 _WHY_NOT = (("needs Windows", ("windows",)),
             ("could not be downloaded", ("not downloaded", "over ", "could not be had",
@@ -1712,6 +1831,9 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     if hosts:
         out.append("Not downloadable here, by host: " + ", ".join(
             f"{md(h, 100)} {n}" for h, n in hosts.most_common(30)) + ".")
+    if any(r.get("pairs") for r in tried):
+        out += [""] + summary_tables(tried, groups=len({_n(r.get("group")) for r in tried}),
+                                     label="tonight")
     for r in tried:
         if not _n(r.get("compared")):
             out.append(f"- nothing compared: {md(r['mod'])} - every verdict was left to WeiDU "
@@ -1877,6 +1999,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("summary")
     s.add_argument("results", nargs="+")
     s.add_argument("--census")
+    s.add_argument("--all", nargs="*", default=[],
+                   help="each group's last cache: the table over all of them")
     args = parser.parse_args(argv)
 
     if args.command == "probe":
@@ -1926,7 +2050,21 @@ def main(argv=None) -> int:
         if args.census:
             with open(args.census, encoding="utf-8") as fh:
                 census_lines = json.load(fh)["mods"]
-        print(summary(results, census_lines), end="")
+        text = summary(results, census_lines)
+        last: list[dict] = []
+        groups = 0
+        for path in args.all:
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    cache = valid_cache(json.load(fh))
+            except (OSError, ValueError, RecursionError):
+                continue
+            records = [r for r in cache.values() if r.get("status") in TRIED]
+            groups += bool(records)
+            last += records
+        if last:
+            text += "\n" + "\n".join(summary_tables(last, groups)) + "\n"
+        print(text, end="")
         return 0
 
     # test: no token anywhere from here on
