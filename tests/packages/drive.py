@@ -271,6 +271,17 @@ class Player:
         self.press("Continue")
         self.until("the question closed", 30, lambda: not self.button("Continue"))
 
+    def no_question(self):
+        """A button behind an open message can be pressed by its name, and no
+        player's mouse could: a message nobody awaits is a failure here, where it
+        is, not a wrong "OK" four steps later. It opens as Next is enabled."""
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            if self.button("OK", "Yes"):
+                self.shoot("message")
+                raise Failed("a message nobody awaits:\n" + self.screen())
+            time.sleep(0.3)
+
     def play(self):
         self.go_on()
         self.label("1. Game and folders", 45)
@@ -287,7 +298,9 @@ class Player:
         self.press("Next >", within=120)                    # the order, planned
         self.label("4. Download and extraction", 30)
         self.press("Download")
-        self.press("Next >", within=180)                    # every mod there
+        self.until("every mod there", 180, lambda: self.button("Next >"))
+        self.no_question()
+        self.press("Next >")
         self.label("5. Installation", 30)
         self.press("Download WeiDU...")
         self.press("Yes")
