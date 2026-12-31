@@ -928,7 +928,7 @@ tests/data/      your real manifest and WeiDU logs, used as fixtures
 aliases.json     the 9 reviewed folder -> catalogue-key mappings
 docs/            INDEX.md, GUIDE.md, ARCHITECTURE.md, TESTING.md,
                  SECURITY-MODEL.md, ADR.md, AUDIT.md, PLAN.md,
-                 ROADMAP.md, RELEASING.md
+                 ROADMAP.md, RELEASING.md; archive/ has the plans of the past
 ```
 
 ## Tests

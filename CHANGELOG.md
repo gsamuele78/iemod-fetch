@@ -106,6 +106,10 @@ Python API, which is internal.
   it was closed, maximized too; on a screen of another width it keeps its size, not its
   place. The first time it takes a part of the screen. Its size is kept beside the log
   (`window.ini`), not in the project.
+- **The roadmap is one page** (docs/ROADMAP.md): what comes, what waits for someone else, what is not
+  planned and why, with no dates. It had stopped at 2.2.0; that text is in docs/archive/ROADMAP-2026.md.
+- **README, the guide and docs/TRY-IT.md say which language to choose** for the mods and for the game, and
+  when an installation can be gone on with after closing the program.
 - **No window of the wizard opens larger than the screen.** A message too long for it
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
