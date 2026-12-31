@@ -20,6 +20,14 @@ from iemod_fetch.errors import ExtractionError
 RAR4 = b"Rar!\x1a\x07\x00" + b"\x00" * 600
 
 
+def unpacking(run):
+    """archives._watched by a stand-in for subprocess.run."""
+    def watched(args, _work):
+        done = run(args)
+        return done.returncode, done.stdout
+    return watched
+
+
 def _out_dir(cmd: list[str]) -> str:
     """Where a command line tells its tool to write."""
     for flag in ("-C", "-o"):
@@ -39,6 +47,7 @@ class Tools:
         monkeypatch.setattr(archives, "find_tool",
                             lambda name: f"/fake/{name}" if name in behaviour else None)
         monkeypatch.setattr(archives.subprocess, "run", self)
+        monkeypatch.setattr(archives, "_watched", unpacking(self))
 
     def __call__(self, cmd, **_kw):
         tool = os.path.basename(cmd[0])
@@ -116,7 +125,7 @@ def test_unar_keeps_the_archives_own_layout(monkeypatch, rar, tmp_path):
         return subprocess.CompletedProcess(cmd, 1, b"", b"")
     monkeypatch.setattr(archives, "find_tool",
                         lambda name: "/fake/unar" if name == "unar" else None)
-    monkeypatch.setattr(archives.subprocess, "run", run)
+    monkeypatch.setattr(archives, "_watched", unpacking(run))
     with pytest.raises(ExtractionError):
         safe_extract(rar, str(tmp_path / "out"))
     assert "-D" in seen[0] and "-f" in seen[0]
@@ -166,7 +175,7 @@ def test_a_read_only_folder_a_tool_left_is_still_removed(monkeypatch, rar, tmp_p
         return real_unlink(name, *args, **kwargs)
     monkeypatch.setattr(archives, "find_tool",
                         lambda name: "/fake/bsdtar" if name == "bsdtar" else None)
-    monkeypatch.setattr(archives.subprocess, "run", run)
+    monkeypatch.setattr(archives, "_watched", unpacking(run))
     monkeypatch.setattr(os, "unlink", unlink)
     with pytest.raises(ExtractionError):
         safe_extract(rar, str(tmp_path / "out"))

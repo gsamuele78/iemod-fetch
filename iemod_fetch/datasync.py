@@ -56,6 +56,7 @@ from collections.abc import Callable, Sequence
 from . import __version__, atomic
 from .atomic import write_text
 from .catalogues import CatalogueSet
+from .childenv import xdg_home
 from .errors import ModFetchError
 from . import eetlist
 from .freshness import parse_release_cache
@@ -189,7 +190,7 @@ def default_data_dir() -> str:
     elif sys.platform == "darwin":
         base = os.path.expanduser("~/Library/Caches")
     else:
-        base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        base = xdg_home("XDG_CACHE_HOME", "~/.cache")
     return os.path.join(base, "iemod-fetch", "data")
 
 

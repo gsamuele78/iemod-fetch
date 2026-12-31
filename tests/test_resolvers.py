@@ -455,7 +455,7 @@ def test_a_landing_page_and_what_it_led_to_are_logged(caplog):
     from iemod_fetch.resolvers import LandingPageResolver
 
     class Page:
-        headers = {"Content-Type": "application/zip"}
+        headers = FakeResponse(headers={"Content-Type": "application/zip"}).headers
 
         def __enter__(self):
             return self
@@ -587,3 +587,25 @@ def test_two_packages_of_sources_are_not_called_the_only_one():
     got = picked(["m-source.zip", "m-src.7z"])
     said = next(w for w in got.warnings if "source code" in w)
     assert "only package" not in said
+
+
+@pytest.mark.parametrize("said, name", [
+    ("attachment; filename*=UTF-8''My%20Mod%20v1.2.zip", "My Mod v1.2.zip"),
+    ('attachment; filename="a;b.zip"', "a;b.zip"),
+    ("attachment; filename=plain.zip", "plain.zip"),
+    ('attachment; filename="../../up/mod.zip"', "mod.zip"),
+    ("attachment; filename*=UTF-8''..%2F..%2Fmod.zip", "mod.zip"),
+    ("attachment; filename*=no-such-charset''mod.zip", "mod.zip"),
+    ("attachment; filename*=idna''mod.zip", "mod-file"), ("attachment; filename*=undefined''m.zip", "mod-file"),
+    ("attachment; filename*=undefined''m.zip; filename=plain.zip", "plain.zip"),
+    ("attachment; filename=\"M_d.zip\"; filename*=UTF-8''M%C3%B2d.zip", "M\u00f2d.zip"),
+    ('attachment; filename=" mod.zip "', "mod.zip"),
+    ("attachment; filename*" + "1" * 5000 + "=mod.zip", "mod-file"),
+    ("attachment", "mod-file"), ('attachment; filename=""', "mod-file"), (None, "mod-file")])
+def test_the_name_of_a_download_is_read_by_the_headers_own_rules(said, name):
+    """Audit of 2026-12-31: a name with %20 stayed so, and one with ";" was cut."""
+    headers = {"Content-Type": "application/zip", **({"Content-Disposition": said} if said else {})}
+    client = StubClient(pages={"weaselmods": lambda: FakeResponse(
+        b"PK", headers=headers, url="https://downloads.weaselmods.net/get/mod-file")})
+    found = LandingPageResolver(client).resolve(src(url="https://downloads.weaselmods.net/get/mod-file"))
+    assert found.candidate.filename == name
