@@ -540,7 +540,7 @@ class DownloadPage(QWidget):
         text = ", ".join(parts) or lacking or (
             "Every mod chosen is here" if self.is_complete() else "nothing to download")
         if result.get("cancelled"):
-            text = "Cancelled: " + text
+            text = ("Cancelled: " if parts or text.islower() else "Cancelled. ") + text
         offers = [record["newer"] for record in result["records"] if record.get("newer")]
         # a tag without a release is taken by its archive; one with a release
         # is a release like any other (review of #198)

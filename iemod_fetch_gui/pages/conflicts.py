@@ -42,7 +42,7 @@ VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
          "keep-both": "Keep both"}
 KEPT_WHOLE = 500    # rules of a pair made again at each answer: 300 take 0.3 s, 3000 take 5
 TITLE_SIDES = 20    # of a group's title: what Qt leaves around it
-UNDO = "undo:"      # before a finding's id, the name of its button
+ACCEPT, UNDO = "accept:", "undo:"       # before a finding's id, the names of its buttons
 SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
@@ -175,13 +175,16 @@ class ConflictsPanel(QWidget):
         layout.addLayout(top)
         layout.addWidget(self.scroll, 1)
         self.buttons: dict[str, QPushButton] = {}     # option id (or "accept:" id) -> button
-        self._listed: set[tuple] = set()        # the pairs whose every rule was asked for
+        self._listed: set[tuple | None] = set()        # the pairs whose every rule was asked for
 
     def busy(self) -> None:
         self.summary.setText("Checking the selection against the rules...")
 
     def failed(self, message: str) -> None:
+        had_focus = QApplication.focusWidget() in self.buttons.values()
         self._empty()                   # no button may act on a result that no longer holds
+        if had_focus:
+            self.again.setFocus()
         self.summary.setText(f"The conflicts could not be checked: {message}")
 
     def clear(self) -> None:
@@ -212,13 +215,15 @@ class ConflictsPanel(QWidget):
                 row.show()                  # Qt would later, and give them no room until then
         if at is None:
             return
-        # Undo to the next Undo, an answer to the next question: a key pressed
-        # twice does not do the opposite. The last undone is a question again
-        undone = names[at].startswith(UNDO)
-        near = [name for name in [*names[at:], *reversed(names[:at])]
-                if name.startswith(UNDO) is undone]
-        if undone:
-            near.append("accept:" + names[at].removeprefix(UNDO))
+        # A key pressed twice must do nothing to another rule: the same button
+        # while it is there, else an "Accept...", which asks before it acts. An
+        # Undo's is of the rule it opened again
+        near = [names[at]]
+        if names[at].startswith(UNDO):
+            near.append(ACCEPT + names[at].removeprefix(UNDO))
+        else:
+            near += [name for name in [*names[at:], *reversed(names[:at])]
+                     if name.startswith(ACCEPT)]
         there = next((button for name in near
                       if (button := self.buttons.get(name)) and button.isEnabled()), None)
         (there or self.again).setFocus()
@@ -363,16 +368,16 @@ class ConflictsPanel(QWidget):
     def _stale(self, ids: list[str]) -> QWidget:
         """The decisions no finding of this selection has, and a way to drop them."""
         row = QWidget()
-        layout = QHBoxLayout(row)
+        layout = QVBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(plain(f"{len(ids)} decision(s) in decisions.json no longer match "
-                               f"a conflict of this selection; they are not applied."), 1)
+                               f"a conflict of this selection; they are not applied."))
         forget = QPushButton("Forget them...")
         forget.setToolTip("Remove them from decisions.json. A decision about a mod you "
                           "only unticked for now is removed too.")
         forget.clicked.connect(lambda _c=False, i=ids: self._forget(i))
         self.buttons["forget:"] = forget
-        layout.addWidget(forget)
+        layout.addWidget(room.Buttons([forget], last=0, shrink=True))
         return row
 
     def _forget(self, ids: list[str]) -> None:
@@ -413,7 +418,7 @@ class ConflictsPanel(QWidget):
                 self.buttons[f"side:{side['mod']}:{first['id']}"] = button
                 line.append(button)
             layout.addWidget(room.Buttons(line, last=0, shrink=True))
-        which = (first["kind"], first["severity"], first["left"]["mod"], first["right"]["mod"])
+        which = api.group_key(first)
         whole = which in self._listed and len(findings) <= KEPT_WHOLE
         shown = len(findings) if whole else api.RULES_SHOWN
         for finding in findings[:shown]:
@@ -424,9 +429,19 @@ class ConflictsPanel(QWidget):
 
             def every(_checked: bool = False) -> None:
                 self._listed.add(which)         # until the list of mods is another
-                more.hide()
+                focused = more.hasFocus()
+                box.hide()                      # laid out once, not at each row
                 for finding in rest:            # built when asked for: there are hundreds
                     layout.addWidget(self._row(finding))
+                box.show()
+                # hidden with the focus, it hands it to whatever button comes next
+                there = self.buttons.get(ACCEPT + rest[0]["id"]) if focused else None
+                if there is not None:
+                    there.setFocus()
+                    self.scroll.ensure_laid_out(there)
+                elif focused:
+                    self.again.setFocus()
+                more.hide()
 
             more.clicked.connect(every)
             self.buttons["all:" + first["id"]] = more
@@ -486,7 +501,7 @@ class ConflictsPanel(QWidget):
             accept.setToolTip("Keep both sides; you give the reason, and the report "
                               "keeps it visible as accepted.")
             accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
-            self.buttons["accept:" + finding["id"]] = accept
+            self.buttons[ACCEPT + finding["id"]] = accept
             buttons.append(accept)
         layout.addWidget(room.Buttons(buttons, last=0, shrink=True))
         return box
