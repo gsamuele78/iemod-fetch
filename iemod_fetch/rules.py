@@ -727,6 +727,12 @@ def _side_key(spec: ModSpec) -> tuple[str, list[int]]:
     return spec.mod, sorted(spec.components or ())
 
 
+def _keep_who_says(kept: list[Rule], at: int, dropped: Rule) -> None:
+    """That the mod's own tp2 states it stays with the statement kept."""
+    if dropped.tp2_says:
+        kept[at] = replace(kept[at], tp2_says=True)
+
+
 def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
@@ -738,7 +744,7 @@ def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
       same two mods), never by which record was read first, and an equal
       statement is dropped.
     """
-    seen: set = set()
+    seen: dict = {}                 # the two sides: where the one kept stands
     curated_left: dict = {}
     kept = []
     for index, stated in enumerate(rules):
@@ -751,13 +757,14 @@ def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
                 curated_left.setdefault(mods, left.mod)
             else:
                 if key in seen:
+                    _keep_who_says(kept, seen[key], stated)
                     continue
                 first = curated_left.get(mods)
                 turn = (left.mod != first if first and left.mod != right.mod
                         else _side_key(right) < _side_key(left))
                 if turn:
                     rule = replace(stated, left=right, right=(left,))
-            seen.add(key)
+            seen.setdefault(key, len(kept))
         kept.append(rule)
     return kept
 
