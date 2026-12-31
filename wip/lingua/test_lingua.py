@@ -1,4 +1,4 @@
-import os, struct, sys, pytest
+import os, struct, sys, pytest   # run from the repository's root, with -s
 sys.path.insert(0,"tests")
 from iemod_fetch import api
 MI,W=os.environ["IEMOD_MOD_INSTALLER"],os.environ["IEMOD_WEIDU"]
@@ -12,7 +12,7 @@ OUTER_SET r = RESOLVE_STR_REF(@1)
 APPEND_OUTER ~said.txt~ ~%r%~
 """
 def strings(p):
-    d=open(p,"rb").read(); n,o=struct.unpack("<II",d[10:18]); out=[]
+    d=p.read_bytes(); n,o=struct.unpack("<II",d[10:18]); out=[]
     for i in range(n):
         off,ln=struct.unpack("<II",d[18+26*i+18:18+26*i+26]); out.append(d[o+off:o+off+ln].decode())
     return out
