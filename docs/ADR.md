@@ -8288,8 +8288,10 @@ What was found reading and running today's code:
    "Works" and "tested" are never written. The level is worked out each time, never stored.
    The results of the weekly run it rests on are ours and in the package, with the preset;
    the program downloads none. It holds for the versions and the patch it names: with
-   another, or one not known, the wizard says "Tried with other versions of the mods: SCS 35.21 (you have
-   35.22)" in place of the level.
+   another, or one not known, the wizard adds to the words of the level "And not with the copies you
+   have, or it is not known: it was tried with SCS 35.21 (you have 35.22)". A copy that says no version is not known
+   either; the EE Fixpack says the same one at every commit, so its commit is looked for in
+   where the copy came from.
    **A try written in a file is what its author says, not a fact**: the level is read from
    the preset in the package that has the same `id`, `revision` and list, never from the
    project's file. For any other the tries are not shown at all.
@@ -8297,8 +8299,9 @@ What was found reading and running today's code:
    - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
      mods page saves in the catalogue's. Another list has no level: the page
      says it was begun from the preset and changed, and so does the
-     question before installing. A preset the package has no more, or in another revision, is
-     said to be not known.
+     question before installing. What today's list of mods does not have is told from what the player
+     changed: "65 of its 79 components: the others are not in today's list", and never "as it
+     is". A preset the package has no more, or in another revision, is said to be not known.
    - `order`, where it is known: the same lines in the order tried, compared with the plan.
      Another order is said, and the level is then the simulation's, made there and then.
    - The language is in neither: the project's preference decides it. Another one is to be said (point 7).
@@ -8326,7 +8329,9 @@ What was found reading and running today's code:
    Windows game, so neither it nor what needs it - SadoEE among them - is in a preset for
    the native game. Only the presets for the game in the project's folders are offered, told by the program in
    BG2:EE's folder (`BaldursGateII`, or a Windows `.exe`); where neither is found, all are,
-   each kind under its heading. Not written yet: that one
+   each kind under its heading, and it is said that this could not be told. A Windows
+   computer has Windows games. The patch of the two folders is read too: another one is
+   said, and that the program sees 2.7 and not which 2.7. Not written yet: that one
    of the other kind loaded from a file is said before anything is ticked. IEX runs on the
    native game too, but not when installed by this program (ADR-0088).
 3. **A preset is offered from the first level**, the one tried most first, with the words
@@ -8361,7 +8366,10 @@ What was found reading and running today's code:
    more mods and EET_end later.
 6. **What has to be set by hand is said twice**, on choosing and before installing, with the
    file and the line (`Force_Difficulty_Widget = 1` in `stratagems.ini`). The program reads
-   whether it is done and does not write it: the file is the mod's, a download again
+   it as the mod does, measured with SCS 35.21's own functions and WeiDU 251: a value in
+   quotes, a comment after it, a space or a byte order mark before the name, UTF-16 or old
+   Mac line ends are not read, while a line between `/*` and `*/` is. It says whether it is
+   done and does not write it: the file is the mod's, a download again
    replaces it, and an install changed unseen could not be explained afterwards.
    It is said for any plan with the mods it is for, so also when the preset was changed, and
    only while a preset that asks for it is offered.

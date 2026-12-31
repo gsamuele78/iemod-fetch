@@ -47,7 +47,7 @@ class ReadyPresets(QDialog):
         self.list.setFixedWidth(26 * self.fontMetrics().averageCharWidth())
         self._list()
         self.area = room.scrolled(QWidget())
-        room.Follow(self.area)
+        self.area.tab_stop("The preset, what it was tried with and what not")  # text alone
         self.use = QPushButton("Use this preset")
         self.use.setAutoDefault(False)
         self.use.clicked.connect(self.accept)
@@ -99,6 +99,8 @@ class ReadyPresets(QDialog):
         layout.addWidget(_label(preset["summary"]))
         layout.addWidget(_label(preset["said"], bold=True))
         layout.addWidget(_label(f"For: {preset['for']}."))
+        for line in preset["game"]:
+            layout.addWidget(_label(line))
         for heading, lines in preset["sections"]:
             layout.addSpacing(6)
             layout.addWidget(_label(heading, bold=True))

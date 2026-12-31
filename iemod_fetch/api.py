@@ -31,7 +31,7 @@ import time
 import urllib.error
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Collection, Callable, Iterable, Mapping, Sequence
 
 from .atomic import write_text
 from .auth import resolve_credential
@@ -1113,36 +1113,54 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
             "unknown": unknown, "labels": labels, "notes": notes}
 
 
-def _copies_of(presets: Sequence[dict], target: str) -> dict[str, str]:
-    """{tp2 key: its VERSION} of the mods of `presets` that are in `target`."""
+def _copies_of(presets: Sequence[dict], target: str) -> dict[str, readypresets.Copy]:
+    """{tp2 key: the copy} of the mods of `presets` that are in `target`."""
     try:
         there = {choices.folder_key(name): name for name in os.listdir(target)}
     except OSError:
         return {}
     keys = {choices.folder_key(tp2): tp2_key(tp2) for preset in presets
             for _game, tp2, _number in readypresets.selected(preset)}
-    found = {keys[key]: install_run.tp2_version(os.path.join(target, there[key]))
-             for key in keys.keys() & there.keys()}
-    return {key: version for key, version in found.items() if version}
+    fetched = _fetched_copies(target)
+    return {keys[key]: readypresets.Copy(
+                install_run.tp2_version(os.path.join(target, there[key])),
+                " ".join(str((fetched.get(normalize_key(there[key])) or {}).get(what) or "")
+                         for what in ("version", "url")).strip())
+            for key in keys.keys() & there.keys()}
 
 
-def ready_presets(game: str, bg2ee_dir: str | None = None,
-                  target: str | None = None) -> list[dict]:
+def _game_kind(folder: str | None, platform: str | None = None) -> str | None:
+    """"linux" or "windows": which system's game is in `folder`; on a Windows
+    computer it can be no other."""
+    if (platform or sys.platform).startswith("win"):
+        return "windows"
+    try:
+        names = os.listdir(folder) if folder else []
+    except OSError:
+        return None
+    return launch.game_kind(names)
+
+
+def ready_presets(game: str, bg2ee_dir: str | None = None, target: str | None = None,
+                  bgee_dir: str | None = None, platform: str | None = None) -> list[dict]:
     """
     The presets in the package that a player of `game` is offered (ADR-0095),
-    ready to be shown: {"id", "revision", "name", "kind", "summary", "for", "said": how far
-    it was tried, "proven": whether that is enough not to be asked about first,
+    ready to be shown: {"id", "revision", "name", "kind", "summary", "for", "game":
+    [what is not known of the games, or not as it asks], "said": how far it was
+    tried, "proven": whether that is enough not to be asked about first,
     "sections": [(heading, [lines])]}. Only those tried enough
     (readypresets.OFFERED_FROM), and for the kind of game in `bg2ee_dir`: a
     Linux or a Windows one, told by its program, both when it is not known.
     """
-    kind = None
-    if bg2ee_dir and os.path.isdir(bg2ee_dir):
-        kind = readypresets.kind_of(os.listdir(bg2ee_dir), launch.WINDOWS_GAME, launch.LINUX_GAME)
+    kind = _game_kind(bg2ee_dir, platform)
     offered = readypresets.offered(readypresets.ready(), game, kind)
     have = _copies_of(offered, target) if target else {}
-    return [{"id": each["id"], "revision": each["revision"], "name": each["name"], "kind": readypresets.KINDS[each["kind"]],
+    patches = {name: gamedir.patch_level(folder)
+               for name, folder in (("BG:EE", bgee_dir), ("BG2:EE", bg2ee_dir)) if folder}
+    return [{"id": each["id"], "revision": each["revision"], "name": each["name"],
+             "kind": readypresets.KINDS[each["kind"]],
              "summary": each["summary"], "for": each["for"],
+             "game": readypresets.game_notes(each, kind, patches),
              "said": readypresets.said(each, have), "proven": readypresets.proven(each, have),
              "sections": readypresets.sections(each)}
             for each in offered]
@@ -1176,13 +1194,16 @@ def noted_preset(folder: str) -> dict | None:
     return None
 
 
-def preset_said(preset: dict, chosen: Sequence[tuple[str, int]]) -> str:
-    """Whether `chosen` is still the ready preset it was begun from, in words."""
-    pairs = [(*choices.split_bg2ee(tp2), number) for tp2, number in chosen]
+def preset_said(preset: dict, chosen: Sequence[tuple[str, int]],
+                listed: Collection[tuple[str, int]]) -> str:
+    """Whether `chosen` is still the ready preset it was begun from, in words;
+    `listed` are the components today's list of mods has."""
+    chosen_parts = {(tp2_key(tp2), number, copy) for given, number in chosen
+                    for tp2, copy in [choices.split_bg2ee(given)]}
+    keys = {(tp2_key(tp2), number) for tp2, number in listed}
     return readypresets.compared(
         notes.FromPreset(preset["id"], preset["revision"], preset["name"]), _ready_all(),
-        lambda own: readypresets.same_choice(own, [(tp2, number, copy)
-                                                   for tp2, copy, number in pairs]))
+        chosen_parts, {(*key, copy) for key in keys for copy in (False, True)})
 
 
 @functools.lru_cache(maxsize=1)         # the package's own: asked at every tick
@@ -1209,7 +1230,9 @@ def install_preset_notes(plan_dir: str, mods_dir: str, folder: str | None = None
         with contextlib.suppress(OSError), \
                 open(os.path.join(plan_dir, name), encoding="utf-8", errors="replace") as fh:
             logs[game] = fh.read()
-    offered = readypresets.offered(readypresets.ready(), "EET", None)
+    project = load_project(folder) if folder else {}
+    offered = readypresets.offered(readypresets.ready(), "EET",
+                                   _game_kind(project.get("bg2ee_dir")))
     if not offered or len(logs) < 2:
         return []
     return readypresets.before_installing(

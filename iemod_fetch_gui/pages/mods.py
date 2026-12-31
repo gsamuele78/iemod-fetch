@@ -1333,7 +1333,8 @@ class ModsPage(QWidget):
     def _ready_presets(self) -> list[dict]:
         try:
             project = api.load_project(self.project_dir)
-            return api.ready_presets(self.game, project.get("bg2ee_dir"), _target(project))
+            return api.ready_presets(self.game, project.get("bg2ee_dir"), _target(project),
+                                     project.get("bgee_dir"))
         except Exception:               # the page does without them
             _LOG.exception("the ready presets cannot be read")
             return []
@@ -1359,7 +1360,7 @@ class ModsPage(QWidget):
         untried: list[str] = next((lines for heading, lines in shown["sections"] if "NOT" in heading), [])
         return bool(qtext.question_with_details(
             self, "Not proven yet", "Not proven yet: back up both games first.\n\n"
-            f"{shown['said']} The installation page makes the backups, and installs nothing "
+            f"{shown['said']}\n\nFor: {shown['for']}. {' '.join(shown['game'])}\n\nThe installation page makes the backups, and installs nothing "
             "without them.\n\nUse this preset all the same?",
             "\n".join(f"- {line}" for line in untried)) == QMessageBox.StandardButton.Yes)
 
@@ -1367,8 +1368,9 @@ class ModsPage(QWidget):
         """The player's yes to losing what is ticked now, if anything is."""
         return not self._held() or qtext.question(
             self, "Load the preset",
-            f"Replace the {len(self._held())} component(s) chosen now with the "
-            f"preset's {preset_size(preset)}?") == QMessageBox.StandardButton.Yes
+            "What is chosen now is lost, unless you press No and keep it with \"Save "
+            f"preset...\" first.\n\nReplace the {len(self._held())} component(s) chosen now "
+            f"with the preset's {preset_size(preset)}?") == QMessageBox.StandardButton.Yes
 
     def _take(self, preset: dict) -> None:
         self._ready = None
@@ -1551,7 +1553,7 @@ class ModsPage(QWidget):
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
         ready = "" if self._ready is None or not chosen else \
-            " " + api.preset_said(self._ready, chosen)
+            " " + api.preset_said(self._ready, chosen, self.items)
         missing = self._end_missing() is not None
         absent = [_left_out(*key) for key in sorted(self._absent)]
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "

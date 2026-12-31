@@ -566,9 +566,20 @@ def check_unwanted(folder: str) -> None:
                          "the LGPL, and NOTICE-Qt.txt says Qt is: " + ", ".join(qt))
 
 
+def check_ready(folder: str) -> None:
+    """The ready presets are in: without them the button only is not there."""
+    source = os.path.join(ROOT, "iemod_fetch", "ready")
+    for here, _dirs, files in os.walk(folder):
+        if here.endswith(os.path.join("iemod_fetch", "ready")) and \
+                set(os.listdir(source)) <= set(files):
+            return
+    raise SystemExit("build aborted: the ready presets are not in the bundle")
+
+
 def check(folder: str, work: str) -> None:
     """Start the built program once, offscreen, as a player would."""
     check_unwanted(folder)
+    check_ready(folder)
     if os.name == "nt":
         check_version_resource(executable(folder))
     project = os.path.join(work, "project")

@@ -12,13 +12,20 @@ from PySide6.QtWidgets import QDialog, QLabel  # noqa: E402
 from iemod_fetch import api, readypresets  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
 from iemod_fetch_gui.pages.install import Services, _plan_and_questions  # noqa: E402
+from iemod_fetch_gui.pages.mods import ModsPage  # noqa: E402
 from iemod_fetch_gui.readypresets import ReadyPresets  # noqa: E402
 
 from .test_mods import MODS, TP2, check, component, page  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _on_linux(monkeypatch):
+    """The one preset is for the native Linux games: on Windows it is not offered."""
+    monkeypatch.setattr(api.sys, "platform", "linux")
+
+
 def shown(kind, name="EET with Infinity UI++", ident="a"):
-    return {"id": ident, "name": name, "kind": kind, "summary": "S.", "for": "a game",
+    return {"id": ident, "name": name, "kind": kind, "summary": "S.", "for": "a game", "game": ["Not told."], "proven": False,
             "said": f"Said of {ident}.", "sections": [("What was NOT tried", ["Much."])]}
 
 
@@ -41,6 +48,23 @@ def test_each_is_under_its_kind_of_game_and_a_heading_is_not_chosen(qtbot):
         qtbot.keyClick(window.list, Qt.Key.Key_Up)
     assert window.chosen()["id"] == "a"
     assert window.cancel.isDefault() and not window.use.isDefault()
+
+
+def test_the_text_is_reached_and_scrolled_from_the_keyboard(qtbot):
+    long = shown("Native Linux games")
+    long["sections"] = [("What was NOT tried", [f"Line {n}." for n in range(60)])]
+    window = ReadyPresets(None, [long])
+    qtbot.addWidget(window)
+    window.resize(500, 300)
+    window.show()
+    window.list.setFocus()
+    qtbot.keyClick(window.list, Qt.Key.Key_Tab)
+    here = window.focusWidget()
+    assert window.area.isAncestorOf(here)
+    bar = window.area.verticalScrollBar()
+    qtbot.keyClick(here, Qt.Key.Key_PageDown)
+    qtbot.waitUntil(lambda: bar.value() > 0, timeout=2000)
+    assert "Not told." in texts(window)
 
 
 def test_ui_plus_plus_is_never_cut_at_the_end_of_a_line(qtbot):
@@ -74,6 +98,7 @@ def test_one_is_taken_as_it_is_and_a_change_is_said(qtbot, tmp_path, monkeypatch
     text, details = warned[0]
     assert text.startswith("Not proven yet: back up both games first.")
     assert "Never installed in a real one." in text and "Nobody has installed" in details
+    assert "For: BG:EE and BG2:EE" in text and "cannot tell from your folders" in text
     assert not asked and widget.chosen() == [(TP2, 10)]                 # No
     monkeypatch.setattr(qtext, "question_with_details",
                         lambda *a: qtext.QMessageBox.StandardButton.Yes)
@@ -123,6 +148,37 @@ def test_the_project_remembers_the_preset_it_was_begun_from(qtbot, tmp_path, mon
     assert "ready preset" not in again.status.text()
     again.save()
     assert api.noted_preset(str(tmp_path)) is None
+
+
+@pytest.mark.parametrize("away,said", [("stratagems/", "65 of its 79"), ("EET_end/", "78 of its 79")])
+def test_what_todays_list_lacks_is_not_called_the_preset_as_it_is(qtbot, tmp_path, monkeypatch,
+                                                                  away, said):
+    yes = qtext.QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(ReadyPresets, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(qtext, "question_with_details", lambda *a: yes)
+    monkeypatch.setattr(qtext, "information", lambda *a: None)
+    monkeypatch.setattr(ModsPage, "ask_end", lambda *_a: False)
+    widget = page(qtbot, tmp_path, [m for m in ready_mods() if not m["key"].startswith(away)])
+    widget.ready_preset.click()
+    text = widget.status.text()
+    assert f"{said} components: the others are not in today's list" in text
+    assert "as it is" not in text
+
+
+def test_the_page_asks_with_the_projects_folders_and_does_without_what_fails(qtbot, tmp_path,
+                                                                              monkeypatch):
+    widget = page(qtbot, tmp_path)
+    api.save_project(str(tmp_path), "EET", bgee_dir="/one", bg2ee_dir="/two")
+    asked = []
+    monkeypatch.setattr(api, "ready_presets", lambda *a: asked.append(a) or [])
+    assert widget._ready_presets() == []
+    assert asked == [("EET", "/two", str(tmp_path / "Mods"), "/one")]
+
+    def broken(*_a):
+        raise ValueError("a file of the package is broken")
+    monkeypatch.setattr(api, "ready_presets", broken)
+    widget._fill(widget.mods)
+    assert widget.ready_preset.isHidden() and widget.mods
 
 
 def test_what_the_preset_asks_by_hand_is_said_before_installing(tmp_path):

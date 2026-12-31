@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from importlib import resources
+from dataclasses import dataclass
 from importlib.resources.abc import Traversable
 
 from .choices import FIXPACK, folder_key
@@ -112,33 +113,63 @@ def offered(presets: Iterable[dict], game: str, kind: str | None) -> list[dict]:
     return sorted(out, key=lambda preset: (-level(preset), preset["name"]))
 
 
-def kind_of(names: Collection[str], windows: Collection[str],
-            linux: Collection[str]) -> str | None:
-    """Which system's game a folder with these names has; None if not one."""
-    here = [kind for kind, programs in (("windows", windows), ("linux", linux))
-            if set(names) & set(programs)]
-    return here[0] if len(here) == 1 else None
+def game_notes(preset: Mapping, kind: str | None, patches: Mapping[str, str | None]) -> list[str]:
+    """What is not as the preset asks, or not known, of the games in the
+    project's folders: their `kind`, and {name: the patch read}."""
+    out = []
+    if kind is None:
+        out.append("This program cannot tell from your folders whether the games are the native "
+                   "Linux ones or the Windows ones: check it yourself.")
+    wrong = {name: patch for name, patch in patches.items()
+             if patch is not None and patch != preset["patch"]}
+    out += [f"{name} is at patch {patch} in your folder: this preset is not for it."
+            for name, patch in wrong.items()]
+    unknown = [name for name, patch in patches.items() if patch is None]
+    if unknown:
+        out.append(f"The patch of {' and '.join(unknown)} is not known.")
+    if len(unknown) + len(wrong) < len(patches):
+        out.append(f"This program sees patch {preset['patch']}, not which one of them: that it "
+                   "is the one named here is for you to check.")
+    return out
 
 
-def other_versions(preset: Mapping, have: Mapping[str, str]) -> list[str]:
-    """The mods whose copy here ({tp2 key: its VERSION}) is not the one tried."""
+@dataclass(frozen=True)
+class Copy:
+    """A mod's copy in the project: the VERSION it says (None: none), and where
+    it came from, when this program fetched it."""
+    version: str | None
+    source: str = ""
+
+
+def other_versions(preset: Mapping, have: Mapping[str, Copy]) -> list[str]:
+    """The mods whose copy here ({tp2 key: Copy}) is not known to be the one
+    tried. One that says the same VERSION at every commit is told by those."""
     def plain(version: str) -> str:
         return version.strip().lower().removeprefix("v")
-    return [f"{mod['name']} {mod['version']} (you have {have[mod['tp2']]})"
-            for mod in preset["mods"]
-            if have.get(mod["tp2"]) and plain(have[mod["tp2"]])
-            != plain(mod.get("tp2_version", mod["version"]))]
+
+    def yours(mod: Mapping, copy: Copy) -> str | None:
+        if copy.version is None:
+            return "yours does not say its version"
+        if plain(copy.version) != plain(mod.get("tp2_version", mod["version"])):
+            return f"you have {copy.version}"
+        if mod.get("commit") and mod["commit"] not in copy.source:
+            return ("yours is another commit" if copy.source
+                    else "which commit yours is, is not known")
+        return None
+    return [f"{mod['name']} {mod['version']} ({why})" for mod in preset["mods"]
+            if mod["tp2"] in have and (why := yours(mod, have[mod["tp2"]]))]
 
 
-def said(preset: Mapping, have: Mapping[str, str] | None = None) -> str:
+def said(preset: Mapping, have: Mapping[str, Copy] | None = None) -> str:
     """How far it was tried, or why that does not hold for the copies here."""
     other = other_versions(preset, have or {})
     if other:
-        return "Tried with other versions of the mods: " + ", ".join(other) + "."
+        return (f"{WORDS[level(preset)]} And not with the copies you have, or it is not known: it "
+                f"was tried with {', '.join(other)}.")
     return WORDS[level(preset)]
 
 
-def proven(preset: Mapping, have: Mapping[str, str] | None = None) -> bool:
+def proven(preset: Mapping, have: Mapping[str, Copy] | None = None) -> bool:
     return level(preset) >= PROVEN_FROM and not other_versions(preset, have or {})
 
 
@@ -165,44 +196,65 @@ def _setting(hand: Mapping) -> str:
 
 
 def undone(hand: Mapping, text: str | None) -> str | None:
-    """What to say of a setting made by hand, from its file's text (None: not
-    there); None when it is made. The last of two lines is the one that holds."""
-    values = re.findall(rf"^[ \t]*{re.escape(hand['key'])}[ \t]*=[ \t]*([^\s;/]*)", text or "",
-                        re.MULTILINE | re.IGNORECASE)
+    """
+    What to say of a setting made by hand, from its file's text (None: not
+    there); None when it is made. Read as Sword Coast Stratagems 35.21 does,
+    measured with WeiDU 251: the name at the very start of a line, all that
+    follows "=" as the value, the last such line; a file with a mark before
+    the name, in UTF-16 or with old Mac line ends is not read, and a /* is
+    nothing to it.
+    """
+    found = [line.rstrip("\r").partition("=") for line in (text or "").split("\n")]
+    values = [value.strip(" \t") for name, equals, value in found
+              if equals and name.rstrip(" \t").lower() == hand["key"].lower()]
     if values and values[-1] == hand["value"]:
         return None
     now = f"It says {values[-1] or 'nothing'} now." if values else \
-        "That file is not there, or has no such line."
-    return f"in Mods/{hand['file']} write: {_setting(hand)}. {now} {hand['why']}"
+        "That file is not there." if text is None else "It has no such line that the mod reads."
+    return (f"in Mods/{hand['file']} write: {_setting(hand)} - from the start of the line, and "
+            f"nothing after it. {now} {hand['why']}")
 
 
-def compared(preset: FromPreset, presets: Iterable[Mapping],
-             same: Callable[[Mapping], bool]) -> str:
+Part = tuple[str, int, bool]        # tp2 key, number, on BG2:EE's own copy (ADR-0091)
+
+
+def parts(preset: Mapping) -> set[Part]:
+    """The preset's components as the mods page has them: whatever game they go
+    to, which it does not know, but for the Fixpack's copy on BG2:EE."""
+    lines = selected(preset)
+    two = {game for game, _tp2, _number in lines} >= {"BGEE", "EET"}
+    return {(tp2_key(tp2), number, two and game == "EET" and folder_key(tp2) == FIXPACK)
+            for game, tp2, number in lines}
+
+
+def compared(preset: FromPreset, presets: Iterable[Mapping], chosen: Collection[Part] | None,
+             listed: Collection[Part] = ()) -> str:
     """What to say of a choice begun from `preset`: `presets` are the program's
-    own, `same` whether the choice is that one still."""
+    own, `chosen` what is ticked (None: known to be another), `listed` what
+    today's list of mods has. What the list lacks is not the player's change."""
     own = next((each for each in presets if each["id"] == preset.id
                 and each["revision"] == preset.revision), None)
     if own is None:
         return (f"Begun from the ready preset \"{preset.name}\", which this version of the "
                 "program does not have as it was: what it was tried with is not known here.")
-    if same(own):
+    changed = (f"Begun from the ready preset \"{own['name']}\" and changed: what it was tried "
+               "with no longer holds.")
+    if chosen is None:
+        return changed
+    all_of_it = parts(own)
+    away = all_of_it - set(listed) - set(chosen)
+    if set(chosen) == all_of_it:
         return f"The ready preset \"{own['name']}\", as it is."
-    return (f"Begun from the ready preset \"{own['name']}\" and changed: what it was tried "
-            "with no longer holds.")
-
-
-def same_choice(preset: Mapping, chosen: Iterable[tuple[str, int, bool]]) -> bool:
-    """Whether (tp2, number, on BG2:EE's own copy) are the preset's components,
-    whatever game the others go to: the mods page does not know it."""
-    lines = selected(preset)
-    two = {game for game, _tp2, _number in lines} >= {"BGEE", "EET"}
-    own = {(tp2_key(tp2), number, two and game == "EET" and folder_key(tp2) == FIXPACK)
-           for game, tp2, number in lines}
-    return own == {(tp2_key(tp2), number, copy) for tp2, number, copy in chosen}
+    if away and set(chosen) == all_of_it - away:
+        return (f"The ready preset \"{own['name']}\", {len(all_of_it) - len(away)} of its "
+                f"{len(all_of_it)} components: the others are not in today's list. What it was "
+                "tried with does not hold without them.")
+    return changed + (f" {len(away)} of its {len(all_of_it)} components are not in today's list."
+                      if away else "")
 
 
 def before_installing(presets: Sequence[Mapping], what: Sequence[Line],
-                      read: Callable[[str], str | None], have: Mapping[str, str],
+                      read: Callable[[str], str | None], have: Mapping[str, Copy],
                       begun: FromPreset | None = None) -> list[str]:
     """
     What the ready presets offered have to say of a plan: that it is one of
@@ -214,7 +266,7 @@ def before_installing(presets: Sequence[Mapping], what: Sequence[Line],
     out: list[str] = []
     mods = {tp2_key(tp2) for _game, tp2, _number in what}
     if begun is not None and list_print(what) not in {preset["list"] for preset in presets}:
-        out.append(compared(begun, presets, lambda _own: False))
+        out.append(compared(begun, presets, None))
     for preset in presets:
         if preset["list"] == list_print(what):
             out.append(f"this is the ready preset \"{preset['name']}\". {said(preset, have)}")
