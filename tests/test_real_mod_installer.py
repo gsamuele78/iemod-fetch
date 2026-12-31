@@ -807,6 +807,43 @@ def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, num
     assert f"It stopped at after.tp2 #{number} (x)" in timeline_of(tmp_path)[2]
 
 
+def test_a_mod_looked_at_and_not_chosen_is_not_installed(tmp_path, monkeypatch):
+    """ADR-0097: downloaded into the project's Mods by download_mod, beside the
+    one that is chosen; the plan is the wizard's own."""
+    import json
+
+    from test_download_mod import packed
+    from test_real_weidu import make_game
+    game, project, krion = tmp_path / "bg2ee", tmp_path / "project", os.path.join(
+        os.path.dirname(__file__), "data", "krion")
+    make_game(str(game), "BG2EE")
+    project.mkdir()
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps({"mods": [{"id": n, "name": name, "tp2": name, "urls": []}
+                                        for n, name in enumerate(("seen", "two"))]}))
+    (project / api.PROJECT_FILE).write_text(
+        f"[iemod-fetch]\ncatalogue = {lcc}\nno_update_data = true\nno_default_data = true\n"
+        f"no_discovery = true\norder_catalogue = {krion}\n")
+    monkeypatch.chdir(project)
+    for name in ("seen", "two"):
+        (tmp_path / f"{name}.zip").write_bytes(packed(name))
+        assert api.download_mod(str(project), name,
+                                supplied=str(tmp_path / f"{name}.zip"))["status"] == "ok"
+    for name in ("seen", "two"):
+        tp2 = project / "Mods" / name / f"setup-{name}.tp2"
+        tp2.write_text(TWO.replace("two/", f"{name}/"))
+    chosen = [("two/setup-two.tp2", 0)]
+    api.save_selection(str(project), "BG2EE", chosen)
+    api.write_install_plan("BG2EE", chosen, folder=str(project), order_catalogue=krion,
+                           data_dir=str(tmp_path / "no"))
+    outcome = api.start_install(str(project / api.INSTALL_PLAN_DIR), {"BG2EE": str(game)},
+                                str(project / "Mods"), MOD_INSTALLER, WEIDU,
+                                ask=lambda q, b: None).run()
+    assert outcome.ok and [r.key for r in outcome.results] == [("setup-two.tp2", 0)]
+    assert "SEEN" not in (game / "WeiDU.log").read_text().upper()
+    assert not (game / "seen").exists() and (project / "Mods/seen").is_dir()
+
+
 def test_a_mod_weidu_cannot_read_is_a_failure_though_mod_installer_ends_with_0(tmp_path):
     """The trial of 4.6.0: what the wizard, results.json and the timeline say of it."""
     outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)],

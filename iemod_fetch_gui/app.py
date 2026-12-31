@@ -97,6 +97,7 @@ def _end(window) -> bool:
     from .window import STOP_LIMIT_S
     until = time.monotonic() + STOP_LIMIT_S     # one limit, for all of it
     window.download.stop()                  # cancelled first: the wait is short
+    window.mods.look.stop()
     installed = window.install.shutdown(STOP_LIMIT_S)
     if window.restoring is not None:        # nothing is lost: it can be finished later
         installed = window.restoring.shutdown(max(0.0, until - time.monotonic())) and installed

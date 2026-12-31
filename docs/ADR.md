@@ -7699,6 +7699,131 @@ download.
 
 ---
 
+## ADR-0097 — A mod whose components are not known is downloaded to see them
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The mods page shows a mod whose components no source lists in grey, disabled: it cannot be
+opened, chosen or downloaded, and "not known until it is downloaded" has no way to happen. The
+owner met this in the first real trial. Measured on 2026-12-30, on the community data of that
+day, for EET:
+
+- **445 of 1,160 mods are grey** (BG2:EE 559 of 1,199; BG:EE 527 of 925).
+- **332 of them have components in BWS-NG's records**, which another change is to read. **113
+  are left**, and so is every mod too new for the catalogues.
+- **What is known of where the 445 are**, by lcc-docs, the catalogue a download uses: a GitHub
+  repository for 235, gitlab.com for 2, a direct link to an archive for 6, a page for 152, no
+  usable link for 3, and 47 are not in it. Of the 113 left: 52, 2, 0, 56, 3 and none.
+- So a download can be expected to work by itself for about half. For the others it may find a
+  link in the page; else the player saves the file (ADR-0052). 61 of the 445 have no page.
+- 32 have a display name with a space where the mod's folder should be.
+
+ADR-0096 came in first. With both, counted on 2026-12-31 (BWS-NG e96985e, krion64 932d204, lcc-docs
+2ffbc4b): **161 of 1,160 are left** for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925). It is what the
+program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and about
+50 a page. Of them BWS-NG lists for another game only 2, 1 and 3; for EET, Anomaly Tweak Pack and BG1 NPCs
+at Beginning. The numbers move with the lists: with BWS-NG 4af413f, an older one, they are 165, 208 and
+185, and none is so for EET. On 2026-12-26 BWS-NG took EET away from those two mods' components.
+
+How many of these downloads end well is **not measured**: GitHub's API could not be reached from
+where this was written.
+
+### Decision
+
+- **The row is not disabled, and has no box.** It can be selected, and its details are read as any
+  mod's. It says "not known yet" in the column *Components from*. No tick, so no way
+  to have it in the selection by mistake; the filter *Components not known* lists such mods.
+- **Under its details: *Download it to see its components***, *Open the mod's page* and *Choose the
+  saved file...*, the last two as on the download page. A bar and *Cancel* while it works.
+- **It is the same download.** `api.download_mod(folder, mod, on_event, cancel, supplied)` calls
+  `run()`, as `download_selection` does and with the same project settings. The one new thing is
+  where the list of mods comes from: `run(..., wanted=[mod])` in place of a selection. Resolving,
+  sha256, archive limits, the tp2 it must contain, the copy kept aside, the record in the project's
+  `Mods` and the events are the engine's, unchanged. No flag on the command line.
+- **`selection.json` is neither read nor written for it.** A made-up component in a temporary
+  selection would have needed no change to `run()`: rejected, as it would be judged, planned
+  and reported as if it were real. With `wanted`, `run()` makes no plan and no conflict report.
+- **A mod BWS-NG lists for another game only can be looked at too**: the row says so, and its own files
+  decide once they are there.
+- **A list being read and a mod being downloaded exclude each other**: the buttons are off while the list
+  is read, and a list asked for meanwhile is read after. Together, a row was made twice and the page
+  kept items Qt had deleted, or a tick just put was lost (review). What the old row had ticked is ticked
+  in the new one, and what the mod no longer has is said.
+- **What only a preset or a saved choice asks for is not known either** (ADR-0095): such a mod can be
+  looked at too. Its ticks are then of the file that came, under its real name and number; what the mod
+  does not have stays in the saved selection, is said, and is in no plan, as after any download. Names
+  still being checked are checked again with its own; with a question open, its own wait for the answer.
+- **A name no folder can have is said, with no button to download**: one mod, "Charmed, I'm Sure", for
+  its comma.
+- **Then that row alone is made again**, from the mod's own tp2: `api.mod_choice(game, key, ...)`
+  gives one entry of what `mod_choices` gives, reading only that mod's folder. The other rows, their
+  ticks, the filter, what is open and the scroll stay as they are. The row opens and stays
+  selected; nothing is ticked. Reading everything again took 13 s with 622 mods there, 1 s with none.
+- **What is downloaded and not chosen is not installed.** The install follows the plan, and the plan
+  the selection. The mod stays in the project's `Mods` folder, and the page says so.
+- **When it cannot be downloaded, the reason is said beside the buttons**, with the page to open when
+  one is known; when none is, only the saved file is offered.
+- **When a server's request limit is what stopped it, the page says when to try again**: the local time
+  GitHub or gitlab.com gives (`try_after`). A refusal that may be anything else is not called a
+  limit.
+- **Seen and then chosen, it is not downloaded again**: its record is the one a download of the
+  selection writes, and the download page finds it there and verified.
+- **One at a time, and nothing else meanwhile**: `Next`, `Back`, presets, *Start over...* and
+  *Restore a backup...* wait, as during a download. Closing the window stops it at its next chunk.
+- **A download that is not recognised is said, not guessed.** The archive must hold the mod's tp2, as
+  always (ADR-0006). For a mod listed under a display name that check may fail on a good file: the
+  message names the tp2 found, and the file is not kept. When the mod is there under another name
+  and this row still finds no components, that is said too, with the name: no second download.
+
+**Alternatives**: downloading all of them in the background - hundreds of requests, against GitHub's
+60 an hour, for mods nobody asked about; reading the tp2 alone from GitHub - it works for one source
+of several, and would be a second, less checked way in; letting the row be ticked and downloading it
+later with the rest - "all of it" is not a choice, and the conflicts would not be known.
+
+### Consequences
+
+- What is in `Mods` and not chosen counts in what is read from there: the estimate of room before an
+  install is a little higher, the conflict check runs once more, and on Linux it is lower-cased with
+  the rest.
+- Each look costs what a download costs: one or more requests to GitHub, and the mod's size, not known
+  before it starts.
+- The mods page becomes a page where something can be running: `busy()` has to ask it too.
+
+### How it is built, and in what order
+
+1. **`run(..., wanted=)` and `download_mod`**, with the project's checks; then `mod_choice`.
+2. **The row and its details**, not disabled, with no download yet: already of use.
+3. **The buttons, the bar, *Cancel*, the row made again**; the window's `busy()`.
+
+It touches `pages/mods.py`, as #218, ADR-0093 and the reading of BWS-NG do: it starts from a main that
+has the first two.
+
+### How it will be checked
+
+- Red first: the row can be selected and has no box; the download asks for that mod alone;
+  `selection.json` is byte for byte the same after it; the other rows keep ticks, scroll and
+  what was open; *Cancel* leaves the row as it was; each failure says why; a file saved by hand is held
+  to the same checks; a mod in `Mods` that is not chosen is in no plan and, with the real
+  mod_installer and WeiDU on a made-up game, is not installed.
+- On the real data: how many of the 161 can be had, by kind of source, from a computer that reaches
+  GitHub. **Not measured yet**; it is written here when it is.
+- `tests/gui/test_look.py` has the page. With the real mod_installer 16.0.0 and WeiDU 251, on a made-up
+  BG2:EE (`tests/test_real_mod_installer.py`): two mods downloaded so, one chosen; that one is
+  installed, and the other is neither in WeiDU.log nor in the game's folder.
+- `tests/test_download_mod.py` has the first step: that mod alone, no selection read or written, the
+  same record, a file saved by hand, the limit's time, cancelled, its row alone read again, in
+  no plan. gitlab.com's limit was met for real, and its time came out right.
+
+### Left out
+
+- The size is shown as it comes, and not asked about first.
+- No button to remove a mod looked at and not chosen, for now.
+
+---
+
 ## ADR-0087 — What patch 2.7 breaks is said before installing
 
 **Status:** accepted
