@@ -682,6 +682,35 @@ def test_no_newer_version_is_proposed_where_none_works(qtbot, tmp_path):
     assert "Take a newer version first" not in said(widget)
 
 
+@pytest.mark.parametrize("width", [210, 320, 700])
+def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width):
+    """The trial of 4.6.0, on 1280x720: "Accept...", which the ready preset says
+    to press, was past the panel's right edge; "Deselect" was not."""
+    from PySide6.QtWidgets import QApplication
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+    finding = whole("infinity_ui", "infinity_ui")
+    finding["options"] = [
+        option("o-long", "deselect", "cdtweaks", [100], [(TW, 100)], "deselect cdtweaks: " + "#1340 a name, " * 9),
+        option("o-drop", "deselect", "infinity_ui", [], [(TW, 100)], "drop infinity_ui (whole mod)")]
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(width, 600)
+    panel.show()
+    panel.show_result({"findings": [finding], "rules_checked": True, "planned": True})
+    QApplication.processEvents()
+    for name in ("o-long", "o-drop", "accept:" + finding["id"]):
+        button = panel.buttons[name]
+        right = button.mapTo(panel, button.rect().topRight()).x()
+        assert button.isVisible() and right < panel.width() - 1, (name, right)
+    findings = many(2)                                  # one box for all of a pair's rules
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    QApplication.processEvents()
+    for name in ("side:bg1ub:", "side:cdtweaks:", "accept:"):
+        button = panel.buttons[name + findings[0]["id"]]
+        right = button.mapTo(panel, button.rect().topRight()).x()
+        assert button.isVisible() and right < panel.width() - 1, (name, right)
+
+
 def many(count):
     """`count` rules on one pair of mods, each about its own component."""
     return [{"id": f"conflict-{n:016x}", "kind": "incompatible", "severity": "error",

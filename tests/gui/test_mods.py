@@ -1552,6 +1552,29 @@ def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path)
     assert widget.labels()[FIXPACK, 0] == "Core"
 
 
+def test_a_presets_names_are_read_in_the_players_language(qtbot, tmp_path, monkeypatch):
+    """The ready preset was made in Italian: who has English read its names in the
+    conflicts, and after the download in the plan and the results too."""
+    asked, shown = [], []
+    monkeypatch.setattr(api, "changed_components",
+                        lambda _rows, labels, *_: asked.append(dict(labels)) or {})
+    named = {(FIXPACK, 0): "Correzioni di base"}
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.check = lambda _game, _chosen, labels, _project: shown.append(dict(labels)) or {"findings": []}
+    widget.apply_preset([(FIXPACK, 0)], named)
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+    assert shown[-1][FIXPACK, 0] == "Core"                      # read, not kept:
+    assert widget.labels()[FIXPACK, 0] == "Correzioni di base"  # what the check after goes by
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"                       # it came
+    widget.load = lambda *_args: mods
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    qtbot.waitUntil(lambda: bool(asked) and not widget.settling(), timeout=5000)
+    assert asked == [named] and widget.labels()[FIXPACK, 0] == "Core"
+
+
 def test_the_window_reloads_the_list_after_a_download(qtbot, tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(ModsPage, "reload", lambda self: called.append(1))

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLa
                                QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
@@ -343,7 +344,7 @@ class ConflictsPanel(QWidget):
         layout.addWidget(plain(f"{side_text(sides[0])}  vs  {side_text(sides[1])}"))
         if (first["kind"] == "incompatible" and not first.get("fixed_by_plan")
                 and sides[0]["mod"] != sides[1]["mod"]):    # one mod: which is which?
-            line = QHBoxLayout()
+            line = []
             for side in sides:
                 button = QPushButton(f"Deselect {side['mod']} ({len(side['chosen'])})")
                 button.setToolTip("Every component of it that a rule below names. To "
@@ -352,9 +353,8 @@ class ConflictsPanel(QWidget):
                 button.clicked.connect(lambda _c=False, p=side["chosen"]:
                                        self.deselect.emit(p))
                 self.buttons[f"side:{side['mod']}:{first['id']}"] = button
-                line.addWidget(button)
-            line.addStretch(1)
-            layout.addLayout(line)
+                line.append(button)
+            layout.addWidget(room.Buttons(line, last=0))
         for finding in findings[:api.RULES_SHOWN]:
             layout.addWidget(self._row(finding))
         rest = findings[api.RULES_SHOWN:]
@@ -391,7 +391,7 @@ class ConflictsPanel(QWidget):
                 layout.addWidget(plain(text))
         if finding.get("evidence") == "speculative":
             layout.addWidget(plain("Speculative: nobody has verified this. Judge it yourself."))
-        buttons = QHBoxLayout()
+        buttons: list[QPushButton] = []         # on as many rows as the panel's width asks
         decision = finding.get("decision")
         if decision:
             chosen = decision.get("choose")
@@ -401,15 +401,15 @@ class ConflictsPanel(QWidget):
             layout.addWidget(plain(f"Your decision: {text}"))
             undo = QPushButton("Undo")
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
-            buttons.addWidget(undo)
+            buttons.append(undo)
         else:
-            room = SHORT
+            left = SHORT
             for option in finding["options"]:
                 button = self._option(option, finding["id"])
                 said = button.text()
-                if len(said) <= room:
-                    room -= len(said)
-                    buttons.addWidget(button)
+                if len(said) <= left:
+                    left -= len(said)
+                    buttons.append(button)
                     continue
                 # a button does not wrap: one per component name made the panel
                 # three times its width, and hid every other button
@@ -424,9 +424,8 @@ class ConflictsPanel(QWidget):
                               "keeps it visible as accepted.")
             accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
             self.buttons["accept:" + finding["id"]] = accept
-            buttons.addWidget(accept)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
+            buttons.append(accept)
+        layout.addWidget(room.Buttons(buttons, last=0))
         return box
 
     def named(self, side: dict) -> str:

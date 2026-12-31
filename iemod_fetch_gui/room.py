@@ -303,7 +303,7 @@ class Buttons(QWidget):
     def _place(self) -> None:
         gap, x, y, high = 6, 0, 0, 0
         shown = [b for b in self._all if not b.isHidden()]
-        right = [b for b in shown if b in self._all[-self._last:]]
+        right = [b for b in shown if b in self._all[len(self._all) - self._last:]]
         need = sum(b.sizeHint().width() + gap for b in right) - gap
         for button in shown:
             size = button.sizeHint()
