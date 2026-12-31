@@ -1645,6 +1645,30 @@ still change what is removed (63 cases in 1,500); a removal that nothing needed
 happens (435 plans in 6,000); a whole mod and a component said with one message
 read alike.
 
+### Amendment (2026-12-31): two ways not to trust a rule, tried and dropped
+
+BWS-NG's rule on Infinity UI++ and Hidden Gameplay Options takes out 24 of the
+26 options in the native preset, C1 and C2, though the options' own readme says
+"fully compatible". Two criteria were tried so that such a rule would neither
+advise nor remove. Neither is in the program.
+
+- **The version**: no advice where the mod is newer than BWS-NG's record of it.
+  With 4af413f (24 December) the 24 became 0, and 17 became 2 on the
+  780-component log. With e96985e (30 December) they were 24 and 17 again: the
+  record had moved from 1.4 to 1.42, the rule had not changed. A record's version
+  says nothing of when a rule was written.
+- **The author's word**: no advice on the components a mod's own tp2 does not
+  forbid with the other mod, when it forbids some. With BWS-NG e96985e and
+  krion64 932d204 it touches 34 of the 405 error rules between two mods, 16
+  pairs, and by their text is wrong for most: "choose one of these two" rules of Tweaks
+  Anthology with Item Revisions, Tweaks and Tricks and Stratagems, and
+  krion64's `mechanism-verified` ones. An author forbids for one reason, a rule
+  is there for another: silence is not leave. Kept to rules that name a whole
+  mod and that nobody verified, it touches 2 pairs.
+
+A rule that is too wide is put right where it is kept. Until then the player
+accepts the conflict, with a reason, and the preset's notes say so.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI

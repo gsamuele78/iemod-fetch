@@ -107,6 +107,8 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- ***Resolve for this component* says why when it can do nothing**: pressed on a component
+  whose conflicts are all yours to decide, it did nothing in silence.
 - **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
   are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
   short page for an AI agent. The README said the program needs no library: it carries two.
