@@ -244,7 +244,11 @@ def test_cli_refuses_to_resolve_without_a_plan(tmp_path, capsys):
 
 # --------------------------------------------- what WeiDU would refuse (ADR-0025)
 from iemod_fetch.constraints import EetMergeRules, ModConstraints  # noqa: E402
-from iemod_fetch.resolution import resolve_refusals  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from iemod_fetch.conflicts import Side  # noqa: E402
+from iemod_fetch.resolution import resolve_refusals, settled_by  # noqa: E402
+from iemod_fetch.rules import INCOMPATIBLE  # noqa: E402
 from iemod_fetch.tp2 import Tp2Component  # noqa: E402
 
 
@@ -918,3 +922,18 @@ def test_what_iex_stands_for_counts_when_it_is_said_that_no_order_would_do(tmp_p
     rules = order_rules(tmp_path, ("cmod", "iex"))
     removed, said = left_out(resolve_refusals(plan, constraints, ruleset=rules))
     assert removed == [] and "needy" in said
+
+
+def test_a_rule_naming_the_folder_is_settled_by_the_refusal_of_its_tp2(tmp_path, index):
+    """The removal says "zed", the rule "bigfolder": bigfolder/setup-zed.tp2."""
+    constraints = ModConstraints(by_mod=dict(CONSTRAINTS.by_mod,
+                                             zed={0: Tp2Component(0, games=["BGEE"])}))
+    plan = two_phase_plan(tmp_path, index, BGEE[:1], [
+        EET[0], r"~bigfolder\setup-zed.tp2~ #0 #0 // z", EET[2]])
+    result = resolve_refusals(plan, constraints)
+    assert [(r.mod, r.components) for r in result.removed] == [("zed", (0,))]
+    folder = Side(key="bigfolder", mod="bigfolder", components=((0, ""),), whole_mod=False)
+    other = Side(key="eet", mod="eet", components=((0, ""),), whole_mod=False)
+    finding = SimpleNamespace(kind=INCOMPATIBLE, log=EET_LOG, left=folder, right=other)
+    assert settled_by(plan, finding, result.removed)
+    assert "folder" not in result.as_dict()["removed"][0]
