@@ -35,7 +35,14 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.5.0** - BG2:EE, or any single game but BG:EE, installs
+**Current release: 4.6.0** - the mods' texts go to the language you play in
+(in 4.5.0 always to the game's English: a game installed in another language with
+4.5.0 has them in English), and an install that stopped is resumed after the
+program was closed (ADR-0100, ADR-0098); a ready list for EET on Linux
+(ADR-0095); mods that were grey can be chosen, or downloaded to see their
+components (ADR-0096, ADR-0097); every rule of a pair of mods is listed. **No
+complete install on a real game has been confirmed with 4.6.0 yet**: what to
+try is in "Trying 4.6.0" below. 4.5.0: BG2:EE, or any single game but BG:EE, installs
 from the wizard again, and an EET install with nothing for BG:EE runs; what a
 mod needs is read in full, "A or B" included (ADR-0082); before installing, the
 wizard says what would stop the whole install and which components WeiDU would
@@ -45,8 +52,7 @@ wizard no longer closes by itself with a screen reader running, and a crash
 leaves a trace (ADR-0080); mods krion64's scan does not cover are checked by
 their tags, and a file that changed on its site is said (ADR-0083); IEX is
 recognised (ADR-0088). **No complete EET install on a real game at patch 2.7
-has been done with 4.5.0 yet**: what to try, and what to send, is in "Trying
-4.5.0" below. 4.4.0: EET's core installs on Linux again and EET_end is found
+was done with 4.5.0**. 4.4.0: EET's core installs on Linux again and EET_end is found
 once EET is downloaded (ADR-0075); a failed install says what failed, in any
 language (ADR-0077); the wizard restores a backup and starts a project over
 (ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of the
@@ -87,10 +93,13 @@ Easy BG, an MIT installer for one curated EET collection: items 62-71, of which 
 ([`docs/GUI-AUDIT.md`](docs/GUI-AUDIT.md)). What changed in each
 release is in [`CHANGELOG.md`](CHANGELOG.md).
 
-### Trying 4.5.0
+### Trying 4.6.0
 
 On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
-rather than the originals: before installing, the installation page and the
+rather than the originals. New in 4.6.0: *Play the game in* on the first page,
+the language the mods' texts go to; *Choose a ready preset...* on the mods page;
+an install closed half-way is resumed on the installation page. From 4.5.0:
+before installing, the installation page and the
 *Conflicts* tab name what would stop the install and each component WeiDU would
 leave out, with why, and at the end the summary names those left out; the mods
 page says what patch 2.7 breaks in your interface mods, offers "A or B" choices,
