@@ -708,7 +708,7 @@ class LandingPageResolver:
         if not url:
             return Resolution(reason="entry has no url")
 
-        if "dropbox.com" in (urllib.parse.urlparse(url).hostname or ""):
+        if ("." + (urllib.parse.urlparse(url).hostname or "")).endswith(".dropbox.com"):
             direct = normalize_dropbox(url)
             return Resolution(candidate=Candidate(direct, posixpath.basename(
                 urllib.parse.urlparse(direct).path) or f"{source.key}.zip",
