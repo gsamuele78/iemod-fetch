@@ -46,3 +46,10 @@ sopra; nessun altro cambia. I 66 che restano, in 18 tp2:
 | Copie di prova o di riserva, non mod | `buffbot` (fixture), `Oozelord/Backup`, `sounds/CompassOfWomanhood` | 5 |
 
 `dump.py RADICE CLONI USCITA`, `cmp.py`, `mf.py RADICE`: si lanciano con `python -I`.
+
+## Con i commenti nei `.tra` (c87e800)
+
+- Componenti: 5.828, uguali. Nomi non letti **da 66 a 61**: i cinque di `AllThingsMazzy` e `LivingClara`.
+- Tutti i 39.506 `.tra` dei cloni, letti con main e con il ramo: da 3.614.400 a **3.677.566 voci**, 63.166 in più, nessuna
+  persa, nessuna con un testo diverso. Vengono da quattro mod: All-Things-Mazzy 31.137, LivingClara 30.960,
+  Autumn's Twilight 1.055, Lena 14.
