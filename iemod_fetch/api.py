@@ -3568,7 +3568,7 @@ def download_selection(folder: str, on_event=None, cancel=None,
     the file the player saved for a mod this tool cannot download, installed
     instead of a download (item 68, ADR-0052; see supply_download).
     `on_event` receives the run's progress events (from worker threads);
-    setting `cancel` stops the downloads at their next chunk.
+    setting `cancel` stops the downloads and the unpackings.
 
     Returns {"records": [{"folder", "status", "detail", "url", "version",
     "bytes", "error_code", "newer"}], "cancelled": bool, "counts": {...},

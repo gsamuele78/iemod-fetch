@@ -3856,7 +3856,7 @@ whole, where the same .zip was refused.
 A zip or tar is now read through a file that stops at the next read once *Cancel* is pressed, for one member may be a gigabyte;
 an unpacker is stopped at its next look, within a second. What it wrote was in a folder of its own, which goes. Once the
 mod is being put in its place nothing is cut short: that is one rename. bsdtar's list of a solid RAR is
-stopped only at its next name. A file with more names than one, by hard links, is weighed once, for it
+stopped only at its next name, and 7-Zip's list, which reads an archive's index alone, not before its end or its time limit. A file with more names than one, by hard links, is weighed once, for it
 is on the disk once; each name counts as an entry.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn

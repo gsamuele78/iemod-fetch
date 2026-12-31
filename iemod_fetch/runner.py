@@ -224,7 +224,7 @@ class Runner:
     run_started, mod_started, download_progress, mod_finished, run_finished -
     each with `schema_version` and `event` (ADR-0030). It is called from worker
     threads, one call at a time. `cancel` is a threading.Event: once set, no
-    new mod starts, a download in flight stops at its next chunk, and the
+    new mod starts, a download or an unpacking stops within a second, and the
     report says `cancelled`. Ctrl-C sets it too.
     """
 
@@ -581,7 +581,7 @@ class Runner:
                     f"{'could not be used' if unread else 'did not contain this mod'}; "
                     f"installed from {where} instead ({candidate.url}){_reasons(left)}")
         except Cancelled as exc:
-            return Record(folder, Status.CANCELLED, "stopped during the download",
+            return Record(folder, Status.CANCELLED, "stopped while it was downloaded or unpacked",
                           source_key=source.key, url=candidate.url, error_code=exc.code)
         except InstallConflict as exc:
             return Record(folder, Status.CONFLICT, str(exc), source_key=source.key,
@@ -696,6 +696,9 @@ class Runner:
             # kept in .backup/ as --force keeps it
             result, outcome = self._attempt(source, folder, candidate, expect_tp2,
                                             force=True, local=path)
+        except Cancelled as exc:
+            return Record(folder, Status.CANCELLED, "stopped while it was unpacked",
+                          source_key=key, url=page, advisories=advisories, error_code=exc.code)
         except ModFetchError as exc:
             return Record(folder, Status.FAILED, f"{os.path.basename(path)}: {exc}",
                           source_key=key, url=page, advisories=advisories,
@@ -960,7 +963,7 @@ class Runner:
             result, outcome = self._attempt(source, folder, candidate, expect_tp2,
                                             force=True)
         except Cancelled as exc:
-            return Record(folder, Status.CANCELLED, "stopped during the download",
+            return Record(folder, Status.CANCELLED, "stopped while it was downloaded or unpacked",
                           source_key=source.key, url=candidate.url, error_code=exc.code)
         except ModFetchError as exc:
             return Record(folder, Status.FAILED, f"{exc}; the copy on disk is kept",
@@ -1246,7 +1249,7 @@ class Runner:
                     for future in as_completed(futures):
                         self._collect(report, futures[future], future)
                 except KeyboardInterrupt:
-                    # Stop the downloads in flight at their next chunk instead of
+                    # Stop the downloads and unpackings in flight instead of
                     # waiting for each to finish; what completed is still recorded.
                     self.cancel.set()
                     for future in futures:
