@@ -60,6 +60,9 @@ Python API, which is internal.
   what is not ticked is not installed.
   When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
   *Components not known* lists such mods. How many of them can be had is not measured yet.
+- **A chosen name that the downloaded mod has nothing like is said**, "check it", where no list can
+  tell whether the number still means the same (ADR-0096). It stays ticked. On 5,183 real choices it
+  says 8; about four changes in ten are still not seen.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
