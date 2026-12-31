@@ -798,7 +798,8 @@ def test_a_second_press_never_acts_on_another_rule(qtbot):
     assert panel.again.hasFocus()
 
 
-def test_list_them_all_leaves_the_focus_on_the_first_it_lists(qtbot):
+@pytest.mark.parametrize("others", [2, 0])      # with another pair below, Qt scrolled there by itself
+def test_list_them_all_leaves_the_focus_on_the_first_it_lists(qtbot, others):
     """Hidden with the focus, the button gave it to "Deselect" of another pair,
     out of sight: a second Space took a component out."""
     from PySide6.QtTest import QTest
@@ -809,7 +810,7 @@ def test_list_them_all_leaves_the_focus_on_the_first_it_lists(qtbot):
     panel.activateWindow()
     findings = many(20)
     other = [{**one, "id": "other-" + one["id"], "left": side("zz", [n], [(UB, n)])}
-             for n, one in enumerate(many(2))]
+             for n, one in enumerate(many(others))]
     panel.show_result({"findings": findings + other, "rules_checked": True, "planned": True})
     qtbot.wait(50)
     removed = []
