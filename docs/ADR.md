@@ -7174,6 +7174,25 @@ job gets only what it needs:
   size unpacked is not measured here (its release is not reachable from this
   development container): the first run by hand says it, in the plans' line
   "The plans' mods: N had, M MB unpacked".
+- **Our verdict against WeiDU's, as numbers.** The summary gives a table, per
+  component and game - rows ours (accepted, refused, "WeiDU decides"), columns
+  WeiDU's (accepted, refused, no answer) - tonight's, and over the last result
+  of every group, saying how many groups are in it. "Refused" is the class:
+  precision, recall and F1, each with its counts beside it; "WeiDU decides" is
+  an abstention, never right or wrong, said as coverage (answered of all); an
+  error after acceptance - there is no game here - is accepted. A 0 in a
+  denominator is "not measurable", never 0 or 1. The two errors in plain words:
+  we refused what WeiDU takes, we passed what WeiDU skips. A mod's components
+  are not independent (SCS alone has hundreds): beside the pooled numbers, the
+  mods with an error of the mods compared, and the spread of the precision over
+  the groups. Nothing is trained, so no k-fold: a split by whole mods is what
+  keeps one mod on one side. Held out: a fifth of the mods, fixed by a hash of
+  the name (sha256, modulo 5), the same every night, shown apart from the seen
+  ones; every mod already used to write or fix a rule is seen (SEEN, with its
+  date: SCS, EEUITweaks and the 16 mods measured for this ADR). When a held-out
+  mod's error is then fixed, the mod moves to SEEN with that day's date, and its
+  numbers count as seen from then on. No threshold and no red night from these
+  numbers yet: first some real nights.
 - Every combination of every mod cannot be tried (the plans' are); a
   difference between two mods outside the plans is not found here.
 - About 16,000 components on three games at the measured times: a group takes
@@ -7245,7 +7264,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (113 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (122 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
