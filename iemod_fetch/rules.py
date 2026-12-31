@@ -124,6 +124,8 @@ class Violation:
 
 # a `|` between two mods, not one between the numbers of a mod's parentheses
 _ANOTHER_MOD = re.compile(r"\|(?![^()]*\))")
+# one mod as a rule file writes it: a name, and maybe its numbers in parentheses
+_ONE_MOD = re.compile(r"\s*[^():|]+?\s*(\([^()]*\))?\s*")
 
 
 def parse_spec(text: str) -> ModSpec | None:
@@ -172,8 +174,11 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     if not isinstance(raw, str) or ":" not in raw:
         return None
     left_text, _, right_text = raw.partition(":")
+    others = [p for p in _ANOTHER_MOD.split(right_text) if p.strip()]
+    if not all(_ONE_MOD.fullmatch(p) for p in (left_text, *others)):
+        return None             # read as a name, it would be of a mod there is not
     left = parse_spec(left_text)
-    right = tuple(s for s in (parse_spec(p) for p in _ANOTHER_MOD.split(right_text)) if s)
+    right = tuple(s for s in map(parse_spec, others) if s)
     if not left or not right:
         return None
     # BWS-NG is a French project: `description` is usually French and an English
@@ -238,13 +243,14 @@ class RuleSet:
         if not isinstance(entries, list):
             raise ConfigError(f"{origin}: expected a list of rules")
         out = cls()
-        for entry in entries:
+        for place, entry in enumerate(entries, 1):
             rule = parse_rule(entry, kind, origin)
             if rule:
                 out.rules.append(rule)
                 out.warnings.extend(_severity_warning(entry, "warning", origin))
             else:
-                out.warnings.append(f"{origin}: skipped unparseable rule {entry!r:.80}")
+                out.warnings.append(
+                    f"{origin}: skipped unparseable rule {place}: {entry!r:.120}")
         return out
 
     @classmethod

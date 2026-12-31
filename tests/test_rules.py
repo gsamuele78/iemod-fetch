@@ -468,3 +468,31 @@ def test_a_bar_within_parentheses_is_not_another_mod(text, right):
     rule = parse_rule({"rule": text}, INCOMPATIBLE, "mine.json")
     assert [(spec.mod, spec.components and set(spec.components))
             for spec in rule.right] == right
+
+
+def test_spaces_and_a_bar_both_outside_and_within_parentheses():
+    rule = parse_rule({"rule": " x (1|2) : y ( 0 | 1 ) | z | w(3) "}, INCOMPATIBLE, "mine.json")
+    assert rule.left.components == {1, 2}
+    assert [(s.mod, s.components and set(s.components)) for s in rule.right] == [
+        ("y", {0, 1}), ("z", None), ("w", {3})]
+
+
+@pytest.mark.parametrize("text", [
+    "x(1):y(0|1",             # not closed
+    "x(1):y0|1)",             # not opened
+    "x(1):y((0|1))",          # nested: which numbers it means is not said
+    "x(1):y((0|1)|2)",
+    "x(1):y(1|(2))",
+    "x(1:y(2)",
+    "x(1)|w(2):y",            # one mod on the left
+    "x:y(1):z(2)",            # two sides
+    "x:y(1)z",
+])
+def test_a_badly_written_rule_is_said_with_its_file_and_place(tmp_path, text):
+    """It named a mod there is not, and never matched, without a word."""
+    path = tmp_path / "mine.json"
+    path.write_text(json.dumps([{"rule": "a:b"}, {"rule": text}]), encoding="utf-8")
+    ruleset = RuleSet.load_file(str(path), INCOMPATIBLE)
+    assert len(ruleset.rules) == 1
+    [warning] = ruleset.warnings
+    assert warning.startswith("mine.json: skipped unparseable rule 2: ") and text in warning
