@@ -168,10 +168,14 @@ _STR = r'(?:~([^~]*)~|"([^"]*)"|%([^%]*)%|([^\s~"%()]+))'
 # A component's BEGIN starts its own line, with its name on that line - or
 # alone on it, the name on the next (LCA's `BEGIN` / `@800`). Mid-line BEGINs
 # are code (`DEFINE_ASSOCIATIVE_ARRAY x BEGIN ~k~ => ~v~ END`, ACTION_IF
-# blocks); EET's tp2 has 97 of those and 2 components.
+# blocks); EET's tp2 has 97 of those and 2 components. A block's BEGIN alone on
+# its line is told from a component's by what follows: an assignment
+# (`"a"="%a%"+1`, `"a" += 2`) is code, a component's name is never assigned.
 _COMPONENT_START = re.compile(
     r'^[ \t]*BEGIN(?:[ \t]+|[ \t]*\r?\n[ \t]*)'
-    r'(?:~[^~\n]*~|"[^"\n]*"|%[^%\n]*%|@-?\d+|\w+(?=[ \t]+DESIGNATED\b))',
+    # a name may run over lines; its length is bounded, a stray ~ is not a name
+    r'(?>~[^~]{0,2000}~|"[^"]{0,2000}"|%[^%\n]*%|@-?\d+|\w+(?=[ \t]+DESIGNATED\b))'
+    r'(?![ \t\r\n]*[-+*/&|^<>]*=)',
     re.IGNORECASE | re.MULTILINE)
 _DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.

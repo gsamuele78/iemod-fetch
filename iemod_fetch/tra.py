@@ -93,12 +93,29 @@ _VERSION = re.compile(r"^[ \t]*VERSION\s+", re.IGNORECASE | re.MULTILINE)
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
-def _version(clean: str) -> str:
+def _version(clean: str) -> str | None:
+    """VERSION's argument as written - a string, a @reference or a bare word -
+    or None without one. An empty string is one: WeiDU prints its ": " too."""
     match = _VERSION.search(clean)
     if not match:
-        return ""
-    value, _j = _string(clean, match.end())
-    return value if value is not None else ""
+        return None
+    value, j = _string(clean, match.end())
+    if value is not None:
+        return clean[match.end():j]
+    bare = re.compile(r"[^\s~\"]+").match(clean, match.end())
+    return bare.group(0) if bare else None
+
+
+def _strings(langs: Sequence, index: int, read: Reader, folder: str,
+             weidu_os: str) -> dict[int, str]:
+    """The .tra entries of language `index`."""
+    strings: dict[int, str] = {}
+    if 0 <= index < len(langs):
+        for path in langs[index].tra_files:
+            text = read(_variables(path, folder, langs[index], weidu_os))
+            if text is not None:
+                strings.update(parse_tra(text))
+    return strings
 
 
 def mod_folder(tp2: str) -> str:
@@ -164,15 +181,9 @@ def component_names(tp2: str, language_index: int, read: Reader,
     clean = _strip(tp2)
     if folder is None:
         folder = mod_folder(tp2)
-    langs = languages(tp2)
-    strings: dict[int, str] = {}
-    if 0 <= language_index < len(langs):
-        language = langs[language_index]
-        for path in language.tra_files:
-            text = read(_variables(path, folder, language, weidu_os))
-            if text is not None:
-                strings.update(parse_tra(text))
-    version = _version(clean)
+    strings = _strings(languages(tp2), language_index, read, folder, weidu_os)
+    said = _version(clean)
+    version = None if said is None else _text(said, strings)[0]
     body = _INLINED_FILE.sub("", clean)
     starts = list(_COMPONENT_START.finditer(body))
     out = []
@@ -189,7 +200,7 @@ def component_names(tp2: str, language_index: int, read: Reader,
         name = f"{subgroup} -> {title}" if sub else title
         # WeiDU prints a component on one line: a line break in its text is a space.
         name = _one_line(name)
-        if version:
+        if version is not None:
             name = f"{name}: {version}"
         flags = _flags(chunk)
         groups = [_joined(_text(g, strings)[0]) for g in _GROUP.findall(flags)]
@@ -230,8 +241,14 @@ def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
     chosen = choose_language([(lang.name, lang.directory) for lang in langs], preferences)
     index = chosen[0] if chosen else 0
     names = component_names(tp2, index, read, weidu_os=weidu_os)
+    said = _version(_strip(tp2))
+    version = ""
+    if said is not None:
+        version, known = _text(said, _strings(langs, index, read, mod_folder(tp2), weidu_os))
+        if said.startswith("@") and not known:
+            version = ""            # a translation that is not there names no version
     return {
-        "version": _version(_strip(tp2)) or None,
+        "version": version or None,
         "language": index if langs else None,
         "languages": [{"index": k, "name": lang.name, "directory": lang.directory}
                       for k, lang in enumerate(langs)],
