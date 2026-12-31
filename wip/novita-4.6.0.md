@@ -193,8 +193,8 @@ corregge da solo**:
 3. Nella prima pagina scegli la tua lingua, vai avanti e installa di nuovo. Le mod scelte e quelle
    già scaricate restano.
 
-Un'installazione lasciata a metà da una versione vecchia riprende in inglese, e il programma te lo dice:
-per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
+Un'installazione lasciata a metà da una versione vecchia riprende negli stessi testi inglesi, e il
+programma te lo dice: per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
 giochi in inglese, o hai installato con gli script della riga di comando nella tua lingua, non devi fare nulla.
 
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
@@ -210,7 +210,7 @@ mended by itself**:
 3. On the first page choose your language, go on, and install again. The mods you chose and those
    already downloaded stay.
 
-An install an older version left half-way goes on in English, and the program says so: to have it in
+An install an older version left half-way goes on in the same English texts, and the program says so: to have it in
 your language, take the same steps. We have not tried it with saves already made: keep a copy of them. If
 you play in English, or installed with the command line's scripts in your language, there is nothing to do.
 
