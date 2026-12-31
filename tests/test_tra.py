@@ -61,6 +61,11 @@ def test_mod_folder_is_the_backup_directory_not_the_tp2_directory():
     assert mod_folder("BACKUP ~LCA/backup~\n") == "LCA"
     assert mod_folder("BACKUP ~thepicturestandard\\backup~\n") == "thepicturestandard"
     assert mod_folder("AUTHOR ~x~\n") == ""
+    # the tp2's own folder first, when it is named like the tp2 (WeiDU tpstate.ml)
+    external = "BACKUP ~weidu_external/backup/hps~\n"
+    assert mod_folder(external, "hps/hps.tp2") == "hps"
+    assert mod_folder(external, "HPS\\setup-hps.tp2") == "HPS"
+    assert mod_folder("BACKUP ~LCA/backup~\n", "LCA/EE/LCA.tp2") == "LCA"
 
 
 # ---------------------------------------------------------------- names
@@ -390,6 +395,25 @@ def test_a_name_over_several_lines_is_a_component():
                           (11, "Own line, two lines"), (12, "quoted name")]
 
 
+def test_names_are_found_beside_a_tp2_that_backs_up_outside_its_folder():
+    """HPS Portraits: --describe-mods showed "UNDEFINED STRING: @0" for all."""
+    tp2 = ("BACKUP ~weidu_external/backup/hps~\nAUTHOR ~a~\n"
+           "LANGUAGE ~English~ ~lang/english~ ~%MOD_FOLDER%/lang/english/setup.tra~\n"
+           "BEGIN @0\n")
+    files = {"hps/lang/english/setup.tra": "@0 = ~Add portraits~"}
+    [name] = component_names(tp2, 0, files.get, path="hps/hps.tp2")
+    assert (name.name, name.resolved) == ("Add portraits", True)
+
+
+def test_a_comment_between_a_number_and_its_text_loses_nothing():
+    """`@1 /*Begin*/ = ~x~`: WeiDU 252.01 reads it; the entry was dropped."""
+    text = ('@1 /*Begin*/ = ~one~\n@2 // to the end of the line\n = ~two~\n'
+            '@3 = /*before*/ ~three~\n@4\n/* many\nlines */\n=\n// more\n~four~\n'
+            '@5 = ~five /* kept */ // kept~\n')
+    assert parse_tra(text) == {1: "one", 2: "two", 3: "three", 4: "four",
+                               5: "five /* kept */ // kept"}
+
+
 HEAD = "BACKUP ~m/backup~\nAUTHOR ~x~\n"
 TWELVE = "LANGUAGE ~en~ ~en~ ~m/s.tra~\n"
 
@@ -424,3 +448,52 @@ def test_no_component_is_lost_and_none_is_made_of_code(tp2, expected):
 def test_a_name_of_any_length_is_a_component():
     tp2 = HEAD + "BEGIN ~" + "long " * 500 + "end~\nBEGIN ~Z~\n"
     assert [number for number, _name in names(tp2)] == [0, 1]
+
+
+# ------------------------------------------- the second review of #260, for 4.6.1
+def test_the_items_of_an_array_are_not_components():
+    tp2 = (HEAD + "BEGIN ~~~~~five ~tildes~ inside~~~~~\nACTION_DEFINE_ARRAY t BEGIN\n  ~k~ ~l~\nEND\n"
+           "ACTION_DEFINE_ARRAY u\nBEGIN\n  ~only~\nEND\n"
+           "ACTION_DEFINE_ARRAY v\nBEGIN\n  @1 @2\nEND\nBEGIN ~Z~\n")
+    assert names(tp2) == [(0, "five ~tildes~ inside"), (1, "Z")]
+
+
+def test_a_version_glued_to_its_translation_is_read():
+    tp2 = HEAD + "VERSION@7\n" + "LANGUAGE ~en~ ~en~ ~m/s.tra~\nBEGIN ~One~\n"
+    files = reader({"m/s.tra": "@7 = ~9~\n"})
+    assert [c.name for c in component_names(tp2, 0, files)] == ["One: 9"]
+
+
+@pytest.mark.parametrize("second", ['~x~', '"x"', '\n~x~', '~x~ DESIGNATED 9'])
+def test_a_second_string_after_a_name_is_still_a_component(second):
+    """WeiDU takes it as the name's other form (tried with 252.01)."""
+    tp2 = f"{HEAD}BEGIN ~A~\nBEGIN ~B~ {second}\nBEGIN ~Z~\n"
+    assert [name for _number, name in names(tp2)] == ["A", "B", "Z"]
+
+
+@pytest.mark.parametrize("line", [
+    "ALWAYS\n  OUTER_SPRINT version ~3~\nEND", "ALWAYS\n  OUTER_TEXT_SPRINT Version ~3~\nEND",
+    "README Version ~b~", "LANGUAGE Version ~e~ ~m/s.tra~"])
+def test_the_word_version_in_other_places_is_not_refused(line):
+    said = describe(f"{HEAD}{line}\nBEGIN ~A~\n", reader({}), ["en_US"])
+    assert "weidu_refuses" not in said
+
+
+def test_a_version_in_a_string_is_left_as_written():
+    tp2 = HEAD + "VERSION ~VERSION@7~\nBEGIN ~One~\n"
+    assert names(tp2) == [(0, "One: VERSION@7")]
+
+
+def test_a_reference_too_long_to_be_a_number_is_no_entry():
+    assert parse_tra("@" + "1" * 5000 + " = ~x~\n@2 = ~two~\n") == {2: "two"}
+
+
+@pytest.mark.parametrize("line, refused", [
+    ("Version ~3.01~", True), ("version ~v5~", True), ('Version "1"', True),
+    ("Version~1~", True), ("  version ~1~", True), ("VERSION ~3.01~", False),
+    ("AUTHOR ~the version of x~", False), ("", False)])
+def test_a_version_weidu_cannot_parse_is_said(line, refused):
+    """WeiDU's words are in capitals: with `Version ~x~` it rejects the whole
+    tp2 (tried with 252.01), so the mod does not install."""
+    said = describe(f"{HEAD}{line}\nBEGIN ~A~\n", reader({}), ["en_US"])
+    assert bool(said.get("weidu_refuses")) is refused

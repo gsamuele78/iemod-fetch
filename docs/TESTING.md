@@ -305,7 +305,7 @@ On 103 repositories (lcc-docs and BWS-NG mods, cloned 2026-10-21) and WeiDU
 exact, each step a form WeiDU accepts and the parser did not - bare-word
 LANGUAGE names (SCS), `%WEIDU_OS%`, FORCED_SUBCOMPONENT, `BEGIN` alone on its
 line, undesignated numbering as previous + 1, a bare-word .tra value,
-`%MOD_FOLDER%` taken from BACKUP (LCA). Each became a unit test in
+`%MOD_FOLDER%` (the tp2's own folder when named like the tp2, else BACKUP's first: LCA). Each became a unit test in
 `tests/test_tra.py` or `tests/test_tp2_components.py`.
 
 The same run records `--list-components-json` for language 0, and the
@@ -783,8 +783,8 @@ a day beside it was measured then: no test follows it.
 
 | | |
 |---|---|
-| Tests | 4,632 collected on 2026-12-31 (135 in the files for the real WeiDU and mod_installer, 737 drive the GUI with pytest-qt; both opt-in) |
-| Branch coverage | 94% on 2026-12-31 (floor: 85%) |
+| Tests | 5,409 collected on 2026-12-31 (148 in the files for the real WeiDU and mod_installer, 876 drive the GUI with pytest-qt; both opt-in) |
+| Branch coverage | 95% on 2026-12-31 (floor: 85%) |
 | Architecture contracts | 7, all kept |
 | mypy | clean |
 | ruff | clean |

@@ -570,7 +570,8 @@ def _components_of(target: str, folder: str, tp2_file: str) -> dict:
             # in one language on both sides: a release that reorders its
             # LANGUAGEs would otherwise read as every title changed
             described = tra.describe(text, lambda p: _text_under(target, p),
-                                     ["en_US"], weidu_os=_WEIDU_OS)
+                                     ["en_US"], weidu_os=_WEIDU_OS,
+                                     path=f"{name}/{tp2_file}")
             # the title, with its subgroup: the name WeiDU prints ends in the
             # version, which every release changes
             return {c["number"]: (f"{c['subgroup']} -> {c['title']}" if c.get("subgroup")
@@ -732,6 +733,13 @@ def _begun_here(project: str, folder: str) -> tuple[bool, str]:
                        f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
                        f"read{way}")
     if not any(restoring.same_folder(one, folder) for one in ran_in):
+        was = install_run.last_second_game(plan_dir)
+        # with no EET in its WeiDU.log what is in it is not known, as below
+        if was and not os.path.exists(was) and not install_run.not_ours(plan_dir, folder) and (
+                gamedir.identify(folder) != "EET" or install_run.has_eet(folder)):
+            return False, (f". What is in it is what this project installed in {was}, which is not "
+                           f"there now: if this is that folder, put it back there under that name (or "
+                           f"connect its disk), choose it here, and you can go on")
         return False, way
     if gamedir.identify(folder) == "EET" and not install_run.has_eet(folder):
         # a WeiDU.log deleted by hand: EET's core would go in a second time
@@ -853,6 +861,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
     staged = choices.from_described(on_disk)
     own_versions = {choices.folder_key(d["tp2"]): d.get("version")
                     for d in on_disk if d.get("version")}
+    refused = {choices.folder_key(d["tp2"]): d["weidu_refuses"]
+               for d in on_disk if d.get("weidu_refuses")}
     listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
     records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
@@ -875,6 +885,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
                      release=mod.release, krion_notes=[list(n) for n in mod.notes],
                      krion_date=krion_date)
         _judge_copy(entry, mod, copies.get(mod.key), scan)
+        _say_refusal(entry, refused.get(choices.folder_key(mod.tp2)))
         # a staged mod's own tp2 is exact and wins over the catalogues; one
         # that declares no LANGUAGE has no text to translate
         entry["text_free"] = False
@@ -905,6 +916,12 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["bg2ee_too"] = True          # offered for BG2:EE as well (ADR-0091)
         out.append(entry)
     return out
+
+
+def _say_refusal(entry: dict, why: str | None) -> None:
+    """A downloaded mod WeiDU would reject whole is warned about, not hidden."""
+    if why:
+        entry["advisories"] = [*(entry.get("advisories") or []), why]
 
 
 def mod_choice(game: str | None, key: str, **given) -> dict | None:
@@ -1082,10 +1099,11 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
     records: dict | None = None
     for tp2, rows in by_tp2.items():
         there = _tp2_on_disk(target, tp2)       # the file that came, its name read
-        text = _text_under(target, there[0] if len(there) == 1 else tp2)
+        came = there[0] if len(there) == 1 else tp2
+        text = _text_under(target, came)
         if text is None:
             continue
-        titles, now = _titles_of(target, text, [(number, _name_key(label))
+        titles, now = _titles_of(target, came, text, [(number, _name_key(label))
                                                 for _given, number, label in rows])
         moved = False
         unsure: list[tuple[str, int, str]] = []
@@ -1148,7 +1166,7 @@ def _nothing_alike(chosen: str, titles: set[str]) -> bool:
         difflib.SequenceMatcher(None, key, title, autojunk=False).ratio() < _NOT_ALIKE for title in titles)
 
 
-def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
+def _titles_of(target: str, path: str, text: str, wanted: Sequence[tuple[int, str]]
                ) -> tuple[dict[int, set[str]], dict[int, str]]:
     """Every title the tp2 gives each number, and the first one as written:
     English's languages first, and the others only if a name in `wanted` is
@@ -1160,7 +1178,7 @@ def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
     now: dict[int, str] = {}
     for index in [first, *(i for i in range(len(declared)) if i != first)]:
         for found in tra.component_names(text, index, lambda p: _text_under(target, p),
-                                         weidu_os=_WEIDU_OS):
+                                         weidu_os=_WEIDU_OS, path=path):
             known = titles.setdefault(found.number, set())
             both = f"{found.subgroup} -> {found.title}" if found.subgroup else found.title
             if not found.resolved or _NUMBER_ONLY.search(both):
@@ -3622,7 +3640,7 @@ def download_selection(folder: str, on_event=None, cancel=None,
     the file the player saved for a mod this tool cannot download, installed
     instead of a download (item 68, ADR-0052; see supply_download).
     `on_event` receives the run's progress events (from worker threads);
-    setting `cancel` stops the downloads at their next chunk.
+    setting `cancel` stops the downloads and the unpackings.
 
     Returns {"records": [{"folder", "status", "detail", "url", "version",
     "bytes", "error_code", "newer"}], "cancelled": bool, "counts": {...},
@@ -3818,7 +3836,7 @@ def describe_mods(target: str = "./Mods", preferences: Sequence[str] = (),
             continue
         entry = {"tp2": relative}
         entry.update(tra.describe(text, lambda p: _text_under(root, p),
-                                  preferences, weidu_os=_WEIDU_OS))
+                                  preferences, weidu_os=_WEIDU_OS, path=relative))
         out.append(entry)
     return out
 

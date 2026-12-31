@@ -15,6 +15,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -145,7 +146,10 @@ def fold_root_tp2(root: str, tp2_file: str, name: str) -> str:
 
 def install_from_archive(archive_path: str, target_root: str, folder: str,
                          force: bool = False, allow_exe: bool = False,
-                         expect_tp2: str | None = None) -> InstallOutcome:
+                         expect_tp2: str | None = None,
+                         cancel: threading.Event | None = None) -> InstallOutcome:
+    """`cancel`: heeded while the archive is unpacked, into a folder of its own; not
+    once the mod is being put in its place."""
     folder = safe_component(folder)
     target_root = os.path.abspath(target_root)
     dest = os.path.join(target_root, folder)
@@ -156,7 +160,7 @@ def install_from_archive(archive_path: str, target_root: str, folder: str,
     os.makedirs(staging, exist_ok=True)
     backup = None
     try:
-        safe_extract(archive_path, staging, allow_exe=allow_exe)
+        safe_extract(archive_path, staging, allow_exe=allow_exe, cancel=cancel)
         root, tp2_file, matched = locate_mod_root(staging, folder, expect_tp2)
         root = fold_root_tp2(root, tp2_file, matched)
 

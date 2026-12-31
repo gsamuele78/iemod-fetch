@@ -238,7 +238,7 @@ def download(client, tool: str, tools_dir: str, progress=None, cancel=None) -> F
         client.download(pin.url, fetched, expected_sha256=pin.sha256,
                         progress=progress, cancel=cancel)
         unpacked = os.path.join(work, "unpacked")
-        safe_extract(fetched, unpacked)          # no traversal, links or absolute paths
+        safe_extract(fetched, unpacked, cancel=cancel)     # no traversal, links or absolute paths
         program = os.path.join(unpacked, *pin.member.split("/"))
         if not os.path.isfile(program) or _sha256(program) != pin.program_sha256:
             raise ConfigError(f"{tool} from {pin.url} is not the program pinned for it")

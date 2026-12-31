@@ -35,77 +35,34 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.5.0** - BG2:EE, or any single game but BG:EE, installs
-from the wizard again, and an EET install with nothing for BG:EE runs; what a
-mod needs is read in full, "A or B" included (ADR-0082); before installing, the
-wizard says what would stop the whole install and which components WeiDU would
-leave out, and why (ADR-0092), and what patch 2.7 breaks in the interface mods
-of your plan (ADR-0087); the EE Fixpack can go on BG2:EE too (ADR-0091); the
-wizard no longer closes by itself with a screen reader running, and a crash
-leaves a trace (ADR-0080); mods krion64's scan does not cover are checked by
-their tags, and a file that changed on its site is said (ADR-0083); IEX is
-recognised (ADR-0088). **No complete EET install on a real game at patch 2.7
-has been done with 4.5.0 yet**: what to try, and what to send, is in "Trying
-4.5.0" below. 4.4.0: EET's core installs on Linux again and EET_end is found
-once EET is downloaded (ADR-0075); a failed install says what failed, in any
-language (ADR-0077); the wizard restores a backup and starts a project over
-(ADR-0078), keeps a log of what it did (ADR-0080), hides mods in none of the
-project's languages (ADR-0024), makes the install order easier to change, and
-offers newer releases for mods downloaded from GitHub (ADR-0079). 4.3.0: the AppImage, the Windows installer and the
-Flatpak are tested by using them, before and after each release, on a mock
-EET install with the real WeiDU (ADR-0066); the Flatpak's app ID is now
-`io.github.gsamuele78.iemod-fetch` (if you installed 4.2.0's, "On Linux, a
-Flatpak" below says how to move its data), and
-install-order findings within one mod are reported one by one. 4.2.0 made
-the wizard install the way each system
-expects: on Linux as one AppImage (ADR-0060) or, experimental, a Flatpak
-(ADR-0064); on Windows as a per-user installer, with winget manifests ready
-for each release (ADR-0061, ADR-0062). Qt's X11 libraries now travel inside
-the Linux bundles, a mod's details show its release notes and krion64's
-notes (ADR-0059), and text that is not ours always shows as text. 4.1.0
-taught the install what it will meet before it starts: the questions the
-mods will ask, answered in one window (ADR-0049); the game closed
-(ADR-0051); room on the drives and WeiDU's version (ADR-0055); what each
-component came to (ADR-0053, ADR-0054), and a watchdog that warns, never
-stops. 4.0.1 stopped the wizard's window freezing on
-Windows (ADR-0048). 4.0.0 brought one Python version,
-3.14, and the wizard that
-installs (milestones M5, M5b, M6, and M4 but for its item 24, a real
-end-to-end job on Windows). The wizard now goes from game and
-folders to a finished install: mod selection with conflicts and presets, the
-order - by kind for what krion64 does not place (ADR-0041), and edited by
-component, with fixes after a manual move - download and extraction, then a
-backup checked against the game as it is, mod_installer run with WeiDU's
-questions answered, and a stopped install resumed from the games' WeiDU.log.
-Both the wizard and the command line come as programs that need no Python,
-for Linux (Debian trixie, the minimum, and Ubuntu 24.04), Windows and macOS.
-4.0 breaks: Python 3.14 for the `.pyz` and pip, RAR archives through the
-system's tools (ADR-0047) - see *Upgrading from 3.x* in the changelog. Next
-in the plan: M4's item 24, defects to fix (M7) and what the other projects do that this
-tool does not (M8, which since 2026-10-31 also holds ten ideas read in Chriz
-Easy BG, an MIT installer for one curated EET collection: items 62-71, of which 62 was measured and withdrawn and 63, 65-71 shipped in 4.1.0; 64 is left)
-([`docs/GUI-AUDIT.md`](docs/GUI-AUDIT.md)). What changed in each
-release is in [`CHANGELOG.md`](CHANGELOG.md).
+**Current release: 4.6.0**
 
-### Trying 4.5.0
+- The mods' texts go to the language you play in; with 4.5.0 they always went to
+  the game's English (ADR-0100).
+- An installation that stopped is resumed after the program was closed (ADR-0098).
+- A ready list for EET on Linux, 79 components, never installed whole in a real
+  game (ADR-0095).
+- Mods that were grey can be chosen, or downloaded to see their components
+  (ADR-0096, ADR-0097); every rule of a pair of mods is listed.
+- **No complete install on a real game has been confirmed with 4.6.0 yet**: see
+  "Trying 4.6.0" below.
+
+Earlier releases, and every change: [`CHANGELOG.md`](CHANGELOG.md). What comes
+next: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+### Trying 4.6.0
 
 On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
-rather than the originals: before installing, the installation page and the
-*Conflicts* tab name what would stop the install and each component WeiDU would
-leave out, with why, and at the end the summary names those left out; the mods
-page says what patch 2.7 breaks in your interface mods, offers "A or B" choices,
-and has a box for the EE Fixpack on BG2:EE; BG2:EE alone installs too. From
-4.4.0: EET's core and EET_end are found and installed; a failure says which
-component failed and why, in your language; *Restore a backup...* and *Start
-over...*; *Open the log folder*; the language filter; *Up*, *Down* and *Move
-to...* on the order page; a newer release offered, and asked first. **No
-complete EET install on a real game at patch 2.7 has been done yet**: the EET
-fixes are measured on EET's own files and on mock installs. If something fails,
-send the diagnostic report (*Save diagnostic report...* on the install page, or
-`iemod-fetch --diagnostics report.zip --project DIR`) - read it before you
-attach it. **How to try it and what to send: [`docs/TRY-IT.md`](docs/TRY-IT.md)**,
-in English and Italian, whether it worked or not; docs/GUIDA-TEST-REALE.md walks
-through the whole test.
+rather than the originals: *Play the game in* on the first page is the language
+the mods' texts go to; *Choose a ready preset...* on the mods page; before
+installing, the *Conflicts* tab and the installation page name what would stop
+the install and what WeiDU would leave out; an install closed half-way is resumed
+on the installation page. **No complete install on a real game has been confirmed
+yet.** If something fails, send the diagnostic report (*Save diagnostic report...*
+in the *Game* menu, or `iemod-fetch --diagnostics report.zip --project DIR`) - read
+it before you attach it. **How to try it and what to send:
+[`docs/TRY-IT.md`](docs/TRY-IT.md)**, in English and Italian, whether it worked or
+not; docs/GUIDA-TEST-REALE.md walks through the whole test.
 
 | Step | What happens | Flag |
 |---|---|---|
@@ -495,7 +452,7 @@ Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 of the selection, checks it, unpacks it and checks it holds the tp2 it must,
 then puts it in the project's mod folder (`Mods`, or the ini's `target`). A
 row per mod says where it is: downloading (bytes of total), extracting, done,
-already there, failed, no download found. *Cancel* stops at the next chunk;
+already there, failed, no download found. *Cancel* stops the download or the unpacking;
 what finished stays, and running again skips every mod already there and
 verified. *Retry the failed* runs only those. It is the command line's own run,
 `iemod-fetch --config PROJECT/iemod-fetch.ini --selection PROJECT/selection.json`
@@ -1268,8 +1225,8 @@ make audit      # bandit · pip-audit
 
 | Gate | State |
 |---|---|
-| Tests | about 4,600 (4,632 on 2026-12-31), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
-| Branch coverage | 94% on 2026-12-31 (floor 85%) |
+| Tests | about 5,400 (5,409 on 2026-12-31, 104 of them skipped here for a program or a game not installed), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
+| Branch coverage | 95% on 2026-12-31 (floor 85%) |
 | mypy | clean |
 | ruff | clean, with pyupgrade (`UP`) on the Python of `.python-version` |
 | bandit | 0 high, 0 medium |

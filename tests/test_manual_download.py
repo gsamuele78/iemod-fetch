@@ -8,6 +8,8 @@ held to (an archive, under the byte ceiling, unpacking to this mod with its
 """
 import hashlib
 import json
+import os
+import threading
 
 import pytest
 
@@ -146,3 +148,18 @@ def test_with_a_pinned_sha256_only_that_file_is_taken(pinned):
     record = api.supply_download(str(folder), "ub", saved(folder, data))
     assert record["status"] == "ok" and "matches the pinned one" in record["detail"]
     assert record["url"] == G3                                      # the page it came from
+
+
+def test_a_chosen_file_cancelled_while_it_is_unpacked_did_not_fail(project):
+    """It said "Cancelled: 1 failed." (review of #265)."""
+    folder, _stub = project
+    cancel = threading.Event()
+
+    def heard(event):
+        if event["event"] == "mod_extracting":
+            cancel.set()
+    path = saved(folder, zip_bytes("ub", "ub/setup-ub.tp2"))
+    out = api.download_selection(str(folder), supplied={"ub": path}, cancel=cancel, on_event=heard)
+    (record,) = out["records"]
+    assert (record["status"], record["detail"]) == ("cancelled", "stopped while it was unpacked")
+    assert not (folder / "Mods" / "ub").exists() and os.path.isfile(path)

@@ -61,6 +61,23 @@ def test_run_can_be_cancelled(workspace):  # noqa: F811
     assert stub.downloaded == []
 
 
+def test_run_can_be_cancelled_while_a_mod_is_unpacked(workspace):  # noqa: F811
+    """It went on to the end of the archive: of one that a gigabyte takes, for long."""
+    tmp_path, stub = workspace
+    cancel, events = threading.Event(), []
+
+    def heard(event):
+        events.append(event)
+        if event["event"] == "mod_extracting":
+            cancel.set()
+    outcome = api.run(api.Settings(weidu_log=["WeiDU.log"], target="Mods", workers=1),
+                      cancel=cancel, on_event=heard)
+    assert outcome.exit_code == 130 and len(stub.downloaded) == 1
+    assert Status.OK not in [r.status for r in outcome.report.records]
+    left = [name for name in os.listdir(tmp_path / "Mods") if not name.startswith(".")]
+    assert left == []
+
+
 def test_run_leaves_the_settings_it_was_given_alone(workspace):  # noqa: F811
     tmp_path, _stub = workspace
     (tmp_path / "selection.json").write_text(json.dumps({

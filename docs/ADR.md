@@ -425,6 +425,8 @@ Two data sources exist for the rules:
 * **An unparseable component list widens the rule** rather than dropping it. One
   real entry reads `(3183.4.1)`; a rule that is hard to read is not a rule that
   should be ignored.
+  `3183.4.1` is read as component 3183 (amended 2026-12-31): the digits after a
+  dot are a choice inside it, not components 4 and 1.
 * **`--check-only` touches no network at all** — logs plus rules, nothing else.
   It is the fast pre-flight before a long fetch, and it works on a machine with
   no connectivity.
@@ -3850,7 +3852,14 @@ whole, where the same .zip was refused.
 - **Links, and an archive nothing lists, are left to the check after the unpacking**, now
   made before anything is moved into place: a symbolic link out of the root, and what is
   neither file, folder nor link. bsdtar writes nothing through a link (its default).
-  Hard links are not told from files.
+  Hard links are not told from files, but for their weight (below).
+
+**Cancelled while it unpacks** (2026-12-31). *Cancel* was heeded between two mods, not inside an archive.
+A zip or tar is now read through a file that stops at the next read once *Cancel* is pressed, for one member may be a gigabyte;
+an unpacker is stopped at its next look, within a second. What it wrote was in a folder of its own, which goes. Once the
+mod is being put in its place nothing is cut short: that is one rename. bsdtar's list of a solid RAR is
+stopped only at its next name, and 7-Zip's list, which reads an archive's index alone, not before its end or its time limit. A file with more names than one, by hard links, is weighed once, for it
+is on the disk once; each name counts as an entry.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 
@@ -6434,11 +6443,18 @@ duration was recorded. The command line runs no install (ADR-0022).
   `D:\a`, `\\server\a`, after an option's letter or `=`, to the closing quote where there is one. Not `/usr`,
   `/etc`, `C:\Windows`, `C:\Program Files` and the like, nor a URL, nor what is relative, as the paths in a mod are;
   nor one word after a slash. In somebody else's home the rest goes too: `/home/<USER>/<ELSEWHERE>`. Its last name is told only when it is a file of a game, mod or program (`.tp2`,
-  `.log`, `.exe`...): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
+  `.exe`..., a log by the name a program gives it): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
   cannot tell where the name ends - and that is the side to be wrong on. Without quotes a last folder of two
-  words leaves its second. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
+  words leaves its second, unless it begins as a surname does: "/mnt/x/Mario Rossi: no such file" is hidden whole, at the
+  price of a word like "Stopping" after a path; a drive's letter is no surname, or the path after it could be read.
+  Still told, with no quotes: a surname in small letters ("mario rossi") or after a particle ("Anna de Rossi"), a folder
+  "Giochi di Slarti" at the end of a path, a path from the root of a Windows disk without its letter (`\Slarti\x`,
+  unless it is one of the folders above). With quotes too, what follows `\\?\UNC`. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
   absolute paths changed. A line of 100,000 slashes took minutes, before this too; each of 15 such lines takes under 5 s.
   The games a run was in are in `run.json`: they are `<GAME>` when the project has others now.
+  In a folder chosen once (`<FOLDER>`) what is in it is hidden by the same rule. A Python file is told from its package on
+  (`<ELSEWHERE>/iemod_fetch/api.py`), or a traceback, the Flatpak's `/app` with it, says nothing. A Windows folder of two
+  names or more is found with no drive letter too, whatever is before it, by both looks; Wine's `drive_c` is not one.
 - **Fail closed**: the result is looked through again by plain comparison, not
   by the patterns that removed. If anything is left, no zip is written, and the
   message names the file and the rule, never the value. Windows' own short names (`PROGRA~1`) are nobody's:
@@ -9069,7 +9085,10 @@ copy of the games needs.
   in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
   readable: refused, and it says that the record is what is missing. *Start over...* moves the
   records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
-  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  refused by the installation page, as before; so is a component stopped half-way. A game folder renamed
+  or moved since, by the same records, is refused, and told to be put back where it was, under the name it had, or
+  its disk connected: the records know it by that path, and a backup beside it is found by its name. Only
+  BG2:EE's folder is told so. EET whose
   WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
   `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
   mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to

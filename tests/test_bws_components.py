@@ -646,3 +646,33 @@ def test_a_downloaded_mod_has_no_disagreement(tmp_path):
     path.write_text('BACKUP ~lantern/backup~\nBEGIN ~Bright~ DESIGNATED 4\n')
     lantern, names = listed(given, target=given["target"])
     assert names == {4: ("Bright", None)} and not lantern["names_disputed"]
+
+
+def test_the_check_after_a_download_reads_names_beside_a_tp2_backing_up_elsewhere(tmp_path):
+    """`BACKUP ~weidu_external/backup/x~`: the .tra files were not found, and no
+    number could be said to mean something else."""
+    given = project(tmp_path)
+    mods_folder(tmp_path)
+    folder = tmp_path / "Mods" / "lantern"
+    (folder / "tra").mkdir(parents=True)
+    (folder / "tra" / "s.tra").write_text("@0 = ~Missing icon frames~\n")
+    (folder / "setup-lantern.tp2").write_text(
+        "BACKUP ~weidu_external/backup/lantern~\nAUTHOR ~a~\n"
+        "LANGUAGE ~en~ ~en~ ~%MOD_FOLDER%/tra/s.tra~\nBEGIN @0 DESIGNATED 10\n")
+    found = api.changed_components([(GUESS, 10)], {(GUESS, 10): "Camp"}, given["target"],
+                                   given["mod_db"])
+    assert found == {(GUESS, 10): api.NameCheck("Camp", "Missing icon frames")}
+
+
+def test_a_downloaded_mod_weidu_would_reject_is_warned_about(tmp_path):
+    given = project(tmp_path)
+    mods_folder(tmp_path)
+    folder = tmp_path / "Mods" / "lantern"
+    folder.mkdir()
+    (folder / "setup-lantern.tp2").write_text(
+        "BACKUP ~lantern/backup~\nAUTHOR ~a~\nVersion ~1~\nBEGIN ~Camp~ DESIGNATED 10\n")
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"],
+                           target=given["target"])
+    [lantern] = [m for m in mods if m["key"] == "lantern"]
+    assert any("WeiDU rejects" in text for text in lantern["advisories"])
