@@ -295,7 +295,7 @@ def test_nothing_is_looked_at_while_it_begins_again(qtbot, project, monkeypatch)
         looks.append(1)
         if len(looks) == 2:                                 # asked before, answers during
             slow.wait(10)
-            return {**api.project_look(folder), "mods": 77}
+            return {**api.project_look(folder), "mods": 987654}
         return api.project_look(folder)
 
     def begin(folder, **more):
@@ -310,7 +310,7 @@ def test_nothing_is_looked_at_while_it_begins_again(qtbot, project, monkeypatch)
     qtbot.waitUntil(lambda: dialog._looking is None, timeout=5000)
     dialog.look()
     qtbot.wait(100)
-    assert len(looks) == 2 and "77" not in dialog.what.text() and not dialog.go_on.isEnabled()
+    assert len(looks) == 2 and "987654" not in dialog.what.text() and not dialog.go_on.isEnabled()
     release.set()
     qtbot.waitUntil(lambda: window.asking is None, timeout=10000)
 
@@ -418,7 +418,8 @@ def look():
     print("asked" if window.asking is not None and window.asking.isVisible() else "not asked", flush=True)
     window.close()
     qt.quit()
-QTimer.singleShot(300, look)
+if "--check" not in sys.argv:       # it ends by itself: a slow start is longer than any wait here
+    QTimer.singleShot(0, look)      # in the event loop, so after the program has asked
 sys.exit(app.main(sys.argv[1:]))
 """
 
@@ -431,5 +432,5 @@ def test_the_program_itself_asks_but_not_to_check_a_build(project, tmp_path, mor
            "IEMOD_FETCH_LOG_DIR": str(tmp_path / "state")}
     done = subprocess.run([sys.executable, "-c", ASKED, "--project", str(project[0]), *more], env=env,
                           capture_output=True, text=True, timeout=60, check=False)
-    assert done.stdout.split("\n")[0] == said, done.stderr
+    assert done.stdout.split() == said.split(), done.stderr
     assert (tmp_path / "state" / "open").exists() is (not more)     # looked at only when it asks

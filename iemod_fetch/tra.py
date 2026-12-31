@@ -24,7 +24,7 @@ from .languages import choose_language
 from .tp2 import (_COMPONENT_START, _INLINED_FILE, _SUBCOMPONENT, _flags, component_number,
                   is_deprecated)
 from .weidu_lex import (Language, _skip, _string, _strings_after, _strip, _token,  # noqa: F401
-                        languages)
+                        keyword_ends, languages)
 
 Reader = Callable[[str], str | None]
 
@@ -89,16 +89,38 @@ class ComponentName:
     deprecated: bool = False     # WeiDU hides it from every list
 
 
-_VERSION = re.compile(r"^[ \t]*VERSION\s+", re.IGNORECASE | re.MULTILINE)
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
-def _version(clean: str) -> str:
-    match = _VERSION.search(clean)
-    if not match:
-        return ""
-    value, _j = _string(clean, match.end())
-    return value if value is not None else ""
+def _version(clean: str) -> str | None:
+    """The preamble's VERSION as written - a string, a @reference or a bare
+    word - or None without one. An empty string is one: WeiDU prints its ": "
+    too. Only before the first component: the same word later is code or text."""
+    body = _INLINED_FILE.sub("", clean)
+    first = _COMPONENT_START.search(body)
+    head = body[:first.start()] if first else body
+    for end in keyword_ends(head, "VERSION"):
+        if head[end - len("VERSION"):end] != "VERSION":
+            continue                    # WeiDU's words are in capitals
+        at = _skip(head, end)
+        value, j = _string(head, at)
+        if value is not None:
+            return head[at:j]
+        bare = re.compile(r"[^\s~\"%]+").match(head, at)
+        return bare.group(0) if bare else None
+    return None
+
+
+def _strings(langs: Sequence, index: int, read: Reader, folder: str,
+             weidu_os: str) -> dict[int, str]:
+    """The .tra entries of language `index`."""
+    strings: dict[int, str] = {}
+    if 0 <= index < len(langs):
+        for path in langs[index].tra_files:
+            text = read(_variables(path, folder, langs[index], weidu_os))
+            if text is not None:
+                strings.update(parse_tra(text))
+    return strings
 
 
 def mod_folder(tp2: str) -> str:
@@ -164,15 +186,9 @@ def component_names(tp2: str, language_index: int, read: Reader,
     clean = _strip(tp2)
     if folder is None:
         folder = mod_folder(tp2)
-    langs = languages(tp2)
-    strings: dict[int, str] = {}
-    if 0 <= language_index < len(langs):
-        language = langs[language_index]
-        for path in language.tra_files:
-            text = read(_variables(path, folder, language, weidu_os))
-            if text is not None:
-                strings.update(parse_tra(text))
-    version = _version(clean)
+    strings = _strings(languages(tp2), language_index, read, folder, weidu_os)
+    said = _version(clean)
+    version = None if said is None else _text(said, strings)[0]
     body = _INLINED_FILE.sub("", clean)
     starts = list(_COMPONENT_START.finditer(body))
     out = []
@@ -189,7 +205,7 @@ def component_names(tp2: str, language_index: int, read: Reader,
         name = f"{subgroup} -> {title}" if sub else title
         # WeiDU prints a component on one line: a line break in its text is a space.
         name = _one_line(name)
-        if version:
+        if version is not None:
             name = f"{name}: {version}"
         flags = _flags(chunk)
         groups = [_joined(_text(g, strings)[0]) for g in _GROUP.findall(flags)]
@@ -230,8 +246,14 @@ def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
     chosen = choose_language([(lang.name, lang.directory) for lang in langs], preferences)
     index = chosen[0] if chosen else 0
     names = component_names(tp2, index, read, weidu_os=weidu_os)
+    said = _version(_strip(tp2))
+    version = ""
+    if said is not None:
+        version, known = _text(said, _strings(langs, index, read, mod_folder(tp2), weidu_os))
+        if said.startswith("@") and not known:
+            version = ""            # a translation that is not there names no version
     return {
-        "version": _version(_strip(tp2)) or None,
+        "version": version or None,
         "language": index if langs else None,
         "languages": [{"index": k, "name": lang.name, "directory": lang.directory}
                       for k, lang in enumerate(langs)],

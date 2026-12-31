@@ -180,7 +180,7 @@ class ResumeDialog(QDialog):
         self.changes.setVisible(bool(self.changes.text()))
         self.restore_button.setVisible(bool(seen["installed"] or seen["half_restored"]))
         stopped = (f"An installation is at work ({seen['at_work']}): let it end before beginning "
-                   "another.") if seen["at_work"] else "" if self._alone else ELSEWHERE
+                   f"another. {api.NEVER_ENDS}") if seen["at_work"] else "" if self._alone else ELSEWHERE
         self.status.setText(stopped)
         self.status.setVisible(bool(stopped))
         self._stopped = bool(stopped)

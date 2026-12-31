@@ -576,6 +576,12 @@ tests/packages/appimage.sh THE.AppImage debian:trixie x11 mount out    # Docker
 tests/packages/flatpak.sh THE.flatpak portal out                       # flatpak, Flathub
 ```
 
+`appimage.sh` says what it waits for and does not wait for ever: 120 s for an image,
+420 s for a distribution's packages (`PULL_LIMIT_S`, `SYSTEM_LIMIT_S`), and each is
+asked again once before the job fails. In 124 runs the two took 15 s together in the
+middle and 342 s at most, and 789 and 951 s the two times a mirror was stuck.
+`tests/test_packages_waits.py` tries it with a stand-in `docker`.
+
 `tests/test_packages_tools.py` holds the verdict itself: an untouched game, a
 missing component and a backup that is gone are each called so. What it does not
 cover: a real mod's body, real game data, a desktop's own look and double click,
@@ -709,6 +715,29 @@ times a day); `tools/macos_ran.py OWNER/REPO SHA` (with
 `gh`) says what that is for any commit of main. `tests/test_macos_workflow.py`
 holds the workflow to it.
 
+### The wizard by hand before 4.6.0 (2026-12-31)
+
+The branches of 4.6.0 together (not one release: #247 and #253 to #256 were not merged yet), run from the
+sources, not from the AppImage, on Linux; driven through the screen's accessibility tree, in a window of
+1024x640 on a 1280x720 screen. mod_installer 16.0.0 and WeiDU 251 are the real ones. BG:EE and BG2:EE are made
+up, with their area in `chitin.key`, so WeiDU takes them for Enhanced Editions, and texts in English and Italian
+(BG:EE in French too); so are the mods, each component one text. **No real game was used.**
+
+| What | Result |
+|---|---|
+| Italian, the ready preset, *Accept...*, download, 79 components; the program killed (`kill -9`) at 29 | opened again, the page waits for the installation that goes on alone, then says it is over: 79 in, none twice |
+| Where the texts went | 5 in BG:EE and 76 in EET, all in `lang/it_IT`; none in English |
+| A project in Italian begun with the real 4.5.0, cancelled at 24 of 74, opened with the new one | the first page and the question say it goes on in the game's English texts; 74 in, none twice, all in `lang/en_US` |
+| A preset from a file, before anything is downloaded; EET_end not in it | the missing EET_end is asked about when it is loaded, said on the installation page, asked again before installing |
+| A component that fails, the last of 80 | 79 in; the page says which, WeiDU's error, the likely cause, and which copy to correct |
+| *Save diagnostic report...*, after a good run and after the error | no path of the computer in any file of either zip |
+| *Restore a backup...* of both games | both identical, file by file, to ones never touched; the language can be chosen again |
+| Text at 175% | all five pages gone through; the first one scrolls |
+| The games' folder renamed with an installation half done | refused, and it sends to the backup; with the old name back, all is as before |
+
+Not good enough, and known: a renamed folder is not told to be named back; *Resolve for this component* lists
+24 components to take out without a question.
+
 ## What is deliberately not done
 
 **No network in the test suite, ever.** Not even against a local server. The
@@ -754,8 +783,8 @@ a day beside it was measured then: no test follows it.
 
 | | |
 |---|---|
-| Tests | 4,632 collected on 2026-12-31 (135 in the files for the real WeiDU and mod_installer, 737 drive the GUI with pytest-qt; both opt-in) |
-| Branch coverage | 94% on 2026-12-31 (floor: 85%) |
+| Tests | 5,409 collected on 2026-12-31 (148 in the files for the real WeiDU and mod_installer, 876 drive the GUI with pytest-qt; both opt-in) |
+| Branch coverage | 95% on 2026-12-31 (floor: 85%) |
 | Architecture contracts | 7, all kept |
 | mypy | clean |
 | ruff | clean |

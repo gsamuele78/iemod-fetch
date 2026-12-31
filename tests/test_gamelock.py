@@ -262,3 +262,45 @@ def test_a_program_named_with_bytes_that_are_not_utf_8_is_listed():
     finally:
         process.kill()
         process.wait()
+
+
+# ------------------------------------------- an installation at work already
+def test_an_installer_counts_for_the_games_it_was_given(tmp_path):
+    game, other = str(tmp_path / "game"), str(tmp_path / "other")
+    seen = [(7, "/x/mod_installer"), (8, "/y/WeiDU.exe"), (9, "/usr/bin/python3")]
+    given = {7: ["/", f"{game}/lang"], 8: [other], 9: [game]}
+    assert gamelock.at_work([game], seen, given.get) == ["/x/mod_installer (pid 7)"]
+    assert gamelock.at_work([other], seen, given.get) == ["/y/WeiDU.exe (pid 8)"]
+    assert gamelock.at_work([str(tmp_path / "third")], seen, given.get) == []
+    # where the system does not say, it may be this one: Windows, macOS
+    assert len(gamelock.at_work([game], seen, lambda _pid: None)) == 2
+    for hidden in (None, gamelock.Unverifiable("a sandbox")):
+        assert gamelock.at_work([game], hidden, given.get) == []
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_one_left_behind_is_seen_by_its_arguments_and_by_its_folder(tmp_path):
+    for name in ("game", "other"):
+        (tmp_path / name).mkdir()
+    program = tmp_path / "mod_installer"
+    shutil.copy("/bin/sh", program)
+    for args, where in (([str(tmp_path / "game")], tmp_path), (["game"], tmp_path),
+                        ([], tmp_path / "game")):
+        left = subprocess.Popen([str(program), "-c", "read x", "sh", *args], cwd=where,
+                                stdin=subprocess.PIPE)
+        try:
+            seen = gamelock.running_executables()
+            assert gamelock.at_work([str(tmp_path / "game")], seen) \
+                == [f"{program} (pid {left.pid})"]
+            assert gamelock.at_work([str(tmp_path / "other")], seen) == []
+        finally:
+            left.communicate(b"\n", timeout=10)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_one_that_ended_while_it_was_looked_at_is_not_at_work(tmp_path):
+    ended = subprocess.Popen(["/bin/true"])
+    ended.wait()
+    assert gamelock.at_work([str(tmp_path)], [(ended.pid, "/x/mod_installer")]) == []
+    assert gamelock.at_work([str(tmp_path)], [(ended.pid, "/x/mod_installer")],
+                            lambda _pid: None) != []

@@ -345,6 +345,8 @@ class OrderPage(QWidget):
         self._planning: QThread | None = None
         self._again = False
         self._generation = 0
+        self._came = False                      # start()'s
+        self._known: set[str] = set()           # the rules broken in the plan shown last
         self.last_check_ms = 0.0               # the last check after a drop (item 31)
 
         self.tabs = QTabWidget()
@@ -462,15 +464,17 @@ class OrderPage(QWidget):
         self._asked: list[list[str]] | None = None
 
     # ----------------------------------------------------------- planning
-    def start(self, game: str, chosen: list[Key], labels: dict) -> None:
+    def start(self, game: str, chosen: list[Key], labels: dict, came: bool = False) -> None:
         """Plan `chosen` for `game`, in a worker thread - unless the plan shown
-        already answers it: nothing it reads has changed (item 35)."""
+        already answers it: nothing it reads has changed (item 35). `came`: the
+        mods' own files just did, with rules nobody had when it was ordered."""
         if (self.result and self._planning is None
                 and self._planned == selection_digest(game, chosen, labels,
                                                       self.project_dir)):
             self.completeChanged.emit(self.is_complete())
             self.planned.emit()
             return
+        self._came = came                       # not of a plan that answered already
         self.wanted = (game, list(chosen), dict(labels))
         self._asked = None                      # no move of the player's is answered
         self._generation += 1
@@ -575,14 +579,32 @@ class OrderPage(QWidget):
             for broken in unit.get("broken") or ():
                 whys.setdefault(broken, []).append(
                     unit["ignored"]["why"] if unit.get("ignored") else "")
-        lines = [f"{line} (ignored: {whys[line][0]})"
-                 if whys.get(line) and all(whys[line]) else line
-                 for line in result.get("violations") or []]
-        lines += ["These rules contradict each other, one was set aside: "
-                  + " -> ".join(cycle) for cycle in result.get("cycles") or []]
+        lines = self._broken_said(result, whys)
         undone = self._undone(result["phases"])
         self._set_problems("\n".join(([undone] if undone else []) + lines))
         self.completeChanged.emit(True)
+
+    def _broken_said(self, result: dict, whys: dict[str, list[str]]) -> list[str]:
+        """What the plan breaks, and what became of it. `whys`: of each rule a
+        row breaks, why each such row ignores it, "" where one does not."""
+        said = result.get("violations") or []
+        ignored = {line for line in said if whys.get(line) and all(whys[line])}
+        lines = [f"{line} (ignored: {whys[line][0]})" if line in ignored else line
+                 for line in said]
+        red = [line for line in said if line in whys and line not in ignored]
+        # under an order by hand every rule it breaks closes a circle with it
+        circles = result.get("rule_cycles" if result.get("custom") else "cycles") or []
+        if result.get("custom") and red:
+            brought = self._came and any(line not in self._known for line in red)
+            lines.append(("The downloaded mods brought rules your own order breaks. "
+                          if brought else "Your own order breaks these rules. ")
+                         + "It is kept: to follow a rule, choose a red row and press Fix...")
+        elif result.get("custom") and len(ignored) < len(said):
+            lines.append("Your own order is kept.")     # no red row: nothing for Fix
+        lines += ["These rules contradict each other, one was set aside: "
+                  + " -> ".join(circle) for circle in circles]
+        self._came, self._known = False, set(said)
+        return lines
 
     def _list(self, phase: dict) -> QListWidget:
         widget = QListWidget()

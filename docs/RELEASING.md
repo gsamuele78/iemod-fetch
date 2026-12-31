@@ -196,6 +196,24 @@ merges. A fork's pull request is skipped, since it may not sign an
 attestation. The attestation is real: it records that the pull request's
 workflow built those bytes, and nothing is published with it.
 
+## The notes' shape (from 4.6.0)
+
+A version's section of CHANGELOG.md is its release page (`tools/release_notes.py sync` rebuilds the
+body from it), so it is written for the player, in about 900 words at most:
+
+1. One or two sentences first: what changes for the player.
+2. *Added*, *Changed*, *Fixed*: one bullet for one thing a player would notice, most important
+   first - a bold sentence with the result, then what happened before, when it applies, on which
+   system, what it does not cover, who reported it, and (#PR, ADR-NNNN). About 40-80 words; bullets
+   on the same thing are one.
+3. Nothing is lost: figures, internals and CI go to their ADR, or to a page with the whole text
+   linked from the section (docs/CHANGES-4.6.0.md for 4.6.0). What only developers see is one short *For developers*
+   list at the end.
+4. A *Tested: ... Not tested: ...* line, as it is: made-up games, the real WeiDU and mod_installer,
+   a real game or not.
+5. *Install / update*: which file for which system, how to come from the last version, what to
+   send with a report.
+
 ## The source a release carries (ADR-0072)
 
 - `mod_installer-<version>-source.tar.gz` (ADR-0046).

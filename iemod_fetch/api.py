@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import stat
 import struct
 import sys
@@ -31,6 +32,7 @@ import tempfile
 import time
 import urllib.error
 from dataclasses import dataclass, field, fields, replace
+from datetime import datetime
 from typing import Any
 from collections.abc import Collection, Callable, Iterable, Mapping, Sequence
 
@@ -43,6 +45,7 @@ from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
 from .childenv import start_apart  # noqa: F401
+from .childenv import xdg_home
 from . import casing
 from . import datasync
 from . import diagnostics
@@ -51,11 +54,13 @@ from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
+from .conflicts import group_findings as group_findings
 from .constraints import ModConstraints, load_constraints, tp2_rules
-from .errors import ConfigError, HttpStatusError, ModFetchError
+from .errors import TRY_LATER, ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
 from .versions import compare_published
-from . import eetlist, gamedir
+from . import eetlist, gamedir, gametext
 from . import mi_parser
 from . import unfit as patch_unfit
 from .gamedir import verify_eet
@@ -69,7 +74,7 @@ from .manifest import Manifest, load_manifest
 from .kinds import KindHint
 from .moddb import ModDatabase
 from .modmeta import find_metadata
-from .naming import normalize_key
+from .naming import is_safe_component, normalize_key, safe_component
 from .net import DEFAULT_MAX_BYTES, HttpClient, https_context
 from .ordering import (EET_LOG, HEADER, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
                        bws_sequence, plan_order, render_plan_summary, reverse, tp2_key)
@@ -82,11 +87,11 @@ from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi
                readypresets,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
-from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
-                         resolve_conflicts, resolve_refusals)
+from .resolution import (ResolutionResult, apply_decisions, before_eet_core, drop_settled,
+                         keep_both_rules, resolve_conflicts, resolve_refusals, settled_by)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
                     check_all, load_suppressions)
-from .results import UNPLANNED, known_cause, shown_errors
+from .results import UNPLANNED, known_cause, not_in, shown_errors
 from .runner import Options, Runner, changed_components_of, title_key
 from .tagscan import TagScan
 from .selection import Install as SelectionInstall
@@ -101,7 +106,7 @@ from .urls import repo_from_url
 from .languages import choose_language
 from . import tra
 from .contract import SCHEMA_VERSION, stable_id
-from .weidu import ParsedLog, parse_weidu_files, parse_weidu_log, split_log_spec
+from .weidu import InstalledMod, ParsedLog, parse_weidu_files, parse_weidu_log, split_log_spec
 from . import __version__
 
 __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare_https",
@@ -110,7 +115,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "start_over_look", "start_over", "project_look", "project_used", "hold_project",
            "WIZARD_STATE_FILE",
            "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
-           "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "shown_errors",
+           "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "not_in", "shown_errors",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
@@ -118,15 +123,16 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "NOTES_FILE", "take_out", "put_back", "keep_unfit", "forget_taken_out",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "NEVER_ENDS", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
-           "write_install_answers", "answer_key", "tp2_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "INSTALL_PLAN_DIR",
+           "write_install_answers", "answer_key", "tp2_key", "writable_answer", "INSTALL_ANSWERS_FILE", "install_games", "game_texts", "INSTALL_PLAN_DIR",
            "save_install_order", "reset_install_order",
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
-           "INSTALL_ORDER_FILE", "project_settings", "download_selection",
+           "INSTALL_ORDER_FILE", "project_settings", "download_selection", "download_mod",
+           "can_download_mod", "mod_choice",
            "import_selection", "export_selection", "keep_awaited", "mod_is_staged", "folder_key", "gone_told", "rename_chosen", "ConfigError", "note_gone_told",
            "ready_presets", "import_ready", "note_preset", "noted_preset", "preset_said",
             "install_preset_notes"]
@@ -265,7 +271,8 @@ class _Silent:
 
 
 def run(settings: Settings, stream=None, config=None, on_event=None,
-        cancel=None, supplied: Mapping[str, str] | None = None) -> Outcome:
+        cancel=None, supplied: Mapping[str, str] | None = None,
+        wanted: Sequence[str] = ()) -> Outcome:
     """
     Do what `settings` asks: list mods, convert a selection, check, plan, fetch.
 
@@ -273,7 +280,9 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
     stdout); `on_event` receives progress events; `cancel` (a threading.Event)
     stops the run. `settings` is not modified. `supplied` ({mod folder:
     path}) installs the file the player saved for a mod instead of
-    downloading it (GUI-AUDIT item 68, ADR-0052).
+    downloading it (GUI-AUDIT item 68, ADR-0052). `wanted` (mod folders) are
+    the mods to fetch in place of a log or a selection: nothing is planned or
+    checked with them, as no component is chosen (ADR-0097).
     """
     applog.note_folders({"MODS": settings.target, "GAME_BGEE": settings.bgee_dir,
                          "GAME_BG2EE": settings.bg2ee_dir})
@@ -293,7 +302,9 @@ def run(settings: Settings, stream=None, config=None, on_event=None,
     with tempfile.TemporaryDirectory(prefix="iemod-selection-") as workdir:
         imported = _use_selection(settings, workdir, stream)
         _emit_bio_code(settings, imported, stream)
-        return _run(settings, stream, config, on_event, cancel, supplied)
+        if wanted and settings.weidu_log:
+            raise ConfigError("the mods wanted by name and a log or a selection: give one of them")
+        return _run(settings, stream, config, on_event, cancel, supplied, wanted)
 
 
 def prepare_https() -> None:
@@ -687,20 +698,51 @@ GAMES = ("EET", "BGEE", "BG2EE")
 
 
 def check_game_folders(game: str, bgee_dir: str | None = None,
-                       bg2ee_dir: str | None = None) -> dict:
+                       bg2ee_dir: str | None = None, project: str | None = None) -> dict:
     """
     Whether the folders are what `game` needs, as WeiDU's GAME_IS sees them:
     {"ok", "games": {"bgee", "bg2ee"}, "sod", "patches": {"bgee", "bg2ee"},
-    "problems", "warnings", "notes"}: a problem makes "ok" false, a warning (two
-    games at different patch levels) does not.
+    "problems", "warnings", "notes", "begun"}: a problem makes "ok" false, a warning (two
+    games at different patch levels) does not. "begun": this BG2:EE has mods, and
+    `project`'s own install put them there: no problem then, for the page that
+    goes on with it is past this check.
     """
-    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir)
+    begun, why = _begun_here(project, bg2ee_dir) if project and bg2ee_dir else (False, "")
+    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir, begun, why)
     return {"game": game.upper(), "ok": not report.problems,
+            "begun": any(gamedir.GO_ON in note for note in report.notes),
             "games": {"bgee": report.games[0], "bg2ee": report.games[1]},
             "sod": report.sod, "problems": list(report.problems),
             "patches": {"bgee": report.patches[0], "bg2ee": report.patches[1]},
             "warnings": list(report.warnings),
             "notes": list(report.notes)}
+
+
+def _begun_here(project: str, folder: str) -> tuple[bool, str]:
+    """Whether what is installed in `folder` is `project`'s own installation, by
+    its records; and where it is not, what to add to the refusal: why, what to do."""
+    plan_dir = os.path.join(project, INSTALL_PLAN_DIR)
+    if not os.path.isdir(plan_dir):
+        return False, ""
+    way = (". To install in it, bring it back to a backup of before: the menu Game, "
+           "\"Restore a backup...\"")
+    ran_in = install_run.last_games(plan_dir)
+    if not ran_in:
+        return False, (f". Whether this project's own installation did it is not known: its record, "
+                       f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
+                       f"read{way}")
+    if not any(restoring.same_folder(one, folder) for one in ran_in):
+        return False, way
+    if gamedir.identify(folder) == "EET" and not install_run.has_eet(folder):
+        # a WeiDU.log deleted by hand: EET's core would go in a second time
+        return False, (f". Its WeiDU.log does not list EET itself, so what is in it is not "
+                       f"known{way}")
+    others = install_run.not_ours(plan_dir, folder)
+    if others:
+        return False, (f". This project's own installation was begun in it, but {others[0]}"
+                       + (f" and {len(others) - 1} more are" if len(others) > 1 else " is")
+                       + f" not of it{way}")
+    return True, ""
 
 
 def languages() -> list[dict]:
@@ -717,7 +759,8 @@ def load_project(folder: str) -> dict:
     applog.note_folders({"PROJECT": folder})
     path = os.path.join(folder, PROJECT_FILE)
     project: dict = {"path": path, "game": None, "bgee_dir": None, "bg2ee_dir": None,
-                     "language_preference": [], "target": None, "problem": None}
+                     "language_preference": [], "target": None, "problem": None,
+                     "game_language": None}
     try:
         values = _config.load_config(explicit=path).values if os.path.isfile(path) else {}
         preference = values.get("language_preference")
@@ -726,20 +769,27 @@ def load_project(folder: str) -> dict:
         # A file the CLI would refuse too: say so, and start from nothing chosen.
         project["problem"] = str(exc)
         return project
+    # from the first page on: a project opened again is saved only when it is left
+    mods = values.get("target")
+    applog.note_folders({"GAME_BGEE": values.get("bgee_dir"), "GAME_BG2EE": values.get("bg2ee_dir"),
+                         "MODS": os.path.join(folder, mods) if mods else None})
     game = (_config.read_section(path, _GUI_SECTION).get("game") or "").upper()
     project.update(game=game if game in GAMES else None,
                    bgee_dir=values.get("bgee_dir"), bg2ee_dir=values.get("bg2ee_dir"),
-                   target=values.get("target"))
+                   target=values.get("target"),
+                   game_language=values.get("game_language") or None)
     return project
 
 
 def save_project(folder: str, game: str, bgee_dir: str | None = None,
                  bg2ee_dir: str | None = None,
-                 language_preference: Sequence[str] = ()) -> str:
+                 language_preference: Sequence[str] = (),
+                 game_language: str | None = None) -> str:
     """
     Write the project into `folder`/iemod-fetch.ini, keeping every other
     option there: `iemod-fetch` run in that folder then uses the same game
     folders and languages. A folder the game does not use is removed.
+    `game_language`: chosen for the game's texts; None, as the mods' (ADR-0100).
     """
     applog.note_folders({"PROJECT": folder, "GAME_BGEE": bgee_dir, "GAME_BG2EE": bg2ee_dir})
     game = game.upper()
@@ -752,11 +802,13 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
         "bgee_dir": bgee_dir if game in ("EET", "BGEE") and bgee_dir else None,
         "bg2ee_dir": bg2ee_dir if game in ("EET", "BG2EE") and bg2ee_dir else None,
         "language_preference": ",".join(preference) if preference else None,
+        "game_language": game_language or None,
     }, extra={_GUI_SECTION: {"game": game}})
     return path
 
 
 SELECTION_FILE = "selection.json"
+NEVER_ENDS = gamelock.NEVER_ENDS          # what the wizard says of an installation at work
 
 
 # the wizard imports only this module (ADR-0091)
@@ -767,14 +819,16 @@ def mod_choices(game: str | None = None, target: str | None = None,
                 data_dir: str | None = None, catalogues: Sequence[str] = (),
                 mod_db: str | None = None, krion: str | None = None,
                 releases: str | None = None, manifest: str | None = None,
-                weidu_logs: Sequence[str] = (), preferences: Sequence[str] = ()) -> list[dict]:
+                weidu_logs: Sequence[str] = (), preferences: Sequence[str] = (),
+                only: str | None = None) -> list[dict]:
     """
     Every mod a player can choose for `game`, with its components (ADR-0035):
     list_mods' entry plus "tp2s" - per tp2, its components and where they come
     from: the staged mod's own tp2 under `target` (exact), else krion64's
     records (`krion` is its data/ folder), else BWS-NG's (`mod_db`, ADR-0096). Sources not given come from the
     community-data cache (`data_dir`), as a run uses them. A mod with no known
-    games is kept: unknown is not "does not run".
+    games is kept: unknown is not "does not run". With `only`, a mod's key,
+    that mod alone, and no other's files are read (mod_choice).
     """
     cached = datasync.data_paths(data_dir or datasync.default_data_dir())
     catalogues = list(catalogues) or ([cached.catalogue] if cached.catalogue else [])
@@ -794,7 +848,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         # marks it "maybe updated" (ADR-0044); a copy put there by hand has none
         mark_fetched(mods, {key: str(entry.get("installed_at") or "")
                             for key, entry in copies.items()})
-    on_disk = (_with_needs(target, describe_mods(target, preferences))
+    on_disk = (_with_needs(target, describe_mods(target, preferences, only))
                if target and os.path.isdir(target) else [])
     staged = choices.from_described(on_disk)
     own_versions = {choices.folder_key(d["tp2"]): d.get("version")
@@ -810,6 +864,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
     matched = _eet_matches(listed, mods)
     out = []
     for mod in mods:
+        if only is not None and mod.key != only:
+            continue
         if wanted and mod.games and wanted not in {g.lower() for g in mod.games}:
             continue
         entry = mod.as_dict()
@@ -846,6 +902,13 @@ def mod_choices(game: str | None = None, target: str | None = None,
             entry["bg2ee_too"] = True          # offered for BG2:EE as well (ADR-0091)
         out.append(entry)
     return out
+
+
+def mod_choice(game: str | None, key: str, **given) -> dict | None:
+    """One entry of mod_choices, by its "key", made again after its mod was
+    downloaded (ADR-0097); `given` as mod_choices takes it. None when the
+    list has no such mod."""
+    return next(iter(mod_choices(game, only=key, **given)), None)
 
 
 def _krion_tp2s(krion: str | None) -> dict:
@@ -947,7 +1010,8 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
     names otherwise (ADR-0096). A name chosen that is the title of one other
     number is that component, moved - krion64's lists swap numbers. Else
     BWS-NG's names, the tp2's own, say whether the number still means what it
-    did; with none for the number, nothing is claimed. The name chosen may be
+    did; with none for the number, it is `unsure` where the two names have
+    nothing alike, and else nothing is claimed. The name chosen may be
     another language's: each of the tp2's is read before anything is said.
     """
     if not target or not labels:
@@ -986,6 +1050,10 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
             witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
                 tp2.split("/")[0].lower()), number)
             if not witness:
+                # no list to ask: said, never unticked, when nothing in the two
+                # names is alike (8 of 5,183 real choices, ADR-0096)
+                if _nothing_alike(label, titles[number]):
+                    out[given, number] = NameCheck(label, now[number], reworded=True, unsure=True)
                 continue
             if witness & titles[number]:
                 # BWS-NG knows the tp2's name; the list chosen from had another
@@ -1009,6 +1077,21 @@ def _alike(chosen: str, now: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+_NOT_ALIKE = 0.45
+_NUMBER_ONLY = re.compile(r"(?:^|-> )\s*@-?\d+\s*(?:$|->)")     # a .tra's string, not its text
+
+
+def _nothing_alike(chosen: str, titles: set[str]) -> bool:
+    """No word of four letters or more, by its first five, is in any title the
+    mod gives the number, in any language, and none is much like it. A name
+    with no such word says nothing."""
+    stems = {_name_key(word)[:5] for word in re.findall(r"[^\W\d_]{4,}", chosen)}
+    key = _name_key(chosen)
+    return bool(stems) and any(titles) and not any(
+        stem in title for stem in stems for title in titles) and all(
+        difflib.SequenceMatcher(None, key, title, autojunk=False).ratio() < _NOT_ALIKE for title in titles)
+
+
 def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
                ) -> tuple[dict[int, set[str]], dict[int, str]]:
     """Every title the tp2 gives each number, and the first one as written:
@@ -1023,9 +1106,9 @@ def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
         for found in tra.component_names(text, index, lambda p: _text_under(target, p),
                                          weidu_os=_WEIDU_OS):
             known = titles.setdefault(found.number, set())
-            if not found.resolved:
-                continue
             both = f"{found.subgroup} -> {found.title}" if found.subgroup else found.title
+            if not found.resolved or _NUMBER_ONLY.search(both):
+                continue                    # no name was read: nothing to compare
             now.setdefault(found.number, both)
             known |= {_name_key(found.title), _name_key(both)}
         if all(label in titles.get(number, ()) for number, label in wanted):
@@ -2239,7 +2322,7 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                   mod_installer: str, weidu: str,
                   ask: Callable[[str, tuple], str | None],
                   on_event: Callable[[Any], None] | None = None,
-                  language: str = "en_US", allow_existing: bool = False,
+                  language: str | None = None, allow_existing: bool = False,
                   resume: bool = False, answers: dict[str, dict[str, str | None]] | None = None,
                   questions: dict | None = None,
                   confirmed_closed: bool = False,
@@ -2303,6 +2386,7 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
         recorded = list(component.get("recorded", []))
         if recorded and recorded == row[:len(recorded)] and len(recorded) == len(row):
             row_keys[key] = [q["key"] for q in component["questions"][:len(row)]]
+    programs = _note_programs(mod_installer, weidu)
     return install_run.start(plan_dir, games, mods_dir, mod_installer, weidu, ask,
                              on_event or (lambda _event: None), language=language,
                              allow_existing=allow_existing, resume_install=resume,
@@ -2311,7 +2395,8 @@ def start_install(plan_dir: str, games: dict[str, str], mods_dir: str,
                              record={"versions": diagnostics.versions({
                                  "weidu": toolchain.version_of(toolchain.WEIDU, weidu),
                                  "mod_installer": toolchain.version_of(
-                                     toolchain.MOD_INSTALLER, mod_installer)})},
+                                     toolchain.MOD_INSTALLER, mod_installer)}),
+                                     "programs": programs},
                              **timing)
 
 
@@ -2334,7 +2419,8 @@ def write_diagnostics(dest: str, project: str, bgee_dir: str | None = None,
         games = {"BGEE": bgee_dir, "EET": bg2ee_dir} if bgee_dir else {"BG2EE": bg2ee_dir}
     elif bgee_dir:
         games = {"BGEE": bgee_dir}
-    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files())
+    return diagnostics.write(dest, project, games, mods, error=error, logs=applog.files(),
+                             also=applog.noted())
 
 
 def start_log(program: str, argv: Sequence[str] = (),
@@ -2407,8 +2493,8 @@ def sandbox_data() -> str:
     """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
     Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
     app = os.environ.get("FLATPAK_ID")
-    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
-        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
+    return xdg_home("XDG_DATA_HOME", os.path.join("~", ".var", "app", app, "data") if app
+                    else "~/.local/share")
 
 
 def games_unseen() -> str | None:
@@ -2489,21 +2575,29 @@ def install_readiness(games: dict[str, str], mods_dir: str, weidu: str | None,
 def install_progress(plan_dir: str, games: dict[str, str]) -> dict:
     """
     How far the planned install in `plan_dir` went in `games` (GUI-AUDIT M4
-    item 23): {"state": "fresh" | "partial" | "finished" | "mismatch",
+    item 23): {"state": "fresh" | "partial" | "finished" | "mismatch" | "working",
     "done", "total", "skipped": how many of "done" WeiDU left out, "problem",
     "phases": [{"log", "done", "total", "next", "in": [[mod's key, number]] the
-    game has}]} - `next` names the first component left. The games' own
-    WeiDU.logs are the state; nothing is written.
+    game has, "copy": the game's copy of `next`'s mod, "" when it has none}],
+    "ran_in": the folders the last run of this plan installed into, "at_work":
+    what is installing into the games now ("path (pid N)")} - `next` names the
+    first component left. "working": while it is, how far it went is not known. The games' own WeiDU.logs are the state;
+    nothing is written.
     """
-    if not any(os.path.isfile(os.path.join(plan_dir, name)) for name in (PRE_EET_LOG, EET_LOG)):
-        return {"state": "fresh", "done": 0, "total": 0, "skipped": 0, "problem": None,
-                "phases": []}
+    busy = install_run.at_work(list(games.values()))
+    if busy or not any(os.path.isfile(os.path.join(plan_dir, name))
+                       for name in (PRE_EET_LOG, EET_LOG)):
+        return {"state": "working" if busy else "fresh", "done": 0, "total": 0, "skipped": 0,
+                "problem": None, "phases": [], "at_work": busy,
+                "ran_in": install_run.last_games(plan_dir) if busy else []}
     state = install_run.resume_state(plan_dir, games)
     return {"state": state.state, "done": state.done, "total": state.total,
             "skipped": sum(phase.skipped for phase in state.phases.values()),
-            "problem": state.problem,
+            "problem": state.problem, "ran_in": install_run.last_games(plan_dir),
+            "at_work": [],
             "phases": [{"log": log, "done": phase.done, "total": phase.total,
                         "next": phase.next,
+                        "copy": install_run.copy_in_game(plan_dir, games, log, phase.next),
                         "in": [[tp2_key(path), number] for path, _lang, number in phase.installed]}
                        for log, phase in state.phases.items()]}
 
@@ -2512,6 +2606,16 @@ def default_tools_dir() -> str:
     """Where mod_installer and WeiDU are downloaded: beside the community data."""
     return os.path.join(os.path.dirname(os.path.normpath(datasync.default_data_dir())),
                         "tools")
+
+
+def _note_programs(*paths: str | None) -> list[str]:
+    """Where the programs are, not told in the log nor in the report: chosen by
+    the player, they may be in any folder. Not the system's own, which name nobody."""
+    folders = [os.path.dirname(os.path.abspath(path)) for path in paths if path]
+    folders = [f for f in dict.fromkeys(folders) if not f.startswith(("/usr/", "/bin", "/opt/bin"))]
+    for folder in folders:
+        applog.note_folders({"PROGRAMS": folder})
+    return folders
 
 
 def find_tools(mod_installer: str | None = None, weidu: str | None = None,
@@ -2523,6 +2627,8 @@ def find_tools(mod_installer: str | None = None, weidu: str | None = None,
     not one this program was tested with.
     """
     folder = tools_dir or default_tools_dir()
+    _note_programs(mod_installer, weidu, *(shutil.which(name) for name in (
+        toolchain.MOD_INSTALLER, toolchain.WEIDU)), os.path.join(folder, "x"))
     return {toolchain.MOD_INSTALLER: toolchain.find(toolchain.MOD_INSTALLER, mod_installer,
                                                     folder),
             toolchain.WEIDU: toolchain.find(toolchain.WEIDU, weidu, folder)}
@@ -2805,7 +2911,8 @@ def selection_plan(game: str, chosen: Sequence[tuple[str, int]],
     "category", "components": [[tp2, number, label]], "constrained", "after",
     "placed_by",
     "placed_from",
-    "no_place", "moved", "flagged"}]}], "cycles": [[names]], "violations": [text], "planned",
+    "no_place", "moved", "flagged"}]}], "cycles": [[names]], "rule_cycles": those
+    the rules make without the order set by hand, "violations": [text], "planned",
     "custom": whether install-order.txt is in use}.
     """
     order_file = os.path.join(folder, INSTALL_ORDER_FILE) if folder else None
@@ -3140,7 +3247,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
         # its own is the header alone, as installer.py writes it
         if game.upper() == "EET" and EET_LOG in plan.logs and PRE_EET_LOG not in plan.logs:
             logs.insert(0, _write_whole(plan_dir, PRE_EET_LOG, HEADER))
-        violations = [v.summary for v in plan.residual] + plan.early
+        violations = _sentences(plan.residual) + plan.early
         cycles = [list(c) for c in plan.cycles]
         names = [[unit.key, number, unit.mod_display, comment.rsplit(" : ", 1)[0].strip()]
                  for units in plan.logs.values() for unit in units
@@ -3213,7 +3320,7 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                              order_catalogue, fetch_metadata, order_file, decided) as (
                                  _settings, analysis, _ruleset, plan):
         if plan is None:
-            return ({"phases": [], "cycles": [], "violations": [], "planned": False,
+            return ({"phases": [], "cycles": [], "rule_cycles": [], "violations": [], "planned": False,
                      "custom": custom}, analysis.findings)
         # per unit, not per mod: a split mod's other parts are neither moved
         # nor wrong because one part is (review of #74)
@@ -3265,8 +3372,15 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
-                "violations": [v.summary for v in plan.residual] + plan.early,
+                "rule_cycles": [list(c) for c in plan.rule_cycles],
+                "violations": _sentences(plan.residual) + plan.early,
                 "planned": True, "custom": custom}, analysis.findings
+
+
+def _sentences(violations) -> list[str]:
+    """What the plan breaks, each sentence once: an error and a warning on one
+    pair of mods are two findings, worded alike."""
+    return list(dict.fromkeys(v.summary for v in violations))
 
 
 def _broken(unit, violations) -> list[str]:
@@ -3457,19 +3571,29 @@ def download_selection(folder: str, on_event=None, cancel=None,
     for name, value in (("only", only), ("take_newer", take_newer)):
         if isinstance(value, str):      # a name, not a list: read letter by letter
             raise ConfigError(f"{name} is a list of mod folders, not {value!r}")
-    settings = replace(
-        project_settings(folder), selection=os.path.join(folder, SELECTION_FILE),
-        # the selection is what is wanted, and this is a download
-        weidu_log=[], pi_list=None, bio_code=None, only=list(only),
-        take_newer=list(take_newer), quiet=True,
+    settings = _download_settings(
+        folder, selection=os.path.join(folder, SELECTION_FILE), only=list(only),
+        take_newer=list(take_newer))
+    return _downloaded(run(settings, on_event=on_event, cancel=cancel, supplied=supplied))
+
+
+def _download_settings(folder: str, **more) -> Settings:
+    """A project's settings for a run that only fetches."""
+    return replace(
+        project_settings(folder),
+        # what is wanted is said by the caller, and this is a download
+        weidu_log=[], pi_list=None, bio_code=None, quiet=True,
         check_only=False, dry_run=False, list_mods=None, describe_mods=None,
         emit_selection=None, emit_bio_code=None, update_data=False,
         all_manifest_entries=False,
         # what only a plan uses: the project's game folders and languages are
         # in its ini for every run, and this run fetches, it does not plan
         plan_order=None, language_preference=None, bgee_dir=None, bg2ee_dir=None,
-        decisions=None, resolve_conflicts=False, emit_installer=False, simulate=False)
-    outcome = run(settings, on_event=on_event, cancel=cancel, supplied=supplied)
+        decisions=None, resolve_conflicts=False, emit_installer=False, simulate=False, **more)
+
+
+def _downloaded(outcome: Outcome) -> dict:
+    """download_selection's answer."""
     report = outcome.report
     if report is None:                  # not reached: a download run always reports
         raise ConfigError("the download run produced no report")
@@ -3491,6 +3615,54 @@ def download_selection(folder: str, on_event=None, cancel=None,
     return {"records": records, "cancelled": report.cancelled,
             "counts": counts, "exit_code": outcome.exit_code,
             "releases": report.releases}
+
+
+def download_mod(folder: str, mod: str, on_event=None, cancel=None,
+                 supplied: str | None = None) -> dict:
+    """
+    Download one mod into the project in `folder`, to see what it has
+    (ADR-0097): as download_selection does, for a mod that no selection need
+    name - `mod` is its entry's "tp2" - or from the file the player saved,
+    `supplied`. selection.json is neither read nor written, and nothing is
+    chosen by it: what is not in the selection is not installed.
+
+    Returns that mod's record, as download_selection gives it, with "try_after":
+    when to ask again, in words or as a local time, when the server's limit is
+    what stopped it; else None.
+    """
+    if not can_download_mod(mod):
+        raise ConfigError(f"{mod!r} is not the name of a mod's folder")
+    if supplied is not None and not os.path.isfile(supplied):
+        raise ConfigError(f"{supplied} is not a file")
+    result = _downloaded(run(
+        _download_settings(folder, selection=None, only=[], take_newer=[]),
+        on_event=on_event, cancel=cancel, wanted=[mod],
+        supplied={mod: os.path.abspath(supplied)} if supplied else None))
+    if len(result["records"]) != 1:
+        raise ConfigError(f"{mod}: the download said nothing of it")
+    record: dict = result["records"][0]
+    done = record["status"] in ("ok", "skipped")
+    return {**record, "try_after": None if done else _try_after(record["detail"])}
+
+
+def can_download_mod(mod: str) -> bool:
+    """Whether `mod` can be a folder's name, as download_mod needs: a list has
+    "Charmed, I'm Sure", and a comma cannot be in one here."""
+    return is_safe_component(mod) and safe_component(mod) == mod
+
+
+def _try_after(detail: str) -> str | None:
+    """When a server's request limit ends, by what net.py says of it."""
+    if TRY_LATER in detail:                                             # gitlab.com
+        return detail.partition(TRY_LATER)[2].strip().partition(";")[0]
+    if "GitHub's secondary rate limit: it asks to wait" in detail:
+        return "a few minutes"
+    if "GitHub API rate limit exhausted" not in detail:
+        return None
+    found = re.search(r"\(resets (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\)", detail)
+    if found is None:
+        return "an hour"
+    return datetime.fromisoformat(found[1]).astimezone().strftime("%H:%M")
 
 
 def supply_download(folder: str, mod_folder: str, path: str, on_event=None) -> dict:
@@ -3528,11 +3700,31 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     names, as the plan keys its units - `eet` is EET.tp2, not EET_end.tp2 in
     the same folder - and only when no tp2 has that key, the folder's.
     """
-    chosen = list(dict.fromkeys(chosen))
-    named = [c for c in chosen if tp2_key(c[0]) == key]
-    if not named:
-        named = [c for c in chosen if choices.folder_key(c[0]) == key]
+    by_tp2, by_folder = _keyed(tuple(chosen))
+    named = by_tp2.get(key) or by_folder.get(key) or ()
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
+
+
+def _tp2s_of(root: str, key: str) -> list[str]:
+    """The tp2 files in the folders of one mod."""
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return []
+    return [path for name in names if choices.folder_key(name) == key
+            for path in find_tp2_files(os.path.join(root, name))]
+
+
+@functools.lru_cache(maxsize=4)
+def _keyed(chosen: tuple) -> tuple[dict, dict]:
+    """`chosen` by the tp2 and by the folder each pair names: worked out once
+    for a selection, not for every side of hundreds of findings."""
+    by_tp2: dict[str, list] = {}
+    by_folder: dict[str, list] = {}
+    for pair in dict.fromkeys(chosen):
+        by_tp2.setdefault(tp2_key(pair[0]), []).append(pair)
+        by_folder.setdefault(choices.folder_key(pair[0]), []).append(pair)
+    return by_tp2, by_folder
 
 
 def _with_needs(target: str, described: list[dict]) -> list[dict]:
@@ -3546,9 +3738,11 @@ def _with_needs(target: str, described: list[dict]) -> list[dict]:
     return described
 
 
-def describe_mods(target: str = "./Mods", preferences: Sequence[str] = ()) -> list[dict]:
+def describe_mods(target: str = "./Mods", preferences: Sequence[str] = (),
+                  only: str | None = None) -> list[dict]:
     """
-    Every staged mod's components, named as WeiDU would name them (M2e).
+    Every staged mod's components, named as WeiDU would name them (M2e); of
+    one mod, by its key, with `only`.
 
     `target` is the --target directory; WeiDU runs from it, so a tp2's paths
     are read relative to it. `preferences` are language codes in order.
@@ -3556,7 +3750,7 @@ def describe_mods(target: str = "./Mods", preferences: Sequence[str] = ()) -> li
     root = os.path.abspath(target)
     preferences = parse_preferences(preferences) if preferences else []
     out = []
-    for path in find_tp2_files(root):
+    for path in find_tp2_files(root) if only is None else _tp2s_of(root, only):
         relative = os.path.relpath(path, root).replace(os.sep, "/")
         text = _text_under(root, relative)
         if text is None:
@@ -3747,7 +3941,7 @@ def backups_dir(game_dir: str) -> str:
         # every game's are in one place there: two called alike are told by their path
         return os.path.join(sandbox_data(), "backups",
                             f"{name}-{backup.path_digest(game_dir)[:8]}")
-    return os.path.join(os.path.dirname(game_dir), f"{name}-iemod-backups")
+    return os.path.join(os.path.dirname(game_dir), name + backup.BESIDE)
 
 
 def backups_note(games: Sequence[str]) -> str:
@@ -3812,6 +4006,13 @@ def _not_half_restored(folders: Sequence[str], backups: str | None = None) -> No
 
 def list_backups(game_dir: str, backups: str | None = None) -> list[dict]:
     return backup.list_backups(backups or backups_dir(game_dir))
+
+
+def backup_mods(path: str) -> dict:
+    """What mods a backup holds: {"components": by its WeiDU.log, "traces":
+    what WeiDU and mods left in it, whatever the log says}. With neither, it is
+    of the game before any mod (restoring.mods_in)."""
+    return restoring.mods_in(path)
 
 
 def restore_choices(games: dict[str, str]) -> dict[str, dict]:
@@ -4275,6 +4476,8 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     if not (settings.rules or constraints.by_mod or authors or sorting or listed):
         return RuleAnalysis(constraints=constraints)
     ruleset = RuleSet.load(settings.rules) if settings.rules else RuleSet()
+    ruleset.portraits = frozenset(key for key, hint in _kind_hints(settings).items()
+                                  if "portraits and sound" in hint.kinds)
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():
@@ -4294,8 +4497,10 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
+        names = [os.path.basename(split_log_spec(s)[0]) for s in settings.weidu_log]
+        label = os.path.basename(path)
         installs.append(Install.from_log(parse_weidu_files([(path, game)]),
-                                         label=os.path.basename(path)))
+                                         label=path if names.count(label) > 1 else label))
     # `rule` is the Rule object the finding drilled down from - useful in
     # process, not serialisable, and the conflict report carries it properly.
     findings = [{"id": f.id, **{k: v for k, v in vars(f).items() if k != "rule"}}
@@ -4464,6 +4669,7 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         if constraints.by_mod:
             resolution.extend(resolve_refusals(plan, constraints, games, ruleset, context,
                                                before_core=_before_eet_core(settings)))
+            drop_settled(plan, report, resolution)          # the refusals removed too
     plan.resolution = resolution
     languages = None
     if settings.language_preference:
@@ -4576,8 +4782,9 @@ def _emit_installer(settings, plan, stream) -> None:
         mods_ref = os.path.relpath(target, plan_dir)
     except ValueError:            # Windows: the mods and the plan on different drives
         mods_ref = target
+    texts = _game_language(settings, plan)
     installer = build_installer(plan, mods_relpath=mods_ref.replace(os.sep, "/"),
-                                mods_dir=target, language=_game_language(settings))
+                                mods_dir=target, language=texts.code)
     written = installer.write(plan_dir)
     if settings.quiet:
         return
@@ -4587,8 +4794,11 @@ def _emit_installer(settings, plan, stream) -> None:
         print(f"  wrote {path}", file=stream)
     for problem in installer.problems:
         print(f"  !! {problem}", file=stream)
-    for warning in installer.warnings:
+    for warning in [*installer.warnings, *texts.notes]:
         print(f"   ! {warning}", file=stream)
+    if texts.offered is not None:
+        print(f"  the mods' texts go to {gametext.name(texts.code)}: play the game in it",
+              file=stream)
     games = ("BGEE_DIR=<BGEE game> BG2EE_DIR=<BG2EE game>"
              if installer.mode == "eet" else "GAME_DIR=<game>")
     script = "install-eet" if installer.mode == "eet" else "install"
@@ -4623,6 +4833,10 @@ def _conflict_report(settings, analysis: RuleAnalysis, plan):
         accepted = {a.finding_id: a.why for a in resolution.accepted}
         removed = {r.finding_id: r for r in resolution.removed if r.finding_id}
         for finding in report.findings:
+            if (finding.id not in removed and finding.id not in accepted
+                    and settled_by(plan, finding, resolution.removed)):
+                finding.fixed_by_plan = True
+                finding.remedy = "settled by another removal of this resolution"
             if finding.id in accepted:
                 finding.suppressed = f"accepted in decisions.json: {accepted[finding.id]}"
             elif finding.id in removed:
@@ -4760,7 +4974,7 @@ def _rule_context(settings, installed, ruleset, stream):
         context.baseline = ModDatabase.load(settings.mod_db)
         if not settings.quiet:
             print(f"  mod database: {len(context.baseline)} mods "
-                  f"(versions the rules were written against)", file=stream)
+                  f"(the versions their source knows)", file=stream)
 
     state = State.load(target)
     for key, entry in state.mods.items():
@@ -4825,11 +5039,47 @@ def _add_listed_conflicts(ruleset: RuleSet, listed: list[tuple]) -> None:
                      f"together; it names no component and gives no reason")))
 
 
-def _game_language(settings) -> str:
-    """--game-language, else the first preferred mod language, else en_US."""
-    if settings.game_language:
-        return str(settings.game_language)
-    return str(settings.language_preference[0]) if settings.language_preference else "en_US"
+def _game_language(settings, plan) -> gametext.Choice:
+    """--game-language, else the first preferred language the games have, where
+    their folders are given; else the first preferred, else en_US (ADR-0100)."""
+    games = {name: folder for name, folder in (("BGEE", settings.bgee_dir),
+                                               ("BG2EE", settings.bg2ee_dir)) if folder}
+    found = gametext.choose(games, [str(one) for one in settings.language_preference or ()],
+                            settings.game_language or None, imported=(games["BGEE"], None) if (
+                                "BGEE" in games and EET_LOG in plan.logs
+                                and not plan.logs.get(PRE_EET_LOG)) else None)
+    if found.problem:
+        raise ConfigError(found.problem)
+    return found
+
+
+def game_texts(folder: str, games: dict[str, str] | None = None,
+               preference: Sequence[str] | None = None, asked: str | None = None,
+               planned: bool = False) -> dict:
+    """
+    Which language of the project's games the mods' texts go to (ADR-0100), the
+    language to play it in: {"code", "name", "offered": [{"code", "name"}] (None:
+    an older game, not known), "first": the name of the one it is when none is
+    chosen, "begun": an installation goes on in it, "problem": why it cannot be,
+    or None, "notes"}. `games`, `preference`,
+    `asked`: what is on the page, else the project's. `planned`: the plan is written,
+    so what EET imports from a BG:EE it installs nothing in is looked at too.
+    """
+    project = load_project(folder)
+    games = install_games(folder) if games is None else games
+    games = {name: path for name, path in games.items() if path}
+    preference = project["language_preference"] if preference is None else preference
+    asked = project["game_language"] if asked is None else asked
+    plan_dir = os.path.join(folder, INSTALL_PLAN_DIR)
+    found = gametext.choose(
+        games, preference, asked or None, install_run.texts_begun_in(plan_dir, games),
+        imported=install_run.only_imported(plan_dir, games, os.path.join(
+            folder, project["target"] or "Mods")) if planned else None,
+        modded=[name for name, path in games.items() if gamedir.installed_components(path)])
+    return {"code": found.code, "name": gametext.name(found.code), "begun": found.begun,
+            "first": gametext.name(found.first), "problem": found.problem, "notes": found.notes,
+            "offered": None if found.offered is None else [
+                {"code": code, "name": gametext.name(code)} for code in found.offered]}
 
 
 def _require_plan(settings, from_file: dict | None = None) -> None:
@@ -4939,7 +5189,7 @@ def _analyse(settings, installed, stream):
 
 
 def _run(settings, stream, config=None, on_event=None, cancel=None,
-         supplied=None) -> Outcome:
+         supplied=None, wanted: Sequence[str] = ()) -> Outcome:
     if settings.list_mods:
         _list_mods(settings, stream)
         return Outcome(exit_code=0)
@@ -4968,6 +5218,9 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
         installed = parse_weidu_files([split_log_spec(spec) for spec in settings.weidu_log])
         for note in installed.notes if not settings.quiet else ():
             print(f"note: {note}", file=stream)
+    elif wanted:
+        mods = {name.lower(): InstalledMod(name, "") for name in wanted}
+        installed = ParsedLog(mods=mods, order=list(mods))
     else:
         installed = ParsedLog()
         if not settings.all_manifest_entries:
@@ -4977,13 +5230,14 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
                 "catalogue.")
 
     plan = build_plan(installed, manifest, aliases=load_aliases(settings.aliases),
-                      include_manifest_only=settings.all_manifest_entries or not settings.weidu_log,
+                      include_manifest_only=settings.all_manifest_entries or not installed.order
+                      and not settings.weidu_log,
                       accept_suggestions=settings.accept_suggestions)
 
     if settings.only:
-        wanted = {name.lower() for name in settings.only}
-        plan.items = [i for i in plan.items if i.folder.lower() in wanted]
-        plan.unresolved = [i for i in plan.unresolved if i.folder.lower() in wanted]
+        named = {name.lower() for name in settings.only}
+        plan.items = [i for i in plan.items if i.folder.lower() in named]
+        plan.unresolved = [i for i in plan.unresolved if i.folder.lower() in named]
     supplied = {folder.lower(): path for folder, path in (supplied or {}).items()}
     if supplied:
         # a mod no source names is installed from the file the player chose
@@ -5082,7 +5336,9 @@ def _run(settings, stream, config=None, on_event=None, cancel=None,
     # Checked and planned AFTER the fetch, so the mods' own tp2s are read from
     # what this run just staged: one run takes a selection from nothing to a
     # checked plan.
-    report.findings, order_plan, conflict_report = _analyse(settings, installed, stream)
+    order_plan = conflict_report = None
+    if not wanted:
+        report.findings, order_plan, conflict_report = _analyse(settings, installed, stream)
 
     if not settings.quiet:
         render_summary(report, target, stream=stream)

@@ -152,6 +152,7 @@ class Timeline:
         self._errors: list[str] = []             # the current one's
         self._undoing = False                    # WeiDU takes it back: errors of that
         self._said: dict[Key, list[str]] = {}    # each one's, once it ended
+        self.stopped: tuple[verdicts.Result, str] | None = None    # where, and why
         self._own_word = ""                      # said since it began, not by its mod
         self._heard = False                      # WeiDU said something
         self._last, self._since, self._asked = "", 0.0, 0.0
@@ -252,7 +253,8 @@ class Timeline:
     @_harmless
     def line(self, line: str) -> None:
         """A line of mod_installer's output, as it came."""
-        if (own := _OWN_WORD.match(line)) and not own["said"].startswith(_SAYS_NOTHING):
+        if (own := _OWN_WORD.match(line)) and (
+                "signal:" in own["said"] or not own["said"].startswith(_SAYS_NOTHING)):
             self._own_word = own["said"]
         self.output(verdicts.weidu_text(line))
 
@@ -365,17 +367,21 @@ class Timeline:
         "skipped", "first"}: what was planned and is not in, though it ended
         well; `skipped`: by WeiDU, and not in `count`."""
         cancelled = str(run.get("state", "")).startswith("cancelled")
+        if cancelled and self._current and self.in_game(self._current, self._count):
+            self.now = {}                      # between two: this one went in, whole
+            self.changed()
         self._close_batch(cut=cancelled)
         stopped = not_in = None
         planned = [r for r in found if r.note != verdicts.UNPLANNED]
         if run.get("returncode") and (bad := _stopped_at(planned, self._count)) is not None:
-            stopped = {"component": self.label(bad.key),
-                       "why": self._why_of(bad) or plain(self._own_word)}
+            why = self._why_of(bad) or plain(self._own_word)
+            stopped = {"component": self.label(bad.key), "why": why}
             if not (self._count or self._heard) and all(
                     r.status == verdicts.NOT_REACHED for r in found):
                 stopped["component"] = "the start, before any component"    # no WeiDU ran
-        skipped = [r for r in planned if r.status == verdicts.SKIPPED]
-        out = [r for r in planned if r.status in (verdicts.ERRORS, verdicts.NOT_REACHED)]
+            else:
+                self.stopped = bad, why
+        out, skipped = verdicts.not_in(found)
         if (out or skipped) and not run.get("returncode"):
             first = (out or skipped)[0]
             why = self._why_of(first) or plain(first.note)

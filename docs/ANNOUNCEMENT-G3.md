@@ -15,17 +15,19 @@ with what and why, and runs WeiDU through dark0dave's mod_installer. When it doe
 know something it says so instead of guessing.
 
 **What I am asking.** It has many tests, but they run on EET's own files and on small
-made-up games. **No full EET install has been confirmed on a real game with version 4.5.0
+made-up games. **No full EET install has been confirmed on a real game with version 4.6.0
 yet.** I need people to try it on a *copy* of their games and say how it went, good or bad.
 
 **What is not known yet**
 - a complete EET install, from two clean games to a game that starts and plays;
 - a large list (100 mods and more) from start to end;
+- the mods' texts in a real game played in another language than English: up to 4.5.0 they went into
+  the English texts, and were missing;
 - Windows and Linux desktops other than the ones the automatic tests use;
 - macOS: the newest release has no file for it.
 
 **What to expect**
-- It always offers a backup before it installs, and can put it back.
+- It wants a backup before it installs, and can put it back.
 - Some mods can only be downloaded by hand; it tells you which, and takes the file.
 - Its order comes from community data. It is not better than the authors' own readmes:
   where they disagree, believe the readme, and tell me.

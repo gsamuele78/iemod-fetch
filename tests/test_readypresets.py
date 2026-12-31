@@ -233,6 +233,36 @@ def test_each_has_all_the_window_shows_and_its_own_tries():
         assert all(set(hand["mods"]) <= keys for hand in each["by_hand"])
 
 
+def test_the_error_a_player_will_see_is_said_with_the_button_not_to_press():
+    """BWS-NG's rule on these two marks as recommended what empties the second."""
+    both = [each for each in OURS if {"infinityui", "hiddengameplayoptions"}
+            <= {mod["tp2"] for mod in each["mods"]}]
+    assert both
+    for each in both:
+        said = next(line for line in each["warnings"] if "infinity_ui and HiddenGameplayOptions" in line)
+        assert "press Accept..." in said and "Do NOT press Deselect" in said
+        # what is known is what the mod's own installer says, not when the rule was written
+        assert "own installer" in said and "older" not in said
+        # the author's word, said as that
+        assert "the author's word" in said and "fully compatible" in said and "In a real game nobody has tried" in said
+
+
+def test_the_presets_of_the_documents_are_read_and_name_each_component_once():
+    """C2 gave EEex #0 the name of #1: the check of the names then left it out,
+    and SadoEE with it."""
+    folder = os.path.join(os.path.dirname(__file__), "..", "docs", "presets")
+    names = sorted(os.listdir(folder))
+    assert names
+    for name in names:
+        with open(os.path.join(folder, name), encoding="utf-8") as fh:
+            text = fh.read()
+        assert parse_selection(text).installs
+        for install in json.loads(text)["installs"]:
+            said = [(each["tp2"], each["label"]) for each in install["components"]]
+            assert all(label for _tp2, label in said)
+            assert len(set(said)) == len(said), name
+
+
 def test_none_says_that_it_works_or_was_tested():
     folder = os.path.join(os.path.dirname(readypresets.__file__), "ready")
     for name in os.listdir(folder):

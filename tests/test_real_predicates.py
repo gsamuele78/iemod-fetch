@@ -21,7 +21,7 @@ import subprocess
 import pytest
 
 from iemod_fetch.predicates import State, evaluate, parse, reduce
-from test_real_weidu import MARKER, WEIDU, make_game
+from test_real_weidu import MARKER, WEIDU, make_game, write_key
 
 pytestmark = pytest.mark.skipif(not (WEIDU and os.path.isfile(WEIDU)),
                                 reason="real WeiDU not given (IEMOD_WEIDU)")
@@ -78,6 +78,7 @@ def weidu_says(tmp_path, game, expressions):
     root = tmp_path / game
     make_game(str(root), "BGEE")
     os.remove(root / "override" / MARKER["BGEE"])
+    write_key(str(root), MARKERS[game])
     for name in MARKERS[game]:
         (root / "override" / name).write_bytes(b"")
     (root / "WeiDU.log").write_text("// Log of Currently Installed WeiDU Mods\n" + "".join(
