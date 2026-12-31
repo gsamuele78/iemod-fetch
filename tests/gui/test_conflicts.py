@@ -682,11 +682,23 @@ def test_no_newer_version_is_proposed_where_none_works(qtbot, tmp_path):
     assert "Take a newer version first" not in said(widget)
 
 
-@pytest.mark.parametrize("width", [210, 320, 700])
-def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width):
+def in_sight(qtbot, panel, names):
+    """Each of these buttons, whole and within what is seen of the panel, once
+    laid out: a row just shown is still as narrow as the panel."""
+    qtbot.wait(100)
+    edge = panel.scroll.viewport().width()
+    for name in names:
+        button = panel.buttons[name]
+        left = button.mapTo(panel.scroll.viewport(), button.rect().topLeft()).x()
+        assert button.isVisible() and left >= 0 and left + button.width() <= edge, (name, left, button.width(), edge)
+        assert button.sizeHint().width() <= button.width() + 1, (name, button.text())
+
+
+# not 210 with large text: a box's title alone is wider than that
+@pytest.mark.parametrize("width, points", [(210, 0), (320, 0), (700, 0), (320, 18), (700, 18)])
+def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width, points):
     """The trial of 4.6.0, on 1280x720: "Accept...", which the ready preset says
     to press, was past the panel's right edge; "Deselect" was not."""
-    from PySide6.QtWidgets import QApplication
     from iemod_fetch_gui.pages.conflicts import ConflictsPanel
     finding = whole("infinity_ui", "infinity_ui")
     finding["options"] = [
@@ -694,21 +706,64 @@ def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width):
         option("o-drop", "deselect", "infinity_ui", [], [(TW, 100)], "drop infinity_ui (whole mod)")]
     panel = ConflictsPanel()
     qtbot.addWidget(panel)
+    if points:                                          # a player who needs large text
+        font = panel.font()
+        font.setPointSize(points)
+        panel.setFont(font)
     panel.resize(width, 600)
     panel.show()
     panel.show_result({"findings": [finding], "rules_checked": True, "planned": True})
-    QApplication.processEvents()
-    for name in ("o-long", "o-drop", "accept:" + finding["id"]):
-        button = panel.buttons[name]
-        right = button.mapTo(panel, button.rect().topRight()).x()
-        assert button.isVisible() and right < panel.width() - 1, (name, right)
+    in_sight(qtbot, panel, ["o-long", "o-drop", "accept:" + finding["id"]])
+    first = panel.buttons["o-drop"]
+    assert first.x() == 0                               # from the left, where the text begins
+    whole_name = "drop infinity_ui (whole mod)"
+    assert first.text() == whole_name or (first.accessibleName() == whole_name and whole_name in first.toolTip())
+    panel.resize(1000, 600)
+    qtbot.wait(100)
+    assert first.text() == whole_name                   # there is room again
+    panel.resize(width, 600)
     findings = many(2)                                  # one box for all of a pair's rules
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
-    QApplication.processEvents()
-    for name in ("side:bg1ub:", "side:cdtweaks:", "accept:"):
-        button = panel.buttons[name + findings[0]["id"]]
-        right = button.mapTo(panel, button.rect().topRight()).x()
-        assert button.isVisible() and right < panel.width() - 1, (name, right)
+    in_sight(qtbot, panel, [name + findings[0]["id"] for name in ("side:bg1ub:", "side:cdtweaks:", "accept:")])
+
+
+def test_after_an_answer_the_place_and_the_focus_are_kept(qtbot):
+    """It went back to the top, and the keyboard had to come down again."""
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+    findings = [{**whole(f"mod{n}", f"mod{n}"), "id": f"conflict-{n:016x}"} for n in range(30)]
+    for n, finding in enumerate(findings):
+        finding["options"] = [option(f"o-{n}", "deselect", "cdtweaks", [100], [(TW, 100)], "deselect it")]
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(500, 400)
+    panel.show()
+    panel.activateWindow()
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    qtbot.wait(100)
+    accept = panel.buttons["accept:" + findings[20]["id"]]
+    accept.setFocus()
+    panel.scroll.ensureWidgetVisible(accept)
+    panel.scroll.to(panel.scroll.place() + 150)             # not at the edge it came in by
+    qtbot.wait(50)
+    where = panel.scroll.place()
+    assert where > 150
+    findings[20] = {**findings[20], "decision": {"accept": "known"}}
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    qtbot.wait(100)
+    assert panel.buttons["o-21"].hasFocus()                 # the next one to answer
+    assert abs(panel.scroll.place() - where) <= 5
+    panel.again.setFocus()                                  # the focus elsewhere: the place alone
+    panel.scroll.to(where)
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    qtbot.wait(100)
+    assert panel.again.hasFocus() and panel.scroll.verticalScrollBar().value() == where
+    panel.buttons["o-21"].setFocus()
+    panel.show_result({"findings": [], "rules_checked": True, "planned": True})
+    qtbot.wait(50)
+    assert panel.again.hasFocus()                           # nothing left to answer
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    qtbot.wait(50)
+    assert panel.again.hasFocus() and panel.scroll.verticalScrollBar().value() == 0
 
 
 def many(count):

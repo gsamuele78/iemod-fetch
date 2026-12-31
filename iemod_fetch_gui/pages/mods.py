@@ -1992,7 +1992,7 @@ class ModsPage(QWidget):
                 else self._given.get(key, component["name"]))
         return out
 
-    def _shown_names(self) -> dict[Key, str]:
+    def shown_names(self) -> dict[Key, str]:
         """labels(), each by the list's own name where it has one: what is only
         read by the player. A preset's may be in another language."""
         return {**self.labels(), **{
@@ -2023,7 +2023,7 @@ class ModsPage(QWidget):
             self._recheck = True
             return
         self._recheck = False
-        check, args = self.check, (self.game, self.chosen(), self._shown_names(),
+        check, args = self.check, (self.game, self.chosen(), self.shown_names(),
                                    self.project_dir)
         generation = self._generation
         # nothing the check reads has changed since the last answer: keep it

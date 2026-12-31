@@ -130,6 +130,15 @@ class SteadyScrollArea(QWidget):
         """Qt's own: the bar shown may not have followed yet."""
         self._area.verticalScrollBar().setValue(0)
 
+    def place(self) -> int:
+        """How far down it is: Qt's own, as in to_top."""
+        value: int = self._area.verticalScrollBar().value()
+        return value
+
+    def to(self, place: int) -> None:
+        self.ensure_laid_out()
+        self._area.verticalScrollBar().setValue(place)
+
     def setFrameShape(self, shape: QFrame.Shape) -> None:  # noqa: N802
         self._area.setFrameShape(shape)
 

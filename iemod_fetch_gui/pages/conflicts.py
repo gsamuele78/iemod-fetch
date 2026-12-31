@@ -26,8 +26,8 @@ plain text, never as markup.
 import re
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QApplication, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
@@ -143,13 +143,18 @@ class ConflictsPanel(QWidget):
         self.body = QWidget()
         self.rows = QVBoxLayout(self.body)
         self.rows.addStretch(1)
-        scroll = SteadyScrollArea()
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(self.body)
+        self.scroll = SteadyScrollArea()
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setWidget(self.body)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(top)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.scroll, 1)
+        self._kept: tuple[int, list[str]] | None = None     # place, and whose focus it may be
+        self._later = QTimer(self)
+        self._later.setSingleShot(True)
+        self._later.setInterval(0)
+        self._later.timeout.connect(self._back)
         self.buttons: dict[str, QPushButton] = {}     # option id (or "accept:" id) -> button
 
     def busy(self) -> None:
@@ -169,6 +174,30 @@ class ConflictsPanel(QWidget):
         self.summary.setText("Not checked yet.")
 
     def show_result(self, result: dict) -> None:
+        """`result`, with the place and the focus where they were: an answer to
+        one conflict makes every row again, and the next is close by."""
+        if self._kept is None and self.buttons:
+            names, focus = list(self.buttons), QApplication.focusWidget()
+            at = next((n for n, name in enumerate(names) if self.buttons[name] is focus), None)
+            self._kept = (self.scroll.place(),
+                          [] if at is None else [*names[at:], *reversed(names[:at])])
+        self._show(result)
+        self._later.start()             # Qt shows the new rows, and gives them room, after this
+
+    def _back(self) -> None:
+        if self._kept is None:
+            return
+        (place, names), self._kept = self._kept, None
+        self.scroll.to(place)
+        if not names:
+            return
+        there = next((button for name in names if (button := self.buttons.get(name))
+                      and button.isEnabled()), None)
+        (there or self.again).setFocus()
+        if there:
+            self.scroll.ensure_whole(there)
+
+    def _show(self, result: dict) -> None:
         self.clear()
         self.result = result
         findings = result.get("findings") or []
@@ -354,7 +383,7 @@ class ConflictsPanel(QWidget):
                                        self.deselect.emit(p))
                 self.buttons[f"side:{side['mod']}:{first['id']}"] = button
                 line.append(button)
-            layout.addWidget(room.Buttons(line, last=0))
+            layout.addWidget(room.Buttons(line, last=0, shrink=True))
         for finding in findings[:api.RULES_SHOWN]:
             layout.addWidget(self._row(finding))
         rest = findings[api.RULES_SHOWN:]
@@ -425,7 +454,7 @@ class ConflictsPanel(QWidget):
             accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
             self.buttons["accept:" + finding["id"]] = accept
             buttons.append(accept)
-        layout.addWidget(room.Buttons(buttons, last=0))
+        layout.addWidget(room.Buttons(buttons, last=0, shrink=True))
         return box
 
     def named(self, side: dict) -> str:
