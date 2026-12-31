@@ -1272,13 +1272,10 @@ component first. Neither simulates the install.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
-**Amendment (2026-12-30): three things WeiDU skips that were accepted.**
-Measured with WeiDU 251/252. A component of a `SUBCOMPONENT` group is skipped
-when the group's **first** component (lowest number) fails its requirements,
-whatever its own say (tpwork.ml; SCS #3501, skipped for #3500): the same here.
-A predicate written after `SUBCOMPONENT` does not skip a component asked for by
-number. `REQUIRE_FILE` and `FORBID_FILE` are a test of a file, so "not known",
-never a silent yes.
+**Amendment (2026-12-30): `REQUIRE_FILE` is read.** `REQUIRE_FILE` and
+`FORBID_FILE` are a test of a file, which a plan cannot answer: "not known",
+never a silent yes. A group's first component is asked of them as of its other
+requirements (#228).
 
 ---
 
@@ -7877,7 +7874,7 @@ component. Community rules alone - they restate these by hand, for some mods.
   with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
   mods have one, on 11 components. ADR-0092 reads it for a warning.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
-  `REQUIRE_FILE` is still not read.
+  `REQUIRE_FILE` is read since the amendment of ADR-0025, as not known.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
   reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.
@@ -8035,6 +8032,38 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
   not crash.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
+
+### Amendment (2026-12-31): a group's first option
+
+What WeiDU will leave out includes an option of a SUBCOMPONENT group whose own
+requirements hold, when the group's first fails its own. WeiDU 251
+(src/tpwork.ml, the subcomp_fails loop, 786-806) looks from module 0 up for the
+first member of the group - the lowest DESIGNATED number, not the first in the
+file - and skips the option "because it fails its requirements" (message -1037)
+when `fails_requirements` holds for that first: its REQUIRE_COMPONENT,
+FORBID_COMPONENT, DEPRECATED, REQUIRE_PREDICATE, GROUP condition, REQUIRE_FILE
+and FORBID_FILE. Measured with WeiDU 251 on a tp2 written for it, both ways
+round, and on Sword Coast Stratagems: #3021, the first of #3022's group, asks
+for BGT, Tutu, BG:EE or EET.
+
+- tp2.parse_components gives each other member its `leader`, the lowest number
+  of its group; a group is its string as WeiDU compares it (~G~ and "G" one,
+  @1 and @01 one, ~~~~~G~~~~~ read whole).
+- simulate._check asks the first's requirements of each member - its flags
+  alone (`flag_games`, `flag_not_games`, taken before its body's ABORTs are
+  read: WeiDU does not ask the first's body, and DlcMerger #2 installs on
+  BG2:EE though #1 aborts there) - and says so in plain words: "WeiDU also asks
+  this of every option in the group: option #N needs ...". A condition of the
+  first not known here is said as the first's, not the chosen option's.
+- could_be_accepted (--resolve-conflicts) and constraints.tp2_rules count what
+  the first asks: its REQUIRE and conditions as needs and order, its FORBID as
+  order - not what it says of its own group, one of which is installed alone,
+  and not its warnings again. On the 12 mods measured: 53 rules more, none
+  less.
+- Measured on 12 real mods against WeiDU 251, each component alone on each
+  game: no false refusal; SCS's differences from 24 to 3, the ones left its
+  #100, which aborts itself with no game's files. Presets B and C1: no
+  component changes outcome.
 
 ---
 
@@ -8238,3 +8267,76 @@ written, a fault in each step, EET's two games, a program killed. `tests/test_wh
 `tests/test_real_mod_installer.py`: EET's two games on made-up ones, to the end and stopped. By hand, with mod_installer 16.0.0 and WeiDU
 251 on made-up games: a failure, a kill during a component, a kill while a question waited,
 and a long silence. Not tried in an install on a real game.
+
+---
+
+## ADR-0098 — A project with choices in it says so when it is opened, and how to begin again
+
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
+
+### Context
+
+The owner started a new AppImage and found the game folders and the choices of earlier trials in
+it. That is on purpose: a project goes on from where it was, and the project is the folder the
+program is started in, whichever version is started. But nothing said so, and *Start over...*
+(ADR-0078) is in a menu. Nor did it forget the game folders, which a new installation on another
+copy of the games needs.
+
+### Decision
+
+- **Opened by another version than last time, a project with choices asks once**: what is in it -
+  game and folders, how many mods and components, from which day - and three ways on. *Continue*,
+  the default, changes nothing. *New installation, same game folders* is *Start over...* without
+  the downloaded mods. *New installation, other game folders* forgets the folders as well. Under each
+  is written what it leaves as it is. Escape goes on for now, and the question comes again.
+- **By the same version it asks nothing**: the first page has a line, "Choices from 2026-12-30: 112
+  mod(s), 796 component(s).", with *Start over...* beside it.
+- **Both say what is not as it was**: a game folder that is not there, a game at another patch than
+  the one the mods were chosen for, an installation or a restore that stopped half-way, components in
+  a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
+  the choices are changed - on the order and installation pages too - or begun again; not when the
+  program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
+  A backup is found from the game's folder: once that is forgotten, "before or after" is no
+  longer true. While a restore is half done the folders cannot be forgotten at all, for only
+  the same folders let it be finished.
+- ***Start over...* has a box, off: *Forget the game folders too*.** The games are not touched. The
+  ini as it was is first copied into the folder of what is moved aside, and read back; only then do the
+  lines go, and the moves come last. A disk that is full stops it with nothing changed, and
+  a program killed at any point leaves the paths in the ini or in the copy. When nothing can be moved,
+  the ini comes back as it was. While no game folder is set, the first page and the question say in
+  which file those used before are.
+- **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
+  Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
+  has none, and counts as another version's. It is written at *Continue*, at a new start, and when
+  the first page is left, and when the choices are changed; opening a folder writes nothing. Not readable, it says nothing: the
+  cost is a question.
+- **The day is the file's own**, `selection.json`'s: nothing more is kept for it.
+- **No new start under another window** of the program with the same project open, or while an
+  installation runs: the first would write the old choices back. A lock beside the log tells, one a
+  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen. The question
+  looks again every two seconds, apart from the window, until nothing is in the way.
+- **However the project was named**: `--project`, or the folder the program was started in. `--check`
+  asks nothing.
+
+**Alternatives**: a new project for each version - it would hide the player's choices, and an install
+half done; asking at every start - a question that is always there is not read; the line alone - a
+player who does not look at the first page goes on with old choices, which is what happened.
+
+### Consequences
+
+- One question for each project at each new version.
+- Two versions used in turn on one project ask each time, if both have this. 4.5.0 and before write
+  nothing down: after one of them, the version that asked last does not ask again, and
+  its first page shows the choices made meanwhile.
+- A selection copied from elsewhere has the day of the copy.
+
+### Validation
+
+`tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
+of before, the same version, a new one, folders that went, a file not readable or not writable, two
+windows (the lock, from another process), a disk that is full at the copy, a process killed before each
+of its writes, a restore half done, and the question on a 640x420 screen. The packages'
+tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
+(`tests/packages/drive.py`). Not tried by hand.

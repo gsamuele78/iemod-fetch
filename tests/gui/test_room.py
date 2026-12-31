@@ -266,7 +266,8 @@ def test_a_place_that_cannot_be_read_or_kept_is_no_error(tmp_path):
     (state / room.WINDOW_FILE).unlink()
     (state / room.WINDOW_FILE).mkdir()
     assert child(tmp_path)["size"] == [1280, 720]
-    assert set(os.listdir(state)) <= {room.WINDOW_FILE, "iemod-fetch.log", "iemod-fetch-gui-crash.log"}
+    assert set(os.listdir(state)) <= {room.WINDOW_FILE, "iemod-fetch.log", "iemod-fetch-gui-crash.log",
+                                       "open"}          # the projects' locks (ADR-0098)
 
 
 def test_a_lock_another_computer_left_does_not_hold_the_start(tmp_path):
@@ -318,11 +319,12 @@ def test_a_list_that_comes_takes_its_room_from_the_steps(qtbot, tmp_path):
         least, _full, page = main._widths()
         steps, right = main.body.sizes()
         return steps == least if page > right else main.page_area.horizontalScrollBar().maximum() == 0
-    assert shared() and main.phases.width() < main._widths()[1]
+    # laid out some turns of the event loop later: 20 ms were not enough on a slow Mac
+    qtbot.waitUntil(lambda: shared() and main.phases.width() < main._widths()[1], timeout=5000)
+    asked = main._widths()[2]
     main.install.report_button.setText("Save")
     main.mods.resolve.setText("Resolve for this component...")
-    qtbot.wait(20)
-    assert shared()
+    qtbot.waitUntil(lambda: main._widths()[2] > asked and shared(), timeout=5000)
 
 
 def test_a_bigger_font_gives_the_steps_their_names(qtbot, tmp_path):
