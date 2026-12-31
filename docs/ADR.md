@@ -7033,8 +7033,8 @@ job gets only what it needs:
    an empty folder outside the checkout, its shape checked, and handed on as
    an artifact of this run.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
-   B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
-   them - each in one box, in its order, each step in its language, our
+   B, and C1 and C2, the EET 2.7 presets of docs/presets/ - each in one
+   box, in its order, each step in its language, our
    verdict taken with what WeiDU.log holds by then. C2 is a Windows game's:
    here only its conditions are tried, as for every plan.
 4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a

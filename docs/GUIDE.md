@@ -477,6 +477,9 @@ games first.** The window says what was tried and when, what was not, and what i
   the page then says that what was tried no longer holds.
 - With Infinity UI++ and Sword Coast Stratagems, one line of `Mods/stratagems/stratagems.ini` is
   to be changed by hand after the download. The question before installing says which, until it is.
+- **The *Conflicts* tab will show an error: infinity_ui against HiddenGameplayOptions.** Press *Accept...*
+  and write why. Not *Deselect*, though it says "(recommended)": it takes out 24 of the 26 Hidden Gameplay
+  Options. The rule was written for an older Infinity UI++.
 - *Load preset...* takes a list of yours, a `WeiDU.log` too. If it has EET's core and not EET_end,
   it asks whether to add it.
 

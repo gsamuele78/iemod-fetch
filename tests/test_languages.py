@@ -207,3 +207,16 @@ def test_a_dash_is_an_underscore_and_uk_is_ukrainian(given, code):
 def test_a_mod_in_every_language_is_never_hidden():
     """BWS-NG's `all` (181 records)."""
     assert language_verdict((), ["it_IT"], any_language=True) == "shown"
+
+
+def test_a_mod_that_declares_no_language_is_not_said_to_be_missing(plan_and_mods):
+    """Its files are here: it has one language, and nothing to choose."""
+    plan, mods = plan_and_mods
+    path = os.path.join(mods, "delta")
+    os.makedirs(path)
+    with open(os.path.join(path, "setup-delta.tp2"), "w", encoding="utf-8") as fh:
+        fh.write("BACKUP ~delta/backup~\nAUTHOR ~x~\nBEGIN ~c~\n")
+    report = apply_language_preference(plan, mods, ["it_IT", "en_US"])
+    assert report.unread == [] and report.undeclared == ["delta"]
+    assert "not staged yet" not in report.render()
+    assert "1 mod(s) declare no language" in report.render() and "delta" in report.render()
