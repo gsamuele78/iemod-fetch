@@ -61,7 +61,7 @@ from iemod_fetch import api
 from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
-from .look import NONE_FOR_GAME, LookPanel, is_unknown
+from .look import NO_FOLDER, NONE_FOR_GAME, LookPanel, can_look, is_unknown
 from .conflicts import ConflictsPanel, back_number, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
@@ -906,9 +906,10 @@ class ModsPage(QWidget):
             # no box: there is nothing to tick; its details can be read (ADR-0097)
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
             item.setToolTip(0, qtext.plain_tip(
+                "It cannot be chosen: its details say why." if not is_unknown(mod) else
+                NO_FOLDER if not can_look(mod) else
                 NONE_FOR_GAME if mod.get("none_for_game") else
-                "Its components are not known until it is downloaded: select it to do so."
-                if is_unknown(mod) else "It cannot be chosen: its details say why."))
+                "Its components are not known until it is downloaded: select it to do so."))
             return item
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable
                       | Qt.ItemFlag.ItemIsAutoTristate)

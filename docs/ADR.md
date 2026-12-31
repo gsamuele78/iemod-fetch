@@ -7375,10 +7375,12 @@ day, for EET:
   link in the page; else the player saves the file (ADR-0052). 61 of the 445 have no page.
 - 32 have a display name with a space where the mod's folder should be.
 
-ADR-0096 came in first. With both, counted on 2026-12-31 on the same data: **161 of 1,160 are left**
-for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925), of which BWS-NG lists for another game only 2, 1 and 3 (for
-EET, Anomaly Tweak Pack and BG1 NPCs at Beginning): what the program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and
-about 50 a page.
+ADR-0096 came in first. With both, counted on 2026-12-31 (BWS-NG e96985e, krion64 932d204, lcc-docs
+2ffbc4b): **161 of 1,160 are left** for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925). It is what the
+program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and about
+50 a page. Of them BWS-NG lists for another game only 2, 1 and 3; for EET, Anomaly Tweak Pack and BG1 NPCs
+at Beginning. The numbers move with the lists: with BWS-NG 4af413f, an older one, they are 165, 208 and
+185, and none is so for EET. On 2026-12-26 BWS-NG took EET away from those two mods' components.
 
 How many of these downloads end well is **not measured**: GitHub's API could not be reached from
 where this was written.

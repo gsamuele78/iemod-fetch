@@ -44,6 +44,15 @@ def is_unknown(mod: dict) -> bool:
     return not any(tp2["components"] for tp2 in mod.get("tp2s") or [])
 
 
+def can_look(mod: dict) -> bool:
+    """Whether it can be downloaded to see them: by a name a folder can have."""
+    return is_unknown(mod) and api.can_download_mod(_folder(mod))
+
+
+def _folder(mod: dict) -> str:
+    return str(mod.get("tp2") or mod.get("key") or "")
+
+
 class _Bridge(QObject):
     """Carries what the worker thread says to the page's own."""
     said = Signal(str)
@@ -114,9 +123,6 @@ class LookPanel(QWidget):
         self._held = held
         self._show()
 
-    def _folder(self) -> str:
-        return str(self.mod.get("tp2") or self.mod.get("key") or "")
-
     def _page(self) -> str:
         page = str(self.mod.get("page") or "")
         return page if page.startswith(("https://", "http://")) else ""
@@ -125,17 +131,17 @@ class LookPanel(QWidget):
         busy = self.running()
         unknown = bool(self.mod) and is_unknown(self.mod)
         told = self._told.get(self.mod.get("key", ""), "")
-        possible = api.can_download_mod(self._folder())
+        possible = can_look(self.mod)
         if not busy:
             self.said.setText(
-                told or (NO_FOLDER if not possible else WAIT if self._held
+                told or (NO_FOLDER if unknown and not possible else WAIT if self._held
                          else f"{NONE_FOR_GAME} Its own files decide, once it is downloaded."
                          if self.mod.get("none_for_game") else UNKNOWN))
         self.bar.setVisible(busy)
         self.cancel_button.setVisible(busy)
         self.cancel_button.setEnabled(busy and not self._cancel.is_set())
         for button in (self.download_button, self.supply_button, self.page_button):
-            button.setVisible(unknown and possible)
+            button.setVisible(possible)
             button.setEnabled(not busy and not self._held)
         self.page_button.setVisible(unknown and bool(self._page()))
         self.page_button.setEnabled(not busy)
@@ -161,13 +167,12 @@ class LookPanel(QWidget):
             self.start(path)
 
     def start(self, supplied: str | None = None) -> None:
-        if (self.running() or self._held or not self.mod or not is_unknown(self.mod)
-                or not api.can_download_mod(self._folder())):
+        if self.running() or self._held or not self.mod or not can_look(self.mod):
             return
         self._works = self.mod
         self._cancel = threading.Event()
         cancel, folder, game = self._cancel, self.project_dir, self.game
-        key, name = self._works["key"], self._folder()
+        key, name = self._works["key"], _folder(self._works)
         download, reader, tell, last = self.download, self.reader, self._bridge.said.emit, [0.0]
 
         def on_event(event: dict) -> None:

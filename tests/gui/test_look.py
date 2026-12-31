@@ -216,6 +216,7 @@ def test_one_whose_path_is_refused_is_not_offered(qtbot, tmp_path):
     item = select(widget)
     assert item.data(0, Qt.ItemDataRole.CheckStateRole) is None
     assert not widget.look.isVisibleTo(widget) and "unsafe" in widget.details.toPlainText()
+    assert "its details say why" in widget.tree.topLevelItem(1).toolTip(0)
 
 
 def test_the_window_waits_for_it(qtbot, tmp_path):
@@ -383,8 +384,8 @@ def test_what_was_said_of_a_mod_goes_with_its_list(qtbot, tmp_path, lost):
 
 def test_a_name_that_is_no_folder_is_said_and_has_no_button(qtbot, tmp_path):
     looker = Looker()
-    widget = page(qtbot, tmp_path, looker)
-    widget.look.show_mod({**MODS[1], "tp2": "Charmed, I'm Sure", "page": "https://example.org/mod"})
+    widget = page(qtbot, tmp_path, looker, tp2="Charmed, I'm Sure")
+    assert "cannot be downloaded from here" in select(widget).toolTip(0)
     assert "cannot be downloaded from here" in widget.look.said.text()
     assert not widget.look.download_button.isVisibleTo(widget)
     assert not widget.look.supply_button.isVisibleTo(widget)
