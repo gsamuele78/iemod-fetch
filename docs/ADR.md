@@ -8831,3 +8831,225 @@ task needs.
 - The count of complexity against `ruff check --select C901`, limit 0: the same on all 1,939 functions.
 - Each check was broken in turn, and a test failed.
 - Not verified: that an agent works better with this page than without.
+
+---
+
+## ADR-0095 — Ready presets, each with what was tried
+
+**Status:** accepted. Written: the exact list (part 1); the window, the level, the
+fingerprints, what is said before installing (part 2). One preset is
+offered, for the native Linux games. Not yet: one for the Windows games. Proposed
+only: "Do it for me" (point 6)
+**Date:** 2026-12-30
+
+### Context
+
+The owner asks that the presets tried without errors be offered in the wizard, beside
+choosing by hand. "Load preset..." (`api.import_selection`) already reads a list; there is
+no list of ready ones, and nothing says what was tried.
+
+What was found reading and running today's code:
+
+- **A preset loaded before the download loses what is not known yet.** Measured on main
+  (ae5ac8d) with preset C1, 78 components: nothing is added - what krion64 says may be
+  needed is no longer ticked (#211; it had added Stratagems' "Ammo Removal") - and 7 are
+  dropped, with a message. Two are newer than krion64's record of the mod (DLC Merger #10,
+  Almateria's Restoration #13), five are of a mod krion64 has no record of (HPS Portraits:
+  lcc-docs and BWS-NG list it, with where to get it).
+  With the mods downloaded, all 78 are ticked and no other.
+- **A mod in no catalogue cannot be downloaded** from the wizard either. None of C1's is.
+- **Languages and order are not taken.** `import_selection` hands the page the tp2 and the
+  number only. The language comes from the project's preference, the order from the planner.
+- `selection.json` refuses keys it does not know, and names no mod's version.
+- **No preset we have can say today that WeiDU accepted all of it.** The weekly run
+  (ADR-0094) is being made again in containers, with no date, and leaves BGGO out, which B and C have. C1 was only simulated, but for 24 components.
+
+### Decision
+
+1. **A preset is two files** in the package (`iemod_fetch/ready/`): a `selection.json`,
+   `<id>.json`, which the nightly run (ADR-0094) reads too, so it tries what is offered; and
+   `<id>.notes.json`, which has the format of `selection-notes.json` (ADR-0093) with its
+   `preset` part alone: `id` and `revision`, name, whom it is for, the game and patch, the
+   systems, the mods with version, source and size, what has to be set by hand, and the
+   tries. A project started from it notes `id`, `revision` and `name` beside its own
+   selection (`preset` in `selection-notes.json`, ADR-0093), and none of the facts: those are
+   read from the package, where they cannot be changed by hand. Facts only:
+   no text or file of a mod, no list copied from others. Sources in docs/CREDITS.md. A
+   preset says what to
+   install; a *profile* (ADR-0090) is a copy of the game with its list, and can start from one.
+2. **What was tried is a fact with a date, and the words come from it:**
+
+| Words shown | Needs |
+|---|---|
+| "Only checked. Never installed in a real game." | our simulation: nothing refused, order verified |
+| "Only checked, and partly installed on a made-up game. Never installed in a real one." | that, and some components installed by the real WeiDU |
+| "WeiDU accepted all of it, with no game there. Never installed in a real one." | that, and every component accepted by the real WeiDU in the weekly run, none left out |
+| "Installed and played by a person." | the first, and a person's try on a real game: date, system, versions, how far they played |
+
+   "Works" and "tested" are never written. The level is worked out each time, never stored.
+   The results of the weekly run it rests on are ours and in the package, with the preset;
+   the program downloads none. It holds for the versions and the patch it names: with
+   another, or one not known, the wizard adds to the words of the level "And not with the copies you
+   have, or it is not known: it was tried with SCS 35.21 (you have 35.22)". A copy that says no version is not known
+   either; the EE Fixpack says the same one at every commit, so its commit is looked for in
+   where the copy came from.
+   **A try written in a file is what its author says, not a fact**: the level is read from
+   the preset in the package that has the same `id`, `revision` and list, never from the
+   project's file. For any other the tries are not shown at all.
+   Each try has the sha256 of what was tried:
+   - `list`: the lines `GAME tp2 number`, sorted, each once. Not in the preset's order: the
+     mods page saves in the catalogue's. Another list has no level: the page
+     says it was begun from the preset and changed, and so does the
+     question before installing. What today's list of mods does not have is told from what the player
+     changed: "65 of its 79 components: the others are not in today's list", and never "as it
+     is". A preset the package has no more, or in another revision, is said to be not known.
+   - `order`, where it is known: the same lines in the order tried, compared with the plan.
+     Another order is said, and the level is then the simulation's, made there and then.
+   - The language is in neither: the project's preference decides it. Another one is to be said (point 7).
+
+   A line is the game in capitals, a space, `tp2_key` of the tp2 (no folder, no `setup-`, no
+   capitals), a space, the number in decimal digits, and one line feed, the last line too;
+   UTF-8, sorted by its bytes. For DlcMerger #1 on BGEE, then on EET the core #0, SCS #6000
+   and #5900, and EET_end #0, in this order:
+
+   ```
+   BGEE dlcmerger 1
+   EET eet 0
+   EET stratagems 6000
+   EET stratagems 5900
+   EET eetend 0
+   ```
+
+   `order` is `9b24e4176feed088981a995ee1ff2afa21b4f985b5a0e4242d3b4e4beadc347e`, and `list`,
+   with EET_end third and #5900 before #6000,
+   `a5a8b44c02313e99f8dedff7c9fbb3f5f87bab8901dab297ff25214f1585d25c`. Both will be a test:
+   if `tp2_key` ever changes, every preset has to be counted again.
+   **A preset is for one kind of game: the native Linux one, or the Windows one** (on
+   Windows, or through Proton or Wine), and its text says which first of all. The two are
+   not told apart by the computer: a Linux computer can have either. EEex starts only a
+   Windows game, so neither it nor what needs it - SadoEE among them - is in a preset for
+   the native game. Only the presets for the game in the project's folders are offered, told by the program in
+   BG2:EE's folder (`BaldursGateII`, or a Windows `.exe`); where neither is found, all are,
+   each kind under its heading, and it is said that this could not be told. A Windows
+   computer has Windows games. The patch of the two folders is read too: another one is
+   said, and that the program sees 2.7 and not which 2.7. Not written yet: that one
+   of the other kind loaded from a file is said before anything is ticked. IEX runs on the
+   native game too, but not when installed by this program (ADR-0088).
+3. **A preset is offered from the first level**, the one tried most first, with the words
+   of its level in bold: "Never installed in a real one". It was from the second level, as
+   the owner had asked for presets "tried and without errors"; the owner changed it on
+   2026-12-30, to try the first one on a real game without waiting for the nightly run
+   (ADR-0094), which tries it all the same. So below the third level, or with other
+   versions of the mods than those tried, taking one is asked about first: "Not proven yet:
+   back up both games first", with No as the default and what was not tried in its details.
+   Nothing is installed without the backups anyway. The threshold is one line,
+   `readypresets.OFFERED_FROM`, with its test; so is `PROVEN_FROM`, where the question stops.
+   The level goes up or down with the tries in the package: a run gets there with a change
+   to the preset's notes, reviewed as any other. "Accepted"
+   is less than "installed": on a made-up game a component that WeiDU takes can then stop
+   for a game file that is not there, and the text of the try says how many did.
+   Every mod must be one the
+   program can download. The others stay in the documentation, the experimental C with
+   SadoEE among them. **An empty list shows no button.**
+4. **In the mods step, "Choose a ready preset..." beside "Load preset..."**, never a window
+   that has to be answered. It shows what point 1 has, the languages, the total download and
+   the components. Everything can be changed after.
+5. **The list is exact, before and after the download.** Choosing a ready preset ticks its
+   components and no other. What the mod's own tp2 declares it needs and the preset has not
+   is not ticked: it is said **before Install**, with the components WeiDU will leave out
+   (ADR-0092), and in the Conflicts tab. A component not known until the download is kept, shown
+   as "known once downloaded", saved in `selection.json`, and checked when its tp2 is there.
+   A list loaded from a file is treated the same way.
+   **What was chosen and today's list does not have** stays in `selection.json` and is in no
+   plan: a list that loaded badly once lost it, on *Next*. It is named, as not going to be
+   installed, on the mods page, the download page, the installation page and in the question
+   before installing; *List them all...* has every name, and *Forget them* takes it out from
+   any of the three. What a loaded list asks for and today's does not have is treated the
+   same: it was left out, and named only while it loaded. Not when the list is for another
+   game (an EET log in a BG:EE project: 228 components of 85 mods in review): what this
+   game's list lacks is then left out, and the window says how many. Its mod is looked for
+   all the same, and one nothing can download holds the download page until it is forgotten.
+   A number the downloaded mod has no more is one of these: told once (`gone_told` in
+   `selection-notes.json`, written after it was shown), and it keeps the name it was chosen by.
+   **After a list that could not be loaded nothing is ticked, and nothing is saved**: the page
+   refuses to write, whichever button asks (review: *Forget them* emptied the file).
+   **With ADR-0096**: a choice is first realigned to the file its mod came with, its name with
+   it, and only then what no source has is kept; the preset's names are checked against the
+   downloaded mod like any other's.
+   **EET_end is the one lack that is asked about** (review of part 1): a try on a real game
+   stopped there. It is still not ticked unasked, but one click adds it: when the list is
+   loaded, on the mods page and at the top of the installation page. Going on without it is
+   a question of its own, No by default, and can be the right answer: EET installed first,
+   more mods and EET_end later.
+6. **What has to be set by hand is said twice**, on choosing and before installing, with the
+   file and the line (`Force_Difficulty_Widget = 1` in `stratagems.ini`). The program reads
+   it as the mod does, measured with SCS 35.21's own functions and WeiDU 251: a value in
+   quotes, a comment after it, a space or a byte order mark before the name, UTF-16 or old
+   Mac line ends are not read, while a line between `/*` and `*/` is. It says whether it is
+   done and does not write it: the file is the mod's, a download again
+   replaces it, and an install changed unseen could not be explained afterwards.
+   It is said for any plan with the mods it is for, so also when the preset was changed, and
+   whatever kind of game the preset that asks for it is for.
+   **The folders can change after the choice**: a preset that is not for the kind or the
+   patch of the games there now is said not to be, in place of its level, before installing
+   and on the mods page.
+
+   **Proposed, not decided nor written: a button, "Do it for me".** This is the step where a
+   player goes wrong, and it can end in a game that shows an error at the start. Beside the
+   warning, once the mod is downloaded:
+   - It writes only in the copy of the mod in the project's Mods folder, never in the
+     game, and only a setting that a preset of the package names: file, key and value.
+   - It first shows the file, the line as it is and as it will be, and asks. No is the default.
+   - It changes that one value and no other byte: line ends, comments and encoding stay. If
+     the key is not there exactly once it writes nothing, and says to do it by hand.
+   - The file as it was is kept beside it (`stratagems.ini.before-iemod-fetch`), never over
+     one kept before, and "Undo" puts it back unless the file was changed since.
+   - It is said again before installing ("set by this program on <date>") and is in the
+     diagnostic zip, so an install stays explained. The preset's level does not change.
+   - A download again brings back the mod's own file: the warning comes back with it.
+   - **A newer copy replaces the changed one**, as it does today one the player changed by
+     hand: a run looks at the folder, its tp2 and the record of the download, never at each
+     file (`runner.py`), so it does not notice the change, does not ask about it and does not
+     carry it over. The copy replaced, with the change, stays in `Mods/.backup/`; the warning
+     comes back. The question says so before writing.
+   - The mod's own line in 35.21 is `Force_Difficulty_Widget = 0`, there once.
+
+   Alternatives: **by hand, as now** - nothing of a mod is touched, and the step is missed;
+   **a line written at each install without asking** - nobody forgets it, and nobody knows
+   why the mod does not do what its own page says; **the setting passed to WeiDU** without
+   touching the file - SCS reads it from the file alone. Recommended: the button.
+7. The preset's languages are shown and not imposed: the project's preference decides, and
+   the difference is to be said (not written yet). The planner's order is used, and compared with the one tried.
+
+### Consequences
+
+- The one offered has never been installed whole by anybody. It is said three times: in the
+  window, when it is taken and before installing.
+- A new version of one mod takes the level away until the next weekly run. Presets need
+  looking after, or they all end as "checked with other versions".
+- Until the preset offered has BGGO, it is not the graphics selection the owner
+  wants: that needs BGGO tried by the weekly run, which is the owner's decision.
+- **The command line is not told apart yet**: with the same selection a download run ends
+  with exit 1 for a mod in no manifest ("no entry ... for this WeiDU mod folder"), while
+  `--plan-order` still writes its lines in `WeiDU.log`, and says it is not in the catalogue.
+- "Played" rests on what a person says. It names who only if they ask for it.
+
+- The first preset looked for is the owner's: EET with BG:EE and BG2:EE 2.7.3, both the
+  native Linux games, the program from its AppImage. That is C1 and not C2.
+
+### Plan
+
+1. **Assessment.** Done: the page before and after the download with C1 (above). Left: the
+   first weekly run on C1 without BGGO.
+2. **Development**, a pull request each: first point 5, useful to every loaded list: **done**,
+   measured with C1 and the real catalogues: 78 of 78 kept before the download, 78 of 78
+   after, none added. The two files, their reader and the level, the button and
+   its window, and what is said of the settings by hand: **written**.
+3. **Validation.** C1 chosen before the download gives the same components after it. A
+   version changed takes the level away, a box unticked is said. A preset not
+   proven is asked about first (a test). The
+   words "works" and "tested" are in no preset. On a real game, by a person.
+
+**Alternatives**: the versions pinned, so the level never lapses - the program would install
+old mods, and a pinned manifest is there for who wants it; the settings written by the
+program - point 6; every preset shown with its level - an experimental one looks offered.

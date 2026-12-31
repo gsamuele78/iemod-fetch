@@ -404,15 +404,26 @@ A mod whose components nobody describes cannot be
 chosen yet, and says so. Next writes `selection.json`, which the CLI reads
 with `--selection`.
 
+**A ready preset**: *Choose a ready preset...* shows the lists of mods that come with
+the program for the games in your folders: what each was tried with, what nobody has
+tried, what to do by hand. There is one, for EET with the native Linux games at patch
+2.7.3. **Nobody has ever installed it whole in a real game: back up both games first.**
+
 **Presets**: *Save preset...* keeps the choice as a selection.json, the
 same file the project keeps (`--selection` reads it); *Load preset...*
 chooses what a selection.json, a WeiDU.log, a BIO share code or a Project
 Infinity list chooses, matched to the list whatever its case or `setup-`
-spelling. Components the list does not have are named, not guessed.
+spelling. It ticks those and no other: what they need besides is said in the
+Conflicts tab and before installing. A component not known before its mod is
+downloaded is kept, as "known once downloaded", and the mod's own files decide
+then. Components of a mod the list does not have stay in the selection, are named on
+each page and are not installed; *Forget them* takes them out. Those of a list for
+another game are left out, and counted.
 
 Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
-other mod, to finish the merge. It can be unticked (to add mods later); the
-install's confirmation then says it is missing (ADR-0075).
+other mod, to finish the merge. It can be unticked (to add mods later). A loaded
+preset without it says so, and *Add EET_end* adds it, there, on this page or on the
+installation page, which asks before going on without it (ADR-0075).
 
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options
