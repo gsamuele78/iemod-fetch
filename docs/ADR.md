@@ -1599,6 +1599,52 @@ contract it can depend on.
 - Front ends in any language can drive the tool through the CLI alone.
 - Schemas become something to maintain and to version with care.
 
+### Amendment (2026-12-31): every rule of a pair
+
+The report kept one rule for each pair of mods ("A and B are incompatible"), the
+first in the rule data, of any severity: a warning hid errors, from the player
+and from `--resolve-conflicts`, in 4.5.0 too. With BWS-NG e96985e and every
+component of five portrait packs, 516 distinct incompatibilities became 13 lines.
+
+**Decision.** A finding for each rule broken, with its own components, options
+and id: decisions and resolution stay about one rule. On screen and in the text
+report, the incompatibilities (and the order rules) of one severity between two
+mods are one entry holding them all, the first three and then the rest on
+request. The id shown before for a pair is mostly still a finding's id, and an
+answer to it is about that rule alone. Not where the same components are said
+from both ends, which the first statement's id names; nor where 4.5.0 showed a
+warning over an error of the same components under one id: the error takes an id
+of its own, and the old answer is said to be stale.
+
+**Components `--resolve-conflicts` takes out**, on real plans (simulated), with
+BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
+("before": one rule for each pair, on the same code and data):
+
+| selection | before | rule by rule (taken) | one union for each pair | fewest that end every clash |
+|---|---|---|---|---|
+| the 780-component log | 16 | 17 | 17 | 19 |
+| native preset, C1, C2 | 24 | 24 | 24 | 24 |
+| two portrait packs, every component | 0 | 10 | 14 | 20 |
+| five portrait packs, every component | 8 | 55 | 70 | 77 |
+
+The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
+`thepicturestandard`; the two, the first two. "Every component" is every one the
+mods page lists for them (169 and 383 chosen), not only those a rule names.
+
+**Rejected.** One finding holding the union of a pair's components: its removal
+takes out more than any rule asks (15 more on the five packs), and one decision
+would accept every rule. The fewest components that end every clash: it settles
+what the rules leave as a tie, which is the player's to settle.
+
+**Consequences.** The JSON report lists more findings for the same selection.
+What the resolution cannot settle stays listed as an error. A tie that a
+later removal ended is not listed.
+
+**Known limits** (the review's, on random plans): the order of the rules can
+still change what is removed (63 cases in 1,500); a removal that nothing needed
+happens (435 plans in 6,000); a whole mod and a component said with one message
+read alike.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI

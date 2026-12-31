@@ -52,6 +52,8 @@ from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
+from .conflicts import group_findings as group_findings
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import TRY_LATER, ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
@@ -83,8 +85,8 @@ from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi
                readypresets,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
-from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
-                         resolve_conflicts, resolve_refusals)
+from .resolution import (ResolutionResult, apply_decisions, before_eet_core, drop_settled,
+                         keep_both_rules, resolve_conflicts, resolve_refusals, settled_by)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
                     check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, not_in, shown_errors
@@ -3613,10 +3615,8 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     names, as the plan keys its units - `eet` is EET.tp2, not EET_end.tp2 in
     the same folder - and only when no tp2 has that key, the folder's.
     """
-    chosen = list(dict.fromkeys(chosen))
-    named = [c for c in chosen if tp2_key(c[0]) == key]
-    if not named:
-        named = [c for c in chosen if choices.folder_key(c[0]) == key]
+    by_tp2, by_folder = _keyed(tuple(chosen))
+    named = by_tp2.get(key) or by_folder.get(key) or ()
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
 
 
@@ -3628,6 +3628,18 @@ def _tp2s_of(root: str, key: str) -> list[str]:
         return []
     return [path for name in names if choices.folder_key(name) == key
             for path in find_tp2_files(os.path.join(root, name))]
+
+
+@functools.lru_cache(maxsize=4)
+def _keyed(chosen: tuple) -> tuple[dict, dict]:
+    """`chosen` by the tp2 and by the folder each pair names: worked out once
+    for a selection, not for every side of hundreds of findings."""
+    by_tp2: dict[str, list] = {}
+    by_folder: dict[str, list] = {}
+    for pair in dict.fromkeys(chosen):
+        by_tp2.setdefault(tp2_key(pair[0]), []).append(pair)
+        by_folder.setdefault(choices.folder_key(pair[0]), []).append(pair)
+    return by_tp2, by_folder
 
 
 def _with_needs(target: str, described: list[dict]) -> list[dict]:
@@ -4398,8 +4410,10 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
+        names = [os.path.basename(split_log_spec(s)[0]) for s in settings.weidu_log]
+        label = os.path.basename(path)
         installs.append(Install.from_log(parse_weidu_files([(path, game)]),
-                                         label=os.path.basename(path)))
+                                         label=path if names.count(label) > 1 else label))
     # `rule` is the Rule object the finding drilled down from - useful in
     # process, not serialisable, and the conflict report carries it properly.
     findings = [{"id": f.id, **{k: v for k, v in vars(f).items() if k != "rule"}}
@@ -4568,6 +4582,7 @@ def _plan_order(settings, analysis: RuleAnalysis, stream):
         if constraints.by_mod:
             resolution.extend(resolve_refusals(plan, constraints, games, ruleset, context,
                                                before_core=_before_eet_core(settings)))
+            drop_settled(plan, report, resolution)          # the refusals removed too
     plan.resolution = resolution
     languages = None
     if settings.language_preference:
@@ -4727,6 +4742,10 @@ def _conflict_report(settings, analysis: RuleAnalysis, plan):
         accepted = {a.finding_id: a.why for a in resolution.accepted}
         removed = {r.finding_id: r for r in resolution.removed if r.finding_id}
         for finding in report.findings:
+            if (finding.id not in removed and finding.id not in accepted
+                    and settled_by(plan, finding, resolution.removed)):
+                finding.fixed_by_plan = True
+                finding.remedy = "settled by another removal of this resolution"
             if finding.id in accepted:
                 finding.suppressed = f"accepted in decisions.json: {accepted[finding.id]}"
             elif finding.id in removed:

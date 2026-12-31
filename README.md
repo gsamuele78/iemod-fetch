@@ -1215,6 +1215,11 @@ supports. They are warnings, for every game patch. Spell states are shown but
 not warned on, because the community counts include states a mod only reads
 (ADR-0034).
 
+Every rule broken is a finding of its own, with its own components, options and
+id; a warning on a pair of mods does not hide an error on it. The text report
+and the wizard put the rules of one severity between two mods together, the
+first three and then the rest on request (ADR-0030).
+
 Every outstanding finding is printed with its id and the options that clear
 it, the one the rules recommend marked `*` (none on a tie):
 

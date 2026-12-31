@@ -783,6 +783,12 @@ INSTALL ORDER PLAN
 `--plan-order` fixes order. What it cannot fix is two components that must not
 coexist. That is the second half of the same run:
 
+Every rule broken is a finding with its own id. Where two mods break several of
+one severity they come together ("14 rules on a and b"), the first three with
+their components and the rest in `--conflict-report`; the wizard's Conflicts tab
+does the same, with *List them all...*. `--resolve-conflicts` takes them one
+rule at a time.
+
 ```
 COMPONENT CONFLICT REPORT
   1710 rule(s) and 58 known issue(s) evaluated; 84 pair(s) where both mods are
