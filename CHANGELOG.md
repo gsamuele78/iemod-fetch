@@ -145,11 +145,12 @@ Python API, which is internal.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.
-- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: size,
-  number of files, names and links are looked at with bsdtar (Windows' own `tar.exe`)
-  before anything is written. A few KB could unpack to any size.
-- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, and
-  one with a `;` in it is whole.
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: what
+  the unpacker writes is measured while it writes, and it is stopped at 2 GiB or 100,000
+  files. A few KB could unpack to any size. Names that lead out of the folder are
+  refused before, by bsdtar's list (Windows' own `tar.exe`).
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, one
+  with a `;` in it is not cut there, and of two names the exact one (`filename*`) is taken.
 - **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
   whole paths**, as their specification says: the data and the log went under the
   folder the program was started in.

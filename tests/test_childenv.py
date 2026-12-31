@@ -54,6 +54,23 @@ def test_every_program_started_gets_that_environment(monkeypatch, tmp_path, call
     # Popen under the DLL-directory lock, tested below
     monkeypatch.setattr(childenv, "_dll_directory_api", lambda: None)
     monkeypatch.setattr(archives, "find_tool", lambda name: "/usr/bin/" + name)
+
+    class Program:                               # an unpacker, watched while it runs
+        returncode, stdout = 1, None
+
+        def __init__(self, _cmd, env=None, **_kw):
+            seen.append(env)
+
+        def poll(self):
+            return 1
+        wait = kill = poll
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+    monkeypatch.setattr(childenv, "popen", Program)
     archive = tmp_path / "a.7z"
     archive.write_bytes(b"7z\xbc\xaf\x27\x1c" + b"\0" * 32)
     if call == "gh":

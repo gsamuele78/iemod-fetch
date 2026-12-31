@@ -80,11 +80,11 @@ class _Headers(dict):
                 return v
         return default
 
-    def get_filename(self):                  # as http.client's own headers do
+    def get_params(self, failobj=None, header="content-type"):   # as http.client's own do
         message = email.message.Message()
         for name, value in self.items():
             message[name] = value
-        return message.get_filename()
+        return message.get_params(failobj, header)
 
 
 class RecordingOpener:

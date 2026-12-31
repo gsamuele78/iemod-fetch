@@ -116,9 +116,11 @@ next; only a tool that exits 0 has its files moved into place, and the result
 is walked by the same audit as everything else. Since 2.1.0 the archive is first **listed** with `7z l -slt` and held to
 the zip/tar rules — member names, entry count, total size — before the
 unpacker writes anything. Without 7-Zip, or for what it
-cannot read, bsdtar lists it: sizes, links, special files and names, before
-anything is written. An archive neither lists is unpacked all the same, and the
-post-extraction audit is what remains (ADR-0047, amended: an open question).
+cannot read, `bsdtar -tf` gives the names and how many they are. Whatever a list
+says, the unpacker's folder is measured while it writes: over the size or entry
+ceiling it is stopped and what it wrote is deleted (ADR-0047, amended). Links out
+of the root and special files are looked for after, before anything is moved into
+place; for an archive that nothing lists the names are left to the unpacker.
 
 The archive's own file name is remote input too (a `Content-Disposition`
 header, or a URL path). It is reduced to one safe path component, splitting on

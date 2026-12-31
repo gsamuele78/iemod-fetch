@@ -3712,21 +3712,26 @@ error.
 as installed - a 4.5 KB .7z of 30 MB of zeros, with the limit at 10 MB, was unpacked
 whole, where the same .zip was refused.
 
-- **bsdtar lists what 7-Zip does not**, with no new dependency: `bsdtar -cf -
-  --format=mtree --options='!all,size,type,link' @FILE` gives each member's size, type
-  and link without unpacking (4 ms for 30 MB). It leaves out a name's `../`, so the
-  names are read from `bsdtar -tf` (measured, 3.7.2). Entries, total size, links out
-  of the root, special files and names are refused before anything is written.
-- **The list is read as it comes and stopped at the limit**: one may be made endless.
-- **A list that fails is no refusal**: libarchive reads a .7z's names only in a UTF-8
-  locale, so it is asked in one, then in the player's own.
-- **Open: an archive nothing lists** (unar alone is installed, or bsdtar fails on it and
-  unar opens it). It is unpacked, and only links are looked at after. The choices:
-  (a) refuse it - no archive unlisted, but solid RAR4s that install today would not;
-  (b) say it, and go on - nothing is lost, and nothing is stopped; (c) watch the
-  folder being written and stop the unpacker at the limit - nothing is lost and a bomb
-  is stopped after 2 GiB, for a thread and a race of a second or so. (c) is what this
-  record proposes. Until it is decided nothing changes for them.
+- **What an unpacker writes is watched while it runs**, whichever it is: its folder is
+  measured every quarter of a second (a tenth of the time at most), a file that is still
+  growing too, and once more at its end. Over the ceiling, 2 GiB or 100,000 entries, it is
+  stopped, what it wrote is deleted and no other tool is tried. It is the one limit that
+  no list can get round. Measured (Linux, 3 GiB of zeros in 450 KB): bsdtar stopped after
+  5.0 s and 2,101 MiB, unar after 9.7 s and 2,050 MiB; a 300 MB archive takes as long as
+  before, one of 40,000 files 1.3 s instead of 0.6 with bsdtar. So a bomb can take 2 GiB
+  of the disk for some seconds.
+- **bsdtar lists the names and how many they are**, `bsdtar -tf`, where 7-Zip does not:
+  from the headers alone, read as it comes and stopped at the limit. Absolute names and
+  `../` are refused before anything is written. It is asked in a UTF-8 locale, then in
+  the player's own: libarchive reads a .7z's names in no other. A list that fails is no
+  refusal; one that does not end in 120 s is.
+- **It is not asked for the sizes.** Its mtree list unpacks everything to make them (7 s
+  for 4 GB) and gives a name used twice once; the long list's columns move with the date
+  and the owner's name. With the folder watched neither is needed.
+- **Links, and an archive nothing lists, are left to the check after the unpacking**, now
+  made before anything is moved into place: a symbolic link out of the root, and what is
+  neither file, folder nor link. bsdtar writes nothing through a link (its default).
+  Hard links are not told from files.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 

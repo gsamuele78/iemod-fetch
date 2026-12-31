@@ -596,6 +596,10 @@ def test_two_packages_of_sources_are_not_called_the_only_one():
     ('attachment; filename="../../up/mod.zip"', "mod.zip"),
     ("attachment; filename*=UTF-8''..%2F..%2Fmod.zip", "mod.zip"),
     ("attachment; filename*=no-such-charset''mod.zip", "mod.zip"),
+    ("attachment; filename*=idna''mod.zip", "mod-file"), ("attachment; filename*=undefined''m.zip", "mod-file"),
+    ("attachment; filename*=undefined''m.zip; filename=plain.zip", "plain.zip"),
+    ("attachment; filename=\"M_d.zip\"; filename*=UTF-8''M%C3%B2d.zip", "M\u00f2d.zip"),
+    ('attachment; filename=" mod.zip "', "mod.zip"),
     ("attachment", "mod-file"), ('attachment; filename=""', "mod-file"), (None, "mod-file")])
 def test_the_name_of_a_download_is_read_by_the_headers_own_rules(said, name):
     """Audit of 2026-12-31: a name with %20 stayed so, and one with ";" was cut."""
