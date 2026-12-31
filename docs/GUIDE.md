@@ -656,19 +656,23 @@ need it.
 
 ---
 
-## Trying 4.5.0 on a real EET
+## Trying 4.6.0 on a real EET
 
-4.5.0's EET fixes are measured on EET's own files and on mock installs only: **no
-complete EET install on a real game at patch 2.7 has been done yet**. On copies of
-BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking: before installing, what
-would stop the install and the components WeiDU would leave out, named with why,
-and at the end those left out; what patch 2.7 breaks in your interface mods; "A or
-B" choices on the mods page; the EE Fixpack on BG2:EE; BG2:EE alone. From 4.4.0:
-EET and EET_end found and installed; a failure named with WeiDU's reason, in your
-language; *Restore a backup...* and *Start over...*; the log; the language filter;
-the order page's *Up*, *Down* and *Move to...*; a newer release offered for a mod
-downloaded from GitHub. Whatever fails, send the diagnostic report (below).
-docs/GUIDA-TEST-REALE.md is the step-by-step test.
+4.6.0 was tried on EET's own files, with the real WeiDU and mod_installer, on **made-up games and mods
+only** (docs/TESTING.md): **no complete EET install on a real game at patch 2.7 has been done yet**. On copies of
+BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking:
+
+- **the language**, if you do not play in English: *Play the game in* names yours, `weidu.conf` in the
+  game's folder says it after, the mods' texts are there in the game, and EET opens in it;
+- **going on after the program was closed** in the middle: the first page lets you past, and the
+  installation page goes on, or sends to the backup;
+- **at the end**, what is not in is named, with why and what to do;
+- **after the download**, the names that differ are said by mod, and the order is made again if it has to;
+- a mod nobody knows, downloaded to see its components; the ready list; two portrait mods as *choose one*;
+- *Save diagnostic report...*, in the *Game* menu too: no folder of yours in it.
+
+Whatever fails, and what works, send the diagnostic report (below). docs/GUIDA-TEST-REALE.md is the
+step-by-step test, in Italian.
 
 ## The official EET list
 
