@@ -22,8 +22,10 @@ Every change of 4.6.1, word for word as each pull request wrote it. The notes ar
   is listed as left to you.
 - **"There is more above" is said of a message only where it scrolls.**
 - **A rule that needs every listed component was met by one of them**
-  (`"mode": "all"` in BWS-NG's `dependencies.json`), and `3183.4.1` in such a
-  file was read as components 3183, 4 and 1 rather than a choice inside 3183.
+  (`"mode": "all"` in BWS-NG's `dependencies.json`), and, in a rule with one mod
+  on each side, `3183.4.1` was read as components 3183, 4 and 1 rather than a
+  choice inside 3183. Unticking any one of the components wanted together now
+  asks what needs it, and where some are there they are not said missing whole.
 - **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
   written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
   downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU
@@ -39,12 +41,6 @@ Every change of 4.6.1, word for word as each pull request wrote it. The notes ar
   It said to restore a backup.
 - **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
   the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
-- **In *Conflicts***: with large text the buttons stay inside the panel; one cut short has all of its
-  name in its tooltip; *List them all* is ten times faster, and stays open after an answer for up to
-  500 rules on two mods. After an answer or *Undo* the keyboard is on what asks before it acts: a
-  second press never answers another rule.
-- **The download page no longer says "nothing to download" while a mod is missing**, and the order
-  page says that the downloaded mods brought a rule also when their components' names differ.
 - **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
   could fill it. A tar whose link leads to nothing is said to be damaged; it ended in a raw error.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a

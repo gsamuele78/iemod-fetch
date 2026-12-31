@@ -2085,3 +2085,23 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     assert lines[0].startswith('EE Fixpack #0 was "Classic Icon Fix"') and "check it" in lines[0]
     # all of them: the box scrolls, and a name cut off is one nobody was told
     assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."
+
+
+@pytest.mark.parametrize("unticked", [(TP2, 0), (TP2, 10)])
+def test_unticking_one_of_the_components_needed_together_asks(qtbot, tmp_path, unticked):
+    """The needs as the program works them out, for a rule that wants both."""
+    from iemod_fetch.rules import DEPENDS, Context, Install, ModSpec, Rule, RuleSet
+    rules = RuleSet(rules=[Rule(DEPENDS, ModSpec("addon", "addon", frozenset({0})),
+                                (ModSpec("bg1ub", "bg1ub", frozenset({0, 10}), every=True),))])
+
+    def real(game, chosen, labels, folder):
+        installed = {}
+        for tp2, number in chosen:
+            installed.setdefault(tp2.split("/")[0], set()).add(number)
+        return dict(no_check(), needs=api._needs(
+            [Install(components=installed)], rules, Context(), chosen))
+    widget, asked = guarded(qtbot, tmp_path, real, [(TP2, 0), (TP2, 10), (ADDON, 0)], "all")
+    check_(widget, unticked, on=False)
+    qtbot.waitUntil(lambda: bool(asked), timeout=2000)
+    assert [name.split(" #")[0] for name in asked[0][1]] == ["An addon"]
+    assert (ADDON, 0) not in widget.chosen()

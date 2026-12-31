@@ -268,3 +268,30 @@ def test_a_downloaded_mods_own_a_or_b_reaches_the_panel_until_one_is_chosen(tmp_
     for one in (("beta/setup-beta.tp2", 3), ("alpha/alpha.tp2", 0)):
         assert [f["kind"] for f in found(one)] == ["order"]
     assert len(found(("beta/setup-beta.tp2", 4))) == 1
+
+
+def _every_rule():
+    """addon(0) needs bg1ub #0 and #10, both (`"mode": "all"`)."""
+    from iemod_fetch.rules import DEPENDS, ModSpec, Rule, RuleSet
+    return RuleSet(rules=[Rule(DEPENDS, ModSpec("addon", "addon", frozenset({0})),
+                               (ModSpec("bg1ub", "bg1ub", frozenset({0, 10}), every=True),))])
+
+
+def test_each_of_the_components_needed_together_is_a_need():
+    """One entry each: unticking either leaves who needs both without it."""
+    from iemod_fetch.rules import Context, Install
+    addon, first, second = (("addon/addon.tp2", 0), ("bg1ub/bg1ub.tp2", 0),
+                            ("bg1ub/bg1ub.tp2", 10))
+    install = Install(components={"addon": {0}, "bg1ub": {0, 10}})
+    needs = api._needs([install], _every_rule(), Context(), [addon, first, second])
+    assert [n["on"] for n in needs] == [[[list(first)]], [[list(second)]]]
+    assert {tuple(p) for n in needs for p in n["chosen"]} == {addon}
+
+
+@pytest.mark.parametrize("have, said", [
+    ({0}, "not all installed"), ({10}, "not all installed"), (set(), "which is not installed")])
+def test_a_need_half_met_is_not_said_to_be_missing_whole(have, said):
+    from iemod_fetch.rules import Context, Install, check
+    install = Install(components={"addon": {0}, "bg1ub": set(have)})
+    [violation] = check(install, _every_rule(), Context())
+    assert violation.summary.endswith(said)
