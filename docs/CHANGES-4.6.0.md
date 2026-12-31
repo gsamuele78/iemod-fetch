@@ -99,6 +99,10 @@ they were written from, kept so that nothing is lost. The ADR named in each entr
   used, your choices, the mods your languages hide.
 
 ### Changed
+- **The roadmap is one page** (docs/ROADMAP.md): what comes, what waits for someone else, what is
+  not planned and why; the old text is in docs/archive/ROADMAP-2026.md.
+- **README, the guide and docs/TRY-IT.md say which language to choose** for the mods and for the
+  game.
 - **The wizard's window can be made small, and remembers its place.** It could not go
   below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
   the log folder* always in sight; the steps' names give up their width first, and the
