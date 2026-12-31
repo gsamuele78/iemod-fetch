@@ -47,7 +47,8 @@ Python API, which is internal.
   stopped, since when, and why when that is known.
 - **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
   `--plan-order`: each mod moved with the rule and who says it, what was left out or is
-  still against a rule, the rules not used, your choices, the mods your languages hide.
+  still against a rule, each mod no rule placed and why it is where it is, the rules not
+  used, your choices, the mods your languages hide.
 
 ### Changed
 - **The wizard's window can be made small, and remembers its place.** It could not go
