@@ -121,7 +121,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "save_selection", "SELECTION_FILE", "selection_conflicts",
            "NOTES_FILE", "take_out", "put_back", "keep_unfit", "forget_taken_out",
            "load_decisions", "save_decisions", "DECISIONS_FILE",
-           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "install_known_issues", "install_patch_breaks", "install_unfinished",
+           "ignore_order", "unignore_order", "selection_digest", "start_install", "games_unseen", "sandbox", "mods_not_lowercase", "lowercase_mods", "install_progress", "NEVER_ENDS", "install_known_issues", "install_patch_breaks", "install_unfinished",
            "default_tools_dir", "find_tools", "tool_download", "download_tool",
            "selection_plan", "write_install_plan", "load_install_answers", "save_install_answers",
            "outdated_answers",
@@ -797,6 +797,7 @@ def save_project(folder: str, game: str, bgee_dir: str | None = None,
 
 
 SELECTION_FILE = "selection.json"
+NEVER_ENDS = gamelock.NEVER_ENDS          # what the wizard says of an installation at work
 
 
 # the wizard imports only this module (ADR-0091)

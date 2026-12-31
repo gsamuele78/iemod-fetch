@@ -2191,11 +2191,18 @@ def test_an_installation_left_at_work_is_waited_for_and_then_gone_on_with(qtbot,
     done = {"state": "partial", "done": 1, "total": 2, "phases": [], "problem": None}
     said = [{"state": "working", "at_work": ["/x/mod_installer (pid 7)"], "phases": []}] * 3
     world["services"].progress = lambda _plan, _games: said.pop() if said else done
+    looked, real = [], world["services"].backups
+    world["services"].backups = lambda folder: looked.append(len(said)) or real(folder)
     page = page_of(qtbot, world)
     assert "still at work on these games: /x/mod_installer (pid 7)" in page.resume_state.text()
     assert "Restore" not in page.resume_state.text()
+    assert "waiting for an answer nobody can give now: restart" in page.resume_state.text()
     assert not page.install_button.isEnabled() and "wait for it to end" in page.needs.text()
+    assert "backup" not in page.needs.text()            # a copy of a game that is changing
+    assert not any(button.isEnabled() for button in page.backup_button.values())
     qtbot.waitUntil(lambda: "An install stopped here: 1 of 2" in page.resume_state.text(),
                     timeout=5000)
     settled(qtbot, page)
     assert page.install_button.isEnabled() and not page._again.isActive()
+    assert all(button.isEnabled() for button in page.backup_button.values())
+    assert looked[-1] == 0                  # the game is another now: its backup looked at anew

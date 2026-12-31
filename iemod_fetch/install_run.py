@@ -1770,7 +1770,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     busy = at_work(whole)            # first: inside a component it looks stopped half-way
     if busy:
         raise ConfigError(f"an installation is still at work on these games: {busy[0]} - wait for "
-                          f"it to end")
+                          f"it to end. {gamelock.NEVER_ENDS}")
     before = _put_in_before(plan_dir, whole) if resume_install else []
     if resume_install:
         state = resume_state(plan_dir, games)

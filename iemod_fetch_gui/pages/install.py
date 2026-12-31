@@ -944,6 +944,8 @@ class InstallPage(QWidget):
     # ------------------------------------------------------------ the install
     def ready(self) -> list[str]:
         """What still stops the install, in words; [] when nothing does."""
+        if self.progress.get("state") == "working":      # nor a backup of a game that changes
+            return ["an installation is at work on these games: wait for it to end"]
         missing = []
         if self.wanted is None:
             missing.append("no selection: go through the earlier phases first")
@@ -953,8 +955,6 @@ class InstallPage(QWidget):
                 missing.append(f"{name}: {found.problem if found else 'not looked for'}")
         if not self.games:
             missing.append("no game folders: set them on the first page")
-        if self.progress.get("state") == "working":
-            missing.append("an installation is at work on these games: wait for it to end")
         if self.progress.get("state") == "mismatch":
             missing.append(f"the install cannot resume: {self.progress.get('problem')}")
         for folder in self.games.values():
@@ -1619,6 +1619,8 @@ class InstallPage(QWidget):
                        self.over_button, self.add_eet_end, self.forget_absent, self.remove_stops,
                        self.remove_refused, self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
+        for button in self.backup_button.values():
+            button.setEnabled(not busy and self.progress.get("state") != "working")
         # an install that cannot resume says so above, with the only way on
         shown = [] if busy or self.progress.get("state") == "mismatch" else missing
         self.needs.setText("Before installing:\n" + "\n".join(f"- {m}" for m in shown)
@@ -1872,7 +1874,7 @@ def _progress_text(progress: dict) -> str:
     if state == "working":
         return (f"An installation is still at work on these games: {progress['at_work'][0]}. It was "
                 f"begun before this program was closed, or by another. Wait for it to end: this "
-                f"page looks again by itself, and then says how far it went.")
+                f"page looks again by itself, and then says how far it went. {api.NEVER_ENDS}")
     if state == "partial":
         nexts = [p["next"] for p in progress.get("phases", []) if p.get("next")]
         return (f"An install stopped here: {progress['done'] - left_out} of {progress['total']} "

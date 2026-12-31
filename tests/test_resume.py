@@ -124,6 +124,6 @@ def test_nothing_starts_beside_an_installation_at_work(tmp_path, monkeypatch, ga
     assert (found["state"], found["problem"]) == ("working", None)
     assert found["at_work"] == ["/x/mod_installer (pid 7)"]
     for resume in (True, False):
-        with pytest.raises(ConfigError, match="still at work on these games: /x/mod_installer"):
+        with pytest.raises(ConfigError, match="still at work on these games: /x/mod_installer.*restart the computer"):
             api.start_install(str(plan), folders, str(tmp_path), "none", "none",
                               ask=lambda *_: None, resume=resume, confirmed_closed=True)
