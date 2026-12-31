@@ -59,7 +59,7 @@ chosen, and a ready list for EET on Linux comes with the program.
 - **The plan follows WeiDU closer**: a group's option is refused when the group's first fails its
   requirements; a mod nothing places no longer lands before the EET core. (#228, #205, ADR-0092,
   ADR-0085)
-- **Four faults found trying 4.5.0 on a real EET project**: a mod's box ticked every option, *install
+- **Faults found trying 4.5.0 on a real EET project**: a mod's box ticked every option, *install
   EET_end* was grey, the Linux download did not open the log folder. (#218, ADR-0058)
 - **The diagnostic report hides the folders of the computer it recognises**, backups included; a
   file you named yourself can still carry a name: read it before you attach it. (#254, ADR-0073)
@@ -72,10 +72,11 @@ Every change, with its figures: [docs/CHANGES-4.6.0.md](https://github.com/gsamu
 - The catalogue's mods tried every night with the real WeiDU (#225, ADR-0094); the documents'
   facts tested, AGENTS.md (#232, ADR-0099); no test reaches the network (#221, #243, #251, #258).
 
-**Known in 4.6.0:** 17 mods show UNDEFINED STRING for some components' names (120 of them in
-bmpp); the numbers are right.
-*Resolve for this component* on Infinity UI++ lists 24 components to deselect: use *Accept...*. A
-game folder that was renamed must get its old name back.
+**Known in 4.6.0:**
+- 17 mods show UNDEFINED STRING for some components' names (120 of them in bmpp); the numbers are
+  right.
+- *Resolve for this component* on Infinity UI++ lists 24 components to deselect: use *Accept...*.
+- A game folder that was renamed must get its old name back.
 
 **Tested:** on made-up games, with the real WeiDU 251 and mod_installer 16.0.0, on Linux and
 Windows; the wizard by hand on made-up projects. **Not tested:** a whole install in a real game -

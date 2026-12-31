@@ -6,13 +6,15 @@ name; what the player would have attached by hand holds them all.
 """
 import io
 import json
+import logging
 import os
+import shutil
 import sys
 import zipfile
 
 import pytest
 
-from iemod_fetch import api, cli, diagnostics, redact
+from iemod_fetch import api, applog, cli, diagnostics, redact
 from iemod_fetch.install_run import Journal
 
 HERE = os.path.dirname(__file__)
@@ -241,7 +243,7 @@ def test_one_very_long_line_keeps_its_end(tmp_path):
     path.write_text("x " * 4000 + f"/home/{USER}/end")
     text, cut = diagnostics._read(diagnostics.Source("one.log", str(path), tail=300),
                                   redact.Redactor(redact.Identity(users=(USER,))).text)
-    assert text.endswith("/home/<USER>/end") and cut > 7000
+    assert text.endswith("/home/<USER>/<ELSEWHERE>") and cut > 7000
 
 
 def test_a_folder_that_takes_no_second_file_gets_the_zip_in_place(world, monkeypatch):
@@ -350,6 +352,103 @@ def test_the_applications_log_goes_in_without_the_players_names(world):
     assert b"iemod_fetch.command" in said and b"<USER> asked" in said
     assert b"question" in said or b"install: " in said
     assert leaks(said, world["home"]) == []
+
+
+def test_no_folder_of_this_computer_is_in_the_report_wherever_it_is(world, monkeypatch, tmp_path):
+    """The trial of 4.6.0: the game was <GAME_BG2EE>, and beside it its backup's
+    whole path. Each folder of a real install on another disk, of a person's
+    name: none of the zip's files has any, nor any path of this test."""
+    disk = tmp_path / "media" / "Slartibartfast"
+    game, cache, tools = disk / "bg2ee", disk / "cache", disk / "tools"
+    shutil.copytree(world["game"], game)
+    tools.mkdir()
+    program = shutil.copy(world["program"], tools)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(cache))
+    monkeypatch.setenv("XDG_STATE_HOME", str(disk / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(disk / "share"))
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(disk / "state" / "logs"))
+    (world["project"] / "iemod-fetch.ini").write_text(
+        f"[iemod-fetch]\nbg2ee_dir = {game}\ntarget = {disk / 'my mods'}\n"
+        "[iemod-fetch-gui]\ngame = BG2EE\n",
+        encoding="utf-8")
+    api.start_log("test", [], {})
+    api.note_folders({"FOLDER": "/x"})                  # chosen once in a file dialog
+    api.load_project(str(world["project"]))             # as the first page does
+    try:
+        kept = api.backup_game(str(game))
+        log = logging.getLogger("iemod_fetch.test")
+        log.info("Backed up %s to %s", game, kept)
+        log.info("kept in %s", cache / "iemod-fetch" / "tools")
+        log.info("%s, %s, %s", disk / "state" / "x", disk / "share" / "x", disk / "my mods")
+        api.find_tools(program, program, str(cache / "iemod-fetch" / "tools"))
+        monkeypatch.setenv("LEAKY", f"[{tools}{os.sep}weidu] in {game} and {kept}")
+        assert api.start_install(str(world["plan"]), {"BG2EE": str(game)}, str(world["mods"]), program,
+                                 weidu=program, ask=lambda *_: None, quiet_s=0.3).run().ok
+    finally:
+        applog.stop()
+    applog._folders.clear()                             # the program was closed since
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = {name: data.decode("utf-8") for name, data in entries(world["out"]).items()}
+    assert "app/iemod-fetch.log" in found
+    for name, text in found.items():
+        flat = text.replace("\\\\", "\\").casefold()
+        assert "slartibartfast" not in flat, name
+        assert str(tmp_path).casefold() not in flat, name
+        assert USER not in flat and HOST not in flat, name
+    assert "<BACKUPS_BG2EE>" in found["app/iemod-fetch.log"] and "<CACHE>" in found["app/iemod-fetch.log"]
+    assert "<PROGRAMS>" in found["output.log"] and "<BACKUPS_BG2EE>" in found["output.log"]
+    said = found["app/iemod-fetch.log"].replace("\\", "/")
+    assert "<STATE>/x, <DATA>/x, <MODS>" in said
+
+
+def test_the_programs_of_a_run_are_named_for_what_they_are_when_it_is_told_at_once(world, tmp_path):
+    """Known since the program began, whatever run.json keeps."""
+    api.find_tools(world["program"], world["program"], str(tmp_path / "Slartibartfast"))
+    try:
+        install(world)
+        with open(world["plan"] / "output.log", "a") as fh:
+            fh.write(f"old {tmp_path / 'Slartibartfast' / 'weidu'}\n")
+        api.write_diagnostics(str(world["out"]), str(world["project"]))
+        said = entries(world["out"])["output.log"].replace(b"\\", b"/")
+        assert b"old <PROGRAMS>/weidu" in said
+    finally:
+        applog._folders.clear()
+
+
+def test_folders_of_another_time_and_ones_nobody_knows_are_hidden(world, tmp_path, monkeypatch):
+    """The game chosen anew since, what 7-Zip was given, the command line's files, a
+    temporary folder, a mod's own words (review of #254): not one is told."""
+    spy = tmp_path / "mnt" / "Ford Prefect Slartibartfast"
+    old, tools = spy / "old bg2ee", spy / "my tools"
+    shutil.copytree(world["game"], old)
+    tools.mkdir()
+    program = shutil.copy(world["program"], tools)
+    lines = [f"7z x '-o{spy}/my mods/.staging/a b' -y", f"--manifest={spy}/m.json, '--log={spy}/a b'",
+             f"PermissionError: [Errno 13] Permission denied: '{spy}/tmp x/y z'",
+             f"cannot open {spy}/x.itm to override/x.itm", f"~{spy}/a.tp2~", f"file://{spy}/z",
+             json.dumps({"p": f"D:\\Slartibartfast it\\{USER}\\x y"}), r"\\\\nas-slartibartfast\bg\x"]
+    monkeypatch.setenv("LEAKY", " | ".join(lines))
+    games = {"BG2EE": str(old)}
+    for _run in range(2):                               # the one before is in the zip too
+        with open(old / "WeiDU.log", "w") as fh:
+            fh.write("")
+        assert api.start_install(str(world["plan"]), games, str(world["mods"]), program, weidu=program,
+                                 ask=lambda *_: None, quiet_s=0.3).run().ok
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(logs))
+    (logs / "iemod-fetch.log").write_text("\n".join(["started: arguments ['-m', '" + str(spy)
+                                                    + "/Ford x.json']", *lines]))
+    applog._folders.clear()
+    api.write_diagnostics(str(world["out"]), str(world["project"]))     # the project's game is another
+    found = {name: data.decode("utf-8") for name, data in entries(world["out"]).items()}
+    assert {"output.log", "output.previous.log", "plan/run.json", "app/iemod-fetch.log"} <= set(found)
+    for name, text in found.items():
+        for word in ("slartibartfast", "prefect", "my tools", "old bg2ee", "staging", USER):
+            assert word not in text.casefold(), (name, word)
+    assert "<GAME>" in found["plan/run.json"] and "<ELSEWHERE>" in found["output.log"]
+    assert "override/x.itm" in found["output.log"]                      # a game's own stays
+    assert "`<ELSEWHERE>`" in found["report.md"]
 
 
 def test_the_report_names_what_weidu_left_out(world):
