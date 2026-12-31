@@ -1457,6 +1457,88 @@ def test_a_number_that_changed_meaning_is_unticked_or_moved_and_said(
     assert threads and widget.thread() not in threads
 
 
+def test_the_name_goes_with_a_choice_that_finds_its_file(qtbot, tmp_path, monkeypatch):
+    """Chosen as x/x.tp2, presumed; it came as x/setup-x.tp2, and its number is
+    another thing there (review of the union with ADR-0096)."""
+    asked = []
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    monkeypatch.setattr(api, "changed_components", lambda rows, labels, *_: asked.append(
+        dict(labels)) or {key: api.NameCheck(labels[key], "Another", None) for key in rows})
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [
+            {"tp2": "eefixpack/eefixpack.tp2", "component": 0, "label": "Classic Icon Fix"}]}]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path, mods)
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert asked == [{(FIXPACK, 0): "Classic Icon Fix"}] and widget.chosen() == []
+
+
+def test_a_number_the_mod_no_longer_has_is_told_once_and_keeps_its_name(qtbot, tmp_path,
+                                                                        monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    mods = downloaded(tmp_path, (9, "Gone"))
+    for _start in range(2):
+        widget = page(qtbot, tmp_path, mods)
+        assert len(said) == 1 and "Gone (#9) is not in the downloaded mod" in said[0]
+        assert f"{FIXPACK} #9 (Gone)" in widget.status.text()
+        assert "will not be installed" in widget.status.text()
+        widget.save()
+        (install,) = api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs
+        assert [(c.component, c.label) for c in install.components] == [(9, "Gone")]
+
+
+def test_a_preset_with_a_number_the_mod_lacks_is_told_in_one_sentence(qtbot, tmp_path,
+                                                                      monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path / "project", mods)
+    downloaded(tmp_path, (0, "Core"), (9, "Gone"))
+    monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / api.SELECTION_FILE))
+    widget._load_preset()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert len(said) == 1 and said[0].count("#9") == 1
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == [f"{FIXPACK} #9 (Gone)"]
+    assert api.gone_told(str(tmp_path / "project")) == {(FIXPACK, 9)}     # not told again
+
+
+def test_a_download_reads_the_list_again_for_what_it_lacked(qtbot, tmp_path, monkeypatch):
+    """Its mod may have come: all else chosen is of mods already here."""
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    lists = [both_mods()[:-1], both_mods()]
+    lists[1][-1]["tp2s"][0]["origin"] = "tp2"
+    downloaded(tmp_path, (0, "Core"))
+    widget = ModsPage(str(tmp_path), load=lambda *_: lists.pop(0), check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [] and widget.absent() == [f"{FIXPACK} #0 (Core)"]
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == []
+
+
+def test_what_bg2ees_own_copy_lost_is_not_forgotten_either(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": game, "components": [{"tp2": FIXPACK, "component": n, "label": "x"} for n in ns]}
+        for game, ns in (("BGEE", [0]), ("EET", [0, 7]))]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path, mods)
+    assert widget.absent() == [f"{FIXPACK} #7 (x) on BG2:EE"]
+    widget.save()
+    kept = {i.game: [c.component for c in i.components]
+            for i in api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs}
+    assert kept == {"BGEE": [0], "EET": [0, 7]}
+
+
 def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path):
     widget = page(qtbot, tmp_path, both_mods())
     named = {(FIXPACK, 0): "The preset's word for it"}
@@ -1571,7 +1653,7 @@ def test_a_loaded_preset_is_checked_by_its_names_or_said_not_to_be(
     monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / "p.json"))
     monkeypatch.setattr(api, "import_selection", lambda *_args, **_kw: {
         "chosen": [[FIXPACK, 0]], "notes": [], "unmatched": [],
-        "labels": [[FIXPACK, 0, "Classic Icon Fix"]] if named else []})
+        "unknown": [], "labels": {(FIXPACK, 0): "Classic Icon Fix"} if named else {}})
     widget._load_preset()
     qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
     assert checked_rows == ([{(FIXPACK, 0): "Classic Icon Fix"}] if named else [])

@@ -29,11 +29,11 @@ import zipfile
 
 import pytest
 
-from iemod_fetch import cli
+from iemod_fetch import cli, simulate
 from iemod_fetch.constraints import load_constraints
 from iemod_fetch.ordering import EET_LOG, PRE_EET_LOG
 from iemod_fetch.simulate import simulate_install
-from iemod_fetch.tp2 import tp2_identity
+from iemod_fetch.tp2 import parse_components, tp2_identity
 
 WEIDU = os.environ.get("IEMOD_WEIDU", "")
 if os.environ.get("IEMOD_REQUIRE_REAL") and not os.path.isfile(WEIDU):
@@ -299,3 +299,37 @@ def test_the_diagnostic_zip_of_real_weidu_logs_names_no_one(tmp_path, monkeypatc
     assert "games/BG2EE/WSETUP.DEBUG" in found
     assert not [name for name, data in found.items()
                 if b"zaphodx" in data.lower() or str(home).encode() in data]
+
+
+# What WeiDU skips that the simulator accepted (found on real mods: SCS #3501
+# is skipped because #3500, the first of its group, fails its requirements).
+ASKS = """BACKUP ~asks/backup~
+AUTHOR ~iemod-fetch test~
+BEGIN ~first fails~ DESIGNATED 0 SUBCOMPONENT ~g~
+REQUIRE_PREDICATE GAME_IS ~tutu~ ~why~
+PRINT ~x~
+BEGIN ~second of g~ DESIGNATED 1 SUBCOMPONENT ~g~
+PRINT ~x~
+BEGIN ~a label predicate~ DESIGNATED 2 SUBCOMPONENT ~h~ (GAME_IS ~tutu~)
+PRINT ~x~
+BEGIN ~second of h~ DESIGNATED 3 SUBCOMPONENT ~h~
+PRINT ~x~
+BEGIN ~iwd in bg2~ DESIGNATED 5
+REQUIRE_PREDICATE GAME_IS ~iwd-in-bg2~ ~why~
+PRINT ~x~
+"""
+
+
+@pytest.mark.parametrize("number", [0, 1, 2, 3, 5])
+def test_a_group_and_a_game_are_skipped_as_the_simulator_says(tmp_path, number):
+    make_game(str(tmp_path), "BG2EE")
+    (tmp_path / "asks").mkdir()
+    (tmp_path / "asks" / "asks.tp2").write_text(ASKS)
+    subprocess.run(
+        [WEIDU, "--game", ".", "--no-exit-pause", "--noautoupdate", "--language", "0",
+         "--skip-at-view", "--force-install", str(number), "asks/asks.tp2"],
+        cwd=tmp_path, capture_output=True, timeout=120, check=False)
+    log = tmp_path / "WeiDU.log"
+    installed = log.exists() and f"#0 #{number} " in log.read_text(errors="replace")
+    component = {c.number: c for c in parse_components(ASKS)}[number]
+    assert installed == (simulate._check(component, "BG2EE", set(), {}) is None)

@@ -7,7 +7,7 @@
   <a href="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml"><img alt="Security" src="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml/badge.svg"></a>
   <a href="https://www.python.org/downloads/"><img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-blue"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <a href="docs/ARCHITECTURE.md"><img alt="Runtime dependencies: 0" src="https://img.shields.io/badge/runtime%20dependencies-0-brightgreen"></a>
+  <a href="docs/ARCHITECTURE.md"><img alt="Runtime dependencies: 2" src="https://img.shields.io/badge/runtime%20dependencies-2-brightgreen"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-informational">
   <img alt="Games" src="https://img.shields.io/badge/games-EET%20%7C%20BGEE%20%7C%20BG2EE-8a5a2b">
 </p>
@@ -209,7 +209,7 @@ libarchive opens 95, with unar 100 to 103; two archives need the official
 
 A desktop wizard on the same tool (milestone M3, released in 3.0.0; ADR-0031): a
 PySide6 app that reaches the tool only through `iemod_fetch.api`, in BWS-NG's
-phases. It is separate from the CLI, which stays one standard-library file. Its
+phases. It is separate from the CLI, which stays one file, its two libraries inside. Its
 window fits a small screen and opens where it was closed: the place is kept in
 `window.ini`, beside the log, and not in the project.
 
@@ -406,15 +406,26 @@ with a download's own checks, and its row then lists them (ADR-0097). Nothing is
 ticked by it, and what is not ticked is not installed. Next writes `selection.json`, which the CLI reads
 with `--selection`.
 
+**A ready preset**: *Choose a ready preset...* shows the lists of mods that come with
+the program for the games in your folders: what each was tried with, what nobody has
+tried, what to do by hand. There is one, for EET with the native Linux games at patch
+2.7.3. **Nobody has ever installed it whole in a real game: back up both games first.**
+
 **Presets**: *Save preset...* keeps the choice as a selection.json, the
 same file the project keeps (`--selection` reads it); *Load preset...*
 chooses what a selection.json, a WeiDU.log, a BIO share code or a Project
 Infinity list chooses, matched to the list whatever its case or `setup-`
-spelling. Components the list does not have are named, not guessed.
+spelling. It ticks those and no other: what they need besides is said in the
+Conflicts tab and before installing. A component not known before its mod is
+downloaded is kept, as "known once downloaded", and the mod's own files decide
+then. Components of a mod the list does not have stay in the selection, are named on
+each page and are not installed; *Forget them* takes them out. Those of a list for
+another game are left out, and counted.
 
 Choosing EET's core chooses EET_end too, and says so: EET needs it, after every
-other mod, to finish the merge. It can be unticked (to add mods later); the
-install's confirmation then says it is missing (ADR-0075).
+other mod, to finish the merge. It can be unticked (to add mods later). A loaded
+preset without it says so, and *Add EET_end* adds it, there, on this page or on the
+installation page, which asks before going on without it (ADR-0075).
 
 The **Conflicts** tab checks the selection against the same rules a run uses,
 in the background, shortly after each change: every conflict with its options
@@ -929,6 +940,12 @@ Debian trixie (the minimum platform), Windows and macOS, is
 `tools/rar_measure.py` in the `RAR extractors` workflow (docs/TESTING.md).
 What holds the wizard's window during a download, on Linux and Windows, is
 traced by the `GUI latency` workflow (`tools/gui_latency_summary.py`).
+Every night the `Real mods` workflow tries the catalogue's mods against the
+real WeiDU 251, with no game: two of 14 groups a night, each mod alone in a
+container thrown away after it, and the fixed plans in their order
+(`tools/real_mods.py`, ADR-0094). Its summary says in plain words how many
+were tried, how many could not be and why, and where our reading of a tp2 and
+WeiDU's differ. BGGO is left out, waiting for its owner.
 Which questions the mods of a build ask while installing is measured by
 `tools/readln_census.py` on their WeiDU files (ADR-0049).
 
@@ -1234,13 +1251,13 @@ make audit      # bandit · pip-audit
 
 | Gate | State |
 |---|---|
-| Tests | 2,200, offline, ~30 s; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
-| Branch coverage | 92% (floor 85%) |
-| mypy | clean, 75 source files |
+| Tests | about 4,600 (4,632 on 2026-12-31), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
+| Branch coverage | 94% on 2026-12-31 (floor 85%) |
+| mypy | clean |
 | ruff | clean, with pyupgrade (`UP`) on the Python of `.python-version` |
 | bandit | 0 high, 0 medium |
 | Architecture contracts | 7, all kept |
-| Runtime dependencies | 0 |
+| Runtime dependencies | 2, pinned by hash and carried inside the `.pyz`: filelock, publicsuffixlist (ADR-0043) |
 
 Testing here is not only TDD — property-based tests, architecture contracts,
 static analysis and nightly mutation testing each exist for a class of defect the
@@ -1248,7 +1265,8 @@ others cannot see, and each has found one. [`docs/TESTING.md`](docs/TESTING.md)
 says which, with the defects named.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
-tool guess is rejected, however convenient it is.
+tool guess is rejected, however convenient it is. [`AGENTS.md`](AGENTS.md) is the short
+page for an AI agent that works here: the commands, the map and the rules (ADR-0099).
 
 ## How it's made
 

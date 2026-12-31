@@ -40,8 +40,10 @@ Reader = Callable[[str, str, dict], dict | None]
 
 
 def is_unknown(mod: dict) -> bool:
-    """Whether no source has a component of this mod."""
-    return not any(tp2["components"] for tp2 in mod.get("tp2s") or [])
+    """Whether no source has a component of this mod: one only a preset or a
+    saved choice asks for is not known either (ADR-0095)."""
+    return not any(not component.get("awaited") for tp2 in mod.get("tp2s") or []
+                   for component in tp2["components"])
 
 
 def can_look(mod: dict) -> bool:

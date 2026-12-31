@@ -337,11 +337,11 @@ def test_a_row_that_had_components_keeps_its_ticks(qtbot, tmp_path):
     with it; a tick finds the same number, in the file under its real name."""
     widget = page(qtbot, tmp_path, Looker())
     guess = {**component(5, "Second"), "exclusive": "g"}
-    widget._replace(MODS[1]["key"], {**KNOWN, "tp2s": [{
+    widget._remake(MODS[1]["key"], {**KNOWN, "tp2s": [{
         "tp2": "unknown/setup-unknown.tp2", "origin": "bws-ng",
         "components": [{**component(0, "First"), "exclusive": "g"}, guess]}]})
     widget.items[("unknown/setup-unknown.tp2", 5)].setCheckState(0, Qt.CheckState.Checked)
-    widget._replace(MODS[1]["key"], KNOWN)
+    widget._remake(MODS[1]["key"], KNOWN)
     assert holds(widget) == [(NEW, 5)] and widget.exclusive.keys() == {
         key for key in widget.exclusive if key[0] != "unknown/setup-unknown.tp2"}
     assert sorted(k for k in widget.items if k[0].startswith("unknown")) == [(NEW, 0), (NEW, 5)]
@@ -351,10 +351,10 @@ def test_a_tick_the_mod_no_longer_has_is_said(qtbot, tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.information", lambda _p, _t, text: said.append(text))
     widget = page(qtbot, tmp_path, Looker())
-    widget._replace(MODS[1]["key"], {**KNOWN, "tp2s": [{**KNOWN["tp2s"][0], "origin": "bws-ng",
+    widget._remake(MODS[1]["key"], {**KNOWN, "tp2s": [{**KNOWN["tp2s"][0], "origin": "bws-ng",
                                                        "components": [component(9, "Ninth")]}]})
     widget.items[(NEW, 9)].setCheckState(0, Qt.CheckState.Checked)
-    widget._replace(MODS[1]["key"], KNOWN)
+    widget._remake(MODS[1]["key"], KNOWN)
     assert holds(widget) == [] and "Ninth (#9) is not in the downloaded mod" in said[0]
 
 
@@ -431,3 +431,96 @@ def test_the_names_being_checked_and_a_look_both_hold_next(qtbot, tmp_path):
     assert not widget.is_complete()
     widget._naming = False
     assert widget.is_complete()
+
+
+# ------------------------- with a preset's components, not known yet (ADR-0095)
+def with_preset(qtbot, folder, monkeypatch, *components, looker=None, game="EET"):
+    """The page with a preset loaded from its file: (page, what was said)."""
+    from .test_presets import answer, listed
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda _p, _t, text: said.append(text))
+    widget = page(qtbot, folder, looker or Looker())
+    outside = folder.parent / f"{folder.name}-preset"
+    outside.mkdir()
+    answer(monkeypatch, listed(outside, *components, game=game))
+    widget.load_preset.click()
+    return widget, said
+
+
+def saved(folder):
+    selection = api.load_selection(str(folder / api.SELECTION_FILE))
+    return {(c.tp2, c.component): c.label for i in selection.installs for c in i.components}
+
+
+def test_what_a_preset_asks_of_an_unknown_mod_is_kept_when_it_comes(qtbot, tmp_path, monkeypatch):
+    """#5 is there under the file's real name, #9 is not: it stays in the saved
+    selection, is said once, and is in no plan."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    guess = "Unknown/Setup-Unknown.tp2"
+    widget, said = with_preset(qtbot, folder, monkeypatch, (guess, 5, "Second"), (guess, 9, "Ninth"),
+                               (TP2, 10, "x"), ("ghost/ghost.tp2", 1, "No"))
+    assert set(widget.chosen()) == {(guess, 5), (guess, 9), (TP2, 10)}
+    said.clear()
+    select(widget)
+    assert widget.look.download_button.isVisibleTo(widget)      # still not known: it can be seen
+    widget.filter.setCurrentText(UNKNOWN_FILTER)
+    assert not widget.tree.topLevelItem(1).isHidden()
+    looked(qtbot, widget)
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert set(holds(widget)) == {(NEW, 5), (TP2, 10)}
+    assert widget.absent() == ["ghost/ghost.tp2 #1 (No)", f"{NEW} #9 (Ninth)"] and "Ninth" in widget.status.text()
+    assert len(said) == 1 and "Ninth (#9) is not in the downloaded mod" in said[0]
+    assert widget.items[NEW, 5].text(0).split("  ")[1] == "Second"
+    widget.save()
+    assert {k: v for k, v in saved(folder).items() if k[0] != TP2} == {
+        ("ghost/ghost.tp2", 1): "No", (NEW, 5): "Second", (NEW, 9): "Ninth"}
+    widget.forget_absent()
+    assert widget.absent() == [] and set(widget.chosen()) == {(NEW, 5), (TP2, 10)}
+
+
+def test_a_look_that_fails_leaves_a_presets_ticks(qtbot, tmp_path, monkeypatch):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    looker = Looker({**OK, "status": "failed", "detail": "x"})
+    widget, _said = with_preset(qtbot, folder, monkeypatch, (NEW, 5, "Second"), looker=looker)
+    select(widget)
+    looked(qtbot, widget)
+    assert holds(widget) == [(NEW, 5)] and "Not downloaded: x" in widget.look.said.text()
+
+
+def test_another_games_preset_leaves_nothing_behind(qtbot, tmp_path, monkeypatch):
+    """What the list lacks of it is dropped, and does not come back by a look."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    widget, _said = with_preset(qtbot, folder, monkeypatch, (NEW, 5, "Second"), ("ghost/ghost.tp2", 1, "No"),
+                                game="BG2EE")
+    assert widget.absent() == []
+    before = set(widget.chosen())
+    select(widget)
+    looked(qtbot, widget)
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert set(holds(widget)) == before and widget.absent() == []
+
+
+def test_a_list_lost_after_a_look_gives_the_choice_back_with_the_next(qtbot, tmp_path, monkeypatch):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    widget, _said = with_preset(qtbot, folder, monkeypatch, (NEW, 5, "Second"), (NEW, 9, "Ninth"))
+    select(widget)
+    looked(qtbot, widget)
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+
+    def fails(*_a):
+        raise RuntimeError("no list")
+    for load in (fails, lambda *_a: json.loads(json.dumps([MODS[0], KNOWN]))):
+        widget.load, widget._stale = load, True
+        with qtbot.waitSignal(widget.loaded, timeout=10000):
+            widget.start("EET")
+        assert not widget.look.isVisibleTo(widget)
+        if load is fails:
+            assert widget.chosen() == []
+            with pytest.raises(api.ConfigError):
+                widget.save()                               # nothing is written of a lost list
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert holds(widget) == [(NEW, 5)] and widget.absent() == [f"{NEW} #9 (Ninth)"]

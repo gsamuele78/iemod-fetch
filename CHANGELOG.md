@@ -19,16 +19,41 @@ Python API, which is internal.
   Next waits while this is checked.
   With the native Linux game, a chosen mod that needs or can use EEex is said
   at the choice.
+- **A ready preset to choose** (ADR-0095): *Choose a ready preset...* on the mods page shows a
+  list of mods that comes with the program, with what it was tried with and when, what nobody
+  has tried and what is to be done by hand. There is one, for EET with both games at patch
+  2.7.3, the native Linux ones: 79 components, checked, 24 of them installed on a made-up game,
+  **never installed whole in a real one: back up both games first**. That is said, and asked
+  about, before it is taken.
+- **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
+  said** when it is not made: the file, the line and why.
+- **The pairs lcc-docs lists as not working together are now shown**: its
+  `conflicts` were read and never used. Two installed mods of a listed pair
+  are a warning in the conflict report and the wizard, naming lcc-docs - never
+  an error and never removed, since the list names whole mods and no reason. A
+  pair that BWS-NG, krion64 or a tp2 already calls incompatible is left to that
+  rule. On a 146-mod EET log it adds none.
+  Its few conflicts written as words ("ToB") are a note on the mod.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
   list* shows only those. Advice only: a mod not in the list is not
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
+- **Every night, the catalogue's mods against the real WeiDU** (ADR-0094): the
+  `Real mods` workflow tries two of 14 groups a night - every mod for the EE
+  games once a week, of any licence, downloaded from where the program takes
+  it - and the fixed plans in their order, on BG:EE, BG2:EE and EET folders
+  with no game. Each mod runs alone in a container thrown away after it, with
+  no network, no token and no secret; the job reads nothing WeiDU wrote. The
+  summary opens in plain words: tried, could not be tried and why, and where our
+  reading of a tp2 and WeiDU's differ. A mod not tried never reads as passed.
+  BGGO is left out, waiting for its owner. Nothing of a mod is kept.
 - **A mod whose components are not known can be downloaded to see them** (ADR-0097). It was grey, and
   could be neither read, chosen nor downloaded: 161 of 1,160 mods for EET are left so, with BWS-NG's
   records read too. Now its details can be read, with *Download it to see its components* under
-  them, its page, and *Choose the saved file...*. Its row alone is made again; nothing is ticked, and what is not ticked is not installed.
+  them, its page, and *Choose the saved file...*. Its row alone is made again; nothing is ticked, and
+  what is not ticked is not installed.
   When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
   *Components not known* lists such mods. How many of them can be had is not measured yet.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
@@ -78,14 +103,25 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
+  are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
+  short page for an AI agent. The README said the program needs no library: it carries two.
 - **The mouse wheel changes a list's choice only once you clicked it or came to it with
   Tab**: passing over it scrolls the page.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
+  EET_end or BP-BGT Worldmap says "install me before it", which the planned
+  order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
+  the mod (or EET_end) as the way out; only the order rule remains, broken only
+  by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
+- **Only dropbox.com and its own subdomains are taken for Dropbox**: an address on a
+  look-alike host (`dropbox.com.example.net`) was used as a direct download, unread,
+  instead of as a page. Found by CodeQL; no address of the catalogues is known to do it.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a
@@ -145,6 +181,19 @@ Python API, which is internal.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
+- **A loaded preset ticks its own components and no other, before the download too**
+  (ADR-0095). What the program does not know yet was dropped: with one preset of 78
+  components, 7. It is kept now, shown as "known once downloaded" and saved, and once
+  the mod is here its own files decide.
+- **EET without EET_end is said, and one click adds it**: when a list that has not it is
+  loaded, on the mods page, and at the top of the installation page, where *Install* then
+  asks about it apart, with No as the answer Enter gives. It is not added by itself to a
+  loaded list: who installs in two times puts it off.
+- **What was chosen and is not in today's list of mods stays in the saved selection**, and
+  is named as not going to be installed, on the mods, download and installation pages and
+  before installing, until *Forget them* is pressed: a list that loaded badly once, then
+  *Next*, lost it. So is what a loaded preset or log
+  asks for; from one for another game, what this game's list lacks is left out, and counted. A mod that came with its tp2 under the other of its two names keeps its choice.
 - When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
@@ -251,6 +300,9 @@ yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **A required or forbidden file is now said to be unknown** (`REQUIRE_FILE`,
+  `FORBID_FILE`), not silently accepted, and a refusal for IWD-in-BG2 names the
+  game instead of "(none)".
 - **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
   given both games' logs and BG:EE's was not written, so it ended with
   "FileNotFoundError" and nothing was installed. It is now written with its header

@@ -76,6 +76,15 @@ def eeex_never(names: Collection[str]) -> str:
     return LOADERS["eeex.tp2"].notes["linux"]
 
 
+def game_kind(names: Collection[str]) -> str | None:
+    """"windows" or "linux": which system's game a folder with these names has,
+    whatever their capitals; None when that is not known, or it has both."""
+    lower = {name.lower() for name in names}
+    windows = bool(lower & {name.lower() for name in WINDOWS_GAME})
+    native = any(map(_NATIVE.fullmatch, lower))
+    return None if windows == native else "windows" if windows else "linux"
+
+
 def launch_advice(logs: dict[str, str], platform: str) -> list[dict]:
     """
     For each planned log ({label: text}) that installs a component which

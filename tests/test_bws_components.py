@@ -64,12 +64,23 @@ def mods_folder(tmp_path, *files):
     (["lantern/lantern.tp2"], "lantern/lantern.tp2", None),
     ([], GUESS, "download it first"),
     (["lantern/lantern.tp2", "lantern/setup-lantern.tp2"], GUESS, None),
-    (["lantern/setup-lantern.tp2", "lantern/Setup-Lantern.tp2"], GUESS, "two tp2 files"),
 ])
 def test_a_presumed_name_is_the_file_that_came_or_is_said(tmp_path, files, found, said):
     real, problem = api._real_tp2(mods_folder(tmp_path, *files), GUESS, {GUESS})
     assert real == found
     assert (problem is None) if said is None else (said in problem)
+
+
+def test_two_files_that_could_be_it_are_said(tmp_path):
+    """Two names apart by their capitals are two files on Linux, and one on
+    Windows and macOS, which then is the file that came."""
+    target = mods_folder(tmp_path, "lantern/setup-lantern.tp2", "lantern/Setup-Lantern.tp2")
+    there = os.listdir(tmp_path / "Mods" / "lantern")
+    real, said = api._real_tp2(target, GUESS, {GUESS})
+    if len(there) == 2:
+        assert real == GUESS and "two tp2 files" in said
+    else:
+        assert (real, said) == (f"lantern/{there[0]}", None)
 
 
 def test_a_name_that_was_read_is_left_alone_when_the_mod_is_not_there(tmp_path):
@@ -518,3 +529,37 @@ def test_an_installer_is_written_when_nothing_changed(tmp_path):
     given = tp2_of(tmp_path, "Camp")
     command_line(tmp_path, given, emit_installer=True)
     assert list((tmp_path / "plan").glob("install*.sh"))
+
+
+# ------------------------------------------ the caches of the records' folder
+def as_before(path, then):
+    """The same times as `then`, whatever the clock did meanwhile."""
+    os.utime(path, ns=(then.st_atime_ns, then.st_mtime_ns))
+
+
+def rewritten(records, name, record):
+    """`record` written as `records`/`name`, every time left as it was."""
+    path = records / name
+    folder, file = os.stat(records), os.stat(path if path.exists() else records)
+    path.write_text(json.dumps(record))
+    as_before(path, file)
+    as_before(records, folder)
+
+
+@pytest.mark.parametrize("name", ["other.json", "lantern.json"])    # added, changed
+def test_a_record_written_without_a_new_folder_time_is_read(tmp_path, name):
+    """Windows gave two writes one time: the answer of before was kept."""
+    given = project(tmp_path)
+    assert api._presumed_tp2s(given["mod_db"], given["order_catalogue"]) == {GUESS}
+    rewritten(tmp_path / "bws" / "mods", name,
+              {"tp2": "other", "components": {"0": {"type": "std", "label": "A-LONG-LABEL"}}})
+    assert "other/other.tp2" in api._presumed_tp2s(given["mod_db"], given["order_catalogue"])
+
+
+@pytest.mark.parametrize("name", ["other.json", "lantern.json"])
+def test_an_optional_use_of_eeex_written_the_same_way_is_read(tmp_path, name):
+    given = project(tmp_path)
+    assert api._optional_eeex(given["mod_db"]) == frozenset()
+    rewritten(tmp_path / "bws" / "mods", name, {"tp2": "other", "rules": {"dependencies": [
+        {"rule": "other(0):eeex(0)", "optional": True}]}})
+    assert api._optional_eeex(given["mod_db"]) == {("other", 0)}

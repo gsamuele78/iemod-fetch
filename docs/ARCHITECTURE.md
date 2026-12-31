@@ -60,7 +60,7 @@ budget, and each item is there because a real failure argued for it.
                        errors
 ```
 
-Five contracts are enforced, and CI fails on a violation:
+Seven contracts are enforced, and CI fails on a violation:
 
 1. **The core imports nothing from the shell.** Every module below the line is
    testable with no network, no temporary directory and no clock.
@@ -71,6 +71,8 @@ Five contracts are enforced, and CI fails on a violation:
    the formats; it reaches the tool only through `api`, the same functions the
    GUI calls (ADR-0029).
 5. **The stack above holds**, layer by layer.
+6. **The tool never imports the wizard** (ADR-0031).
+7. **The wizard reaches the tool only through `api`**, as the CLI does (ADR-0031).
 
 ## What each module is for
 
@@ -105,8 +107,9 @@ Five contracts are enforced, and CI fails on a violation:
 | `config.py` | the INI file and the precedence rules | |
 | `pinning.py` | turning an actual run into a pinned manifest | |
 | `selection.py` | selection.json: a choice of mods without a WeiDU.log, converted to and from one (ADR-0030) | validation only |
-| `notes.py` | selection-notes.json: what is said of a selection beside it, today what the program took out of it (ADR-0093) | pure; what it does not know is kept |
+| `notes.py` | selection-notes.json: what is said of a selection beside it, what the program took out of it (ADR-0093), the ready preset it was begun from (ADR-0095) | pure; what it does not know is kept |
 | `unfit.py` | which components a mod's copy shows it cannot run on patch 2.7 (ADR-0093) | pure; three mods, two shapes |
+| `readypresets.py` | the presets in the package (`ready/`), how far each was tried, and what to say of them (ADR-0095) | the level is worked out from the tries, never written |
 | `lastuse.py` | wizard-state.json: which version last used a project, its games' patches, and the lock that tells another window has it (ADR-0098) | reads and writes the project |
 | `available.py` | every mod the given sources know, merged into one entry each | a join over data already read |
 | `contract.py` | `SCHEMA_VERSION` and stable finding ids for every JSON output (ADR-0030) | a digest of what a finding is about |

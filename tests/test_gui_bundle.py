@@ -456,9 +456,41 @@ def test_the_build_check_asks_for_the_resource_on_windows(tmp_path, monkeypatch,
         raise Asked
     monkeypatch.setattr(shared, "check_version_resource", stop)
     monkeypatch.setattr(shared, "check_unwanted", lambda _folder: None)
+    monkeypatch.setattr(shared, "check_ready", lambda _folder: None)
     monkeypatch.setattr(target.os, "name", "nt")
     folder = str(tmp_path / "program")
     expected = target.executable(folder)
     with pytest.raises(Asked):
         target.check(folder, str(tmp_path))
     assert asked == [expected]
+
+
+def test_the_ready_presets_go_into_the_bundle():
+    """Data files: PyInstaller takes them only when told (ADR-0095)."""
+    flag, what = bundle.ready_args()
+    source, target = what.split(os.pathsep) if os.name != "nt" else what.rsplit(";", 1)
+    assert flag == "--add-data" and target == os.path.join("iemod_fetch", "ready")
+    assert any(name.endswith(".notes.json") for name in os.listdir(source))
+
+
+def test_the_build_is_told_of_them_and_a_bundle_without_them_is_refused(tmp_path, monkeypatch):
+    asked = []
+
+    def built(args, **_kwargs):
+        asked.extend(args)
+        raise SystemExit("far enough")
+    monkeypatch.setattr(bundle.subprocess, "run", built)
+    for name in ("runtime_args", "wayland_args"):
+        monkeypatch.setattr(bundle, name, list)
+    monkeypatch.setattr(bundle, "version_args", lambda *_a: [])
+    with pytest.raises(SystemExit, match="far enough"):
+        bundle.build(str(tmp_path))
+    assert bundle.ready_args()[1] in asked
+    into = tmp_path / "out" / "_internal" / "iemod_fetch" / "ready"
+    into.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="ready presets"):
+        bundle.check(str(tmp_path / "out"), str(tmp_path))
+    source = os.path.join(ROOT, "iemod_fetch", "ready")
+    for name in os.listdir(source):
+        (into / name).write_bytes(b"")
+    bundle.check_ready(str(tmp_path / "out"))
