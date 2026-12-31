@@ -217,6 +217,9 @@ Python API, which is internal.
   before installing, until *Forget them* is pressed: a list that loaded badly once, then
   *Next*, lost it. So is what a loaded preset or log
   asks for; from one for another game, what this game's list lacks is left out, and counted. A mod that came with its tp2 under the other of its two names keeps its choice.
+- **The installation page no longer stands still while it reads the backups**: each has a
+  list of all its game's files, and 12 of a game of 40,000 held the window for up to
+  0.9 s at every look. They are read aside; *Install* waits for them, as before.
 - When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
