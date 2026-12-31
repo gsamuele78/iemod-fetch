@@ -1,8 +1,9 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a 8351002. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a 1f91529. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226 e #228 cambiano il programma; #221 è solo dei test; #203 e #216 riguardano le segnalazioni, la
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226 e #228 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
+sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
