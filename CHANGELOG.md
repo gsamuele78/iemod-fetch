@@ -69,7 +69,8 @@ Every change, with its figures: [docs/CHANGES-4.6.0.md](https://github.com/gsamu
 - The catalogue's mods tried every night with the real WeiDU (#225, ADR-0094); the documents'
   facts tested, AGENTS.md (#232, ADR-0099); no test reaches the network (#221, #243, #251, #258).
 
-**Known in 4.6.0:** Dark Horizons has a component #10 that does not exist: do not choose it.
+**Known in 4.6.0:** Dark Horizons is listed with hundreds of components that do not exist: leave
+the mod out until 4.6.1.
 *Resolve for this component* on Infinity UI++ lists 24 components to deselect: use *Accept...*. A
 game folder that was renamed must get its old name back.
 
