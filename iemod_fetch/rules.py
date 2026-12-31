@@ -181,10 +181,9 @@ def parse_spec(text: str) -> ModSpec | None:
         return None
     if raw in ("-", "*", ""):
         return ModSpec(normalize_key(mod), mod, None)
-    found = re.findall(r"\d+", raw)
-    if any(len(number) > 9 for number in found):
+    numbers = _numbers(raw)
+    if numbers is None:
         return None
-    numbers = frozenset(map(int, found))
     # An unparseable component list is treated as "any", which can only make
     # the rule broader - never silently drop it.
     return ModSpec(normalize_key(mod), mod, numbers or None)
@@ -231,6 +230,9 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     # report that explained conflicts in a language the operator may not read.
     if kind == ORDER and entry.get("direction") not in _DIRECTIONS:
         return None
+    # `mode` speaks of the components of one mod; among `|` alternatives, any does
+    if kind == DEPENDS and entry.get("mode") == "all" and len(right) == 1:
+        right = (replace(right[0], every=right[0].components is not None),)
     translations = _translations(entry)
     message = (translations.get("en_US") or translations.get("en")
                or entry.get("description") or "")
