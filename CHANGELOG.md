@@ -22,17 +22,15 @@ chosen, and a ready list for EET on Linux comes with the program.
 - **Mods that were grey can be chosen.** BWS-NG's records give components to mods that had none:
   for EET, mods without them go from 435 to 167. One still unknown can be downloaded to see its
   components. After the download the names are checked and the order planned again. (#231, #240, #245, #238, ADR-0096, ADR-0097)
-- **A project with choices in it asks how to go on** when a new version opens it: *Continue*, a new
-  installation with the same game folders, or with others. Nothing is deleted. (#226, ADR-0098)
+- **A project with choices in it asks how to go on** when a new version opens it: *Continue*, or a
+  new installation. Nothing is deleted. (#226, ADR-0098)
 - **On patch 2.7, a copy of EEex, StickLuaFunctions or StickMultiKit made for 2.6 alone is taken out
   of the choice**, with the reason; *Put back* is remembered. Not tried on a real game. (#220,
   ADR-0093)
-- **The pairs lcc-docs and the official EET list name are shown**, as advice: a warning, never a
-  refusal. Mods published on gitlab.com are downloaded. (#233, #199, #197, ADR-0084, ADR-0081)
+- **lcc-docs' pairs and the official EET list are shown**, as advice, never a refusal; mods on
+  gitlab.com are downloaded. (#233, #199, #197, ADR-0084, ADR-0081)
 - **`install-plan/timeline.log` and `why.txt`** say what the install did and when, and why each
-  mod is where it is; the diagnostic report opens with where it stopped. (#215, #224, ADR-0086)
-- **Forms for what went wrong and what worked**, and docs/TRY-IT.md in English and Italian. (#203,
-  #216, ADR-0089)
+  mod is where it is. (#215, #224, ADR-0086)
 
 ### Changed
 - **Every window fits a small screen and remembers its place**; a long message scrolls, with its
@@ -51,14 +49,18 @@ chosen, and a ready list for EET on Linux comes with the program.
   mended by itself: see *Install / update*. (#253, ADR-0100)
 - **An EET installation that stopped can be resumed after closing the program**; in 4.5.0 the first
   page refused it. Killed inside a component, it still cannot be. (#247, ADR-0098)
-- **The installation page says what did not go in**, with WeiDU's error and which copy of the mod to
-  correct; it no longer says "Installed" of a mod WeiDU could not read. (#229)
-- **The plan follows WeiDU closer**: an option of a group is refused when the group's first fails its
-  requirements, a mod nothing places no longer lands before the EET core, a quest mod is no longer
-  "incompatible" with EET_end. (#228, #205, ADR-0092, ADR-0085)
-- **Four faults of 4.5.0 found on a real EET project**: a mod's box ticked every option, *install
-  EET_end* was greyed out, the Linux download could not open the log folder, the *Conflicts* tab
-  pushed its buttons away. (#218, ADR-0058)
+- **No more components that do not exist, and no numbers one off.** Code was taken for components -
+  Dark Horizons was listed with 286 that do not exist - and a component whose name runs over several
+  lines was missed, so in DetailedDescription every number was one off: one component was chosen
+  and WeiDU installed another. The version in a name is read as WeiDU prints it. On 662 mods' tp2
+  files: 286 false components gone, 6 real ones gained, none lost. (#260)
+- **The installation page says what did not go in**, with WeiDU's error; it no longer says
+  "Installed" of a mod WeiDU could not read. (#229)
+- **The plan follows WeiDU closer**: a group's option is refused when the group's first fails its
+  requirements; a mod nothing places no longer lands before the EET core. (#228, #205, ADR-0092,
+  ADR-0085)
+- **Four faults found trying 4.5.0 on a real EET project**: a mod's box ticked every option, *install
+  EET_end* was grey, the Linux download did not open the log folder. (#218, ADR-0058)
 - **The diagnostic report hides the folders of the computer it recognises**, backups included; a
   file you named yourself can still carry a name: read it before you attach it. (#254, ADR-0073)
 - **A .7z or .rar is held to the same limits as a .zip**, and a look-alike of dropbox.com is no
@@ -70,8 +72,8 @@ Every change, with its figures: [docs/CHANGES-4.6.0.md](https://github.com/gsamu
 - The catalogue's mods tried every night with the real WeiDU (#225, ADR-0094); the documents'
   facts tested, AGENTS.md (#232, ADR-0099); no test reaches the network (#221, #243, #251, #258).
 
-**Known in 4.6.0:** Dark Horizons is listed with hundreds of components that do not exist: leave
-the mod out until 4.6.1.
+**Known in 4.6.0:** 17 mods show UNDEFINED STRING for some components' names (120 of them in
+bmpp); the numbers are right.
 *Resolve for this component* on Infinity UI++ lists 24 components to deselect: use *Accept...*. A
 game folder that was renamed must get its old name back.
 
@@ -88,8 +90,9 @@ none is confirmed yet, EET or not; macOS beyond its tests.
   go on. **A game installed with 4.5.0 in a language other than English** has the mods' texts in English: play it in English, or
   *Game* > *Restore a backup...*, check *Play the game in*, and install again.
 - **Work on a copy of each game**, and make the backup the program asks for.
-- **To report**: *Save diagnostic report...* in the *Game* menu, read it, attach it to an issue;
-  docs/TRY-IT.md says how, whether it worked or not.
+- **To report**: *Save diagnostic report...* in the *Game* menu, read it, attach it to the issue
+  form for what went wrong or what worked; docs/TRY-IT.md says how, in English and Italian.
+  (#203, #216, ADR-0089)
 
 ## [4.5.0] - 2026-12-30
 

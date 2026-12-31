@@ -7,7 +7,7 @@ mods do.
 import os
 
 
-from iemod_fetch.tp2 import parse_tp2, read_mod_tp2, read_tp2, strip_comments
+from iemod_fetch.tp2 import component_texts, parse_tp2, read_mod_tp2, read_tp2, strip_comments
 
 FIXPACK = """
 // a comment that mentions VERSION ~v99-wrong~ and GAME_IS ~pstee~
@@ -198,3 +198,9 @@ def test_a_comment_mark_inside_a_string_does_not_end_it():
     info = parse_tp2("BACKUP ~x~\nREQUIRE_PREDICATE GAME_IS ~bg2ee // eet~ ~x~\n"
                      "ACTION_IF GAME_IS ~iwdee~ BEGIN END\n")
     assert "ACTION_IF" not in info.games and "iwdee" in info.games
+
+
+def test_a_begin_of_code_before_an_assignment_is_no_component_here_either():
+    tp2 = ('BEGIN ~First~\nPATCH_IF 1 = 1\n  BEGIN\n  "depth"="%depth%"+1\nEND\n'
+           'BEGIN @12\nBEGIN\n  @13 = 2\n')
+    assert [number for number, _text in component_texts(tp2)] == [0, 1]

@@ -122,6 +122,15 @@ they were written from, kept so that nothing is lost. The ADR named in each entr
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **Components that do not exist, and wrong names with them**: a `BEGIN` of
+  code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
+  number the mod has not stops the whole installation; a component whose name
+  runs over several lines was not read at all. In DetailedDescription that put
+  every number one off: one component was chosen and WeiDU installed another.
+  `VERSION` is now read as WeiDU prints it: empty (`Name: `), without quotes, or
+  translated (`@7`), and never taken from a `version` in the code or a text. A
+  component is also read where its name is glued to `BEGIN`, stands below a
+  blank line or a comment, or is very long.
 - **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
   1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
   than the tab has its text cut in the middle, whole in its tooltip.

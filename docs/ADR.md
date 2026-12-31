@@ -6,6 +6,8 @@ maintainer would otherwise be tempted to reverse. From ADR-0099 on, two more:
 - **Existing solutions looked at**: name, licence, why it is or is not used.
 - **How it was verified**: the command and what it answered, and what was not tried.
 
+"ROADMAP F5", "E6" or "2.3" in a record is the one of its day: `docs/archive/ROADMAP-2026.md`.
+
 ---
 
 ## ADR-0001 — Keep it stdlib-only, but stop being a single file
