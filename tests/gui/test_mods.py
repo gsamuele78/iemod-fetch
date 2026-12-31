@@ -93,7 +93,7 @@ def test_a_component_brings_the_one_it_needs(qtbot, tmp_path):
 def test_a_mod_whose_components_are_unknown_cannot_be_chosen(qtbot, tmp_path):
     widget = page(qtbot, tmp_path)
     unknown = widget.tree.topLevelItem(1)
-    assert unknown.isDisabled() and "not known until it is downloaded" in unknown.toolTip(0)
+    assert unknown.data(0, Qt.ItemDataRole.CheckStateRole) is None and "not known until it is downloaded" in unknown.toolTip(0)
 
 
 def test_search_category_and_filters_hide_what_does_not_match(qtbot, tmp_path):
@@ -303,7 +303,7 @@ def test_a_refused_tp2_cannot_be_chosen_and_says_why(qtbot, tmp_path):
     refused = [dict(EXCLUSIVE_NEEDED[0], tp2s=[dict(EXCLUSIVE_NEEDED[0]["tp2s"][0],
                                                     refused="tp2 path is unsafe")])]
     widget = page(qtbot, tmp_path, refused)
-    assert widget.tree.topLevelItem(0).isDisabled()
+    assert widget.tree.topLevelItem(0).data(0, Qt.ItemDataRole.CheckStateRole) is None
 
 
 def test_changing_the_game_while_the_list_loads_loads_the_new_game(qtbot, tmp_path):
@@ -498,6 +498,39 @@ def test_resolve_leaves_a_warning_to_the_player_and_does_nothing_unconfirmed(
     assert shown[0].splitlines() == [
         "Choose bg1ub #0", "Left to you: warning: other - a warning is yours to decide"]
     assert widget.chosen() == [(ADDON, 0), (OTHER, 0)]           # not confirmed
+
+
+def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, monkeypatch):
+    """A warning alone: the button was on, and pressing it did nothing in silence."""
+    widget, _asked = guarded(qtbot, tmp_path, resolving("warning"),
+                             [(TP2, 0), (ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    assert widget.resolve.isEnabled()
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.resolve.click()
+    assert said == ["Left to you: warning: other - a warning is yours to decide"]
+    assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
+
+
+def test_resolve_says_that_one_of_two_is_to_be_chosen(qtbot, tmp_path, monkeypatch):
+    """A "choose one" alone, graded an error: the button was on and did nothing."""
+    def check(*args):
+        result = resolving("error")(*args)
+        for finding in result["findings"]:
+            finding.update(choose_one=True, remedy="choose one of the two")
+        return result
+
+    widget, _asked = guarded(qtbot, tmp_path, check, [(TP2, 0), (ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    assert widget.resolve.isEnabled()
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.resolve.click()
+    assert said == ["Left to you: other - choose one of the two"]
+    assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
 
 
 def test_resolve_is_off_where_there_is_nothing_to_resolve(qtbot, tmp_path):
@@ -1457,6 +1490,88 @@ def test_a_number_that_changed_meaning_is_unticked_or_moved_and_said(
     assert threads and widget.thread() not in threads
 
 
+def test_the_name_goes_with_a_choice_that_finds_its_file(qtbot, tmp_path, monkeypatch):
+    """Chosen as x/x.tp2, presumed; it came as x/setup-x.tp2, and its number is
+    another thing there (review of the union with ADR-0096)."""
+    asked = []
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    monkeypatch.setattr(api, "changed_components", lambda rows, labels, *_: asked.append(
+        dict(labels)) or {key: api.NameCheck(labels[key], "Another", None) for key in rows})
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [
+            {"tp2": "eefixpack/eefixpack.tp2", "component": 0, "label": "Classic Icon Fix"}]}]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path, mods)
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert asked == [{(FIXPACK, 0): "Classic Icon Fix"}] and widget.chosen() == []
+
+
+def test_a_number_the_mod_no_longer_has_is_told_once_and_keeps_its_name(qtbot, tmp_path,
+                                                                        monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    mods = downloaded(tmp_path, (9, "Gone"))
+    for _start in range(2):
+        widget = page(qtbot, tmp_path, mods)
+        assert len(said) == 1 and "Gone (#9) is not in the downloaded mod" in said[0]
+        assert f"{FIXPACK} #9 (Gone)" in widget.status.text()
+        assert "will not be installed" in widget.status.text()
+        widget.save()
+        (install,) = api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs
+        assert [(c.component, c.label) for c in install.components] == [(9, "Gone")]
+
+
+def test_a_preset_with_a_number_the_mod_lacks_is_told_in_one_sentence(qtbot, tmp_path,
+                                                                      monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path / "project", mods)
+    downloaded(tmp_path, (0, "Core"), (9, "Gone"))
+    monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / api.SELECTION_FILE))
+    widget._load_preset()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert len(said) == 1 and said[0].count("#9") == 1
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == [f"{FIXPACK} #9 (Gone)"]
+    assert api.gone_told(str(tmp_path / "project")) == {(FIXPACK, 9)}     # not told again
+
+
+def test_a_download_reads_the_list_again_for_what_it_lacked(qtbot, tmp_path, monkeypatch):
+    """Its mod may have come: all else chosen is of mods already here."""
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    lists = [both_mods()[:-1], both_mods()]
+    lists[1][-1]["tp2s"][0]["origin"] = "tp2"
+    downloaded(tmp_path, (0, "Core"))
+    widget = ModsPage(str(tmp_path), load=lambda *_: lists.pop(0), check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [] and widget.absent() == [f"{FIXPACK} #0 (Core)"]
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == []
+
+
+def test_what_bg2ees_own_copy_lost_is_not_forgotten_either(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": game, "components": [{"tp2": FIXPACK, "component": n, "label": "x"} for n in ns]}
+        for game, ns in (("BGEE", [0]), ("EET", [0, 7]))]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path, mods)
+    assert widget.absent() == [f"{FIXPACK} #7 (x) on BG2:EE"]
+    widget.save()
+    kept = {i.game: [c.component for c in i.components]
+            for i in api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs}
+    assert kept == {"BGEE": [0], "EET": [0, 7]}
+
+
 def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path):
     widget = page(qtbot, tmp_path, both_mods())
     named = {(FIXPACK, 0): "The preset's word for it"}
@@ -1468,6 +1583,76 @@ def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path)
     check(widget, (FIXPACK, 0), False)
     check(widget, (FIXPACK, 0))                             # chosen from the list now
     assert widget.labels()[FIXPACK, 0] == "Core"
+
+
+def test_a_presets_names_are_read_in_the_players_language(qtbot, tmp_path, monkeypatch):
+    """The ready preset was made in Italian: who has English read its names in the
+    conflicts, and after the download in the plan and the results too."""
+    asked, shown = [], []
+    monkeypatch.setattr(api, "changed_components",
+                        lambda _rows, labels, *_: asked.append(dict(labels)) or {})
+    named = {(FIXPACK, 0): "Correzioni di base"}
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.check = lambda _game, _chosen, labels, _project: shown.append(dict(labels)) or {"findings": []}
+    widget.apply_preset([(FIXPACK, 0)], named)
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+    assert shown[-1][FIXPACK, 0] == "Core"                      # read, not kept:
+    assert widget.labels()[FIXPACK, 0] == "Correzioni di base"  # what the check after goes by
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"                       # it came
+    widget.load = lambda *_args: mods
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    qtbot.waitUntil(lambda: bool(asked) and not widget.settling(), timeout=5000)
+    assert asked == [named] and widget.labels()[FIXPACK, 0] == "Core"
+
+
+def test_a_name_the_mod_does_not_answer_to_is_kept_as_it_was_chosen(qtbot, tmp_path, monkeypatch):
+    """Forgotten, the next check would have nothing to compare, and say nothing."""
+    odd = api.NameCheck("Correzioni di base", "Something else", reworded=True, unsure=True)
+    monkeypatch.setattr(api, "changed_components", lambda *_: {(FIXPACK, 0): odd})
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(ModsPage, "_say_changed", lambda _self, lines, _new: said.extend(lines))
+    widget = page(qtbot, tmp_path, both_mods())
+    widget.apply_preset([(FIXPACK, 0)], {(FIXPACK, 0): "Correzioni di base"})
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget.load = lambda *_args: mods
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    qtbot.waitUntil(lambda: bool(said) and not widget.settling(), timeout=5000)
+    assert "check it" in said[0] and widget.labels()[FIXPACK, 0] == "Correzioni di base"
+
+
+def test_what_is_known_once_downloaded_is_read_by_the_presets_name(qtbot, tmp_path, monkeypatch):
+    """The list has only a stand-in for it."""
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *_: None)
+    widget = page(qtbot, tmp_path, both_mods())
+    key = (FIXPACK, 77)
+    widget._take({"chosen": [], "unknown": [key], "labels": {key: "Una voce"}, "notes": [],
+                  "unmatched": [], "kind": "selection"})
+    assert key in widget.chosen() and widget.shown_names()[key] == "Una voce"
+
+
+def test_the_order_is_planned_with_the_names_that_are_read(qtbot, tmp_path, monkeypatch):
+    """Before the download too: the plan is shown, and had the preset's Italian names."""
+    window = MainWindow(str(tmp_path), load=lambda *_: both_mods(), check=lambda *_: {}, plan=lambda *_a, **_k: {})
+    qtbot.addWidget(window)
+    with qtbot.waitSignal(window.mods.loaded, timeout=5000):
+        window.mods.start("EET")
+    window.mods.apply_preset([(FIXPACK, 0)], {(FIXPACK, 0): "Correzioni di base"})
+    named = []
+    monkeypatch.setattr(window.order, "start", lambda _game, _chosen, labels, **_how: named.append(labels))
+    window.stack.setCurrentIndex(1)
+    window.go_next()
+    assert named and named[0][FIXPACK, 0] == "Core"
+    window.stack.setCurrentIndex(3)
+    window._mods_arrived()                                  # and when it is planned again for the mods' own rules
+    assert len(named) == 2 and named[1][FIXPACK, 0] == "Core"
+    saved = api.load_selection(str(tmp_path / api.SELECTION_FILE))
+    assert [c.label for i in saved.installs for c in i.components][0] == "Correzioni di base"    # kept to be checked
 
 
 def test_the_window_reloads_the_list_after_a_download(qtbot, tmp_path, monkeypatch):
@@ -1571,7 +1756,7 @@ def test_a_loaded_preset_is_checked_by_its_names_or_said_not_to_be(
     monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / "p.json"))
     monkeypatch.setattr(api, "import_selection", lambda *_args, **_kw: {
         "chosen": [[FIXPACK, 0]], "notes": [], "unmatched": [],
-        "labels": [[FIXPACK, 0, "Classic Icon Fix"]] if named else []})
+        "unknown": [], "labels": {(FIXPACK, 0): "Classic Icon Fix"} if named else {}})
     widget._load_preset()
     qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
     assert checked_rows == ([{(FIXPACK, 0): "Classic Icon Fix"}] if named else [])
@@ -1738,4 +1923,7 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     mods = downloaded(tmp_path, (0, "Classic Icon Fix"), *((n, "x") for n in range(100, 116)))
     page(qtbot, tmp_path, mods)
     qtbot.waitUntil(lambda: bool(said), timeout=5000)
-    assert said[0].startswith('#0 was "Classic Icon Fix"') and "check it" in said[0]
+    lines = said[0].split("\n\n")
+    assert lines[0].startswith('EE Fixpack #0 was "Classic Icon Fix"') and "check it" in lines[0]
+    # all of them: the box scrolls, and a name cut off is one nobody was told
+    assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."

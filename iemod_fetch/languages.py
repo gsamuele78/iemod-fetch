@@ -75,7 +75,8 @@ class LanguageReport:
     changed: list[Change] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)                   # already right
     no_match: list[tuple[str, list[str]]] = field(default_factory=list)
-    unread: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)       # its files are not here
+    undeclared: list[str] = field(default_factory=list)   # they are, and name no language
 
     def render(self) -> str:
         lines = [(f"LANGUAGE PREFERENCE: {' > '.join(self.preferences)} "
@@ -95,6 +96,10 @@ class LanguageReport:
                          f"logged - fetch them and plan again: "
                          + ", ".join(self.unread[:12])
                          + (" ..." if len(self.unread) > 12 else ""))
+        if self.undeclared:
+            lines.append(f"  {len(self.undeclared)} mod(s) declare no language, so there is none "
+                         f"to choose: " + ", ".join(self.undeclared[:12])
+                         + (" ..." if len(self.undeclared) > 12 else ""))
         return "\n".join(lines)
 
 
@@ -126,12 +131,13 @@ def apply_language_preference(plan, mods_dir: str,
             if ident not in cache:
                 mod_dir = _find_dir(mods_dir, folder) or _find_dir(mods_dir, unit.folder)
                 info = read_mod_tp2(mod_dir, unit.tp2_file) if mod_dir else None
-                cache[ident] = info.language_decls if info and info.language_decls else None
+                cache[ident] = info.language_decls if info else None
             decls = cache[ident]
             name = unit.display
-            if decls is None:
-                if name not in report.unread:
-                    report.unread.append(name)
+            if not decls:
+                of = report.unread if decls is None else report.undeclared
+                if name not in of:
+                    of.append(name)
                 continue
             choice = choose_language(decls, preferences)
             if choice is None:

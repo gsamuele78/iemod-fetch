@@ -14,6 +14,7 @@ import os
 import pytest
 
 from iemod_fetch import api
+from iemod_fetch.errors import ConfigError
 
 MOD_INSTALLER = os.environ.get("IEMOD_MOD_INSTALLER", "")
 WEIDU = os.environ.get("IEMOD_WEIDU", "")
@@ -805,3 +806,158 @@ def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, num
     assert not outcome.ok and outcome.returncode == 1
     assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]
     assert f"It stopped at after.tp2 #{number} (x)" in timeline_of(tmp_path)[2]
+
+
+def test_a_mod_looked_at_and_not_chosen_is_not_installed(tmp_path, monkeypatch):
+    """ADR-0097: downloaded into the project's Mods by download_mod, beside the
+    one that is chosen; the plan is the wizard's own."""
+    import json
+
+    from test_download_mod import packed
+    from test_real_weidu import make_game
+    game, project, krion = tmp_path / "bg2ee", tmp_path / "project", os.path.join(
+        os.path.dirname(__file__), "data", "krion")
+    make_game(str(game), "BG2EE")
+    project.mkdir()
+    lcc = tmp_path / "lcc.json"
+    lcc.write_text(json.dumps({"mods": [{"id": n, "name": name, "tp2": name, "urls": []}
+                                        for n, name in enumerate(("seen", "two"))]}))
+    (project / api.PROJECT_FILE).write_text(
+        f"[iemod-fetch]\ncatalogue = {lcc}\nno_update_data = true\nno_default_data = true\n"
+        f"no_discovery = true\norder_catalogue = {krion}\n")
+    monkeypatch.chdir(project)
+    for name in ("seen", "two"):
+        (tmp_path / f"{name}.zip").write_bytes(packed(name))
+        assert api.download_mod(str(project), name,
+                                supplied=str(tmp_path / f"{name}.zip"))["status"] == "ok"
+    for name in ("seen", "two"):
+        tp2 = project / "Mods" / name / f"setup-{name}.tp2"
+        tp2.write_text(TWO.replace("two/", f"{name}/"))
+    chosen = [("two/setup-two.tp2", 0)]
+    api.save_selection(str(project), "BG2EE", chosen)
+    api.write_install_plan("BG2EE", chosen, folder=str(project), order_catalogue=krion,
+                           data_dir=str(tmp_path / "no"))
+    outcome = api.start_install(str(project / api.INSTALL_PLAN_DIR), {"BG2EE": str(game)},
+                                str(project / "Mods"), MOD_INSTALLER, WEIDU,
+                                ask=lambda q, b: None).run()
+    assert outcome.ok and [r.key for r in outcome.results] == [("setup-two.tp2", 0)]
+    assert "SEEN" not in (game / "WeiDU.log").read_text().upper()
+    assert not (game / "seen").exists() and (project / "Mods/seen").is_dir()
+
+
+def test_a_mod_weidu_cannot_read_is_a_failure_though_mod_installer_ends_with_0(tmp_path):
+    """The trial of 4.6.0: what the wizard, results.json and the timeline say of it."""
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
+                                     "THIS IS NOT A TP2 {{{\n")
+    assert outcome.ok
+    assert came_to == [("drizztsaga.tp2", 0, "installed"), ("eet.tp2", 0, "not installed (errors)"),
+                       ("after.tp2", 0, "installed")]
+    (failed,), skipped = api.not_in(outcome.results)
+    assert skipped == []                            # WeiDU writes eet\\eet.tp2 on Windows
+    assert "ERROR: parsing [eet/eet.tp2]" in failed.errors[-1].replace("\\", "/")
+    assert timeline_of(tmp_path)[2].startswith("The install ran to its end, but 1 planned component(s) "
+                                               "are not in: first eet.tp2 #0 (x), ERROR: parsing")
+
+
+def test_a_mod_corrected_is_read_from_the_games_copy(tmp_path):
+    """What the page advises after a failure: mod_installer 16.0.0 does not copy
+    a mod the game has already."""
+    broken = "BEGIN ~core~\nCOPY ~eet/lost.itm~ ~override~\n"
+    outcome, _came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)], broken)
+    assert not outcome.ok
+    plan, games = str(tmp_path / "plan"), {n: str(tmp_path / n) for n in ("BGEE", "EET")}
+    copy = next(p["copy"] for p in api.install_progress(plan, games)["phases"] if p["next"])
+    assert copy == os.path.join(games["EET"], "eet")
+
+    def resume():
+        return api.start_install(plan, games, str(tmp_path / "mods"), MOD_INSTALLER, WEIDU,
+                                 ask=lambda q, b: None, resume=True).run().ok
+    for where, goes_on in ((str(tmp_path / "mods" / "eet"), False), (copy, True)):
+        path = os.path.join(where, "eet.tp2")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("COPY ~eet/lost.itm~ ~override~", "PRINT ~mended~"))
+        assert resume() is goes_on
+
+
+TEXTS = """BACKUP ~{mod}/backup~
+AUTHOR ~iemod-fetch test~
+VERSION ~1~
+LANGUAGE ~English~ ~en_US~ ~{mod}/en.tra~
+LANGUAGE ~Italiano~ ~it_IT~ ~{mod}/it.tra~
+
+BEGIN ~A text~
+OUTER_SET ref = RESOLVE_STR_REF(@1)
+
+BEGIN ~Only in the game's own language~
+REQUIRE_PREDICATE (~%EE_LANGUAGE%~ STRING_EQUAL_CASE ~%LANGUAGE%~) ~not the game's~
+OUTER_SET ref = RESOLVE_STR_REF(@2)
+"""
+
+
+@pytest.mark.parametrize("folder,asked,preferred,went,second", [
+    ("it_IT", None, ["it_IT"], "it_IT", True), ("it_it", None, ["it_IT"], "it_it", True),
+    ("it_IT", "en_US", ["it_IT"], "en_US", False), (None, None, ["it_IT"], "en_US", False)],
+    ids=["italian", "lower-case folder", "english chosen", "no italian in the game"])
+def test_the_texts_go_to_the_language_the_game_is_played_in(tmp_path, folder, asked, preferred,
+                                                            went, second):
+    """
+    ADR-0100, on games WeiDU takes for BG:EE and BG2:EE (their area in chitin.key:
+    without it --use-lang means nothing). The second component is EEFixpack #2's
+    condition: a mod in Italian on a game in English is left out, and no error.
+    """
+    from test_gamedir import ARE, game
+    games, there = {}, [one for one in ("en_US", folder) if one]
+    for name, area in (("BGEE", "OH1000"), ("EET", "OH6000")):
+        games[name] = game(tmp_path, name, [(area, ARE)],
+                           files=[f"lang/{one}/dialog.tlk" for one in there])
+    mods, plan = tmp_path / "Mods", tmp_path / api.INSTALL_PLAN_DIR
+    plan.mkdir()
+    for mod, log in (("one", "WeiDU-BGEE.log"), ("two", "WeiDU.log")):
+        (mods / mod).mkdir(parents=True)
+        (mods / mod / f"{mod}.tp2").write_text(TEXTS.format(mod=mod))
+        for code, text in (("en", "Hello"), ("it", "Salve")):
+            (mods / mod / f"{code}.tra").write_text(f"@1 = ~{text} {mod}~ @2 = ~{text} again {mod}~\n")
+        (plan / log).write_text(f"~{mod}/{mod}.tp2~ #1 #0 // A text\n"
+                                f"~{mod}/{mod}.tp2~ #1 #1 // Only in the game's own language\n")
+    api.save_project(str(tmp_path), "EET", games["BGEE"], games["EET"], preferred, asked)
+    texts = api.game_texts(str(tmp_path))
+    assert texts["problem"] is None and not texts["begun"]
+    lines = []
+    install = api.start_install(str(plan), games, str(mods), MOD_INSTALLER, WEIDU,
+                                ask=lambda q, b: None, on_event=lambda e: lines.append(e.text),
+                                language=texts["code"], confirmed_closed=True)
+    outcome = install.run()
+    transcript = "\n".join(lines)
+    assert outcome.ok, transcript
+    for name, mod in (("BGEE", "one"), ("EET", "two")):
+        for one in there:
+            with open(f"{games[name]}/lang/{one}/dialog.tlk", "rb") as fh:
+                held = fh.read()
+            assert (f"Salve {mod}".encode() in held) == (one == went), transcript
+            assert (f"Salve again {mod}".encode() in held) == (one == went and second), transcript
+    assert api.game_texts(str(tmp_path))["begun"]
+
+
+def test_a_language_the_game_has_not_is_no_install_though_all_ends_well(tmp_path, monkeypatch):
+    """What the check before it is for: WeiDU stops with a fatal error and exit status 0,
+    mod_installer says Installed. Were one to pass, what came of it says it all the same."""
+    from iemod_fetch import gametext
+    from test_real_weidu import make_game
+    make_game(str(tmp_path / "game"), "BG2EE")
+    (tmp_path / "Mods" / "one").mkdir(parents=True)
+    (tmp_path / "Mods" / "one" / "one.tp2").write_text(LOWER.format(mod="one"))
+    (tmp_path / "Mods" / "one" / "f.txt").write_text("x")
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "WeiDU.log").write_text("~one/one.tp2~ #0 #0 // Only one\n")
+    given = (str(tmp_path / "plan"), {"BG2EE": str(tmp_path / "game")}, str(tmp_path / "Mods"),
+             MOD_INSTALLER, WEIDU)
+    with pytest.raises(ConfigError, match="cannot go to Japanese"):
+        api.start_install(*given, ask=lambda q, b: None, language="ja_JP", confirmed_closed=True)
+    monkeypatch.setattr(gametext, "common", lambda _games: None)
+    outcome = api.start_install(*given, ask=lambda q, b: None, language="ja_JP",
+                                confirmed_closed=True).run()
+    ((left,), _skipped) = api.not_in(outcome.results)
+    assert left.status == "not installed (errors)"
+    assert "None of the dialog paths were a match" in left.errors[0]

@@ -47,7 +47,8 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
 
 WAITING = ("Waiting: the mods list and the names chosen are being read again, with what "
            "was downloaded.")
-NOTHING = "The mod list could not be loaded: nothing is chosen. Go back to the mods page."
+NOTHING = ("The mod list could not be loaded: the saved choice is as it was. "
+           "Go back to the first page and press Next: it is loaded again.")
 
 class MainWindow(QMainWindow):
     def __init__(self, project_dir: str, load: Loader = load_choices,
@@ -103,9 +104,11 @@ class MainWindow(QMainWindow):
         self.restore_action.triggered.connect(self.open_restore)
         self.over_action = QAction(START_OVER, self)
         self.over_action.triggered.connect(self.open_start_over)
+        self.report_action = QAction("Save diagnostic report...", self)
+        self.report_action.triggered.connect(self.save_report)
         menu = self.menuBar().addMenu("&Game")
-        menu.addAction(self.restore_action)
-        menu.addAction(self.over_action)
+        for action in (self.restore_action, self.over_action, self.report_action):
+            menu.addAction(action)
 
         self.log_button = QPushButton("Open the log folder")
         self.log_button.setToolTip(qtext.plain_tip(
@@ -171,6 +174,10 @@ class MainWindow(QMainWindow):
         self._resave = False            # the names were checked while a download ran
         self.download.finished.connect(self._resave_if_due)     # after the reload
         self.mods.loaded.connect(self._resave_if_due)
+        self._arrived = False           # mods came whose own rules the order has not read
+        self.download.finished.connect(self._mods_arrived)
+        self.mods.loaded.connect(self._plan_if_due)
+        self.install.finished.connect(self._plan_if_due)       # it waited for what ran
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):
@@ -180,6 +187,11 @@ class MainWindow(QMainWindow):
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
         self.install.removeWanted.connect(self._leave_out)
+        self.install.endWanted.connect(self._add_end)
+        self.install.forgetWanted.connect(self._forget_absent)
+        self.download.forgetWanted.connect(self._forget_absent)
+        self.mods.forgotten.connect(self._forgotten)
+        self.mods.loaded.connect(self._tell_absent)     # after a download too
         self.install.takeOutWanted.connect(self._take_out)
         self.install.putBackWanted.connect(self._put_back)
 
@@ -266,7 +278,7 @@ class MainWindow(QMainWindow):
         return int(self.stack.currentIndex())
 
     def go_next(self) -> None:
-        if self._waiting() or self._list_lost():
+        if self._waiting() or self._list_lost() or self.mods.look.running():
             self._refresh()
             return
         if self.current == 0:
@@ -285,12 +297,11 @@ class MainWindow(QMainWindow):
         elif self.current == 1:
             if not self._save_selection():
                 return
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         elif self.current == 2:
-            self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+            self._prepare_download()
         elif self.current == 3:
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+            self._prepare_install()
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
@@ -308,6 +319,19 @@ class MainWindow(QMainWindow):
         if self._resave and not self.mods.settling():
             self._names_settled()
 
+    def _mods_arrived(self) -> None:
+        self._arrived = True
+        self._plan_if_due()
+
+    def _plan_if_due(self) -> None:
+        """The order was planned before the mods were here, and their own tp2s
+        say what goes before what: planned again once the list is read, on the
+        order page's thread, and not at all when they change nothing."""
+        if self._arrived and self.current >= 2 and not (
+                self.mods.settling() or self.mods.failed or self.busy()):
+            self._arrived = False
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names(), came=True)
+
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:
         what was saved, planned and looked at is made again."""
@@ -319,8 +343,7 @@ class MainWindow(QMainWindow):
         if not self.mods.chosen():
             self.stack.setCurrentIndex(1)
         elif self._save_and_plan(chosen=False) and self.pages[self.current] is self.install:
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+            self._prepare_install()
         self._refresh()
 
     def _save_selection(self, chosen: bool = True) -> bool:
@@ -349,9 +372,49 @@ class MainWindow(QMainWindow):
         """The components WeiDU would leave out, unticked from the install
         page: the selection saved, planned and looked at again."""
         if self._turn_off(keys, chosen):
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
-                                 self.mods.hidden_by_language())
+            self._prepare_install()
             self._refresh()
+
+    def _prepare_install(self) -> None:
+        self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                             self.mods.hidden_by_language(), self.mods.absent())
+
+    def _prepare_download(self) -> None:
+        self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
+        self._tell_absent()
+
+    def _tell_absent(self) -> None:
+        """What is kept in the selection and in no plan, on the pages past the
+        mods one: it would be downloaded, and left out in silence."""
+        self.download.tell_absent(self.mods.absent(), known=not self.mods.failed)
+
+    def _forget_absent(self) -> None:
+        """The player's word, on a page past the mods one."""
+        if self.busy() or self.mods.settling() or self.mods.failed:
+            return
+        self.mods.forget_absent()               # _forgotten follows
+        self._save_selection()
+
+    def _forgotten(self, gone: list) -> None:
+        """On whichever page it was said: the rows that failed for it go too."""
+        self.download.drop(gone)
+        self._tell_absent()
+        self.install.tell_absent(self.mods.absent())
+        self._refresh()
+
+    def _add_end(self) -> None:
+        """EET_end added from the install page: saved, planned and looked at
+        again; back on the download page when its files are not here yet."""
+        if self.busy() or not self.mods.add_end() or not self._save_and_plan():
+            return
+        if self.mods.end_is_here():
+            self._prepare_install()
+        else:
+            self._prepare_download()
+            self.stack.setCurrentIndex(self.pages.index(self.download))
+            self.status.setText("EET_end was added, and is not downloaded yet: download it "
+                                "here, then go on.")
+        self._refresh()
 
     def _take_out(self, items: list) -> None:
         """Components whose copy cannot run on the game's patch, taken out by
@@ -371,7 +434,7 @@ class MainWindow(QMainWindow):
 
     def _put_back(self, items: list) -> None:
         if self.mods.put_back(items) and self._save_and_plan():
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self._prepare_install()
             self._refresh()
 
     def _turn_off(self, keys: list, chosen: bool = True) -> bool:
@@ -383,12 +446,14 @@ class MainWindow(QMainWindow):
     def _save_and_plan(self, chosen: bool = True) -> bool:
         if not self._save_selection(chosen):
             return False
-        self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+        self._arrived = False
+        self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         return True
 
     def busy(self) -> bool:
         """A download, backup or install is running: the selection must not change."""
-        return self.download.running() or self.install.running()
+        return (self.download.running() or self.install.running()
+                or self.mods.look.running())
 
     def open_restore(self) -> None:
         """The games brought back to a backup (ADR-0078), from any page."""
@@ -401,6 +466,20 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(self._restore_closed)
         dialog.open()
 
+    def save_report(self) -> None:
+        """The last install's, from any page: what went wrong may be what keeps
+        the installation page out of reach. It is said where the player is."""
+        page = self.install
+
+        def told() -> None:
+            page.finished.disconnect(told)
+            if self.pages[self.current] is not page:
+                qtext.information(self, "Diagnostic report", page.report_state.text())
+        if not self.busy():
+            page.save_report()
+            if page.running():
+                page.finished.connect(told)
+
     def _restore_closed(self, _result: int) -> None:
         if self.restoring is not None:
             self.restoring.deleteLater()
@@ -411,6 +490,7 @@ class MainWindow(QMainWindow):
             self.starting.look()
         if self.asking is not None:
             self.asking.look()
+        self.game.check()                       # a game with mods may be a clean one now
         if self.current == 0:
             self._say_before()
         self._refresh()
@@ -477,6 +557,8 @@ class MainWindow(QMainWindow):
         self.back.setEnabled(self.current > 0 and not self.busy())
         for action in (self.restore_action, self.over_action):
             action.setEnabled(not self.busy())
+        self.report_action.setEnabled(
+            not self.busy() and self.install.services.has_diagnostics(self.project_dir))
         if self._waiting():
             complete = False
             self.status.setText(WAITING)

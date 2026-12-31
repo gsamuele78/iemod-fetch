@@ -32,6 +32,14 @@ _QT_PATHS = ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QML_IMPORT_PATH")
 _LOG = logging.getLogger("iemod_fetch.command")
 
 
+def xdg_home(name: str, default: str) -> str:
+    """$XDG_..._HOME, or `default` under the home folder: "If an implementation
+    encounters a relative path in any of these variables it should consider the
+    path invalid and ignore it" (XDG Base Directory Specification 0.8)."""
+    given = os.environ.get(name, "")
+    return given if os.path.isabs(given) else os.path.expanduser(default)
+
+
 def child_env(extra: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """The `env=` for subprocess.run: None (inherit) unless frozen or `extra`."""
     if not getattr(sys, "frozen", False):

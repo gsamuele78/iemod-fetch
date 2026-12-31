@@ -17,11 +17,12 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+from test_gamedir import TLK  # noqa: E402
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
-from iemod_fetch_gui.pages.install import InstallPage, Services  # noqa: E402
+from iemod_fetch_gui.pages.install import RESTORE, InstallPage, Services  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 FAKE = os.path.join(DATA, "fake_mod_installer.py")
@@ -91,6 +92,8 @@ def make_world(tmp_path):
                         backups=lambda folder: list(state["backups"]), backup=backup,
                         plan=plan, games=lambda project: {"BG2EE": str(game)},
                         restore_plan=restore_plan,
+                        backup_mods=lambda path: {"components": state.get("holds", {}).get(path, 0),
+                                                  "traces": []},
                         mods_dir=lambda project: str(mods),
                         timing={"quiet_s": 0.3, "grace_s": 1.0})
     return {"services": services, "state": state, "game": game, "tmp": tmp_path}
@@ -109,6 +112,7 @@ def page_of(qtbot, world, answers=()):
     page.confirm = confirm
     page.confirmed = asked
     page.details = details
+    page.handed = handed(page)                  # from the start: what it hands over comes once
     page.prepare("BG2EE", CHOSEN, {})
     settled(qtbot, page)
     return page
@@ -154,6 +158,78 @@ def test_a_program_chosen_by_hand_is_the_one_looked_at(qtbot, world):
     assert page.download_weidu.isHidden()                 # WeiDU found: nothing to offer
     page.use("weidu", "/my/weidu")
     assert world["state"]["find"][-1] == (None, "/my/weidu")
+
+
+# ------------------------------------------- the language of the game (ADR-0100)
+def in_languages(world, preferred, codes=("en_US", "it_IT")):
+    """The world's game with those texts; what each install was started with."""
+    backed_up(world)
+    for code in codes:
+        (world["game"] / "lang" / code).mkdir(parents=True)
+        (world["game"] / "lang" / code / "dialog.tlk").write_bytes(TLK)
+    api.save_project(str(world["tmp"]), "BG2EE", None, str(world["game"]), preferred)
+    started, real = [], world["services"].start
+
+    def start(*args, **kwargs):
+        install = real(*args, **kwargs)
+        started.append(install.argv[install.argv.index("--language") + 1])
+        return install
+    world["services"].start = start
+    return started
+
+
+def test_the_games_texts_go_to_the_players_language_and_it_is_said(qtbot, world):
+    """Until 4.5.0 the window always installed them in English: a player with the
+    game in Italian saw none of the mods' texts."""
+    started = in_languages(world, ["it_IT", "en_US"])
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["it_IT"]
+    assert "The game's texts go to: Italian (it_IT). Play it in this language" in page.confirmed[0][1]
+    assert "Play the game in Italian (it_IT)" in page.summary.text()
+    with open(world["tmp"] / "install-plan" / "run.json", encoding="utf-8") as fh:
+        assert json.load(fh)["language"] == "it_IT"
+
+
+def test_a_language_the_game_has_not_is_said_before_installing(qtbot, world):
+    started = in_languages(world, ["it_IT"], ("en_US",))
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["en_US"]
+    assert "no Italian (it_IT): the mods' texts go to English (en_US)" in page.confirmed[0][1]
+
+
+def test_an_install_begun_by_4_5_0_goes_on_in_english_and_says_so(qtbot, world):
+    started = in_languages(world, ["it_IT"])
+    world["state"]["plan_lines"].append("~UB/SETUP-UB.TP2~ #0 #1 // y")
+    (world["game"] / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    (world["game"] / "weidu.conf").write_text("lang_dir = en_us\n")
+    (world["tmp"] / "install-plan").mkdir()
+    (world["tmp"] / "install-plan" / "run.json").write_text(
+        json.dumps({"games": [{"folder": str(world["game"])}]}))
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["en_US"]
+    assert "begun in the game's English (en_US) texts, and goes on in them" \
+        in page.confirmed[0][1]
+
+
+def test_the_page_asks_of_the_plan_it_has_just_written(qtbot, world):
+    """What EET imports is known only then."""
+    asked, real = [], world["services"].texts
+    world["services"].texts = lambda *a, **more: asked.append(more) or real(*a, **more)
+    in_languages(world, ["it_IT"])
+    run_to_end(qtbot, page_of(qtbot, world))
+    assert asked == [{"planned": True}]
+
+
+def test_nothing_is_installed_in_a_chosen_language_the_game_lost(qtbot, world):
+    started = in_languages(world, ["it_IT"], ("en_US",))
+    api.save_project(str(world["tmp"]), "BG2EE", None, str(world["game"]), ["it_IT"], "it_IT")
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == [] and page.confirmed == []
+    assert "Not installed: the mods' texts cannot go to Italian (it_IT)" in page.summary.text()
 
 
 # ------------------------------------------------------------ the backups
@@ -220,7 +296,7 @@ def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
     with qtbot.waitSignal(page.finished, timeout=30000):
         page.save_report()
     assert written == [(dest, str(world["tmp"]), None)]
-    assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.summary.text()
+    assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.report_state.text()
 
 
 def test_the_reports_path_ends_in_zip_and_the_bar_shows_while_it_is_written(
@@ -371,6 +447,50 @@ def test_a_backup_of_a_game_changed_since_does_not_count(qtbot, world):
     assert f"no backup of {folder} as it is now" in page.needs.text()
 
 
+def test_the_backups_are_read_off_the_windows_thread(qtbot, world):
+    """12 backups of a game of 40,000 files held the window for 0.4 to 0.9 s,
+    each time the page was looked at again. Until they are read none counts;
+    and one round's list is not shown once another was asked for."""
+    backed_up(world)
+    page = page_of(qtbot, world)
+    assert page.ready() == [] and page.install_button.isEnabled()
+    game, listed = str(world["game"]), world["services"].backups
+    gates = [threading.Event(), threading.Event()]
+    asked = []
+
+    def slow(folder):
+        asked.append(threading.current_thread() is threading.main_thread())
+        nth = len(asked)
+        gates[nth - 1].wait(20)
+        return [{**found, "created": f"round {nth}"} for found in listed(folder)]
+    page.services.backups = slow
+    try:
+        page.refresh()
+        assert "reading its backups" in page.backup_state[game].text()
+        assert not page.install_button.isEnabled() and "(checking...)" in page.ready()[0]
+        qtbot.waitUntil(lambda: len(asked) == 1, timeout=5000)
+        page.refresh()
+        qtbot.waitUntil(lambda: len(asked) == 2, timeout=5000)
+        gates[0].set()                                   # too late: another was asked for
+        qtbot.wait(200)
+        assert "reading its backups" in page.backup_state[game].text() and page._checking is not None
+    finally:
+        for gate in gates:
+            gate.set()
+    settled(qtbot, page)
+    assert "backed up round 2" in page.backup_state[game].text() and page.install_button.isEnabled()
+    assert asked == [False, False]
+
+
+def test_a_backups_folder_that_cannot_be_read_is_said(qtbot, world):
+    def unreadable(_folder):
+        raise PermissionError("not yours to read")
+    world["services"].backups = unreadable
+    page = page_of(qtbot, world)
+    assert "not yours to read" in page.backup_state[str(world["game"])].text()
+    assert not page.install_button.isEnabled() and "checking" not in page.ready()[0]
+
+
 def test_a_backup_of_another_folder_does_not_count(qtbot, world):
     world["state"]["backups"].append({"path": "/elsewhere-backup", "created": "x",
                                       "files": 1, "game_dir": "/another/game"})
@@ -427,6 +547,15 @@ def test_a_stopped_install_resumes_with_only_what_is_left(qtbot, world, monkeypa
     assert [line.split("#")[-1].split()[0] for line in game_lines(world)] == ["0", "10"]
     settled(qtbot, page)
     assert page.resume_state.text() == "Every planned component is in the games."
+    page.backed_up.clear()                              # the game is not as it was then
+    page._buttons()
+    assert page.needs.text().startswith("Before installing anything more:\n- no backup of")
+
+
+def test_before_the_first_install_it_is_not_said_that_one_is_over(qtbot, world):
+    page = page_of(qtbot, world)
+    settled(qtbot, page)
+    assert page.needs.text().startswith("Before installing:\n- no backup of")
 
 
 def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, world):
@@ -437,7 +566,7 @@ def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, worl
     (world["game"] / "WeiDU.log").write_text("~OTHER/OTHER.TP2~ #0 #0 // x\n")
     page = page_of(qtbot, world)
     assert page.progress["state"] == "mismatch" and not page.install_button.isEnabled()
-    assert "not this plan's install" in page.needs.text()
+    assert "not this plan's install" in page.resume_state.text() and page.needs.text() == ""
     assert '"Restore a backup..." to start again' in page.resume_state.text()
 
 
@@ -1606,7 +1735,7 @@ def handed(page):
 def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
     refusing(world, unfit())
     page = page_of(qtbot, world)
-    got = handed(page)
+    got = page.handed
     qtbot.waitUntil(lambda: bool(got), timeout=5000)
     assert [item["chosen"] for item in got[0]] == [[[EEEX, 1]]] and len(got) == 1
 
@@ -1617,7 +1746,7 @@ def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
 def test_one_put_back_or_that_cannot_be_remembered_is_only_said(qtbot, world, found, why):
     refusing(world, found)
     page = page_of(qtbot, world, answers=(False,))
-    got = handed(page)
+    got = page.handed
     qtbot.waitUntil(lambda: page.unfit_box.isVisibleTo(page), timeout=5000)
     assert got == [] and why in page.unfit_text.text() and "v1.1.0" in page.unfit_text.text()
     backed_up(world)
@@ -1835,3 +1964,329 @@ def test_what_cannot_run_is_in_sight_in_the_question_on_a_small_screen(
         box.close()
     finally:
         qapp.setFont(usual)
+
+
+# ------------------------------------------------- the trial of 4.6.0 as a whole
+UNREAD = "ERROR: parsing [ub/setup-ub.tp2]: Parsing.Parse_error"
+
+
+def ended_with_0(*results):
+    from types import SimpleNamespace
+    return SimpleNamespace(ok=True, cancelled=False, returncode=0, results=[
+        SimpleNamespace(key=(tp2, 0), name=name, status=status, note="", errors=errors)
+        for tp2, name, status, errors in results])
+
+
+@pytest.mark.parametrize("status, errors", [("not installed (errors)", [UNREAD]), ("not reached", [])])
+def test_an_install_that_ends_with_0_without_a_mod_is_not_called_installed(qtbot, world, status, errors):
+    """mod_installer goes on past a mod WeiDU cannot read, and ends with 0."""
+    page = page_of(qtbot, world)
+    page.services.launch = lambda *_a: pytest.fail("no advice on starting a game that lacks a mod")
+    page._installed(ended_with_0(("s.tp2", "S", "skipped", []), ("ub.tp2", "UB", status, errors),
+                                 ("c.tp2", "C", "installed", [])))
+    said = page.summary.text()
+    assert said.startswith("Not everything is in: 1 planned component(s) did not install. ub.tp2: UB (#0).")
+    assert "Installed" not in said and (UNREAD in said) == bool(errors)
+    assert ("WeiDU did not say why" in said) != bool(errors)
+    assert "exit status 0" in said and "without 1 component(s), which WeiDU left out: s.tp2: S (#0)" in said
+    assert "1 installed, 1 skipped" in said and not page.is_complete()
+    assert "Once it is fixed: Install" in said and "It cannot resume" not in said
+    noted = ended_with_0(("ub.tp2", "UB", "not installed (errors)", []))
+    noted.results[0].note = "the debug file says it went in, but WeiDU.log does not list it"
+    page._installed(noted)
+    assert "The debug file says it went in" in page.summary.text()
+    assert "did not say why" not in page.summary.text()
+    page.services.progress = lambda *_a: {"state": "mismatch", "problem": "p", "phases": []}
+    page._installed(ended_with_0(("ub.tp2", "UB", status, errors)))
+    assert "It cannot resume: use" in page.summary.text() and "Once it is fixed" not in page.summary.text()
+
+
+def test_the_page_the_record_and_the_timeline_name_the_same_component(qtbot, world, tmp_path):
+    from iemod_fetch.results import Result
+    from iemod_fetch.timeline import Timeline
+    found = [Result(("s.tp2", 0), "S", "skipped", "why"), Result(("x.tp2", 0), "X", "not reached"),
+             Result(("ub.tp2", 0), "UB", "not installed (errors)", errors=[UNREAD])]
+    line = Timeline(str(tmp_path), lambda: 1e9)
+    line.begin([(f.key, f.name) for f in found])
+    record = line.end({"state": "ended", "returncode": 0}, found)["not_in"]
+    page = page_of(qtbot, world)
+    outcome = ended_with_0()
+    outcome.results = found
+    page._installed(outcome)
+    said = page.summary.text()
+    assert (record["count"], record["skipped"]) == (2, 1) and record["first"].startswith("x.tp2 #0")
+    assert "2 planned component(s) did not install. x.tp2: X (#0)" in said and "ub.tp2: UB (#0)" in said
+
+
+def test_the_report_does_not_take_the_place_of_what_the_install_came_to(qtbot, world):
+    page = page_of(qtbot, world)
+    page._installed(ended_with_0(("ub.tp2", "UB", "not installed (errors)", [UNREAD])))
+    page.services.has_diagnostics = lambda _folder: True
+    page.choose_report_path = lambda: "r.zip"
+    page.services.diagnostics = lambda dest, *_a, **_k: {"path": dest, "files": [], "excluded": [],
+                                                         "note": ""}
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.save_report()
+    assert UNREAD in page.summary.text()
+    assert "Diagnostic report written: r.zip" in page.report_state.text()
+
+    def refused(*_a, **_k):
+        raise OSError("read-only")
+    page.services.diagnostics = refused
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.save_report()
+    assert UNREAD in page.summary.text() and "read-only" in page.report_state.text()
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)                          # another install: of the one before
+    assert page.report_state.text() == ""
+
+
+def made(world, name, created, holds=0):
+    """A backup of the world's game, newer than those there."""
+    path = f"{world['game']}-{name}"
+    world["state"]["backups"].insert(0, {"path": path, "created": created, "files": 1,
+                                         "game_dir": str(world["game"])})
+    world["state"].setdefault("holds", {})[path] = holds
+    return path
+
+
+def after_an_install(world, state, **more):
+    world["state"]["changed"] = ["one"]
+    world["services"].progress = lambda *_a: {
+        "state": state, "done": 1, "total": 2, "skipped": 0, "problem": "the game has x", "phases": [],
+        "ran_in": [str(world["game"])], **more}
+
+
+@pytest.mark.parametrize("state", ["partial", "mismatch", "finished"])
+def test_the_backup_to_go_back_to_is_the_one_without_mods(qtbot, world, state):
+    """One made between an install that stopped and its resume holds mods."""
+    before = made(world, "before", "2026-10-24T08:00")
+    made(world, "first stop", "2026-10-24T08:30", holds=1)
+    between = made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, state)
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert f"{before} - before the" in text and "goes back to before it" in text
+    assert "by hand too, is gone" in text and "make a new backup" not in text
+    assert "the backup of 2026-10-24T09:00 already holds 3 component(s)" in text and between not in text
+    assert page.backed_up == ({str(world["game"]): before} if state == "partial" else {})
+    if state == "mismatch":                          # said once, and nothing else would help
+        shown = page.resume_state.text() + page.needs.text()
+        assert shown.count("the game has x") == 1 and "no backup of" not in shown
+        assert not page.install_button.isEnabled() and "the game has x" in page.install_button.toolTip()
+
+
+@pytest.mark.parametrize("state", ["partial", "finished"])
+def test_a_backup_with_mods_is_not_said_to_be_from_before(qtbot, world, state):
+    only = made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, state)
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert f"{only} - it already holds 3 component(s)" in text
+    assert "goes back to how the game was then, with those mods" in text and "before the" not in text
+    assert "make a new backup" not in text
+    world["services"].backup_mods = lambda _path: {"components": 0, "traces": ["setup-x.tp2"]}
+    page.refresh()                                   # no log, and still not from before any mod
+    settled(qtbot, page)
+    assert "it already holds what mods leave" in page.backup_state[str(world["game"])].text()
+    world["services"].backup_mods = lambda _path: 1 / 0
+    page.refresh()
+    settled(qtbot, page)
+    assert "it cannot be read" in page.backup_state[str(world["game"])].text()
+
+
+def test_a_backup_just_made_of_a_game_with_mods_names_the_one_from_before(qtbot, world):
+    before = made(world, "before", "2026-10-24T08:00")
+    made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, "partial")
+    world["state"]["changed"] = []
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert "the game is as it was then; it already holds 3 component(s)" in text
+    assert f"to go back to before the install that stopped: the backup of 2026-10-24T08:00, {before}" in text
+    assert page.backed_up == {str(world["game"]): before}
+
+
+def test_another_game_folder_than_the_last_runs_is_not_said_installed(qtbot, world):
+    made(world, "before", "2026-10-24T08:00")
+    after_an_install(world, "finished", ran_in=["/elsewhere"])
+    text = page_of(qtbot, world).backup_state[str(world["game"])].text()
+    assert "the last install" not in text and "make a new backup" in text
+
+
+def test_the_copy_the_game_has_is_the_one_to_correct(qtbot, world, monkeypatch):
+    """Measured: mod_installer does not copy a mod the game has already."""
+    backed_up(world)
+    monkeypatch.setenv("FAKE_FAIL", "setup-ub.tp2#0")
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert "Once it is fixed: Install" in page.summary.text()        # the fake copies nothing
+    settled(qtbot, page)
+    (world["game"] / "UB").mkdir()
+    (world["game"] / "WeiDU.log").unlink(missing_ok=True)
+    run_to_end(qtbot, page)                          # nothing in yet, and copied all the same
+    said = page.summary.text()
+    assert "Once it is fixed, Install starts it again" in said and "correct its copy in the game" in said
+    settled(qtbot, page)
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #10 // y", "~UB/SETUP-UB.TP2~ #0 #0 // x"]
+    run_to_end(qtbot, page)
+    said = page.summary.text()
+    assert page.progress["state"] == "partial"
+    assert "Once it is fixed, Install resumes from there" in said    # whatever the cause is
+    told = said.split("correct its copy in the game, ")[1].split(": a new download does not change it")[0]
+    assert os.path.normcase(told) == os.path.normcase(str(world["game"] / "UB")) or \
+        os.path.samefile(told, world["game"] / "UB")
+    assert "If it is the mod that has to be corrected" in said and "take that folder out" not in said
+    settled(qtbot, page)
+    page._held = {path: {"holds": "already holds 1 component(s)", "traces": ["ub/setup-ub.tp2"]}
+                  for path in page.backed_up.values()}                # the backup has the folder too
+    page._installed(page.outcome)
+    said = page.summary.text()
+    assert "take that folder out of the game, which the backup has too, and install again" in said
+    way_back = said.split("For a new download to be used, ")[1]
+    assert way_back.startswith(f'use "{RESTORE}", take that folder'), way_back    # named once, above
+    assert f"{world['game']}-backup (it already holds 1 component(s))" in said
+
+
+def test_where_it_stopped_is_named_though_weidu_said_no_error(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    killed = SimpleNamespace(key=("b.tp2", 0), name="B", status="not reached",
+                             note="WeiDU ended while it was installing it", errors=[])
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[killed],
+                                    stopped=killed, why="exit"))
+    assert page.summary.text().startswith("Not installed: b.tp2: B (#0). WeiDU ended while it was installing it.")
+    killed.note = ""
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[killed],
+                                    stopped=killed, why="Failed to find mod"))
+    assert page.summary.text().startswith("Not installed: b.tp2: B (#0). Failed to find mod.")
+
+
+# ------------------------------------------------- EET without its end
+CORE, END = ("EET/EET.tp2", 0), ("EET_end/EET_end.tp2", 0)
+
+
+def test_eet_without_its_end_is_said_above_all_and_asked_apart(qtbot, world):
+    """The question is its own, and No is its default (it has details)."""
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    assert page.end_box.isHidden()
+    asked = []
+    page.endWanted.connect(lambda: asked.append(True))
+    page.prepare("BG2EE", [CORE], {})
+    settled(qtbot, page)
+    assert not page.end_box.isHidden() and "EET_end" in page.end_text.text()
+    assert page.layout().indexOf(page.end_box) < page.layout().indexOf(page.stops_box)
+    page.add_eet_end.click()
+    assert asked == [True] and page.confirmed == []
+    run_to_end(qtbot, page)                             # No: nothing was installed
+    assert [title for title, _text in page.confirmed] == ["Install without EET_end"]
+    assert page.details[0] and page.outcome is None and "Add EET_end" in page.summary.text()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)                             # Yes: "I do it later"
+    assert [title for title, _text in page.confirmed[1:]] == ["Install without EET_end",
+                                                             "Install"]
+    assert "EET_end" not in page.confirmed[2][1]        # said once
+    page.prepare("BG2EE", [CORE, END], {})
+    assert page.end_box.isHidden()
+
+
+@pytest.mark.parametrize("here", [True, False])
+def test_the_window_adds_eet_end_from_the_install_page(qtbot, world, monkeypatch, here):
+    from iemod_fetch_gui.window import MainWindow
+
+    from .test_presets import eet_mods
+    main = MainWindow(str(world["tmp"]), load=lambda game, project: [],
+                      check=lambda *a: {}, install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "EET"
+    main.mods._fill(eet_mods())
+    main.mods._tick_only({CORE})
+    main.mods._count()
+    planned, prepared = [], []
+    monkeypatch.setattr(main.order, "start", lambda game, chosen, labels: planned.append(chosen))
+    monkeypatch.setattr(main.download, "prepare", prepared.append)
+    if here:
+        (world["tmp"] / "Mods" / "EET_end").mkdir(parents=True)
+        (world["tmp"] / "Mods" / "EET_end" / "EET_end.tp2").write_text("BEGIN ~x~")
+    main.install.prepare("EET", main.mods.chosen(), {})
+    main.stack.setCurrentIndex(4)
+    main.install.add_eet_end.click()
+    assert sorted(planned[0]) == [CORE, END]
+    saved = api.load_selection(str(world["tmp"] / api.SELECTION_FILE))
+    assert {(c.tp2, c.component) for i in saved.installs for c in i.components} == {CORE, END}
+    # what is not downloaded yet is downloaded first
+    assert main.current == (4 if here else 3) and len(prepared) == (0 if here else 1)
+    assert main.install.end_box.isHidden() == here
+    settled(qtbot, main.install)
+
+
+def test_what_is_kept_and_not_planned_is_said_before_installing(qtbot, world):
+    """Its mod may even have been downloaded: the install went on without a word."""
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    assert page.absent_box.isHidden()
+    page.prepare("BG2EE", CHOSEN, {}, None, ["x/x.tp2 #3 (Its name)"])
+    settled(qtbot, page)
+    assert not page.absent_box.isHidden() and "x/x.tp2 #3 (Its name)" in page.absent_text.text()
+    run_to_end(qtbot, page)
+    question = page.confirmed[-1][1]
+    assert "will not be installed: x/x.tp2 #3 (Its name)" in question and "1 chosen component(s)" in question
+    assert "going to be installed:\nx/x.tp2 #3 (Its name)" in page.details[-1]
+    asked = []
+    page.forgetWanted.connect(lambda: asked.append(True))
+    page.forget_absent.click()
+    assert asked == [True]
+    page.tell_absent([])
+    assert page.absent_box.isHidden()
+
+
+def test_a_list_read_badly_once_is_said_on_the_page_of_the_install(qtbot, world, monkeypatch):
+    from iemod_fetch_gui.window import MainWindow
+
+    from .test_mods import MODS, TP2
+    (world["tmp"] / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [{"tp2": TP2, "component": 0, "label": "R"},
+                                       {"tp2": "ToD/ToD.tp2", "component": 0, "label": "Tower"}]}]}))
+    main = MainWindow(str(world["tmp"]), load=lambda *_: json.loads(json.dumps(MODS)),
+                      check=lambda *a: {}, install=world["services"])
+    qtbot.addWidget(main)
+    monkeypatch.setattr(main.order, "start", lambda *a: None)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    main.stack.setCurrentIndex(3)
+    monkeypatch.setattr(main.download, "is_complete", lambda: True)
+    main.go_next()
+    assert main.current == 4 and "ToD/ToD.tp2 #0 (Tower)" in main.install.absent_text.text()
+    settled(qtbot, main.install)
+    main.install.forget_absent.click()
+    assert main.install.absent_box.isHidden() and main.mods.absent() == []
+    assert "ToD" not in (world["tmp"] / api.SELECTION_FILE).read_text()
+
+
+def test_an_installation_left_at_work_is_waited_for_and_then_gone_on_with(qtbot, world, monkeypatch):
+    """The program was killed, mod_installer goes on alone: not "stopped half-way,
+    restore", and no second one beside it (review of #247)."""
+    from iemod_fetch_gui.pages import install as module
+    monkeypatch.setattr(module, "AGAIN_MS", 20)
+    backed_up(world)
+    done = {"state": "partial", "done": 1, "total": 2, "phases": [], "problem": None}
+    said = [{"state": "working", "at_work": ["/x/mod_installer (pid 7)"], "phases": []}] * 3
+    world["services"].progress = lambda _plan, _games: said.pop() if said else done
+    looked, real = [], world["services"].backups
+    world["services"].backups = lambda folder: looked.append(len(said)) or real(folder)
+    page = page_of(qtbot, world)
+    assert "still at work on these games: /x/mod_installer (pid 7)" in page.resume_state.text()
+    assert "Restore" not in page.resume_state.text()
+    assert "waiting for an answer nobody can give now: restart" in page.resume_state.text()
+    assert not page.install_button.isEnabled() and "wait for it to end" in page.needs.text()
+    assert "backup" not in page.needs.text()            # a copy of a game that is changing
+    assert not any(button.isEnabled() for button in page.backup_button.values())
+    qtbot.waitUntil(lambda: "An install stopped here: 1 of 2" in page.resume_state.text(),
+                    timeout=5000)
+    settled(qtbot, page)
+    assert page.install_button.isEnabled() and not page._again.isActive()
+    assert all(button.isEnabled() for button in page.backup_button.values())
+    assert looked[-1] == 0                  # the game is another now: its backup looked at anew

@@ -5,7 +5,11 @@ selection-notes.json: what is said of a selection, beside it (ADR-0093).
      "taken_out": [{"tp2": "EEex/EEex.tp2", "component": 1, "install": "EET",
                     "why": "patch", "patch": "2.7", "version": "v1.0.0",
                     "source": "...", "put_back": false}],
-     "preset": {...}}
+     "preset": {"id": "eet-infinity-ui-linux", "revision": 1, "name": "..."}}
+
+`preset` is the ready preset the selection was begun from (ADR-0095), and
+`gone_told` ([tp2, number] each) the choices whose downloaded mod has no such
+component, once that was said.
 
 What to install is only in selection.json, which refuses a key it does not know:
 an older version could not open a project that had these in it. Here a key, or an
@@ -70,6 +74,43 @@ def empty() -> dict:
 
 def taken_out(data: dict) -> list[TakenOut]:
     return [entry for entry in map(_entry, data.get("taken_out", [])) if entry is not None]
+
+
+@dataclass(frozen=True)
+class FromPreset:
+    """The ready preset a selection was begun from. What it was tried with is
+    not here: that is read from the program's own copy of it."""
+    id: str
+    revision: int
+    name: str
+
+
+def from_preset(data: dict) -> FromPreset | None:
+    raw = data.get("preset")
+    if not isinstance(raw, dict):
+        return None
+    ident, revision, name = raw.get("id"), raw.get("revision"), raw.get("name")
+    if (not isinstance(ident, str) or not isinstance(name, str) or not _is_text(ident + name)
+            or not isinstance(revision, int) or isinstance(revision, bool)):
+        return None
+    return FromPreset(ident, revision, " ".join(name.split())[:_LONGEST])
+
+
+def with_preset(data: dict, preset: FromPreset | None) -> dict:
+    rest = {key: value for key, value in data.items() if key != "preset"}
+    return rest if preset is None else {**rest, "preset": asdict(preset)}
+
+
+def gone_told(data: dict) -> set[tuple[str, int]]:
+    raw = data.get("gone_told")
+    return {(each[0], each[1]) for each in (raw if isinstance(raw, list) else [])
+            if isinstance(each, list) and len(each) == 2 and isinstance(each[0], str)
+            and isinstance(each[1], int)}
+
+
+def with_gone_told(data: dict, keys: Iterable[tuple[str, int]]) -> dict:
+    all_of_them = sorted(gone_told(data) | set(keys))[-_MOST:]
+    return {**data, "gone_told": [list(key) for key in all_of_them]}
 
 
 def _entry(raw: object) -> TakenOut | None:

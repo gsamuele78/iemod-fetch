@@ -333,6 +333,8 @@ class OrderPlan:
     moved: list[Move] = field(default_factory=list)        # reordered within a log
     phase_notes: list[Move] = field(default_factory=list)  # wrong log
     cycles: list[list[str]] = field(default_factory=list)
+    # of those, what the rules make without the player's own sorting order
+    rule_cycles: list[list[str]] = field(default_factory=list)
     unranked: list[str] = field(default_factory=list)    # not in the catalogue
     stayed: list[str] = field(default_factory=list)      # of those, the unmoved
     # ADR-0041 decision 2: what its kind placed, and why the rest has no place
@@ -1119,6 +1121,9 @@ def plan_order(specs: Sequence[tuple[str, str]], index: OrderIndex,
         placed.update(found)
     plan.constrained = set(placed).union(*placed.values()) if placed else set()
     plan.rule_edges = placed
+    plan.rule_cycles = (plan.cycles if not (plan.sorting_order and plan.cycles) else [
+        cycle for members, _rules in logs if members
+        for cycle in _toposort(members, placed, priorities)[1]])
     # every one of them is to be verified by hand; "left where you put them" is
     # said only of what did not move, in the log it is in
     moves = {(m.reason, m.display) for m in plan.moved}
@@ -1307,7 +1312,8 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
         print(f"\n  NOT COMPLIANT: {len(plan.residual)} order rule(s) the plan "
               f"could not satisfy — the rules contradict each other:", file=stream)
         for violation in plan.residual:
-            print(f"    {violation.summary}", file=stream)
+            graded = "" if violation.severity == "error" else f" ({violation.severity})"
+            print(f"    {violation.summary}{graded}", file=stream)
 
     if plan.moved:
         print(f"\n  out of place ({len(plan.moved)}):", file=stream)
@@ -1334,8 +1340,9 @@ def render_plan_summary(plan: OrderPlan, directory: str, stream) -> None:
         if incompatible:
             print(f"\n  reordering CANNOT fix these ({len(incompatible)}) — the mods "
                   f"must not coexist; drop one side:", file=stream)
-            for violation in incompatible:
-                print(f"    {violation.summary}", file=stream)
+            for violation in incompatible:      # a pair may have both: told apart
+                graded = "" if violation.severity == "error" else f" ({violation.severity})"
+                print(f"    {violation.summary}{graded}", file=stream)
         if missing:
             print(f"\n  missing prerequisites ({len(missing)}) — nothing to reorder, "
                   f"the mod is simply absent:", file=stream)

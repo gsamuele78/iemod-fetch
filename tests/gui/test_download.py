@@ -4,6 +4,7 @@ GUI-AUDIT item 18, ADR-0039). The downloader is injected: it answers the way
 api.download_selection answers, sending its events from other threads as the
 run's worker pool does (test_download_selection.py checks the real one).
 """
+import json
 import threading
 
 import pytest
@@ -13,6 +14,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
 
+from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui.pages.download import DownloadPage  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
 
@@ -180,7 +182,7 @@ def test_a_new_selection_starts_the_phase_again(qtbot, tmp_path):
     assert widget.is_complete()
     widget.prepare(("EET", ("ub", "tweaks")))            # another: start again
     assert not widget.is_complete() and widget.rows == {}
-    assert widget.summary.text() == "Nothing downloaded yet."
+    assert "what is here already is checked" in widget.summary.text()
 
 
 def test_a_retried_mod_the_selection_no_longer_has_leaves_the_list(qtbot, tmp_path):
@@ -648,3 +650,95 @@ def test_the_confirmation_says_source_archive_only_for_a_tag_without_a_release(q
         widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
         widget.newer_button.click()
         assert ("its source archive" in asked[-1]) is archive
+
+
+# ------------------------------- what today's list of mods lacks (ADR-0095)
+def test_a_choice_no_list_has_is_said_and_forgotten_from_here(qtbot, tmp_path, monkeypatch):
+    """Its mod cannot be downloaded: it held Next shut, and nothing said why."""
+    from .test_mods import MODS, TP2
+    chosen = [{"tp2": TP2, "component": 0, "label": "Restoration"},
+              {"tp2": "Ghost/Ghost.tp2", "component": 3, "label": "A ghost"}]
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": chosen}]}), encoding="utf-8")
+    fake = Fake(mods=("bg1ub", "Ghost"), failing=("Ghost",))
+    main = MainWindow(str(tmp_path), load=lambda *_: json.loads(json.dumps(MODS)),
+                      check=lambda *_: {}, plan=lambda *_a, **_k: {}, download=fake)
+    qtbot.addWidget(main)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    main.stack.setCurrentIndex(2)
+    monkeypatch.setattr(main.order, "is_complete", lambda: True)
+    main.go_next()
+    assert main.current == 3 and not main.download.forget_button.isHidden()
+    text = main.download.absent.text()
+    assert "Ghost/Ghost.tp2 #3 (A ghost)" in text and "will not be installed" in text
+    run(qtbot, main.download)
+    qtbot.waitUntil(lambda: not main.mods.settling(), timeout=5000)
+    assert not main.next.isEnabled()
+    main.download.forget_button.click()
+    assert states(main.download) == {"bg1ub": "Done"} and main.next.isEnabled()
+    assert main.download.forget_button.isHidden()
+    (install,) = api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs
+    assert [c.tp2 for c in install.components] == [TP2]
+
+
+def test_a_mod_with_something_else_chosen_keeps_its_row(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "B"), failing=("B",)))
+    run(qtbot, widget)
+    widget.drop(["b"])
+    assert states(widget) == {"a": "Done"} and widget.is_complete()
+
+
+def test_what_is_still_missing_is_said_after_one_was_supplied(qtbot, tmp_path):
+    """It said "1 done", with Next off for another mod and no word of it."""
+    class Two(Gated):
+        def __call__(self, folder, on_event, cancel, only, supplied=None):
+            got = super().__call__(folder, on_event, cancel, only, supplied)
+            for one in got["records"]:
+                if one["folder"] == "tweaks":
+                    one.update(status="failed", detail="timed out")
+            return got
+    widget = DownloadPage(str(tmp_path), Two(), choose_file=lambda *_: "/dl/ub.zip",
+                          open_url=lambda *_: None)
+    qtbot.addWidget(widget)
+    widget.start()
+    qtbot.waitUntil(lambda: not widget.running(), timeout=5000)
+    assert "Still missing" not in widget.summary.text()             # the counts say it
+    assert "Next waits until every mod is here" in widget.summary.text()
+    widget.table.setCurrentItem(widget.rows["ub"])
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.supply_button.click()
+    said = widget.summary.text()
+    assert "Still missing: tweaks. " in said and "Next waits" in said and not widget.is_complete()
+
+
+def test_a_missing_mod_that_is_dropped_is_not_still_missing(qtbot, tmp_path):
+    """Next was on, and the page said that it waited for that mod."""
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "B"), failing=("B",)))
+    run(qtbot, widget)
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.start(["B"])
+    said = widget.summary.text()
+    assert "1 failed" in said and "Still missing: B" in said and "Next waits" in said
+    widget.drop(["b"])
+    said = widget.summary.text()
+    assert widget.is_complete()
+    assert not any(words in said for words in ("failed", "missing", "Next waits", "by hand")), said
+
+
+def test_what_is_dropped_before_any_download_changes_no_word(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Fake())
+    said = widget.summary.text()
+    widget.drop(["ub"])
+    assert widget.summary.text() == said
+
+
+def test_after_a_cancel_next_is_not_said_to_wait(qtbot, tmp_path):
+    fake = Fake(hold=True)
+    widget = page(qtbot, tmp_path, fake)
+    with qtbot.waitSignal(widget.finished, timeout=10000):
+        widget.start()
+        assert fake.started.wait(5)
+        widget.stop()
+    said = widget.summary.text()
+    assert said.startswith("Cancelled: ") and "Next waits" not in said and not widget.is_complete()

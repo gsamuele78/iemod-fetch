@@ -1,0 +1,495 @@
+{
+ "schema_version": 1,
+ "installs": [
+  {
+   "game": "BGEE",
+   "components": [
+    {
+     "tp2": "DlcMerger/DlcMerger.tp2",
+     "component": 1,
+     "language": 6,
+     "label": "Integra i DLC nel gioco -> Integra il DLC \"Siege of Dragonspear\": 2.1"
+    },
+    {
+     "tp2": "DlcMerger/DlcMerger.tp2",
+     "component": 10,
+     "language": 6,
+     "label": "Correzione della selezione della lingua in \"Siege of Dragonspear\": 2.1"
+    },
+    {
+     "tp2": "eefixpack/setup-eefixpack.tp2",
+     "component": 0,
+     "language": 0,
+     "label": "Core Fixes: Beta 2 - Working Master"
+    },
+    {
+     "tp2": "eefixpack/setup-eefixpack.tp2",
+     "component": 1,
+     "language": 0,
+     "label": "Beta Core Fixes: Beta 2 - Working Master"
+    }
+   ]
+  },
+  {
+   "game": "EET",
+   "components": [
+    {
+     "tp2": "eefixpack/setup-eefixpack.tp2",
+     "component": 0,
+     "language": 0,
+     "label": "Core Fixes: Beta 2 - Working Master"
+    },
+    {
+     "tp2": "eefixpack/setup-eefixpack.tp2",
+     "component": 1,
+     "language": 0,
+     "label": "Beta Core Fixes: Beta 2 - Working Master"
+    },
+    {
+     "tp2": "EET/EET.tp2",
+     "component": 0,
+     "language": 8,
+     "label": "EET core (importazione delle risorse): v15.0"
+    },
+    {
+     "tp2": "EET/EET.tp2",
+     "component": 100,
+     "language": 8,
+     "label": "Crea collegamento sul desktop: v15.0"
+    },
+    {
+     "tp2": "infinity_ui/infinity_ui.tp2",
+     "component": 0,
+     "language": 6,
+     "label": "Installa Componenti Principali di Infinity UI++: v1.42"
+    },
+    {
+     "tp2": "bggo/bggo.tp2",
+     "component": 0,
+     "language": 0,
+     "label": "Baldurs Gate Graphical Overhaul Core: v3.6"
+    },
+    {
+     "tp2": "remastered_spell_icons/remastered_spell_icons.tp2",
+     "component": 0,
+     "language": 0,
+     "label": "Install Remastered Spell Icons Core Component: v1.0"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 0,
+     "language": 2,
+     "label": "Ristorati luoghi: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 1,
+     "language": 2,
+     "label": "Ristorati personaggi e dialoghi: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 2,
+     "language": 2,
+     "label": "Ristorati suoni : v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 3,
+     "language": 2,
+     "label": "Ristorati oggetti: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 4,
+     "language": 2,
+     "label": "Ristorate opzioni per l’incantesimo Wish: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 5,
+     "language": 2,
+     "label": "Ristorati XP per cose minori: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 6,
+     "language": 2,
+     "label": "Lich Deril: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 7,
+     "language": 2,
+     "label": " Ristorati incontri casuali: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 8,
+     "language": 2,
+     "label": " Restaurazioni minori: v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 11,
+     "language": 2,
+     "label": " Restaurato l’ultimo sogno dell’uccisore : v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 12,
+     "language": 2,
+     "label": " Cambiamento nell’uccisore alternativo : v10.1"
+    },
+    {
+     "tp2": "arestorationp/arestorationp.tp2",
+     "component": 13,
+     "language": 2,
+     "label": "Restored Waukeen's Promenade Cutscene: v10.1"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 1,
+     "language": 3,
+     "label": "Missione della Famiglia di Beregost.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 3,
+     "language": 3,
+     "label": "Missione del Mostro di Nashkel.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 4,
+     "language": 3,
+     "label": "Missione del Paladino Decaduto.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 5,
+     "language": 3,
+     "label": "Missione dell'Amore Imperituro.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 7,
+     "language": 3,
+     "label": "Missione dell'Aiuto Inaspettato.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 14,
+     "language": 3,
+     "label": "Missione Un Contadino Preoccupato.: 31"
+    },
+    {
+     "tp2": "bgqe/setup-bgqe.tp2",
+     "component": 15,
+     "language": 3,
+     "label": "Missione Cadaveri per una Giusta Causa.: 31"
+    },
+    {
+     "tp2": "c#sb_silber/setup-c#sb_silber.tp2",
+     "component": 0,
+     "language": 3,
+     "label": "Il Sangue di Adalon – Modificato per BGII da Gandalf the white: 17.3"
+    },
+    {
+     "tp2": "tod/tod.tp2",
+     "component": 0,
+     "language": 4,
+     "label": "La Torre dell'Inganno: v4.1.0"
+    },
+    {
+     "tp2": "cdtweaks/setup-cdtweaks.tp2",
+     "component": 3358,
+     "language": 4,
+     "label": "Crea salvataggi intervallo [argent77] -> Personalizza (tramite cdtweaks.txt): v18"
+    },
+    {
+     "tp2": "cdtweaks/setup-cdtweaks.tp2",
+     "component": 3400,
+     "language": 4,
+     "label": "Suggerimenti di Caricamento Ripristinati: v18"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 5900,
+     "language": 6,
+     "label": "Inizializza componenti di IA (richiesto per tutte le componenti tattiche e di IA): 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6000,
+     "language": 6,
+     "label": "IA generale migliorata: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6010,
+     "language": 6,
+     "label": "Richieste d'aiuto migliori: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6030,
+     "language": 6,
+     "label": "Maghi migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6040,
+     "language": 6,
+     "label": "Chierici migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6100,
+     "language": 6,
+     "label": "Pozioni per i PNG: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6300,
+     "language": 6,
+     "label": "Sirene e Driadi migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6310,
+     "language": 6,
+     "label": "Vermeiena leggermente piu forti: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6320,
+     "language": 6,
+     "label": "Basilischi migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6520,
+     "language": 6,
+     "label": "Geni migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6540,
+     "language": 6,
+     "label": "Draghi migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6550,
+     "language": 6,
+     "label": "Beholder migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6560,
+     "language": 6,
+     "label": "Mind flayer migliorati: 35.21"
+    },
+    {
+     "tp2": "stratagems/setup-stratagems.tp2",
+     "component": 6570,
+     "language": 6,
+     "label": "Githyanki migliorati: 35.21"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 10,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Enable Debug Mode\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 11,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Enable UI Edit Mode\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 12,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show Strrefs\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 13,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Hotkeys On Tooltips\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 14,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show trigger icons on tab\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 16,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Limit druidic spells for Cleric/Ranger\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 17,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"3E Sneak Attack\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 18,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Critical Hit Screen Shake\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 19,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show extra combat info\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 20,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show Game Date and Time on Pause\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 22,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Reverse Mouse Wheel Zoom\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 23,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Pause Game on Map Screen\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 24,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Enable Fog\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 25,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Disable Movies\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 27,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"XP Bonus in Nightmare Mode\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 32,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show Area of Effect Range\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 33,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Enhanced Path Search\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 34,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Expire Trap Highlights\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 35,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Show Learnable Spells\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 36,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Render Search Map\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 37,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Render Dynamic Search Map\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 38,
+     "language": 7,
+     "label": "Aggiungi opzioni di gioco per Tweak Anthology's \"Create Interval Saves\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 39,
+     "language": 7,
+     "label": "Aggiungi opzione di gioco \"Force Dialog Pause\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 40,
+     "language": 7,
+     "label": "Add in-game options for Tweaks Anthology's \"Restored Loading Hints\": 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 101,
+     "language": 7,
+     "label": "Aggiorna key bindings -> solo per gli incantesimi del sacerdote: 5.3"
+    },
+    {
+     "tp2": "HiddenGameplayOptions/HiddenGameplayOptions.tp2",
+     "component": 200,
+     "language": 7,
+     "label": "Improved Cheat Menu: 5.3"
+    },
+    {
+     "tp2": "EET_end/EET_end.tp2",
+     "component": 0,
+     "language": 8,
+     "label": "EET end (ultimo mod nell'ordine di installazione) -> Installazione standard"
+    },
+    {
+     "tp2": "hps_portraits_project/hps_portraits_project.tp2",
+     "component": 0,
+     "language": 0,
+     "label": "Add missing Portraits to Base Game Unique NPCs"
+    },
+    {
+     "tp2": "hps_portraits_project/hps_portraits_project.tp2",
+     "component": 1,
+     "language": 0,
+     "label": "Add missing Portraits to Minor and Common NPCs"
+    },
+    {
+     "tp2": "hps_portraits_project/hps_portraits_project.tp2",
+     "component": 2,
+     "language": 0,
+     "label": "Add missing Portraits to Monsters and other Special NPCs"
+    },
+    {
+     "tp2": "hps_portraits_project/hps_portraits_project.tp2",
+     "component": 3,
+     "language": 0,
+     "label": "Add new Portraits to Throne of Bhaal NPCs"
+    },
+    {
+     "tp2": "hps_portraits_project/hps_portraits_project.tp2",
+     "component": 9,
+     "language": 0,
+     "label": "Portraits for all mods installed, original portraits kept"
+    }
+   ]
+  }
+ ]
+}

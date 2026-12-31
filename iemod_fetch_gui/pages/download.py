@@ -39,7 +39,7 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.opening import open_outside
 
 
-from .mods import _in_thread
+from .mods import LIST_THEM, _in_thread, show_absent
 
 # (folder, on_event, cancel, only) - and take_newer=[...] when the player asks
 Downloader = Callable[..., dict]
@@ -47,6 +47,8 @@ PROGRESS_EVERY_S = 0.1
 DETAIL, NEWER = 3, 4                            # the table's columns
 PAGE = Qt.ItemDataRole.UserRole + 1             # a row's page, on column 0
 DONE = ("ok", "skipped")
+# also after another choice, with every mod of it here from before
+NOT_LOOKED = "Press Download: what is here already is checked, not downloaded again."
 STATES = {"ok": "Done", "skipped": "Already there", "failed": "Failed",
           "manual": "No download found", "conflict": "Not installed (conflict)",
           "cancelled": "Cancelled", "planned": "Planned"}
@@ -107,6 +109,7 @@ class _Bridge(QObject):
 class DownloadPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a run has ended
+    forgetWanted = Signal()     # what today's list of mods lacks: the window's to do
 
     def __init__(self, project_dir: str, download: Downloader = download_project,
                  choose_file: Callable[[QWidget, str], str] = _choose_file,
@@ -128,7 +131,7 @@ class DownloadPage(QWidget):
         self._bridge = _Bridge()
         self._bridge.event.connect(self._on_event)
 
-        self.summary = QLabel("Nothing downloaded yet.")
+        self.summary = QLabel(NOT_LOOKED)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
         self.summary.setWordWrap(True)
         self.start_button = QPushButton("Download")
@@ -203,10 +206,56 @@ class DownloadPage(QWidget):
             "you can stop and carry on later - here or with the command line.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        self.absent = QLabel()
+        self.absent.setTextFormat(Qt.TextFormat.PlainText)
+        self.absent.setWordWrap(True)
+        self.forget_button = QPushButton("Forget them")
+        self.forget_button.setToolTip("Take them out of the saved selection")
+        self.forget_button.clicked.connect(self.forgetWanted)
+        kept = QHBoxLayout()
+        kept.addWidget(self.absent, 1)
+        self._absent: list[str] = []
+        self._may_forget = True
+        self.list_button = QPushButton(LIST_THEM)
+        self.list_button.clicked.connect(lambda: show_absent(self, self._absent))
+        kept.addWidget(self.list_button)
+        kept.addWidget(self.forget_button)
+        self.tell_absent([])
+        layout.addLayout(kept)
         layout.addLayout(buttons)
         layout.addLayout(newer)
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
+
+    def tell_absent(self, names: list[str], known: bool = True) -> None:
+        """What is chosen and today's list of mods does not have, named; `known`:
+        whether there is a list, without which nothing is forgotten."""
+        self._absent, self._may_forget = list(names), known
+        self.forget_button.setEnabled(known and not self.running())
+        self.list_button.setVisible(len(names) > 5)
+        self.absent.setText("" if not names else (
+            f"{len(names)} chosen component(s) are not in today's list of mods: "
+            + ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+            + ". Their mods are looked for all the same, but they will not be installed. A mod "
+              "nothing can download stops here: forget them to go on without."))
+        self.absent.setVisible(bool(names))
+        self.forget_button.setVisible(bool(names))
+
+    def drop(self, folders: list[str]) -> None:
+        """These mods are chosen no more: their rows, a failed one too, go."""
+        for folder in [name for name in self.rows if api.folder_key(name) in folders]:
+            self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(self.rows.pop(folder)))
+        if self.result:                         # what was said of them goes too
+            records, counts = [], dict(self.result["counts"])
+            for record in self.result["records"]:
+                if api.folder_key(record["folder"]) in folders:
+                    counts[record["status"]] -= 1
+                else:
+                    records.append(record)
+            self.result = {**self.result, "records": records, "counts": counts}
+            self._sum_up(self.result)
+        self._buttons()
+        self.completeChanged.emit(self.is_complete())
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
@@ -226,7 +275,7 @@ class DownloadPage(QWidget):
         self.rows.clear()
         self.table.clear()
         self.result = {}
-        self.summary.setText("Nothing downloaded yet.")
+        self.summary.setText(NOT_LOOKED)
         self._buttons()
         self.completeChanged.emit(False)
 
@@ -476,10 +525,15 @@ class DownloadPage(QWidget):
             if record.get("bytes"):
                 item.setText(2, _size(int(record["bytes"])))
         self.result = result
+        self._sum_up(result)
+
+    def _sum_up(self, result: dict) -> None:
+        """What `result` came to, and what Next waits for now."""
         counts = {status: n for status, n in result["counts"].items() if n}
         parts = [f"{n} {STATES.get(status, status).lower()}"
                  for status, n in sorted(counts.items())]
-        text = ", ".join(parts) if parts else "nothing to download"
+        text = ", ".join(parts) if parts else (
+            "Every mod chosen is here" if self.is_complete() else "nothing to download")
         if result.get("cancelled"):
             text = "Cancelled: " + text
         offers = [record["newer"] for record in result["records"] if record.get("newer")]
@@ -503,9 +557,15 @@ class DownloadPage(QWidget):
         said = (result.get("releases") or {}).get("line")
         if said:                    # no offer is not "up to date" (review of #192)
             text += f". Newer releases: {said}"
-        if any(record["status"] in ("manual", "failed") for record in result["records"]):
+        missing = [folder for folder, item in self.rows.items()
+                   if item.data(0, Qt.ItemDataRole.UserRole) not in DONE]
+        if missing and self._only:      # it counts what was asked for now, not the rest
+            text += (f". Still missing: {', '.join(missing[:5])}"
+                     + (f" and {len(missing) - 5} more" if len(missing) > 5 else ""))
+        if missing and not result.get("cancelled"):
             text += (". A mod this tool cannot download can be supplied by hand: select "
-                     "it, open its page, save the file there and choose it")
+                     "it, open its page, save the file there and choose it. Next waits until "
+                     "every mod is here, or is not chosen any more")
         self.summary.setText(text + ".")
 
     def _failed(self, message: str) -> None:
@@ -520,6 +580,7 @@ class DownloadPage(QWidget):
     def _buttons(self) -> None:
         busy = self.running()
         self.start_button.setEnabled(not busy)
+        self.forget_button.setEnabled(not busy and self._may_forget)
         self.cancel_button.setEnabled(busy)
         self.retry_button.setEnabled(not busy and any(
             item.data(0, Qt.ItemDataRole.UserRole) not in DONE for item in self.rows.values()))

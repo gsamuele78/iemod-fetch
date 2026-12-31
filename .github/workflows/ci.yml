@@ -84,6 +84,11 @@ jobs:
       - run: pip install --require-hashes -r requirements/runtime.txt
       - run: pip install -e ".[test]"
 
+      # Windows and macOS have libarchive's tar; the archives' tests need one here
+      - name: bsdtar (libarchive)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libarchive-tools
+
       # The suite is offline by design. If a test ever reaches the network this
       # is where it will be noticed, on a runner that has one.
       - name: Test suite
