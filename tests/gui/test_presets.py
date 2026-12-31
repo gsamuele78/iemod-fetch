@@ -224,7 +224,8 @@ def test_what_is_not_known_yet_is_kept_until_the_download(qtbot, tmp_path, monke
     widget.save()
     saved = {(c.tp2, c.component): c.label for i in
              api.load_selection(str(project / api.SELECTION_FILE)).installs for c in i.components}
-    assert saved == {(BG1UB, 0): "Restoration", new: "Brand new", other: "Its third"}
+    assert saved == {(BG1UB, 0): "Restoration", new: "Brand new", other: "Its third",
+                     ("ghost/ghost.tp2", 1): "No"}         # in no plan, and named on each page
     again = mods_page(qtbot, project, MODS)
     assert set(again.chosen()) == {(BG1UB, 0), new, other}
     again.save()

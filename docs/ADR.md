@@ -8849,10 +8849,14 @@ What was found reading and running today's code:
    **What was chosen and today's list does not have** stays in `selection.json` and is in no
    plan: a list that loaded badly once lost it, on *Next*. It is named, as not going to be
    installed, on the mods page, the download page, the installation page and in the question
-   before installing; *Forget them* takes it out from any of the three. Its mod is looked for
+   before installing; *List them all...* has every name, and *Forget them* takes it out from
+   any of the three. What a loaded list asks for and today's does not have is treated the
+   same: it was left out, and named only while it loaded. Its mod is looked for
    all the same, and one nothing can download holds the download page until it is forgotten.
    A number the downloaded mod has no more is one of these: told once (`gone_told` in
-   `selection-notes.json`), and it keeps the name it was chosen by.
+   `selection-notes.json`, written after it was shown), and it keeps the name it was chosen by.
+   **After a list that could not be loaded nothing is ticked, and nothing is saved**: the page
+   refuses to write, whichever button asks (review: *Forget them* emptied the file).
    **With ADR-0096**: a choice is first realigned to the file its mod came with, its name with
    it, and only then what no source has is kept; the preset's names are checked against the
    downloaded mod like any other's.

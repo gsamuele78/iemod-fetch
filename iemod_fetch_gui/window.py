@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.install.endWanted.connect(self._add_end)
         self.install.forgetWanted.connect(self._forget_absent)
         self.download.forgetWanted.connect(self._forget_absent)
+        self.mods.forgotten.connect(self._forgotten)
         self.mods.loaded.connect(self._tell_absent)     # after a download too
         self.install.takeOutWanted.connect(self._take_out)
         self.install.putBackWanted.connect(self._put_back)
@@ -365,16 +366,17 @@ class MainWindow(QMainWindow):
     def _tell_absent(self) -> None:
         """What is kept in the selection and in no plan, on the pages past the
         mods one: it would be downloaded, and left out in silence."""
-        self.download.tell_absent(self.mods.absent())
+        self.download.tell_absent(self.mods.absent(), known=not self.mods.failed)
 
     def _forget_absent(self) -> None:
         """The player's word, on a page past the mods one."""
-        if self.busy() or self.mods.settling():
+        if self.busy() or self.mods.settling() or self.mods.failed:
             return
-        gone = self.mods.absent_mods()
-        self.mods.forget_absent()
-        if not self._save_selection():
-            return
+        self.mods.forget_absent()               # _forgotten follows
+        self._save_selection()
+
+    def _forgotten(self, gone: list) -> None:
+        """On whichever page it was said: the rows that failed for it go too."""
         self.download.drop(gone)
         self._tell_absent()
         self.install.tell_absent(self.mods.absent())

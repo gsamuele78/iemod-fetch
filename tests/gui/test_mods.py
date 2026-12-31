@@ -1503,7 +1503,8 @@ def test_a_preset_with_a_number_the_mod_lacks_is_told_in_one_sentence(qtbot, tmp
     widget._load_preset()
     qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
     assert len(said) == 1 and said[0].count("#9") == 1
-    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == []
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == [f"{FIXPACK} #9 (Gone)"]
+    assert api.gone_told(str(tmp_path / "project")) == {(FIXPACK, 9)}     # not told again
 
 
 def test_a_download_reads_the_list_again_for_what_it_lacked(qtbot, tmp_path, monkeypatch):

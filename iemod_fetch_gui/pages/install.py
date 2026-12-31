@@ -40,7 +40,7 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
 from .conflicts import back_number, refused_text, taken_out_text
-from .mods import _in_thread
+from .mods import LIST_THEM, _in_thread, show_absent
 from .order import RED
 
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
@@ -211,6 +211,9 @@ class InstallPage(QWidget):
         self.absent_box, self.absent_text, self.forget_absent = self._warning_box(
             "Some of what was chosen will not be installed", "absent", self.forgetWanted.emit)
         self.forget_absent.setText("Forget them")
+        self.list_absent = QPushButton(LIST_THEM)
+        self.list_absent.clicked.connect(lambda: show_absent(self, self.absent))
+        self.absent_box.layout().addWidget(self.list_absent)
         self.refused_box, self.refused_text, self.remove_refused = self._warning_box(
             "WeiDU will leave these out", "refused")
         self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
@@ -373,6 +376,11 @@ class InstallPage(QWidget):
         self.absent = list(names)
         self.absent_text.setText("" if not names else _absent_text(self.absent, MAX_SHOWN))
         self.absent_box.setVisible(bool(names))
+        self.list_absent.setVisible(len(names) > MAX_SHOWN)
+
+    def absent_details(self) -> str:
+        return "" if not self.absent else (
+            "Chosen, and not going to be installed:\n" + "\n".join(self.absent))
 
     def _judge(self) -> None:
         """Which of the components WeiDU will leave out: planned and read on a
@@ -951,7 +959,7 @@ class InstallPage(QWidget):
             listed.append(f"  ... and {len(issues) - MAX_SHOWN} more (Show Details...)")
         known = ("" if not issues else
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
-        details = "\n\n".join(issues)
+        details = "\n\n".join([*issues, *filter(None, [self.absent_details()])])
         room = [*([_absent_text(self.absent, 5)] if self.absent else []),
                 *filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
                 *patch.get("notes", [])]             # item 49: warnings, never a refusal

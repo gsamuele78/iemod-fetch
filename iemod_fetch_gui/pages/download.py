@@ -39,7 +39,7 @@ from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.opening import open_outside
 
 
-from .mods import _in_thread
+from .mods import LIST_THEM, _in_thread, show_absent
 
 # (folder, on_event, cancel, only) - and take_newer=[...] when the player asks
 Downloader = Callable[..., dict]
@@ -212,6 +212,11 @@ class DownloadPage(QWidget):
         self.forget_button.clicked.connect(self.forgetWanted)
         kept = QHBoxLayout()
         kept.addWidget(self.absent, 1)
+        self._absent: list[str] = []
+        self._may_forget = True
+        self.list_button = QPushButton(LIST_THEM)
+        self.list_button.clicked.connect(lambda: show_absent(self, self._absent))
+        kept.addWidget(self.list_button)
         kept.addWidget(self.forget_button)
         self.tell_absent([])
         layout.addLayout(kept)
@@ -220,8 +225,12 @@ class DownloadPage(QWidget):
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
 
-    def tell_absent(self, names: list[str]) -> None:
-        """What is chosen and today's list of mods does not have, named."""
+    def tell_absent(self, names: list[str], known: bool = True) -> None:
+        """What is chosen and today's list of mods does not have, named; `known`:
+        whether there is a list, without which nothing is forgotten."""
+        self._absent, self._may_forget = list(names), known
+        self.forget_button.setEnabled(known and not self.running())
+        self.list_button.setVisible(len(names) > 5)
         self.absent.setText("" if not names else (
             f"{len(names)} chosen before are not in today's list of mods: "
             + ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
@@ -549,7 +558,7 @@ class DownloadPage(QWidget):
     def _buttons(self) -> None:
         busy = self.running()
         self.start_button.setEnabled(not busy)
-        self.forget_button.setEnabled(not busy)
+        self.forget_button.setEnabled(not busy and self._may_forget)
         self.cancel_button.setEnabled(busy)
         self.retry_button.setEnabled(not busy and any(
             item.data(0, Qt.ItemDataRole.UserRole) not in DONE for item in self.rows.values()))

@@ -163,7 +163,7 @@ Python API, which is internal.
 - **What was chosen and is not in today's list of mods stays in the saved selection**, and
   is named as not going to be installed, on the mods, download and installation pages and
   before installing, until *Forget them* is pressed: a list that loaded badly once, then
-  *Next*, lost it. A mod that came with its tp2 under the other of its two names keeps its choice.
+  *Next*, lost it. So is what a loaded preset or log asks for. A mod that came with its tp2 under the other of its two names keeps its choice.
 - **A ready preset to choose** (ADR-0095): *Choose a ready preset...* on the mods page shows a
   list of mods that comes with the program, with what it was tried with and when, what nobody
   has tried and what is to be done by hand. There is one, for EET with both games at patch

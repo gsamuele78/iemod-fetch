@@ -127,7 +127,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
-           "import_selection", "export_selection", "keep_awaited", "mod_is_staged", "folder_key", "gone_told", "note_gone_told",
+           "import_selection", "export_selection", "keep_awaited", "mod_is_staged", "folder_key", "gone_told", "rename_chosen", "ConfigError", "note_gone_told",
            "ready_presets", "import_ready", "note_preset", "noted_preset", "preset_said",
             "install_preset_notes"]
 
@@ -1339,6 +1339,23 @@ def save_selection(folder: str, game: str, chosen: Sequence[tuple[str, int]],
                                                _order_index(data_dir, order_catalogue)))
     parse_selection(text, source="the wizard's selection")      # refuse before writing
     return _write_whole(folder, SELECTION_FILE, text)
+
+
+def rename_chosen(folder: str, names: Mapping[tuple[str, int], str]) -> None:
+    """The components of `folder`/selection.json that are `names`' - their tp2
+    under either of its names - by the name each has now, and nothing else of
+    the file. Where it cannot be written they keep the old one."""
+    path = os.path.join(folder, SELECTION_FILE)
+    now = {(same_mod_file(tp2), number): one_line_label(name)
+           for (tp2, number), name in names.items()}
+    with contextlib.suppress(ConfigError, OSError):
+        selection = load_selection(path)
+        renamed = replace(selection, installs=type(selection.installs)(
+            replace(install, components=type(install.components)(
+                replace(c, label=now.get((same_mod_file(c.tp2), c.component), c.label))
+                for c in install.components)) for install in selection.installs))
+        if renamed != selection:
+            _write_whole(folder, SELECTION_FILE, selection_to_json(renamed))
 
 
 def export_selection(path: str, game: str, chosen: Sequence[tuple[str, int]],
