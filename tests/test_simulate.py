@@ -179,3 +179,153 @@ def test_what_must_not_be_there_is_not_said_to_be_missing():
     result = run([("cdtweaks", 2100), ("xmod", 0)], constraints=dict(CONSTRAINTS, xmod={0: asked}))
     assert refused(result)["xmod", 0].startswith("needs no cdtweaks #2100, which is not so by then")
     assert "WeiDU leaves these out, and the install goes on without them" in result.render()
+
+
+# ------------------------------------------------ a SUBCOMPONENT group's first
+_SCS_3021 = """BEGIN @20073 DESIGNATED 3021 GROUP @4 SUBCOMPONENT @36 // no-shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+REQUIRE_PREDICATE GAME_IS ~bgt tutu tutu_totsc bgee eet~ @16001
+BEGIN @20072 DESIGNATED 3022 GROUP @4 SUBCOMPONENT @36 // shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+BEGIN @3325 DESIGNATED 3040 GROUP @4 SUBCOMPONENT @16005
+BEGIN @16006 DESIGNATED 3041 GROUP @4 SUBCOMPONENT @16005
+REQUIRE_COMPONENT ~setup-stratagems.tp2~ 3021 @1
+BEGIN @1 DESIGNATED 3050
+"""
+
+
+def test_a_subcomponent_is_refused_when_its_groups_first_fails_its_requirements():
+    """SCS #3022 on BG2:EE: its own predicates hold there, but #3021, the
+    first of its group, asks for BGT, Tutu, BG:EE or EET - and WeiDU 251
+    skips #3022 "because it fails its requirements" (measured, and
+    tpwork.ml). A FORBID or REQUIRE of the first holds for the group too."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    refusal = _check(by[3022], "BG2EE", set(), {})
+    assert refusal is not None and "option #3021" in refusal[0] and "every option in the group" \
+        in refusal[0]
+    assert _check(by[3022], "BGEE", set(), {}) is None
+    assert _check(by[3021], "BG2EE", set(), {}) is not None          # its own, as before
+    lead = Tp2Component(number=1, group="@9", requires=[("x", 0)])
+    second = Tp2Component(number=2, group="@9", leader=lead)
+    refusal = _check(second, "BGEE", set(), {})
+    assert refusal is not None and refusal[1] == (("x", 0),)
+    assert _check(second, "BGEE", {("x", 0)}, {}) is None
+    gone = Tp2Component(number=3, group="@8", deprecated=True)
+    assert _check(Tp2Component(number=4, group="@8", leader=gone), "BGEE", set(), {}) is not None
+
+
+def test_a_groups_first_left_unknown_is_said_for_the_group():
+    """What the first asks that this program cannot work out is said for the
+    whole group, as for a component's own."""
+    from iemod_fetch.predicates import parse
+    asked, _end = parse("FILE_EXISTS_IN_GAME ~ui.menu~ @1")
+    lead = Tp2Component(number=0, group="@1", conditions=[asked])
+    second = Tp2Component(number=1, group="@1", leader=lead)
+    result = run([("m", 0), ("m", 1)], pre=[], constraints={"m": {0: lead, 1: second}})
+    assert [(n, why) for _role, _mod, n, why in result.not_known] == [
+        (0, "the game's file ui.menu"),
+        (1, "the game's file ui.menu (WeiDU asks it of every option in the group, for option #0)")]
+
+
+def test_a_groups_first_aborting_in_its_body_does_not_refuse_the_group():
+    """DlcMerger: #1, the first of its group, aborts in its body unless the
+    game is BG:EE; #2, on BG2:EE, was refused for it - but WeiDU asks of the
+    group only the first's requirements (its flags: REQUIRE_PREDICATE and
+    the like), never what its body does. Measured: WeiDU installs #2."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    text = ("BEGIN @1 SUBCOMPONENT @0 DESIGNATED 1\n"
+            "REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee pstee~) @52\n"
+            "ACTION_IF (NOT GAME_IS ~bgee~) BEGIN\n  ABORT @50\nEND\n"
+            "BEGIN @2 SUBCOMPONENT @0 DESIGNATED 2\n"
+            "REQUIRE_PREDICATE (GAME_IS ~bgee bg2ee eet iwdee pstee~) @52\n")
+    first, second = parse_components(text)
+    assert second.leader is first
+    assert _check(first, "BG2EE", set(), {}) is not None             # its own body, as before
+    assert _check(second, "BG2EE", set(), {}) is None
+    assert _check(second, "EET", set(), {}) is None
+
+
+def test_the_groups_first_is_the_lowest_number_both_ways():
+    """Measured by the reviewer with WeiDU 251 on BG:EE: #10 asking for
+    BG2:EE and #5 in its group - WeiDU installs #5; the other way round, #10
+    is refused for #5."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    one = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 10 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 5 SUBCOMPONENT ~G~\n")}
+    assert _check(one[5], "BGEE", set(), {}) is None
+    other = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 5 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 10 SUBCOMPONENT ~G~\n")}
+    assert _check(other[10], "BGEE", set(), {}) is not None
+
+
+def test_the_player_is_told_in_plain_words_whose_requirement_it_is():
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    reason = _check(by[3022], "BG2EE", set(), {})[0]
+    assert reason.startswith("WeiDU also asks this of every option in the group: option #3021 "
+                             "needs game "), reason
+    assert "SUBCOMPONENT" not in reason
+
+
+def test_the_groups_first_is_asked_by_its_flags_games_alone():
+    """Mutations: the first's games by its flags, not by its body - neither
+    ignored, nor the same list as its games, nor left empty."""
+    from iemod_fetch.simulate import _check
+    from iemod_fetch.tp2 import parse_components
+    body = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "ACTION_IF GAME_IS ~bg2ee~ BEGIN ABORT ~no~ END\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")}
+    assert body[1].not_games == ["BG2EE"] and body[1].flag_not_games == []
+    assert _check(body[2], "BG2EE", set(), {}) is None
+    flags = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE !GAME_IS ~bg2ee~ ~x~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")}
+    assert flags[1].flag_not_games == ["BG2EE"]
+    assert _check(flags[2], "BG2EE", set(), {}) is not None
+    assert _check(flags[2], "BGEE", set(), {}) is None
+
+
+def test_another_order_is_looked_for_with_what_the_groups_first_asks():
+    """--resolve-conflicts: amod #0, the first of its group, asks for xmod #0;
+    amod #1 is chosen, before xmod. Another order takes it: it must not be
+    taken out as never possible."""
+    from iemod_fetch.simulate import could_be_accepted
+    from iemod_fetch.tp2 import parse_components
+    amod = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 0 SUBCOMPONENT ~G~\nREQUIRE_COMPONENT ~xmod.tp2~ 0 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 1 SUBCOMPONENT ~G~\n")}
+    constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
+    order = [("amod", 1), ("xmod", 0)]
+    assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")
+
+
+def test_a_forbid_of_the_groups_first_is_said_in_plain_words():
+    from iemod_fetch.simulate import _check
+    lead = Tp2Component(number=4005, group="G", forbids=[("eeuitweaks", 4020)])
+    second = Tp2Component(number=4006, group="G", leader=lead)
+    reason = _check(second, "BGEE", {("eeuitweaks", 4020)}, {})[0]
+    assert reason == ("WeiDU also asks this of every option in the group: option #4005 cannot go "
+                      "in after eeuitweaks #4020, which is installed"), reason
+
+
+def test_another_order_is_looked_for_with_the_groups_firsts_conditions():
+    """could_be_accepted: what the first asks in a REQUIRE_PREDICATE counts."""
+    from iemod_fetch.simulate import could_be_accepted
+    from iemod_fetch.tp2 import parse_components
+    amod = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 0 SUBCOMPONENT ~G~\n"
+        "REQUIRE_PREDICATE MOD_IS_INSTALLED ~xmod.tp2~ 0 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 1 SUBCOMPONENT ~G~\n")}
+    constraints = {"amod": amod, "xmod": {0: Tp2Component(number=0)}}
+    order = [("amod", 1), ("xmod", 0)]
+    assert could_be_accepted(("amod", 1), EET_LOG, order, constraints, "BG2EE")

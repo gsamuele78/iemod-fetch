@@ -26,7 +26,6 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
@@ -73,6 +72,7 @@ class Services:
     download: Callable[..., Any] = api.download_tool
     backups: Callable[[str], list] = api.list_backups
     backup: Callable[..., str] = api.backup_game
+    backup_mods: Callable[[str], dict] = api.backup_mods
     half_restored: Callable[[list], list] = api.half_restored  # ADR-0078
     backups_note: Callable[[list], str] = api.backups_note     # a Flatpak (ADR-0042)
     plan: Callable[..., dict] = _plan
@@ -134,6 +134,25 @@ class _Question:
         self.ready.set()
 
 
+def _before_mods(backup: dict, listed: list, mods_in: Callable[[str], dict]) -> dict:
+    """Of `backup`, the newest of `listed`: "holds", what mods it has already,
+    in words, "" for none; "clean": the newest of all with none, or None. By
+    what each holds: a time says nothing of an install made in two goes."""
+    def holds(one: dict) -> str:
+        try:
+            found = mods_in(one["path"])
+        except Exception:                           # unreadable: not to be relied on
+            _LOG.exception("shown to the player")
+            return "cannot be read"
+        if found["components"]:
+            return f"already holds {found['components']} component(s)"
+        return "already holds what mods leave in a game" if found["traces"] else ""
+    said = holds(backup)
+    clean = backup if not said else next(
+        (b for b in listed if b["path"] != backup["path"] and not holds(b)), None)
+    return {"holds": said, "clean": clean}
+
+
 def _despite(issues: list, unfit: list) -> str:
     """The known issues in a line, for where the question's text scrolls: what
     cannot run by name (ADR-0093), else how many. Short: with a large font on
@@ -163,7 +182,8 @@ class InstallPage(QWidget):
         self.given: dict[str, str | None] = {tool: None for tool, _name in TOOLS}
         self.found: dict[str, Any] = {}
         self.games: dict[str, str] = {}
-        self.backed_up: dict[str, str] = {}     # game folder -> its newest backup
+        self.backed_up: dict[str, str] = {}     # game folder -> the backup to go back to
+        self._backups_of: dict[str, list] = {}  # -> all of that folder, newest first
         self.restored: dict[str, str] = {}      # -> the one it was brought back to here
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
@@ -643,6 +663,7 @@ class InstallPage(QWidget):
             return None
         # the one it was just brought back to, though a later one may be there
         newest = next((b for b in found if b["path"] == self.restored.get(folder)), found[0])
+        self._backups_of[folder] = found
         self.backup_state[folder].setText(
             f"{folder}\nbacked up {newest['created']}: {newest['path']} - checking that "
             f"the game is still as it was then...")
@@ -656,12 +677,14 @@ class InstallPage(QWidget):
         """
         self._check_round += 1
         round_, restore_plan = self._check_round, self.services.restore_plan
+        listed, mods_in = {f: list(self._backups_of.get(f, [])) for f in newest}, self.services.backup_mods
 
         def check() -> dict:
             out: dict = {}
             for folder, backup in newest.items():
                 try:
                     out[folder] = restore_plan(backup["path"], folder)
+                    out[folder] = {**out[folder], **_before_mods(backup, listed[folder], mods_in)}
                 except Exception as exc:  # unreadable: said, and not counted
                     _LOG.exception("shown to the player")
                     out[folder] = {"error": str(exc)}
@@ -693,19 +716,24 @@ class InstallPage(QWidget):
             if result.get("error"):
                 label.setText(f"{folder}\nthe backup {backup['path']} cannot be checked: "
                               f"{result['error']}")
-            elif changed and self.progress.get("state") == "partial":
-                # what changed is the install that stopped: the backup is from
-                # before it, and is what to restore to start from scratch
-                self.backed_up[folder] = backup["path"]
-                label.setText(
-                    f"{folder}\nbacked up {backup['created']}: {backup['path']} - before "
-                    f"the install that stopped ({changed} file(s) changed since); "
-                    f"\"{RESTORE}\" goes back to before that install")
-            elif changed and self._before_the_install(backup):
-                label.setText(
-                    f"{folder}\nbacked up {backup['created']}: {backup['path']} - before the "
-                    f"last install ({changed} file(s) changed since); \"{RESTORE}\" goes back "
-                    f"to before it")
+            elif changed and self._installed_here(folder):
+                clean, before = result.get("clean"), self._what_came_before()
+                if self.progress.get("state") == "partial":
+                    # what changed is the install that stopped: any backup of
+                    # before it, or of a part of it, is enough to go on
+                    self.backed_up[folder] = (clean or backup)["path"]
+                if clean:
+                    label.setText(
+                        f"{folder}\nbacked up {clean['created']}: {clean['path']} - before "
+                        f"{before}; \"{RESTORE}\" goes back to before it, and what was put in "
+                        f"the game since, by hand too, is gone from it"
+                        + ("" if clean["path"] == backup["path"] else
+                           f"\nthe backup of {backup['created']} {result['holds']}"))
+                else:
+                    label.setText(
+                        f"{folder}\nbacked up {backup['created']}: {backup['path']} - it "
+                        f"{result['holds']}: \"{RESTORE}\" goes back to that, not to before "
+                        f"{before}")
             elif changed:
                 # where the install cannot resume another backup would not help
                 again = "" if self.progress.get("state") == "mismatch" else " - make a new backup"
@@ -713,21 +741,27 @@ class InstallPage(QWidget):
                     f"{folder}\nthe game changed after the backup of {backup['created']} "
                     f"({changed} file(s) differ): restoring it would lose that{again}")
             else:
-                self.backed_up[folder] = backup["path"]
+                # made since something was installed, it may hold mods already
+                clean, holds = ((result.get("clean"), result.get("holds"))
+                                if self._installed_here(folder) else (None, ""))
+                self.backed_up[folder] = (clean or backup)["path"]
                 label.setText(f"{folder}\nbacked up {backup['created']}: {backup['path']} "
-                              f"({backup['files']} files) - the game is as it was then")
+                              f"({backup['files']} files) - the game is as it was then"
+                              + (f"; it {holds}" if holds else "")
+                              + (f"\nto go back to before {self._what_came_before()}: the backup "
+                                 f"of {clean['created']}, {clean['path']}" if clean and holds else ""))
         self._buttons()
 
-    def _before_the_install(self, backup: dict) -> bool:
-        """It was made before the last run of this plan, which is over: what
-        there was before the install."""
-        started = self.progress.get("started")
-        if started is None or self.progress.get("state") not in ("mismatch", "finished"):
-            return False
-        try:
-            return bool(datetime.fromisoformat(backup["created"]).timestamp() <= started)
-        except (ValueError, OSError, OverflowError):
-            return False
+    def _installed_here(self, folder: str) -> bool:
+        """What changed in `folder` is this plan's install: one that stopped,
+        or the last run, by its record - the game folders may be others now."""
+        return self.progress.get("state") == "partial" or (
+            self.progress.get("state") in ("mismatch", "finished")
+            and any(_same(folder, one) for one in self.progress.get("ran_in") or []))
+
+    def _what_came_before(self) -> str:
+        return ("the install that stopped" if self.progress.get("state") == "partial"
+                else "the last install")
 
     # ------------------------------------------------------------ the programs
     def _choose(self, tool: str) -> None:
@@ -1273,20 +1307,28 @@ class InstallPage(QWidget):
         state, restore = self.progress.get("state"), f"use \"{RESTORE}\" ({backups})"
         if state == "mismatch":
             # why is said above: _progress_text
-            once, then = "It", f"cannot resume: {restore} to start again."
+            then = fixed = f"It cannot resume: {restore} to start again."
         elif state == "partial":
-            once, then = "Once it is fixed:", f"Install resumes from there, or {restore} to start again."
+            then = f"Install resumes from there, or {restore} to start again."
+            fixed = f"Once it is fixed: {then}"
+            copy = next((p.get("copy") for p in self.progress.get("phases") or [] if p.get("next")), "")
+            if copy:
+                # measured: what is downloaded again is not copied over it
+                fixed = (f"The mod is read from its copy in the game, {copy}: correct that one, and "
+                         f"Install resumes from there. A new download does not change it: for "
+                         f"that, {restore} first, and install again.")
         else:
-            once, then = "Once it is fixed:", f"Install starts it again, or {restore} if the game changed."
+            then = f"Install starts it again, or {restore} if the game changed."
+            fixed = f"Once it is fixed: {then}"
         if outcome.ok:
-            self._say(self._what_is_missing(missing, f"{once} {then}")
+            self._say(self._what_is_missing(missing, fixed)
                       + (f"\nAlso without {left_out}." if left_out else "")
                       + (f"\nIn all: {shown}." if shown else ""))
             return
         if outcome.cancelled:
-            said = f"Cancelled. What was installed until then stays. {'It ' if once == 'It' else ''}{then}"
+            said = f"Cancelled. What was installed until then stays. {then}"
         else:
-            said = self._what_failed(outcome, f"{once} {then}")
+            said = self._what_failed(outcome, fixed)
         self._say(said + (f"\nUntil then without {left_out}." if left_out else ""))
 
     def _named(self, result: Any) -> str:
@@ -1312,11 +1354,14 @@ class InstallPage(QWidget):
                 + f" Program log: {api.log_folder()} (Open the log folder).")
 
     @staticmethod
-    def _what_weidu_said(result: Any) -> str:
-        """Its own error lines, and what they usually mean."""
+    def _what_weidu_said(result: Any, why: str = "") -> str:
+        """Its own error lines, and what they usually mean; else what is known
+        of it otherwise: the result's note, or `why`."""
         errors = list(getattr(result, "errors", []))
         said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
         cause = api.known_cause(errors)
+        if not said and (known := result.note or why):
+            return f" {known[0].upper()}{known[1:]}" + ("" if known.endswith(".") else ".")
         return ((f" WeiDU said:{said}" if said else "")
                 + (f"\nLikely cause: {cause}." if cause else ""))
 
@@ -1340,10 +1385,11 @@ class InstallPage(QWidget):
         output = self._where_it_is_all()
         failed = [r for r in getattr(outcome, "results", []) or []
                   if r.status == "not installed (errors)"]
-        if not failed:
+        first = getattr(outcome, "stopped", None) or (failed[0] if failed else None)
+        if first is None:
             return f"{stopped}: the output above says where. {then}{output}"
-        first = failed[0]
-        return (f"Not installed: {self._named(first)}." + self._what_weidu_said(first)
+        return (f"Not installed: {self._named(first)}."
+                + self._what_weidu_said(first, getattr(outcome, "why", ""))
                 + f"\n{stopped}. {then}{output}")
 
     def _show_results(self, results: list) -> str:

@@ -50,6 +50,8 @@ _SAVED = re.compile(r"^(?P<tp2>\S+\.tp2)\s+\d+\s+(?P<number>\d+)\s+Installed\s+~
 STOPPED = "Stopping installation because of error."
 # a mod it cannot read: it ends there, with 0 and no word on the component
 FATAL = "FATAL ERROR:"
+_ENDED = "WeiDU Timings"         # the last thing it writes, however it ends by itself
+CUT_OFF = "WeiDU ended while it was installing it"     # a Result's note: killed, or a crash
 _ERROR_LINE = re.compile(r"^(?:ERROR\b|ABORT:|Resource \[|Shell command failed)")
 # WeiDU goes on with the batch and names each component it gave up on
 # (tpwork.ml; 251 and 252)
@@ -154,6 +156,7 @@ class _Run:
     verdicts: dict[int, tuple[str, str]] = field(default_factory=dict)
     skipped: dict[int, tuple[str, str]] = field(default_factory=dict)   # name, reason
     stopped: bool = False                                  # it failed
+    cut: int | None = None                                 # the one it was in when it ended
     errors: list[str] = field(default_factory=list)      # of the last failure
     failures: dict[int, list[str]] = field(default_factory=dict)   # those WeiDU named
 
@@ -254,6 +257,9 @@ def _runs(text: str, words: Words) -> list[_Run]:
                 left.remove(match)
                 run.failures[match[0]] = said_of_it
         run.stopped = stopped or bool(given_up)
+        if ordered and pending and taken[-1][2] and not (
+                run.stopped or any(_ENDED in line for line in block)):
+            run.cut = taken[-1][0]
         run.errors = segment() or (given_up[-1][1] if given_up else [])
         out.append(run)
 
@@ -297,12 +303,15 @@ def results(planned: list[Key], log_before: str, log_after: str,
     verdicts: dict[Key, tuple[str, str]] = {}
     skipped: dict[Key, tuple[str, str]] = {}
     failed: dict[Key, list[str]] = {}
+    cut: set[Key] = set()
     for run in _runs(debug_text, words or Words()):
         for number, said in run.verdicts.items():
             verdicts[(run.tp2, number)] = said
             skipped.pop((run.tp2, number), None)
         skipped.update({(run.tp2, n): said for n, said in run.skipped.items()})
         failed.update({(run.tp2, n): said for n, said in run.failures.items()})
+        if run.cut is not None:
+            cut.add((run.tp2, run.cut))
         if run.stopped and not run.failures:
             left = next(((run.tp2, n) for n in run.numbers
                          if (run.tp2, n) not in after and n not in run.skipped), None)
@@ -329,7 +338,7 @@ def results(planned: list[Key], log_before: str, log_after: str,
             name, reason = skipped[key]
             out.append(Result(key, name, SKIPPED, reason))
         else:
-            out.append(Result(key, name, NOT_REACHED))
+            out.append(Result(key, name, NOT_REACHED, CUT_OFF if key in cut else ""))
     # what mod_installer's own check would have stopped at (--check-last-installed,
     # turned off in install_run.command): a component nobody planned, said
     planned_keys = set(planned)
@@ -418,7 +427,7 @@ _CAUSES = (
     ("ENOSPC", "the disk is full"),
     ("Shell command failed", ("a program the mod runs failed or is missing: the line "
                              "before says which")),
-    ("error loading [", "a file of the mod is missing: download the mod again"),
+    ("error loading [", "a file of the mod is missing"),
 )
 
 

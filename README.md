@@ -583,8 +583,15 @@ The choice of mods, the order, the decisions, the answers and the install's plan
 moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
 languages, where the programs are, the backups, your presets and the downloaded mods
 stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
-things). The window lists all of it before
+things), and another, off, forgets the game folders too. The window lists all of it before
 anything moves, and offers the backup when a game still has mods in it.
+
+**A project goes on from where it was**, whichever version opens it (ADR-0098). When that
+is another version than last time and there are choices in it, the wizard asks once:
+*Continue*, a new installation with the same game folders, or with others. Otherwise the
+first page says from which day the choices are, with *Start over...* beside. If a game has mods in
+it, restore its backup first: the button is in the question. What it
+remembers for this is in `wizard-state.json`, in the project.
 
 ### Reporting a problem
 
@@ -918,6 +925,12 @@ Debian trixie (the minimum platform), Windows and macOS, is
 `tools/rar_measure.py` in the `RAR extractors` workflow (docs/TESTING.md).
 What holds the wizard's window during a download, on Linux and Windows, is
 traced by the `GUI latency` workflow (`tools/gui_latency_summary.py`).
+Every night the `Real mods` workflow tries the catalogue's mods against the
+real WeiDU 251, with no game: two of 14 groups a night, each mod alone in a
+container thrown away after it, and the fixed plans in their order
+(`tools/real_mods.py`, ADR-0094). Its summary says in plain words how many
+were tried, how many could not be and why, and where our reading of a tp2 and
+WeiDU's differ. BGGO is left out, waiting for its owner.
 Which questions the mods of a build ask while installing is measured by
 `tools/readln_census.py` on their WeiDU files (ADR-0049).
 

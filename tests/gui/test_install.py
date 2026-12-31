@@ -91,6 +91,8 @@ def make_world(tmp_path):
                         backups=lambda folder: list(state["backups"]), backup=backup,
                         plan=plan, games=lambda project: {"BG2EE": str(game)},
                         restore_plan=restore_plan,
+                        backup_mods=lambda path: {"components": state.get("holds", {}).get(path, 0),
+                                                  "traces": []},
                         mods_dir=lambda project: str(mods),
                         timing={"quiet_s": 0.3, "grace_s": 1.0})
     return {"services": services, "state": state, "game": game, "tmp": tmp_path}
@@ -1858,9 +1860,15 @@ def test_an_install_that_ends_with_0_without_a_mod_is_not_called_installed(qtbot
     said = page.summary.text()
     assert said.startswith("Not everything is in: 1 planned component(s) did not install. ub.tp2: UB (#0).")
     assert "Installed" not in said and (UNREAD in said) == bool(errors)
+    assert ("WeiDU did not say why" in said) != bool(errors)
     assert "exit status 0" in said and "without 1 component(s), which WeiDU left out: s.tp2: S (#0)" in said
     assert "1 installed, 1 skipped" in said and not page.is_complete()
     assert "Once it is fixed: Install" in said and "It cannot resume" not in said
+    noted = ended_with_0(("ub.tp2", "UB", "not installed (errors)", []))
+    noted.results[0].note = "the debug file says it went in, but WeiDU.log does not list it"
+    page._installed(noted)
+    assert "The debug file says it went in" in page.summary.text()
+    assert "did not say why" not in page.summary.text()
     page.services.progress = lambda *_a: {"state": "mismatch", "problem": "p", "phases": []}
     page._installed(ended_with_0(("ub.tp2", "UB", status, errors)))
     assert "It cannot resume: use" in page.summary.text() and "Once it is fixed" not in page.summary.text()
@@ -1908,22 +1916,103 @@ def test_the_report_does_not_take_the_place_of_what_the_install_came_to(qtbot, w
     assert page.report_state.text() == ""
 
 
-@pytest.mark.parametrize("state, made_before, said", [
-    ("mismatch", True, "goes back to before it"), ("finished", True, "goes back to before it"),
-    ("mismatch", False, "restoring it would lose that"), ("finished", False, "make a new backup")])
-def test_the_backup_from_before_the_install_is_the_one_to_go_back_to(qtbot, world, state, made_before, said):
-    from datetime import datetime
-    backed_up(world)
+def made(world, name, created, holds=0):
+    """A backup of the world's game, newer than those there."""
+    path = f"{world['game']}-{name}"
+    world["state"]["backups"].insert(0, {"path": path, "created": created, "files": 1,
+                                         "game_dir": str(world["game"])})
+    world["state"].setdefault("holds", {})[path] = holds
+    return path
+
+
+def after_an_install(world, state, **more):
     world["state"]["changed"] = ["one"]
-    made = datetime.fromisoformat(world["state"]["backups"][0]["created"]).timestamp()
     world["services"].progress = lambda *_a: {
         "state": state, "done": 1, "total": 2, "skipped": 0, "problem": "the game has x", "phases": [],
-        "started": made + (60 if made_before else -60)}
+        "ran_in": [str(world["game"])], **more}
+
+
+@pytest.mark.parametrize("state", ["partial", "mismatch", "finished"])
+def test_the_backup_to_go_back_to_is_the_one_without_mods(qtbot, world, state):
+    """One made between an install that stopped and its resume holds mods."""
+    before = made(world, "before", "2026-10-24T08:00")
+    between = made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, state)
     page = page_of(qtbot, world)
     text = page.backup_state[str(world["game"])].text()
-    assert said in text
-    assert ("make a new backup" in text) == (state == "finished" and not made_before)
-    shown = page.resume_state.text() + page.needs.text()
+    assert f"{before} - before the" in text and "goes back to before it" in text
+    assert "by hand too, is gone" in text and "make a new backup" not in text
+    assert "the backup of 2026-10-24T09:00 already holds 3 component(s)" in text and between not in text
+    assert page.backed_up == ({str(world["game"]): before} if state == "partial" else {})
     if state == "mismatch":                          # said once, and nothing else would help
+        shown = page.resume_state.text() + page.needs.text()
         assert shown.count("the game has x") == 1 and "no backup of" not in shown
         assert not page.install_button.isEnabled() and "the game has x" in page.install_button.toolTip()
+
+
+@pytest.mark.parametrize("state", ["partial", "finished"])
+def test_a_backup_with_mods_is_not_said_to_be_from_before(qtbot, world, state):
+    only = made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, state)
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert f"{only} - it already holds 3 component(s)" in text and "not to before the" in text
+    world["services"].backup_mods = lambda _path: {"components": 0, "traces": ["setup-x.tp2"]}
+    page.refresh()                                   # no log, and still not from before any mod
+    settled(qtbot, page)
+    assert "it already holds what mods leave" in page.backup_state[str(world["game"])].text()
+    world["services"].backup_mods = lambda _path: 1 / 0
+    page.refresh()
+    settled(qtbot, page)
+    assert "it cannot be read" in page.backup_state[str(world["game"])].text()
+
+
+def test_a_backup_just_made_of_a_game_with_mods_names_the_one_from_before(qtbot, world):
+    before = made(world, "before", "2026-10-24T08:00")
+    made(world, "between", "2026-10-24T09:00", holds=3)
+    after_an_install(world, "partial")
+    world["state"]["changed"] = []
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert "the game is as it was then; it already holds 3 component(s)" in text
+    assert f"to go back to before the install that stopped: the backup of 2026-10-24T08:00, {before}" in text
+    assert page.backed_up == {str(world["game"]): before}
+
+
+def test_another_game_folder_than_the_last_runs_is_not_said_installed(qtbot, world):
+    made(world, "before", "2026-10-24T08:00")
+    after_an_install(world, "finished", ran_in=["/elsewhere"])
+    text = page_of(qtbot, world).backup_state[str(world["game"])].text()
+    assert "the last install" not in text and "make a new backup" in text
+
+
+def test_the_copy_the_game_has_is_the_one_to_correct(qtbot, world, monkeypatch):
+    """Measured: mod_installer does not copy a mod the game has already."""
+    backed_up(world)
+    monkeypatch.setenv("FAKE_FAIL", "setup-ub.tp2#0")
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert "Once it is fixed: Install" in page.summary.text()        # the fake copies nothing
+    settled(qtbot, page)
+    (world["game"] / "UB").mkdir()
+    (world["game"] / "WeiDU.log").unlink(missing_ok=True)
+    world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #10 // y", "~UB/SETUP-UB.TP2~ #0 #0 // x"]
+    run_to_end(qtbot, page)
+    said = page.summary.text()
+    assert page.progress["state"] == "partial"
+    assert f"read from its copy in the game, {world['game'] / 'UB'}: correct that one" in said
+    assert "A new download does not change it" in said and "Once it is fixed" not in said
+
+
+def test_where_it_stopped_is_named_though_weidu_said_no_error(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    killed = SimpleNamespace(key=("b.tp2", 0), name="B", status="not reached",
+                             note="WeiDU ended while it was installing it", errors=[])
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[killed],
+                                    stopped=killed, why="exit"))
+    assert page.summary.text().startswith("Not installed: b.tp2: B (#0). WeiDU ended while it was installing it.")
+    killed.note = ""
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[killed],
+                                    stopped=killed, why="Failed to find mod"))
+    assert page.summary.text().startswith("Not installed: b.tp2: B (#0). Failed to find mod.")

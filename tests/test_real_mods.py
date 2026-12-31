@@ -1,0 +1,1206 @@
+"""
+tools/real_mods.py (ADR-0094): the real mods against the real WeiDU, with no
+game, each mod in a container thrown away after it. Its verdicts, its census,
+its manners with the sites, the cache it trusts, what it keeps - and what a
+hostile mod can do to it - checked with a WeiDU written for the test, which
+skips a component as WeiDU 251 does; the box itself in a real container
+where Docker runs.
+
+Linux only, the whole file: tools/real_mods.py is the tool of one workflow,
+run on the Linux runner, in Docker - prctl, process groups, #! scripts and
+Docker's box are Linux's. The program itself does not use it; what it uses of
+the program (the simulator, the tp2 and tra readers) is tested by their own
+files on every system.
+"""
+import importlib.util
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+import pytest
+
+if sys.platform != "linux":
+    pytest.skip("tools/real_mods.py runs on the Linux runner, in Docker: Linux only",
+                allow_module_level=True)
+
+from iemod_fetch.results import Words  # noqa: E402
+from iemod_fetch.tp2 import Tp2Component  # noqa: E402
+
+HERE = os.path.dirname(__file__)
+_SPEC = importlib.util.spec_from_file_location(
+    "real_mods", os.path.join(HERE, os.pardir, "tools", "real_mods.py"))
+rm = importlib.util.module_from_spec(_SPEC)
+sys.modules["real_mods"] = rm               # dataclasses look their module up
+_SPEC.loader.exec_module(rm)
+
+SECRET = "TP2-TEXT-NEVER-KEPT-7f3a"         # in the mod's tp2 and WeiDU's output
+
+
+# ------------------------------------------------------------- WeiDU's word
+@pytest.mark.parametrize("output, verdict", [
+    ("Installing [Bigger party]\nSKIPPING: [Bigger party]\nIt needs BG2:EE\n", rm.REFUSED),
+    ("Skipping [Bigger party] because it fails its requirements.\n", rm.REQUIREMENTS),
+    ("Installing [Bigger party]\nSUCCESSFULLY INSTALLED      Bigger party\n", rm.ACCEPTED),
+    ("Installing [Bigger party]\nINSTALLED WITH WARNINGS     Bigger party\n", rm.ACCEPTED),
+    (("Installing [Bigger party]\nERROR: [x.itm] not found\n"
+      "NOT INSTALLED DUE TO ERRORS Bigger party\n"), rm.ACCEPTED_THEN_ERROR),
+    (("Installing [Merge DLC]\nABORT: no DLC to merge\n"
+      "Automatically Skipping [Merge DLC] because it was aborted.\n"), rm.ABORTED),
+    ("PARSE ERROR at line 12 column 3-9\n", rm.NOT_TRIED),
+    ("ERROR: no language 0\n", rm.NOT_TRIED),
+    ("", rm.NOT_TRIED),
+])
+def test_what_weidu_did_is_read_from_its_output(output, verdict):
+    """Only the condition counts: an error after it, with no game files, is
+    "accepted, then an error"; one before it "not tried"; an ABORT the mod's
+    own refusal (DlcMerger #1); "fails its requirements" a verdict of its own."""
+    said, why = rm.weidu_verdict(output)
+    assert said == verdict
+    assert "broken" not in why and "works" not in why
+
+
+def test_weidu_speaking_the_mods_language_is_read_too():
+    words = Words().with_tra(["@-1016 = ~Installazione~"])
+    assert rm.weidu_verdict("Installazione [Party]\nERRORE\n", words)[0] == rm.ACCEPTED_THEN_ERROR
+    assert rm.weidu_verdict("Installazione [Party]\n")[0] == rm.NOT_TRIED   # English only
+    assert rm.weidu_verdict("Installing [x]\n", timed_out=True)[0] == rm.NOT_TRIED
+
+
+def test_the_languages_own_tra_files_are_read_whole():
+    """M7: the .tra of the language used, with no cap on how many."""
+    tp2 = ("BACKUP ~m/backup~\nLANGUAGE ~English~ ~english~ ~m/tra/en/a.tra~ ~m/tra/en/b.tra~\n"
+           "LANGUAGE ~Italiano~ ~italian~ ~m/tra/it/a.tra~\n")
+    files = {"m/tra/en/a.tra": "A", "m/tra/en/b.tra": "B", "m/tra/it/a.tra": "C"}
+    assert rm.language_tras(tp2, 0, files.get) == ["A", "B"]
+    assert rm.language_tras(tp2, 1, files.get) == ["C"]
+    assert rm.language_tras(tp2, 5, files.get) == []
+
+
+# ------------------------------------------------------------- our word
+def test_our_verdict_is_the_programs_own_check():
+    bg2 = Tp2Component(number=0, games=["BG2EE", "EET"])
+    assert rm.our_verdict(bg2, "BGEE")[0] == rm.REFUSED
+    assert rm.our_verdict(bg2, "EET")[0] == rm.ACCEPTED
+    needs = Tp2Component(number=1, requires=[("eet", 0)])
+    assert rm.our_verdict(needs, "EET")[0] == rm.REFUSED
+    assert rm.our_verdict(needs, "EET", [("eet", 0)])[0] == rm.ACCEPTED
+    assert rm.our_verdict(Tp2Component(number=2, unread=1), "BGEE")[0] == rm.DECIDES
+    # M4: a REQUIRE_FILE we do not read leaves it to WeiDU
+    assert rm.our_verdict(Tp2Component(number=3), "BGEE", reads_files=True)[0] == rm.DECIDES
+
+
+@pytest.mark.parametrize("ours, theirs, said", [
+    (rm.REFUSED, rm.REFUSED, "same"),
+    (rm.REFUSED, rm.ABORTED, "same"),
+    (rm.REFUSED, rm.REQUIREMENTS, "same"),
+    (rm.ACCEPTED, rm.ACCEPTED_THEN_ERROR, "same"),
+    (rm.ACCEPTED, rm.REFUSED, "differs"),
+    (rm.ACCEPTED, rm.ABORTED, "differs"),
+    (rm.REFUSED, rm.ACCEPTED, "differs"),
+    (rm.ACCEPTED, rm.NOT_TRIED, None),
+    (rm.ACCEPTED, rm.NOT_OFFERED, None),
+    (rm.DECIDES, rm.REFUSED, None),
+])
+def test_ours_and_weidus_are_compared_by_the_condition_alone(ours, theirs, said):
+    assert rm.agree(ours, theirs) == said
+
+
+# ------------------------------------------------------------- groups, hosts, addresses
+def test_a_sites_mods_are_one_group_and_a_forges_are_spread():
+    """H3: two jobs never ask one site at once."""
+    site = [{"mod": f"m{n}", "url": f"https://www.weaselmods.net/{n}.zip"} for n in range(40)]
+    assert len({rm.group_of(line, 14) for line in site}) == 1
+    forge = [{"mod": f"m{n}", "url": f"https://github.com/o/m{n}/archive/x.zip"} for n in range(300)]
+    assert {rm.group_of(line, 14) for line in forge} == set(range(14))
+    assert rm.group_of({"mod": "A", "url": ""}, 14) == rm.group_of("a", 14)
+
+
+@pytest.mark.parametrize("url, never", [
+    ("https://www.gibberlings3.net/forums/topic/1-x/", True),
+    ("https://downloads.gibberlings3.net/file/x.zip", True),
+    ("https://gibberlings3.net./x", True),                          # the final dot
+    ("https://staticdelivery.nexusmods.com/mods/x.zip", True),
+    ("https://forums.shsforums.net/files/file/1/", True),
+    ("https://notgibberlings3.net/x", False),
+    ("https://github.com/Gibberlings3/SwordCoastStratagems/releases", False),
+])
+def test_the_domains_never_read_with_every_subdomain(url, never):
+    assert rm.never_read(url) is never
+
+
+def test_an_archive_of_githubs_anonymous_api_is_taken_from_github():
+    """M8: api.github.com allows 60 an hour without a token."""
+    assert rm.github_archive("https://api.github.com/repos/o/r/zipball/" + "a" * 40) == \
+        "https://github.com/o/r/archive/" + "a" * 40 + ".zip"
+    assert rm.github_archive("https://api.github.com/repos/o/r/zipball/v2.0") == \
+        "https://github.com/o/r/archive/refs/tags/v2.0.zip"
+    assert rm.github_archive("https://github.com/o/r/releases/download/v1/m.zip").endswith("m.zip")
+
+
+# ------------------------------------------------------------- manners
+def test_one_host_is_asked_with_a_pause_between_two_asks():
+    now = [0.0]
+    slept = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+    polite = rm.Polite(lambda host: None, pause=1.0, clock=lambda: now[0], sleep=sleep)
+    polite.wait("https://a.example/1")
+    polite.wait("https://a.example/2")
+    polite.wait("https://b.example/1")
+    assert slept == [1.0]
+
+
+def test_robots_txt_is_read_with_our_name_and_a_refusing_host_is_not_asked_again():
+    asked = []
+
+    def robots(host):
+        asked.append(host)
+        return f"User-agent: {rm.AGENT}\nDisallow: /private/\n" if host == "mods.example" else None
+    polite = rm.Polite(robots, pause=0)
+    assert polite.may("https://mods.example/files/m.zip") == ""
+    assert "robots.txt" in polite.may("https://mods.example/private/m.zip")
+    assert asked == ["mods.example"]                                 # read once
+    polite.refused_by("https://other.example/x", 429)
+    assert "refused" in polite.may("https://other.example/y")
+    assert "never read" in polite.may("https://www.nexusmods.com/x")
+
+
+def test_the_client_asks_through_its_manners_every_request_and_every_redirect(monkeypatch):
+    """H3: Polite was beside the client - resolve() opened the page before
+    it, `test` downloaded without it, a 429 was asked again, and the agent
+    said Chrome. It is in the client now, with our own name."""
+    import urllib.request
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            seen.append((req.full_url, req.get_header("User-agent")))
+            raise urllib.error.HTTPError(req.full_url, 429, "busy", {}, io.BytesIO(b""))
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: Opener())
+    client = rm.polite_client(None, rm.Polite(lambda host: None, pause=0))
+    from iemod_fetch.errors import ModFetchError
+    with pytest.raises((ModFetchError, OSError)):
+        client.read_bytes("https://site.example/a.zip")
+    with pytest.raises((ModFetchError, OSError)):
+        client.read_bytes("https://site.example/b.zip")             # refused: not asked
+    with pytest.raises((ModFetchError, OSError)):
+        client.read_bytes("https://downloads.gibberlings3.net/x.zip")
+    assert seen == [("https://site.example/a.zip", rm.AGENT)]       # once, our name, no retry
+
+
+def test_a_redirect_to_a_host_never_read_is_not_followed(monkeypatch):
+    client = rm.polite_client(None, rm.Polite(lambda host: None, pause=0))
+    handler = next(h for h in client._opener.__class__.__dict__.values() if False) \
+        if False else None
+    import urllib.request
+    req = urllib.request.Request("https://github.com/o/r/releases/download/v1/m.zip")
+    from iemod_fetch.net import SafeRedirectHandler
+    redirect = [c for c in SafeRedirectHandler.__subclasses__() if c.__module__ == "real_mods"]
+    assert redirect, "the client's own redirect handler"
+    with pytest.raises(rm.NotAsked):
+        redirect[-1](False).redirect_request(req, None, 302, "Found", {},
+                                             "https://staticdelivery.nexusmods.com/x.zip")
+    assert handler is None
+
+
+# ------------------------------------------------------------- the census
+class Entry:
+    def __init__(self, tp2, games=("BGEE",), urls=("https://github.com/o/r",), github="o/r"):
+        self.tp2, self.name, self.games, self.urls, self.github = tp2, tp2, games, urls, github
+
+
+def test_every_mod_has_a_line_and_the_ones_not_tried_say_why():
+    entries = [Entry("ok"), Entry("old", games=("BG2",)), Entry("iwd", games=("IWDEE",)),
+               Entry("nolink", urls=(), github=None),
+               Entry("nexus", urls=("https://www.nexusmods.com/x",), github=None),
+               Entry("broken"), Entry("BGGO"), Entry("api")]
+
+    def resolve(entry):
+        if entry.tp2 == "broken":
+            raise RuntimeError("no release\nsecond line")
+        if entry.tp2 == "api":
+            return "https://api.github.com/repos/o/r/zipball/" + "b" * 40, "v1", "o/r"
+        return f"https://github.com/o/r/releases/download/v1/{entry.tp2}.zip", "v1", "o/r"
+    lines = rm.census(entries, resolve, lambda url: (1234, '"e1"'))
+    by = {line["mod"]: line for line in lines}
+    assert len(lines) == len(entries)
+    assert by["ok"]["size"] == 1234 and by["ok"]["etag"] == '"e1"' and "why" not in by["ok"]
+    assert "classic" in by["old"]["why"] and "IWDEE" in by["iwd"]["why"]
+    assert "no link" in by["nolink"]["why"] and "never reads" in by["nexus"]["why"]
+    assert by["broken"]["why"] == "not resolved: no release"
+    assert by["BGGO"]["why"] == "not tried: left out, waiting for the owner"
+    assert by["api"]["url"] == "https://github.com/o/r/archive/" + "b" * 40 + ".zip"
+    said = "\n".join(rm.counted(lines, ["ok"]))
+    assert "for the EE games: 7 (2 to try, 1 tried)" in said
+    assert "the rest: 1 (1 classic only)" in said
+
+
+# ------------------------------------------------------------- the cache an earlier run left
+def artifact(run, branch="main", repo=1, head=1, expired=False, created="2026-12-30T01:00:00Z",
+             group=3):
+    return {"name": f"real-mods-cache-{group}", "expired": expired, "created_at": created,
+            "workflow_run": {"id": run, "head_branch": branch, "repository_id": repo,
+                             "head_repository_id": head}}
+
+
+def test_the_groups_cache_is_trusted_only_from_this_repository_on_schedule_or_by_hand():
+    """C3: a fork's branch called main must not poison it; nor a run of
+    another workflow, or of a pull request."""
+    listing = {"artifacts": [
+        artifact(60, head=999, created="2026-12-30T05:00:00Z"),      # a fork's "main"
+        artifact(50, created="2026-12-30T04:00:00Z"),                # another workflow
+        artifact(40, created="2026-12-30T03:00:00Z"),                # a pull request's run
+        artifact(30, created="2026-12-30T02:00:00Z", expired=True),
+        artifact(20, branch="wip/x", created="2026-12-30T01:30:00Z"),
+        artifact(10, created="2026-12-23T01:00:00Z"),
+        artifact(70, group=4, created="2026-12-30T06:00:00Z")]}
+    runs = {50: {"path": ".github/workflows/ci.yml", "event": "schedule", "head_repository": {"id": 1}},
+            40: {"path": rm.WORKFLOW, "event": "pull_request", "head_repository": {"id": 1}},
+            10: {"path": rm.WORKFLOW, "event": "schedule", "head_repository": {"id": 1}}}
+    assert rm.pick_cache(listing, 3, 1, runs.get) == 10
+    assert rm.pick_cache(listing, 5, 1, runs.get) is None
+
+
+def test_a_cache_is_checked_as_untrusted():
+    value = {"ok": {"mod": "ok", "status": "tried", "key": "k", "calls": 3,
+                    "verdicts": {"BGEE: refused": 2, "evil": 9, "EET: <script>": 1},
+                    "differ": [{"tp2": "x" * 999, "component": 1, "extra": "dropped"}]},
+             "bad": "not a record", 7: {"mod": "x"}}
+    clean = rm.valid_cache(value)
+    assert set(clean) == {"ok"}
+    assert clean["ok"]["verdicts"] == {"BGEE: refused": 2}
+    assert len(clean["ok"]["differ"][0]["tp2"]) == 300 and "extra" not in clean["ok"]["differ"][0]
+    assert rm.valid_cache(["a list"]) == {}
+
+
+def test_the_same_file_tried_by_the_same_code_is_not_tried_again():
+    """M5: the key is the file's address and ETag or size, and our code."""
+    line = {"mod": "MyMod", "url": "https://x/m.zip", "etag": '"1"'}
+    cache = {"mymod": {"status": "tried", "key": rm.cache_key(line, "abc")}}
+    assert rm.cached(cache, line, "abc")
+    assert rm.cached(cache, dict(line, etag='"2"'), "abc") is None
+    assert rm.cached(cache, line, "new") is None
+    cache["mymod"]["status"] = "not tried"                           # never a partial one
+    assert rm.cached(cache, line, "abc") is None
+
+
+def test_the_judges_version_follows_our_code(tmp_path):
+    for rel in rm.JUDGE:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("a")
+    first = rm.judge_version(str(tmp_path))
+    (tmp_path / "iemod_fetch" / "simulate.py").write_text("b")
+    assert rm.judge_version(str(tmp_path)) != first
+
+
+# ------------------------------------------------------------- the box, in this process
+FAKE_WEIDU = r'''#!{python}
+import os, re, sys, subprocess, time
+args = sys.argv[1:]
+if os.environ.get("GITHUB_TOKEN"):
+    print("TOKEN SEEN " + os.environ["GITHUB_TOKEN"])
+tp2 = args[-1] if "--list-components" not in args else args[args.index("--list-components") + 1]
+text = open(tp2).read()
+comps = re.findall(r"BEGIN ~([^~]+)~\s*(?:REQUIRE_PREDICATE GAME_IS ~(\w+)~ ~[^~]*~)?", text)
+if "--list-components" in args:
+    for n, (name, _g) in enumerate(comps):
+        print("~%s~ #0 #%d // %s" % (tp2.upper(), n, name))
+    sys.exit(0)
+n = int(args[args.index("--force-install") + 1])
+name, game = comps[n]
+print("{secret} line of the mod")
+if "--hostile" in text and n == 0:
+    for target in ("link-to-file", "link-to-dir/planted"):          # write through links
+        try:
+            open(target, "w").write("planted")
+        except OSError:
+            pass
+    subprocess.Popen(["sleep", "300"], start_new_session=True)       # a process left behind
+    try:                                                             # a fake answer of ours
+        os.write(os.open("/proc/%d/fd/1" % os.getppid(), os.O_WRONLY), b'{"calls": 999999}')
+    except OSError:
+        pass
+    if os.path.exists("/.dockerenv"):                                # in a box only: the
+        import signal                                                # box's python told to
+        try:                                                         # stop, its answer gone
+            os.kill(os.getppid(), signal.SIGINT)
+        except OSError:
+            pass
+if "--flood" in text and n == 1:
+    while True:
+        sys.stdout.write("x" * 65536)
+print("Installing [%s]" % name)
+here = "bg2ee" if os.path.exists("override/oh6000.are") else "bgee"
+if os.path.exists("override/EET.flag"):
+    here = "eet"
+if game and game.lower() != here and not ({lie} and n == 1):
+    print("SKIPPING: [%s]" % name)
+    sys.exit(0)
+open("override/written-by-%d" % n, "w").write("x")
+if "--keep" in text:
+    with open("WeiDU.log", "a") as fh:
+        fh.write("~%s~ #0 #%d // %s\n" % (tp2.upper(), n, name))
+    print("SUCCESSFULLY INSTALLED      %s" % name)
+else:
+    print("ERROR: no game files")
+    print("NOT INSTALLED DUE TO ERRORS %s" % name)
+'''
+
+TP2 = f"""// {SECRET}
+BACKUP ~mymod/backup~
+AUTHOR ~someone~
+LANGUAGE ~English~ ~english~ ~mymod/tra/english/setup.tra~
+BEGIN ~Anywhere~
+BEGIN ~Only on BG2:EE~
+REQUIRE_PREDICATE GAME_IS ~bg2ee~ ~Needs BG2:EE~
+BEGIN ~Only on EET~
+REQUIRE_PREDICATE GAME_IS ~eet~ ~Needs EET~
+"""
+
+
+def fake_weidu(path, lie=False, python=sys.executable):
+    path.write_text(FAKE_WEIDU.replace("{python}", python)
+                    .replace("{secret}", SECRET).replace("{lie}", str(lie)))
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def mod_tree(root, tp2=TP2):
+    (root / "mymod" / "tra" / "english").mkdir(parents=True)
+    (root / "mymod" / "mymod.tp2").write_text(tp2)
+    (root / "mymod" / "tra" / "english" / "setup.tra").write_text("@1 = ~x~\n")
+    return str(root)
+
+
+def test_each_component_alone_on_each_game_agrees_with_weidu(tmp_path):
+    mod = mod_tree(tmp_path / "mod")
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu"), mod, str(tmp_path / "work"), time.monotonic() + 60)
+    assert out["components"] == 3 and out["calls"] == 1 + 3 * 3
+    assert out["differ"] == [], out["differ"]
+    assert out["verdicts"]["BGEE: refused"] == 2
+    assert out["verdicts"]["BG2EE: " + rm.ACCEPTED_THEN_ERROR] == 2
+    assert SECRET not in json.dumps(out)
+
+
+def test_a_difference_is_named_by_number_in_our_words(tmp_path):
+    mod = mod_tree(tmp_path / "mod")
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu", lie=True), mod, str(tmp_path / "work"),
+                     time.monotonic() + 60)
+    assert {(d["component"], d["game"]) for d in out["differ"]} == {(1, "BGEE"), (1, "EET")}
+    assert SECRET not in json.dumps(out["differ"])
+
+
+def test_the_folder_is_put_back_never_writing_through_a_link(tmp_path):
+    """C1: restore followed links - a mod wrote in $HOME through one, and
+    could replace the tool. A link is removed or remade, never written."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("mine")
+    root, pristine = tmp_path / "g", tmp_path / "p"
+    root.mkdir()
+    rm.make_game(str(root), "BGEE")
+    (root / "keep.txt").write_text("mine")
+    os.symlink(outside, root / "link")
+    shutil.copytree(root, pristine, symlinks=True)
+    before = rm.snapshot(str(root))
+    (root / "link").unlink()
+    (root / "link").write_text("a file where a link was")
+    os.symlink(outside, root / "new-link")
+    (root / "keep.txt").write_text("changed by a run, longer")
+    (root / "newdir" / "deep").mkdir(parents=True)
+    rm.restore(str(root), str(pristine), before)
+    assert rm.snapshot(str(root)).keys() == before.keys()
+    assert (root / "keep.txt").read_text() == "mine"
+    assert os.path.islink(root / "link") and not (root / "newdir").exists()
+    assert outside.read_text() == "mine"
+
+
+def test_a_read_only_folder_of_the_mod_does_not_stop_the_game(tmp_path):
+    """H2: one folder 0555 ended every component after it."""
+    root = tmp_path / "m"
+    (root / "locked").mkdir(parents=True)
+    (root / "locked").chmod(0o555)
+    rm.writable(str(root))
+    assert os.access(root / "locked", os.W_OK)
+
+
+def test_a_call_that_floods_or_does_not_end_is_cut(tmp_path):
+    """C2 and the output's cap: one call is killed with its process group at
+    its time or its cap."""
+    flood = tmp_path / "flood"
+    flood.write_text(f"#!{sys.executable}\nimport sys\nwhile True: sys.stdout.write('x' * 65536)\n")
+    flood.chmod(0o755)
+    started = time.monotonic()
+    output, late = rm.weidu_call(str(flood), str(tmp_path), [], timeout=30, cap=1024 * 1024)
+    assert len(output) <= 1024 * 1024 and not late and time.monotonic() - started < 20
+    sleeper = tmp_path / "sleeper"
+    sleeper.write_text("#!/bin/sh\nsleep 30\n")
+    sleeper.chmod(0o755)
+    started = time.monotonic()
+    output, late = rm.weidu_call(str(sleeper), str(tmp_path), [], timeout=1)
+    assert late and time.monotonic() - started < 10
+
+
+def test_the_containers_answer_is_checked_and_cut(tmp_path):
+    class Proc:
+        def __init__(self, body):
+            self.r, w = os.pipe()
+            os.write(w, body)
+            os.close(w)
+            self.stdout = os.fdopen(self.r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+    killed = []
+    good = b"k\n" + json.dumps({"calls": 3, "verdicts": {"BGEE: refused": 1, "x": 2},
+                                "differ": [{"tp2": "<b>", "component": "7"}]}).encode()
+    got = rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(good),
+                     kill=lambda: killed.append(1), secret="k")
+    assert got["calls"] == 3 and got["verdicts"] == {"BGEE: refused": 1}
+    assert got["differ"][0]["component"] == 0                    # a string is no number
+    assert "not ours" in rm.run_box(["x"], "n", 10,
+                                    popen=lambda *a, **k: Proc(b'k\n{"a": 1}{"b"'),
+                                    kill=lambda: None, secret="k")["error"]
+    big = rm.run_box(["x"], "n", 10, cap=10, popen=lambda *a, **k: Proc(b"x" * 100),
+                     kill=lambda: killed.append(2), secret="k")
+    assert "more than" in big["error"] and 2 in killed
+
+
+def test_a_group_goes_on_after_our_own_error_and_writes_after_each_mod(tmp_path, monkeypatch):
+    lines = [{"mod": "a", "url": "https://github.com/o/a/archive/x.zip"},
+             {"mod": "b", "url": "https://github.com/o/b/archive/x.zip"}]
+    calls = []
+
+    def fake_download(client, line, dest):
+        calls.append(line["mod"])
+        if line["mod"] == "a":
+            raise RuntimeError("ours")
+        os.makedirs(dest + "/mod")
+        return dest + "/mod", "sha", ""
+    monkeypatch.setattr(rm, "download", fake_download)
+    out, cache = tmp_path / "r.json", tmp_path / "c.json"
+    results = rm.test_group(lines, group=0, of=1, weidu="w", scratch=str(tmp_path), client=None,
+                            cache={}, deadline=time.monotonic() + 60, out_path=str(out),
+                            cache_path=str(cache),
+                            box=lambda name, mods: {"calls": 2, "components": 1,
+                                                       "compared": 1})
+    assert [r["status"] for r in results] == ["not tried", "tried"]
+    assert results[0]["why"] == "our error: RuntimeError"
+    assert json.loads(out.read_text())[1]["mod"] == "b" and "b" in json.loads(cache.read_text())
+
+
+# ------------------------------------------------------------- the plans
+def test_a_plan_is_tried_in_its_order_with_what_weidu_installed_by_then(tmp_path):
+    tp2 = TP2 + "// --keep\nBEGIN ~Needs the first~\nREQUIRE_COMPONENT ~mymod/mymod.tp2~ ~0~ ~Needs 0~\n"
+    mods = mod_tree(tmp_path / "mods", tp2)
+    plan = {"name": "X", "steps": [{"game": "BG2EE", "tp2": "mymod/mymod.tp2",
+                                    "components": [0, 1, 3]},
+                                   {"game": "BGEE", "tp2": "missing/missing.tp2",
+                                    "components": [0]},
+                                   {"game": "EET", "tp2": "bggo/bggo.tp2", "components": [0]}]}
+    got = rm.box_plan(fake_weidu(tmp_path / "weidu"), plan, mods, str(tmp_path / "w"),
+                      time.monotonic() + 60)
+    assert got["steps"] == 5 and got["differ"] == [], got
+    assert got["same"] == 3                    # 3 needs 0, which WeiDU.log holds
+    whys = {d["tp2"]: d["why"] for d in got["not_tried"]}
+    assert whys["missing/missing.tp2"] == "the mod could not be had"
+    assert whys["bggo/bggo.tp2"] == "left out, waiting for the owner"
+
+
+def test_a_plan_step_is_run_in_its_language(tmp_path, monkeypatch):
+    seen = []
+
+    def call(weidu, cwd, args, **kw):
+        seen.append(args[args.index("--language") + 1])
+        return "SKIPPING: [x]\n", False
+    monkeypatch.setattr(rm, "weidu_call", call)
+    mods = mod_tree(tmp_path / "mods")
+    plan = {"name": "L", "steps": [{"game": "BGEE", "tp2": "mymod/mymod.tp2",
+                                    "components": [0], "language": 6},
+                                   {"game": "BGEE", "tp2": "mymod/mymod.tp2", "components": [1]}]}
+    rm.box_plan("weidu", plan, mods, str(tmp_path / "w"), time.monotonic() + 60)
+    assert seen == ["6", "0"]
+
+
+def test_a_plan_may_name_a_mod_by_its_folder_alone(tmp_path):
+    root = tmp_path / "g"
+    (root / "hiddengameplayoptions").mkdir(parents=True)
+    (root / "hiddengameplayoptions" / "HiddenGameplayOptions.tp2").write_text("x")
+    (root / "eefixpack").mkdir()
+    (root / "eefixpack" / "setup-eefixpack.tp2").write_text("x")
+    assert rm.locate_tp2(str(root), "hiddengameplayoptions").endswith("HiddenGameplayOptions.tp2")
+    assert rm.locate_tp2(str(root), "EEFixpack").endswith("setup-eefixpack.tp2")
+    assert rm.locate_tp2(str(root), "eefixpack/setup-eefixpack.tp2").endswith("setup-eefixpack.tp2")
+    assert rm.locate_tp2(str(root), "missing") is None
+    assert rm.locate_tp2(str(root), "../etc/passwd.tp2") is None
+
+
+def test_the_plans_file_is_a_list_of_mods_and_reads():
+    with open(os.path.join(HERE, os.pardir, "tools", "real_mods_plans.json"), encoding="utf-8") as fh:
+        plans = json.load(fh)
+    assert [p["name"] for p in plans] == ["A", "B", "C1", "C2"]
+    steps = [s for p in plans for s in rm.plan_steps(p)]
+    assert all(game in rm.GAMES for game, _tp2, _n, _lang in steps)
+    for plan in plans[:2]:
+        eet = [tp2.split("/")[0].lower() for game, tp2, _n, _l in rm.plan_steps(plan)
+               if game == "EET"]
+        assert eet[0] == "eet"
+    counts = {p["name"]: len(rm.plan_steps(p)) for p in plans}
+    assert counts["C1"] == 80 and counts["C2"] == 87
+    assert ("BGEE", "DlcMerger/DlcMerger.tp2", 1, 6) in rm.plan_steps(plans[2])
+
+
+# ------------------------------------------------------------- the summary
+def test_the_summary_counts_names_what_was_not_tried_and_escapes_third_parties():
+    results = [{"mod": "a", "status": "tried", "calls": 4, "seconds": 2.0, "compared": 1,
+                "verdicts": {"BGEE: refused": 1, "EET: not tried": 1},
+                "differ": [{"tp2": "a/a.tp2", "component": 3, "game": "EET",
+                            "ours": "refused", "weidu": "accepted", "why": "needs game BG2EE"}]},
+               {"mod": "<img src=x onerror=alert(1)>|**bold**", "status": "not tried",
+                "why": "not downloaded: " + "x" * 500},
+               {"plan": "A", "steps": 2, "same": 1, "differ": [],
+                "not_tried": [{"tp2": "[link](http://evil)", "component": 0, "game": "EET",
+                               "why": "no"}]}]
+    text = rm.summary(results)
+    assert "Tried 1 of 2 mods" in text and "0.50 s each" in text
+    assert "WeiDU gave a verdict on 1 (50%)" in text                  # M6: said, not hidden
+    assert "| a | 1 | 0 | 1 |" in text
+    assert "a a/a.tp2 #3 on EET: ours refused, WeiDU accepted" in text
+    import re
+    assert not re.search(r"(?<!\\)[<>]", text) and not re.search(r"(?<!\\)\[link\]\(", text)
+    assert max(len(line) for line in text.splitlines()) < 400
+    assert "### Plan A: 2 steps, 1 the same" in text
+    assert "not the mod" in text and "BGGO is left out" in text
+
+
+# ------------------------------------------------------------- a hostile mod, in a real box
+def _docker() -> bool:
+    try:
+        return subprocess.run(["docker", "image", "inspect", rm.IMAGE], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@pytest.mark.skipif(not _docker(), reason="no Docker, or the pinned image is not pulled")
+def test_a_hostile_mod_in_its_box_reaches_nothing_of_the_job(tmp_path):
+    """A mod that writes through links to a file and a folder outside, leaves
+    a process behind, floods its output, writes a fake answer of ours to the
+    box's standard output and tells the box's python to stop: the job's files
+    are untouched, the box ends, and the fake answer is not taken."""
+    home = tmp_path / "home"
+    home.mkdir()
+    target = home / "job-file.txt"
+    target.write_text("the job's")
+    (home / "dir").mkdir()
+    mods = tmp_path / "mods"
+    mod_tree(mods, TP2 + "// --hostile --flood\n")
+    os.symlink(target, mods / "mymod" / "link-to-file")
+    os.symlink(home / "dir", mods / "mymod" / "link-to-dir")
+    (mods / "mymod" / "locked").mkdir()
+    (mods / "mymod" / "locked").chmod(0o555)
+    for path in (tmp_path, mods, mods / "mymod", home):
+        path.chmod(0o755)
+    weidu = fake_weidu(tmp_path / "weidu", python="/usr/local/bin/python")
+    os.chmod(weidu, 0o755)
+    name = f"real-mods-test-{os.getpid()}"
+    started = time.monotonic()
+    answer = rm.run_box(rm.box_command(name, weidu, str(mods), minutes=3), name, 240)
+    assert time.monotonic() - started < 240
+    assert target.read_text() == "the job's" and not (home / "dir" / "planted").exists()
+    assert answer.get("calls", 0) < 999999                       # the fake answer did not stand
+    assert "error" in answer or answer["components"] == 3
+    left = subprocess.run(["docker", "ps", "-q", "--filter", f"name={name}"],
+                          capture_output=True, text=True, timeout=30).stdout.strip()
+    assert left == ""                                            # the box, and its sleeper, gone
+
+
+# ------------------------------------------- the second security review (0eec1cb)
+def test_an_archive_with_an_outer_folder_is_opened_where_its_mod_is(tmp_path):
+    """1: GitHub's source archives put everything under `repo-sha/`: bgqe
+    gave 54 "not tried" and was called tried. The game's folder is the one
+    where the tp2's BACKUP folder is."""
+    outer = tmp_path / "x" / "Gibberlings3-bgqe-0123abc"
+    (outer / "bgqe").mkdir(parents=True)
+    (outer / "bgqe" / "setup-bgqe.tp2").write_text("BACKUP ~bgqe/backup~\nBEGIN ~a~\n")
+    assert rm.game_root(str(tmp_path / "x")) == str(outer)
+    flat = tmp_path / "y"                                  # setup-*.tp2 beside its folder
+    (flat / "o-r-sha" / "mymod").mkdir(parents=True)
+    (flat / "o-r-sha" / "setup-mymod.tp2").write_text("BACKUP ~mymod/backup~\n")
+    assert rm.game_root(str(flat)) == str(flat / "o-r-sha")
+    plain = tmp_path / "z"                                 # already right
+    (plain / "eefixpack").mkdir(parents=True)
+    (plain / "eefixpack" / "setup-eefixpack.tp2").write_text("BACKUP ~eefixpack/backup~\n")
+    assert rm.game_root(str(plain)) == str(plain)
+
+
+def test_the_census_resolves_only_tonights_groups_and_the_plans_mods():
+    """2: ~1,000 mods at 1-3 API asks each do not fit the token's 1,000 an
+    hour: tonight's groups are resolved, every mod still counted."""
+    entries = [Entry(f"m{n}", urls=(f"https://github.com/o/m{n}",), github=f"o/m{n}")
+               for n in range(60)]
+    asked = []
+
+    def resolve(entry):
+        asked.append(entry.tp2)
+        return f"https://github.com/o/{entry.tp2}/releases/download/v1/x.zip", "v1", "o/r"
+    lines = rm.census(entries, resolve, lambda url: (1, None), groups={3}, of=14,
+                      also={"m0"})
+    assert len(lines) == 60 and all("group" in line for line in lines)
+    tonight = {line["mod"] for line in lines if line["group"] == 3} | {"m0"}
+    assert set(asked) == tonight
+    assert all("url" not in line for line in lines if line["mod"] not in tonight)
+
+
+def test_githubs_rate_limit_is_waited_for_not_taken_as_a_refusal():
+    """2: the first 403 of the API closed api.github.com for the whole run."""
+    now, slept = [0.0], []
+    polite = rm.Polite(lambda host: None, pause=0, clock=lambda: now[0],
+                       sleep=lambda s: (slept.append(s), now.__setitem__(0, now[0] + s)),
+                       wall=lambda: 1000.0)
+    polite.saw("https://api.github.com/repos/o/r", {"X-RateLimit-Remaining": "0",
+                                                     "X-RateLimit-Reset": "1600"})
+    assert polite.may("https://api.github.com/repos/o/s") == ""
+    polite.wait("https://api.github.com/repos/o/s")
+    assert slept and 599 <= slept[0] <= 602                   # until the reset
+    polite.refused_by("https://api.github.com/repos/o/s", 403,
+                      {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700"})
+    assert "api.github.com" not in polite.refused
+
+
+@pytest.mark.parametrize("answer, why", [
+    ({"components": 0, "calls": 1}, "no component"),
+    ({"components": 3, "calls": 4, "not_tried": [{"tp2": "m/m.tp2", "game": "BGEE",
+                                                  "why": "the folder could not be put back"}]},
+     "the folder could not be put back"),
+])
+def test_a_mod_with_nothing_read_or_not_put_back_is_not_tried_nor_kept(tmp_path, monkeypatch,
+                                                                       answer, why):
+    """3: an unreadable folder (0 components) and one that stopped the
+    folder being put back were "tried" and kept."""
+    def fake_download(client, line, dest):
+        os.makedirs(dest + "/mod")
+        return dest + "/mod", "sha", ""
+    monkeypatch.setattr(rm, "download", fake_download)
+    cache = {}
+    results = rm.test_group([{"mod": "m", "url": "https://github.com/o/m/archive/x.zip"}],
+                            group=0, of=1, weidu="w", scratch=str(tmp_path), client=None,
+                            cache=cache, deadline=time.monotonic() + 60,
+                            out_path=str(tmp_path / "r.json"), cache_path=str(tmp_path / "c.json"),
+                            box=lambda name, mods: rm.valid_box(answer))
+    assert results[0]["status"] == "not tried" and why in results[0]["why"]
+    assert cache == {}
+    assert why in rm.summary(results)
+
+
+def test_the_boxs_answer_must_carry_its_secret_and_its_exit():
+    """4: a fake answer on /proc/1/fd/1, then SIGINT to the box's python, was
+    taken. The answer must open with the secret the job gave on standard
+    input - which no mod can read - and the box must end well."""
+    class Proc:
+        def __init__(self, body, code=0):
+            self.r, w = os.pipe()
+            os.write(w, body)
+            os.close(w)
+            self.stdout = os.fdopen(self.r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = code
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+    secret = "s3cr3t"
+    ok = (secret + "\n" + json.dumps({"calls": 2})).encode()
+    assert rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(ok), kill=lambda: None,
+                      secret=secret)["calls"] == 2
+    fake = json.dumps({"calls": 999}).encode()
+    assert "not ours" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(fake),
+                                    kill=lambda: None, secret=secret)["error"]
+    assert "ended" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(ok, code=130),
+                                 kill=lambda: None, secret=secret)["error"]
+
+
+def test_a_lone_surrogate_or_a_deep_json_does_not_fell_the_job():
+    """5: \\ud800 broke the summary; a nested JSON a RecursionError."""
+    clean = rm.valid_box({"differ": [{"tp2": "a\ud800b", "why": "x\udfffy"}]})
+    text = rm.summary([{"mod": "m\ud800", "status": "tried", **clean}])
+    text.encode("utf-8")                                    # writable as it is
+    deep = ("[" * 100000 + "]" * 100000).encode()
+
+    class Proc:
+        def __init__(self):
+            r, w = os.pipe()
+            os.write(w, b"k\n" + deep[:60000])
+            os.close(w)
+            self.stdout = os.fdopen(r, "rb")
+            self.stdin = io.BytesIO()
+            self.returncode = 0
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+    assert "not ours" in rm.run_box(["x"], "n", 10, popen=lambda *a, **k: Proc(),
+                                    kill=lambda: None, secret="k")["error"]
+
+
+def test_a_language_block_on_several_lines_is_read():
+    """7: EET, cdtweaks, HGO and DlcMerger write LANGUAGE over lines."""
+    tp2 = ("BACKUP ~m/backup~\nLANGUAGE ~English~\n  ~english~\n  ~m/tra/en/a.tra~\n"
+           "  ~m/tra/en/b.tra~ // the second\n\nLANGUAGE\n ~Italiano~ ~italian~\n ~m/tra/it/a.tra~\n"
+           "BEGIN ~x~\n")
+    files = {"m/tra/en/a.tra": "A", "m/tra/en/b.tra": "B", "m/tra/it/a.tra": "C"}
+    assert rm.language_tras(tp2, 0, files.get) == ["A", "B"]
+    assert rm.language_tras(tp2, 1, files.get) == ["C"]
+
+
+def test_names_are_compared_byte_for_byte_whatever_the_encoding(tmp_path):
+    """7: our names read as latin-1, WeiDU's output as UTF-8 - an accented
+    name never matched. Both are bytes, as WeiDU prints them."""
+    script = tmp_path / "say"
+    script.write_bytes(b"#!/bin/sh\nprintf '~M/M.TP2~ #0 #0 // Caf\\303\\251\\n'\n")
+    script.chmod(0o755)
+    output, _late = rm.weidu_call(str(script), str(tmp_path), [])
+    assert rm.listed_names(output)[0] == "Caf\xc3\xa9"         # the bytes, as latin-1
+
+
+def test_a_condition_on_the_games_files_is_left_to_weidu():
+    """8: EEUITweaks asks for ui.menu, which a game with no files lacks: 54
+    differences that were ours."""
+    chunk = "BEGIN ~x~\nREQUIRE_PREDICATE FILE_EXISTS_IN_GAME ~ui.menu~ ~needs a UI~\n"
+    assert rm.game_readers(chunk) == {0}
+    always = "ALWAYS\n  ACTION_IF NOT FILE_EXISTS_IN_GAME ~ui.menu~ BEGIN FAIL ~no~ END\nEND\n"
+    assert rm.game_readers(always + "BEGIN ~y~\n") == {0}
+    assert rm.game_readers("BEGIN ~z~\nREQUIRE_PREDICATE GAME_IS ~bgee~ ~x~\n") == set()
+
+
+def test_robots_txt_is_read_without_following_its_redirects_and_a_403_is_a_refusal(monkeypatch):
+    """9: robots.txt's redirect reached nexusmods.com; its 403 was ignored."""
+    import urllib.request
+    seen = []
+
+    class Opener:
+        def open(self, req, timeout=None):
+            seen.append(req.full_url)
+            if req.full_url.endswith("/robots.txt") and "site" in req.full_url:
+                raise urllib.error.HTTPError(req.full_url, 403, "no", {}, io.BytesIO(b""))
+            raise urllib.error.HTTPError(req.full_url, 302, "moved",
+                                         {"Location": "https://www.nexusmods.com/robots.txt"},
+                                         io.BytesIO(b""))
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *h: Opener())
+    client = rm.polite_client(None, None)
+    assert "refused" in client.polite.may("https://site.example/m.zip")
+    assert client.polite.may("https://other.example/m.zip") == ""
+    assert not any("nexusmods" in url for url in seen)
+
+
+def test_a_mod_too_big_for_the_box_is_said_so(tmp_path):
+    """10: a mod over half the tmpfs did not fit twice: "our error". One copy
+    now, and one bigger than the box is said so."""
+    mod = tmp_path / "mod"
+    mod.mkdir()
+    (mod / "big.bin").write_bytes(b"x" * 2048)
+    out = rm.box_mod("weidu", str(mod), str(tmp_path / "w"), time.monotonic() + 60, room=1024)
+    assert "bigger than the box" in out["error"]
+
+
+def test_the_workflow_keeps_its_guards():
+    """zizmor does not see a typo in `cache-mode`: this does."""
+    with open(os.path.join(HERE, os.pardir, ".github", "workflows", "real-mods.yml"),
+              encoding="utf-8") as fh:
+        text = fh.read()
+    import re
+    assert re.search(r"^cache-mode: none$", text, re.MULTILINE)
+    assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
+    assert "pull_request" not in text.split("\njobs:")[0]
+    for job in ("plans", "mods", "summary"):
+        block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
+        assert "permissions: {}" in block, job
+        if job != "summary":                    # the box held, before any mod runs in it
+            built = block.index("docker build")
+            probed = block.index("python tools/real_mods.py probe")
+            assert built < probed < block.index("python tools/real_mods.py test"), job
+
+
+# ------------------------------------------- the third review (9b0bd14)
+def _tp2(path, text="BEGIN ~a~\n"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+@pytest.mark.parametrize("form", ["wrapped", "flat", "release"])
+def test_the_game_folder_is_found_from_the_main_tp2_whatever_its_backup(tmp_path, form):
+    """A: a BACKUP in weidu_external/ is no folder of the archive, and a tp2
+    deeper in the mod (EET's checker) has its own: the game's folder came out
+    as .../DlcMerger and .../EET/other/BGEE_to_EET_mod_checker. It is the
+    folder of the main tp2 - the mod's name, or the shallowest - or the one
+    above when the tp2 is in <mod>/."""
+    top = {"wrapped": tmp_path / "x" / "o-EET-sha", "flat": tmp_path / "x",
+           "release": tmp_path / "x"}[form]
+    _tp2(top / "EET" / "EET.tp2", "BACKUP ~weidu_external/backup/EET~\nBEGIN ~a~\n")
+    checker = top / "EET" / "other" / "BGEE_to_EET_mod_checker"
+    _tp2(checker / "BGEE_to_EET_mod_checker.tp2", "BACKUP ~backup~\nBEGIN ~b~\n")
+    (checker / "backup").mkdir()
+    if form != "release":
+        (top / "README.md").write_text("x")
+    if form == "wrapped":
+        (top / "docs").mkdir()
+    assert rm.game_root(str(tmp_path / "x"), "EET") == str(top)
+    assert rm.game_root(str(tmp_path / "x")) == str(top)       # the shallowest, with no name
+    lone = tmp_path / "y"                                      # DlcMerger's release: one folder
+    _tp2(lone / "DlcMerger" / "DlcMerger.tp2", "BACKUP ~weidu_external/backup/DlcMerger~\n")
+    assert rm.game_root(str(lone), "DlcMerger") == str(lone)
+    setup = tmp_path / "z" / "o-cdtweaks-sha"                  # setup-<mod>.tp2 in <mod>/
+    _tp2(setup / "cdtweaks" / "setup-cdtweaks.tp2", "BACKUP ~weidu_external/backup/cdtweaks~\n")
+    (setup / "docs").mkdir()
+    assert rm.game_root(str(tmp_path / "z"), "cdtweaks") == str(setup)
+    loose = tmp_path / "w" / "o-r-sha"                         # setup-<mod>.tp2 beside <mod>/
+    _tp2(loose / "setup-mymod.tp2")
+    (loose / "mymod").mkdir()
+    assert rm.game_root(str(tmp_path / "w"), "mymod") == str(loose)
+
+
+def test_download_gives_the_mods_name_to_the_game_folders_search(tmp_path, monkeypatch):
+    """A: download() is what real runs call."""
+    import zipfile
+    archive = tmp_path / "src.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("DlcMerger/DlcMerger.tp2", "BACKUP ~weidu_external/backup/DlcMerger~\n")
+
+    class Got:
+        sha256 = "0" * 64
+
+    class Client:
+        def download(self, url, dest):
+            shutil.copy(archive, dest)
+            return Got()
+    folder, _sha, why = rm.download(Client(), {"mod": "DlcMerger", "url": "u"},
+                                    str(tmp_path / "d"))
+    assert why == "" and folder == str(tmp_path / "d" / "mod")
+
+
+_CDTWEAKS_ALWAYS = """ALWAYS
+  ACTION_IF ((FILE_EXISTS ~dlc/sod-dlc.zip~) OR (FILE_EXISTS ~sod-dlc.zip~)) THEN BEGIN FAIL @27 END
+  ACTION_IF !VARIABLE_IS_SET cd_tweaks_always THEN BEGIN
+    ACTION_IF FILE_EXISTS_IN_GAME ~ar0602.are~ BEGIN OUTER_SET x = 1 END
+    ACTION_IF x = 2 BEGIN FAIL ~not this~ END
+  END
+END
+"""
+
+
+def test_an_always_that_reads_the_game_decides_only_what_its_stop_depends_on():
+    """B: an ALWAYS with a check on the game and a FAIL anywhere made every
+    component "WeiDU decides" (cdtweaks 272 -> 1016 of 1377, bgqe 0 -> 36 of
+    54) and hid the true differences, #1310 among them. A check decides only
+    when its stop hangs on it, and fires in a folder with no game's files: on
+    a file missing, not on one there (the SoD archive DlcMerger merges)."""
+    text = _CDTWEAKS_ALWAYS + ("BEGIN @131000 DESIGNATED 1310\nGROUP @13\n"
+                               "REQUIRE_PREDICATE GAME_IS ~iwd-in-bg2~ @25\n"
+                               "LABEL ~cd_tweaks_restore_bg2_spells~\n")
+    assert 1310 not in rm.game_readers(text)
+    missing = ("ALWAYS\n  ACTION_IF NOT FILE_EXISTS_IN_GAME ~ui.menu~ BEGIN FAIL ~no~ END\nEND\n"
+               "BEGIN ~a~\nBEGIN ~b~\n")
+    assert rm.game_readers(missing) == {0, 1}
+    otherwise = ("ALWAYS\n  ACTION_IF FILE_EXISTS_IN_GAME ~ui.menu~ THEN BEGIN OUTER_SET ok = 1 END "
+                 "ELSE BEGIN ABORT ~no~ END\nEND\nBEGIN ~a~\n")
+    assert rm.game_readers(otherwise) == {0}
+    body = ("BEGIN ~a~\nACTION_IF !FILE_EXISTS_IN_GAME ~x.itm~ BEGIN FAIL ~no~ END\n"
+            "BEGIN ~b~\nACTION_IF FILE_EXISTS_IN_GAME ~x.itm~ BEGIN FAIL ~has it~ END\n")
+    assert rm.game_readers(body) == {0}
+    words = ("BEGIN ~a~\nACTION_IF NOT FILE_EXISTS_IN_GAME ~x.itm~ BEGIN PRINT ~END FAIL~ END\n")
+    assert rm.game_readers(words) == set()                     # words in a string are words
+
+
+def test_a_subcomponents_predicate_holds_for_its_whole_group():
+    """8: EEUITweaks put its check on the game on the first of a SUBCOMPONENT
+    group, "common to all subcomponents", or after the SUBCOMPONENT itself:
+    the 54 false differences were the siblings."""
+    text = ("BEGIN @103000 DESIGNATED 1030\nGROUP @1\nREQUIRE_PREDICATE (\n"
+            + "".join(f"\t(GAME_IS ~g{i}~) OR\n" for i in range(8))
+            + "\t(FILE_EXISTS_IN_GAME ~UI.MENU~)\n) @39\nSUBCOMPONENT @510\n"
+            "BEGIN @104000 DESIGNATED 1040\nSUBCOMPONENT @510\n\n"
+            "BEGIN @104100 DESIGNATED 1041\nSUBCOMPONENT @520\n"
+            "(\n  (NOT(GAME_IS ~bgee~)) OR\n  (FILE_EXISTS_IN_GAME ~BD0010.ARE~)\n)\n"
+            "BEGIN @104200 DESIGNATED 1042\nSUBCOMPONENT @520\n"     # its own, not the group's
+            "BEGIN @105000 DESIGNATED 1050\nREQUIRE_PREDICATE GAME_IS ~bgee~ @1\n")
+    assert rm.game_readers(text) == {1030, 1040, 1041}
+
+
+def test_the_box_cannot_be_read_by_what_it_runs():
+    """4: the mod and the box run as the same user, so a mod could read the
+    box's memory - its secret - in /proc/1/mem, or write its standard output.
+    The box makes itself not dumpable first: /proc/<it>/ is then root's."""
+    script = ("import ctypes, sys; sys.path.insert(0, sys.argv[1]); import real_mods as rm; "
+              "rm.not_dumpable(); print(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))")
+    out = subprocess.run([sys.executable, "-c", script, os.path.join(HERE, os.pardir, "tools")],
+                         capture_output=True, text=True, timeout=60, check=True).stdout
+    assert out.strip() == "0"
+
+
+def test_the_summary_says_per_mod_what_we_left_to_weidu():
+    """M6, from the box: the "WeiDU decides" column counted WeiDU's verdicts,
+    which are never that, so it was always 0."""
+    text = rm.summary([{"mod": "a", "status": "tried", "calls": 1, "seconds": 1.0,
+                        "verdicts": {"BGEE: refused": 2, "EET: accepted": 1},
+                        "ours": {"BGEE: WeiDU decides": 2, "EET: accepted": 1}, "compared": 1}])
+    assert "| a | 1 | 2 | 0 |" in text
+    assert rm.valid_box({"ours": {"BGEE: WeiDU decides": 2, "X: y": 1}})["ours"] == {
+        "BGEE: WeiDU decides": 2}
+
+
+def test_a_language_with_many_tra_files_reads_them_all():
+    """7: EET's Polish names 7 .tra after its folder (8 strings), DlcMerger's
+    2 after its folder (3): every one is read, the folder is no file."""
+    names = [f"EET/lang/pl_PL/{n}.tra" for n in ("prompts", "setup", "chapters", "dialog",
+                                                 "2da", "compatibility", "extra")]
+    tp2 = ("LANGUAGE ~English~ ~en_US~ ~EET/lang/en_US/setup.tra~\n"
+           "LANGUAGE ~Polski~\n         ~pl_PL~\n"
+           + "".join(f"         ~{n}~ // {i}\n" for i, n in enumerate(names)) + "BEGIN ~a~\n")
+    files = {n: n.upper() for n in names}
+    assert rm.language_tras(tp2, 1, files.get) == [n.upper() for n in names]
+
+
+def test_a_mod_with_nothing_compared_is_said_to_prove_nothing():
+    """HGO: every component asks for ui.menu, which a folder with no game
+    lacks - WeiDU refused all 132, and what we left to it was not compared.
+    A mod tried with nothing compared is said so, not counted as agreeing."""
+    text = rm.summary([{"mod": "hgo", "status": "tried", "calls": 1, "seconds": 1.0,
+                        "compared": 0, "verdicts": {"BGEE: refused": 3},
+                        "ours": {"BGEE: WeiDU decides": 3}}])
+    assert "nothing compared: hgo" in text
+
+
+def test_a_predicate_on_the_games_scripts_is_left_to_weidu():
+    """cdtweaks #3340-3347: VALID_SCRIPT_TRIGGERS reads the game's
+    TRIGGER.IDS, which a folder with no game lacks."""
+    text = ("BEGIN @333001 DESIGNATED 3340\n"
+            "REQUIRE_PREDICATE (NOT GAME_IS ~pstee~ && VALID_SCRIPT_TRIGGERS ~NextTriggerObject(Player1)~) @25\n"
+            "BEGIN ~b~ DESIGNATED 3350\nREQUIRE_PREDICATE VALID_SCRIPT_ACTIONS ~X()~ @1\n")
+    assert rm.game_readers(text) == {3340, 3350}
+
+
+def test_a_condition_we_cannot_work_out_is_left_to_weidu():
+    """SCS #6000: `MOD_IS_INSTALLED ... 5900 || IS_AN_INT
+    stratagems_component_5900_installed` - a flag SCS sets itself in batch
+    mode. Its value is not known here; the program leaves it to WeiDU, and so
+    must our verdict: it was taken as accepted, 143 pairs of SCS."""
+    from iemod_fetch.tp2 import parse_components
+    text = ("BEGIN @61 DESIGNATED 6000\nREQUIRE_PREDICATE MOD_IS_INSTALLED \"setup-stratagems.tp2\" 5900"
+            " || IS_AN_INT stratagems_component_5900_installed @16025\n"
+            "BEGIN @62 DESIGNATED 6010\nREQUIRE_PREDICATE MOD_IS_INSTALLED \"setup-stratagems.tp2\" 5900 @1\n")
+    six, other = parse_components(text)
+    assert rm.our_verdict(six, "BGEE")[0] == rm.DECIDES
+    assert rm.our_verdict(six, "BGEE", [("stratagems", 5900)])[0] == rm.ACCEPTED
+    assert rm.our_verdict(other, "BGEE")[0] == rm.REFUSED
+
+
+def test_a_tp2_named_for_neither_its_folder_nor_the_mod_is_in_its_folder(tmp_path):
+    """questpack/aaa.tp2: in a folder of its own, so the game's folder is the
+    one above, as for <mod>/<mod>.tp2 - one level too deep before. A tp2 with
+    a folder of its own name beside it stays where it is (setup-mymod.tp2)."""
+    wrapped = tmp_path / "x" / "o-questpack-sha"
+    _tp2(wrapped / "questpack" / "aaa.tp2")
+    (wrapped / "README.md").write_text("x")
+    assert rm.game_root(str(tmp_path / "x"), "questpack") == str(wrapped)
+    release = tmp_path / "y"
+    _tp2(release / "questpack" / "aaa.tp2")
+    assert rm.game_root(str(release)) == str(release)
+    loose = tmp_path / "z"
+    _tp2(loose / "setup-mymod.tp2")
+    (loose / "mymod").mkdir()
+    assert rm.game_root(str(loose)) == str(loose)
+    top = tmp_path / "w"                                    # a tp2 alone on top
+    _tp2(top / "aaa.tp2")
+    assert rm.game_root(str(top)) == str(top)
+
+
+# ------------------------------------------- the last look (3150180..86544bc)
+def _zip(path, files):
+    import zipfile
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+
+
+class _Got:
+    sha256 = "0" * 64
+
+
+def _client(archive):
+    class Client:
+        def download(self, url, dest):
+            shutil.copy(archive, dest)
+            return _Got()
+    return Client()
+
+
+@pytest.mark.parametrize("files", [
+    {"setup-mymod.tp2": "BEGIN ~a~\n", "mm_data/x.itm": "x"},
+    {"setup-mymod.tp2": "BEGIN ~a~\n", "lang/english/setup.tra": "@1=~x~", "README.md": "x"},
+    {"aaa.tp2": "BEGIN ~a~\n", "README.md": "x"},
+])
+def test_githubs_outer_folder_is_never_taken_for_the_mods(tmp_path, files):
+    """86544bc took GitHub's o-r-sha/ for the mod's folder when no folder of
+    the tp2's name was beside it: the game's folder came out a level too
+    high, 0 of 6 compared, and the mod "tried" and kept. download() knows the
+    address: a forge's archive loses its one outer folder before the search."""
+    wrapped, plain = tmp_path / "w.zip", tmp_path / "p.zip"
+    _zip(wrapped, {f"o-r-0123abc/{k}": v for k, v in files.items()})
+    _zip(plain, files)
+    for archive, url in ((wrapped, "https://github.com/o/r/archive/0123abc.zip"),
+                         (wrapped, "https://codeload.github.com/o/r/zip/0123abc"),
+                         (wrapped, "https://gitlab.com/o/r/-/archive/v1/r-v1.zip"),
+                         (plain, "https://github.com/o/r/releases/download/v1/r.zip")):
+        dest = tmp_path / f"d{abs(hash(url)) % 1000}-{archive.stem}"
+        folder, _sha, why = rm.download(_client(archive), {"mod": "mymod", "url": url}, str(dest))
+        top = os.path.join(str(dest), "mod", "o-r-0123abc") if archive == wrapped \
+            else os.path.join(str(dest), "mod")
+        assert why == "" and folder == top, (url, folder)
+
+
+def test_a_release_with_its_mod_in_one_folder_is_not_unwrapped(tmp_path):
+    """A release's zip with questpack/aaa.tp2 alone keeps its folder: only a
+    forge's archive has an outer folder to lose."""
+    archive = tmp_path / "r.zip"
+    _zip(archive, {"questpack/aaa.tp2": "BEGIN ~a~\n"})
+    folder, _sha, _why = rm.download(_client(archive), {
+        "mod": "questpack", "url": "https://example.org/questpack.zip"}, str(tmp_path / "d"))
+    assert folder == os.path.join(str(tmp_path / "d"), "mod")
+
+
+def test_a_mod_with_nothing_compared_is_neither_tried_nor_kept(tmp_path):
+    """b: 0 compared is no result: "not tried", with why, and not cached."""
+    cache: dict = {}
+    line = {"mod": "m", "url": "https://example.org/m.zip", "group": 0}
+    archive = tmp_path / "m.zip"
+    _zip(archive, {"m/m.tp2": "BEGIN ~a~\n"})
+    box = lambda name, mods: {"components": 3, "calls": 10, "compared": 0,  # noqa: E731
+                              "verdicts": {"BGEE: refused": 3}, "differ": [], "not_tried": []}
+    out = rm.test_group([line], group=0, of=14, weidu="w", scratch=str(tmp_path / "s"),
+                        client=_client(archive), cache=cache, deadline=time.monotonic() + 60,
+                        out_path=str(tmp_path / "o.json"), cache_path=str(tmp_path / "c.json"),
+                        box=box)
+    assert out[0]["status"] == "not tried" and "nothing" in out[0]["why"]
+    assert cache == {}
+
+
+
+
+@pytest.mark.skipif(not _docker(), reason="needs Docker")
+def test_the_mod_cannot_trace_signal_or_read_the_real_box(tmp_path):
+    """4, measured with the real box_main: from the mod's own code, ptrace
+    attach, SIGSTOP, SIGTERM, SIGINT and SIGKILL on the box's python, and
+    /proc/<box>/mem, environ and fd/1 - each fails or does nothing, and the
+    box still gives its answer, with its secret. The jobs run the same,
+    `real_mods.py probe`, after building the box, and stop if it fails."""
+    assert rm.probe_box(str(tmp_path)) == []
+
+
+def test_the_summary_opens_in_plain_words_for_the_owner():
+    """The owner reads each night how many were tried, how many could not be
+    and why, and how many differ - a mod not tried never reads as passed."""
+    results = [
+        {"mod": "a", "status": "tried", "compared": 3, "differ": [{"component": 1}]},
+        {"mod": "b", "status": "tried", "compared": 2, "differ": []},
+        {"mod": "c", "status": "not tried", "why": "not downloaded: HTTP 404"},
+        {"mod": "d", "status": "not tried", "why": "over 300 MB, and no git repository for its tp2"},
+        {"mod": "e", "status": "not tried", "why": "nothing compared: every verdict was WeiDU's"},
+        {"mod": "f", "status": "not tried", "why": "the job's time ran out before it"},
+        {"mod": "g", "status": "not tried", "why": "the container did not end in 40 min"},
+        {"mod": "h", "status": "not tried", "why": "our error: KeyError"},
+        {"mod": "i", "status": "not tried", "why": "a Windows game's only"},
+    ]
+    first = rm.summary(results).split("\n\n")[1]
+    assert first.startswith("In plain words: 2 mods tried, 1 with a difference; 7 could not be "
+                            "tried - "), first
+    for said in ("2 could not be downloaded", "1 had nothing to compare", "2 ran out of time",
+                 "1 our own error", "1 needs Windows"):
+        assert said in first, (said, first)
+    assert "A mod not tried is not a mod that passed." in first
+
+
+# ------------------------------------------- the reviewer's five lines (bec5afc)
+# what real_mods.py imports to fetch and count, never to judge a component
+_NOT_JUDGING = {"net", "catalogues", "datasync", "archives", "manifest", "resolvers"}
+
+
+def _project_imports(path: str) -> set[str]:
+    import ast
+    found = set()
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if node.level and node.module:
+                found.add(node.module.split(".")[0])
+            elif node.level:
+                found.update(a.name for a in node.names)
+            elif node.module and node.module.split(".")[0] == "iemod_fetch" and "." in node.module:
+                found.add(node.module.split(".")[1])
+    package = os.path.join(HERE, os.pardir, "iemod_fetch")
+    return {m for m in found if os.path.exists(os.path.join(package, f"{m}.py"))}
+
+
+def test_the_judges_version_covers_every_module_a_verdict_comes_from():
+    """1: JUDGE left out predicates.py and weidu_lex.py - a fix there did not
+    try the cached mods again. The modules are found from the imports
+    themselves, from real_mods.py down, and each must be in JUDGE."""
+    package = os.path.join(HERE, os.pardir, "iemod_fetch")
+    todo = _project_imports(os.path.join(HERE, os.pardir, "tools", "real_mods.py")) - _NOT_JUDGING
+    seen: set[str] = set()
+    while todo:
+        module = todo.pop()
+        if module not in seen:
+            seen.add(module)
+            todo |= _project_imports(os.path.join(package, f"{module}.py")) - seen
+    missing = {f"iemod_fetch/{m}.py" for m in seen} - set(rm.JUDGE)
+    assert not missing, missing
+    assert "tools/real_mods.py" in rm.JUDGE and "tools/real_mods.Dockerfile" in rm.JUDGE
+
+
+def test_a_left_out_mod_inside_another_archive_is_not_run(tmp_path):
+    """2: BGGO may come inside another entry's archive: box_mod ran every
+    tp2 it found. A tp2 left out is not run, and the answer says so."""
+    mod = mod_tree(tmp_path / "mod")
+    (tmp_path / "mod" / "bggo").mkdir()
+    (tmp_path / "mod" / "bggo" / "bggo.tp2").write_text(TP2)
+    out = rm.box_mod(fake_weidu(tmp_path / "weidu"), mod, str(tmp_path / "work"),
+                     time.monotonic() + 60)
+    assert out["components"] == 3 and out["calls"] == 1 + 3 * 3       # mymod's alone
+    assert {"tp2": "bggo/bggo.tp2", "why": rm.LEFT_OUT["bggo"]} in out["not_tried"]
+
+
+def test_a_mod_tried_in_part_is_said_so_and_not_kept(tmp_path):
+    """4: 1 compared and 5 "not tried" was kept as "tried", against point 7
+    of the ADR. It is "tried in part", never kept, and the summary says so."""
+    cache: dict = {}
+    line = {"mod": "m", "url": "https://example.org/m.zip", "group": 0}
+    archive = tmp_path / "m.zip"
+    _zip(archive, {"m/m.tp2": "BEGIN ~a~\n"})
+    box = lambda name, mods: {"components": 2, "calls": 7, "compared": 1,  # noqa: E731
+                              "verdicts": {"BGEE: refused": 1, "BGEE: not tried": 5},
+                              "differ": [], "not_tried": []}
+    out = rm.test_group([line], group=0, of=14, weidu="w", scratch=str(tmp_path / "s"),
+                        client=_client(archive), cache=cache, deadline=time.monotonic() + 60,
+                        out_path=str(tmp_path / "o.json"), cache_path=str(tmp_path / "c.json"),
+                        box=box)
+    assert out[0]["status"] == "tried in part" and "5 of 6" in out[0]["why"]
+    assert cache == {}
+    text = rm.summary(out)
+    assert "1 mods tried, 1 of them only in part" in text
+    assert "tried in part: m" in text

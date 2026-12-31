@@ -15,6 +15,15 @@ Python API, which is internal.
   list* shows only those. Advice only: a mod not in the list is not
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
+- **Every night, the catalogue's mods against the real WeiDU** (ADR-0094): the
+  `Real mods` workflow tries two of 14 groups a night - every mod for the EE
+  games once a week, of any licence, downloaded from where the program takes
+  it - and the fixed plans in their order, on BG:EE, BG2:EE and EET folders
+  with no game. Each mod runs alone in a container thrown away after it, with
+  no network, no token and no secret; the job reads nothing WeiDU wrote. The
+  summary opens in plain words: tried, could not be tried and why, and where our
+  reading of a tp2 and WeiDU's differ. A mod not tried never reads as passed.
+  BGGO is left out, waiting for its owner. Nothing of a mod is kept.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -23,6 +32,13 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **A project with choices in it says so when a new version opens it** (ADR-0098): the game, its
+  folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
+  the same game folders, or with others. Nothing is deleted. With the same version there is no
+  question: the first page has a line with it, and *Start over...* beside. It also says when a game
+  folder is gone, a game is at another patch than the one the mods were chosen for, an install or
+  a restore stopped half-way, or a game has mods to be taken out first, with *Restore a backup...*
+  beside. *Start over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
@@ -63,13 +79,19 @@ Python API, which is internal.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
-- **The installation page gives one piece of advice**: after an install, the backup made
-  before it is what to go back to, not "make a new backup"; why an install cannot
-  resume is said once; and saving the diagnostic report leaves what the install came to
-  in sight.
+- **The installation page gives one piece of advice**: after an install, it names the newest
+  backup that holds no mod as the one to go back to, not "make a new backup"; one made
+  half-way through says it already holds mods. Why an install cannot resume is said once,
+  and saving the diagnostic report leaves what the install came to in sight.
+- **After a failure the page says which copy of the mod to correct**: the one in the game
+  folder, which is what the resumed install reads. It said to download the mod again,
+  which changed nothing.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
+- **Only dropbox.com and its own subdomains are taken for Dropbox**: an address on a
+  look-alike host (`dropbox.com.example.net`) was used as a direct download, unread,
+  instead of as a page. Found by CodeQL; no address of the catalogues is known to do it.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a
@@ -81,6 +103,15 @@ Python API, which is internal.
 - **The plan says when something would install before the EET core** and may
   not, instead of "verified"; a mod your order or its ini puts above EET no
   longer drags the core late with other mods ahead of it.
+- **An option of a group is refused when the group's first option fails its
+  requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
+  requirements" even when its own hold. The first is the option with the lowest
+  number, wherever it is in the tp2; only its requirements count, never what its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 14 more of its
+  components, were said to install and were left out; the plan now says so -
+  "WeiDU also asks this of every option in the group: option #3021 needs ..." -
+  and orders each option by what the first asks. Measured on 12 real mods
+  against WeiDU 251: no option refused that WeiDU installs.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of

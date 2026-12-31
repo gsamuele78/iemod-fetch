@@ -298,3 +298,14 @@ def test_what_is_not_in_the_games_is_counted_in_one_place():
              r.Result(("e", 0), "", r.ERRORS), r.Result(("f", 0), "", r.OK, r.UNPLANNED)]
     failed, skipped = r.not_in(found)
     assert [x.key[0] for x in failed] == ["c", "e"] and [x.key[0] for x in skipped] == ["a"]
+
+
+def test_the_component_weidu_was_in_when_it_was_killed_is_said():
+    """Its debug file just ends; one that ends by itself writes its timings."""
+    debug = ("WeiDU v 25100 Log\n\n /w/weidu a/a.tp2 --force-install-list 0 --x\n"
+             "Installing [A] [1]\n\nworking\n")
+    planned = [("a.tp2", 0), ("b.tp2", 0)]
+    a, b = r.results(planned, "", "", debug)
+    assert (a.status, a.note) == (r.NOT_REACHED, r.CUT_OFF) and b.note == ""
+    assert r.results(planned, "", "", debug + "\t\tWeiDU Timings\n")[0].note == ""
+    assert r.results(planned, "", "~A/A.TP2~ #0 #0 // A\n", debug)[0].status == r.OK
