@@ -139,6 +139,13 @@ def listing(monkeypatch, sizes, names=b"mod/mod.tp2\n", code=0):
     return killed
 
 
+def test_the_names_are_looked_at_though_the_sizes_could_not_be(monkeypatch):
+    """Each list by itself: macOS' CI job went on past such a name."""
+    listing(monkeypatch, b"", names=b"mod/../../evil.txt\n")
+    with pytest.raises(UnsafeArchive, match="escapes"):
+        archives._preflight_external("m.7z")
+
+
 def test_a_list_without_end_is_not_read_to_its_end(monkeypatch):
     monkeypatch.setattr(archives, "MAX_ENTRIES", 10)
     killed = listing(monkeypatch, b"#mtree\n" + b"./a type=file size=1\n" * 10_000)

@@ -342,16 +342,14 @@ def _member_size(line: bytes) -> int | None:
     return int(size) if size.isdigit() else 0
 
 
-def _preflight_bsdtar(binary: str, path: str, locale: str) -> None:
-    """The zip rules, by what libarchive's bsdtar says of `path`: an mtree list
-    of it (sizes, types, links - made without unpacking), then the names as they
-    are in the archive, which the first one gives without their "../"."""
+def _sizes_by_bsdtar(binary: str, path: str, locale: str) -> None:
+    """How many members, of what size and type: an mtree list of the archive,
+    which bsdtar makes without unpacking it."""
     total = count = 0
-    sizes = _lines(binary, ["-cf", "-", "--format=mtree", "--options=!all,size,type,link",
-                            f"@{path}"], locale)
-    names = _lines(binary, ["-tf", path], locale)
-    with contextlib.closing(sizes), contextlib.closing(names):    # ended with a refusal
-        for size in map(_member_size, sizes):
+    with contextlib.closing(_lines(binary, ["-cf", "-", "--format=mtree",
+                                            "--options=!all,size,type,link", f"@{path}"],
+                                   locale)) as lines:              # ended with a refusal
+        for size in map(_member_size, lines):
             if size is None:
                 continue
             count, total = count + 1, total + size
@@ -360,9 +358,14 @@ def _preflight_bsdtar(binary: str, path: str, locale: str) -> None:
             if total > MAX_TOTAL_BYTES:
                 raise UnsafeArchive(
                     f"uncompressed size exceeds {MAX_TOTAL_BYTES} bytes (archive bomb?)")
-        if not count:
-            raise _NotListed("nothing in it")          # said of a file it does not know, too
-        for line in names:
+    if not count:
+        raise _NotListed("nothing in it")              # said of a file it does not know, too
+
+
+def _names_by_bsdtar(binary: str, path: str, locale: str) -> None:
+    """The names as they are in the archive: the mtree list leaves out "../"."""
+    with contextlib.closing(_lines(binary, ["-tf", path], locale)) as lines:
+        for line in lines:
             name = _unescaped(line)
             while name.startswith("./"):
                 name = name[2:]
@@ -380,10 +383,11 @@ def _preflight_external(path: str) -> None:
     members = _seven_zip_listing(path)
     if members is None:
         bsdtar = find_tool("bsdtar")
-        for locale in _LOCALES if bsdtar else ():
-            with contextlib.suppress(_NotListed):
-                _preflight_bsdtar(bsdtar, path, locale)
-                return
+        for look in (_sizes_by_bsdtar, _names_by_bsdtar) if bsdtar else ():
+            for locale in _LOCALES:                    # each list by itself: one may fail
+                with contextlib.suppress(_NotListed):
+                    look(bsdtar, path, locale)
+                    break
         return
     if len(members) > MAX_ENTRIES:
         raise UnsafeArchive(f"archive has {len(members)} entries (limit {MAX_ENTRIES})")
