@@ -8,6 +8,9 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Fixed
+- **A long message that just fits is shown whole**: a scroll bar took its room from the text, and was then needed.
+
 ## [4.6.1] - 2026-12-31
 
 Corrections after 4.6.0: a possible problem a catalogue records is advice to read, not a conflict
