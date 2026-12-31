@@ -390,7 +390,9 @@ hidden - counted, with a toggle to show them; a mod whose languages no source
 knows stays, marked so, and a chosen mod is never hidden (ADR-0024). The list loads in a background thread and works offline from the
 last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
-components WeiDU lists for 105 real mods (ADR-0035) - and each mod says which.
+components WeiDU lists for 105 real mods (ADR-0035) - else from BWS-NG's
+(ADR-0096), and each mod says which. A number the downloaded mod uses for
+something else than what was chosen is unticked and said.
 Choosing one of a SUBCOMPONENT's options clears the others, and a component
 brings the ones it needs; unticking one that chosen ones need asks first -
 untick those too, keep it, or untick it alone. *Resolve for this component*

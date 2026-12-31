@@ -85,6 +85,9 @@ _UNKNOWN_LANGUAGES = "languages unknown"
 _NO_TEXT = "no text"
 DISAGREE = "\u26a0 "        # the mark on a row whose sources disagree on its kind
 CHECK_DELAY_MS = 700      # a burst of clicks is checked once, after it ends
+BWS_NOTE = ("Components from BWS-NG's records: the mod is not downloaded yet. Its list "
+            "can be older than the mod, and its tp2 file's name is presumed until then. A "
+            "number it gives no name cannot be checked against the downloaded mod.")
 KRION_NOTE = ("Components from krion64's records: the mod is not downloaded yet. "
               "Its own tp2 decides once it is, and the choice is checked again then.")
 
@@ -413,6 +416,7 @@ class ModsPage(QWidget):
     completeChanged = Signal(bool)
     loaded = Signal()
     checked = Signal()
+    namesSettled = Signal()     # the names were checked: what is chosen may differ
 
     def __init__(self, project_dir: str, load: Loader = load_choices,
                  check: Checker = find_conflicts) -> None:
@@ -435,6 +439,17 @@ class ModsPage(QWidget):
         # the ticks of the list being replaced, for the same game (None: read
         # selection.json)
         self._carry: set[Key] | None = None
+        self._carry_labels: dict[Key, str] = {}   # the names they were chosen by
+        self._stale = False             # a download changed what the list is made of
+        # the names a preset gave components the list only guesses: what the
+        # downloaded mod is checked against
+        self._given: dict[Key, str] = {}
+        # while the downloaded mods are read: the names chosen by, which the
+        # list shown no longer has, and the check they belong to
+        self._pending: dict[Key, str] = {}
+        self._naming = False
+        self._name_round = 0
+        self.failed = False         # the last list could not be loaded
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
@@ -584,6 +599,11 @@ class ModsPage(QWidget):
         layout.addWidget(self.waiting)
         layout.addWidget(self.busy)
         layout.addWidget(split, 1)
+        self.loader = QLabel()
+        self.loader.setTextFormat(Qt.TextFormat.PlainText)
+        self.loader.setWordWrap(True)
+        self.loader.setVisible(False)
+        layout.addWidget(self.loader)
         layout.addWidget(self.status)
 
     def _wait(self, what: str) -> None:
@@ -682,20 +702,23 @@ class ModsPage(QWidget):
         preference = list(project.get("language_preference") or [])
         # the same game's list, unless the languages changed since (review of
         # #183): they decide what is hidden, and the components' names
-        if game == self.game and self.mods and preference == self.preference:
+        if game == self.game and self.mods and preference == self.preference \
+                and not self._stale:
             return
+        self._stale = False
         # The same game's list again, for other languages: what is ticked now,
         # saved or not, is what the new list ticks (second review of #183);
         # it is kept if this load fails, for the next.
         if game == self.game and self.mods:
-            self._carry = set(self.chosen())
+            self._carry, self._carry_labels = set(self.chosen()), self.labels()
         elif game != self.game:
             self._carry = None
         # What was checked was the old list: no result for it may land on the new one.
         self.timer.stop()
         self._filter_timer.stop()
         self._generation += 1
-        self._loading = True
+        self._loading, self.failed = True, False
+        self.completeChanged.emit(False)     # Next waits for this list
         self._presets(False)            # the tree shown is not the new game's yet
         self._set_conflicts({})
         self.game = game
@@ -710,8 +733,8 @@ class ModsPage(QWidget):
 
     def _finished(self) -> None:
         self._thread = None
-        if self.wanted and self.wanted != self.game:
-            self.start(self.wanted)     # the game changed while this list loaded
+        if self.wanted and (self.wanted != self.game or self._stale):
+            self.start(self.wanted)     # the game, or a download, changed meanwhile
             return
         if self.mods and self.wanted and list(
                 api.load_project(self.project_dir).get("language_preference") or []) \
@@ -721,14 +744,16 @@ class ModsPage(QWidget):
         self.loaded.emit()              # the thread has ended: safe to close the page
 
     def _failed(self, message: str) -> None:
-        self._loading = False
+        self._loading, self.failed = False, True
         self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
         if self._carry is not None and self.mods:
-            self._carry = set(self.chosen())    # the ticks as they are now, for the next load
+            self._carry, self._carry_labels = set(self.chosen()), self.labels()
         self.mods = []
+        self._name_round += 1
+        self._naming, self._pending = False, {}
         self.tree.clear()
         # its items went with the tree: nothing is chosen, Next waits (third
         # review of #183: Back raised "already deleted", Next stayed on)
@@ -762,7 +787,7 @@ class ModsPage(QWidget):
         # not when the load started, are what the new list ticks (third review
         # of #183).
         if self._carry is not None and self.mods:
-            self._carry = set(self.chosen())
+            self._carry, self._carry_labels = set(self.chosen()), self.labels()
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
@@ -771,9 +796,18 @@ class ModsPage(QWidget):
         self.items.clear()
         self.exclusive.clear()
         chosen = self._carry if self._carry is not None else self._saved_selection()
+        named = self._carry_labels if self._carry is not None else self._saved_labels()
         self._carry = None
         # compared case-insensitively: a saved key may be lower-cased
         saved = {(tp2.lower(), number) for tp2, number in chosen}
+        # A choice saved under another name of the same file - BWS-NG's presumed
+        # one, before the download - ticks the file the mod came with (ADR-0096)
+        listed = {t["tp2"].lower() for mod in mods for t in mod.get("tp2s") or ()}
+        renamed = {(api.same_mod_file(tp2), number) for tp2, number in saved
+                   if tp2 not in listed}
+        saved |= {(t["tp2"].lower(), c["number"]) for mod in mods
+                  for t in mod.get("tp2s") or () for c in t["components"]
+                  if (api.same_mod_file(t["tp2"]), c["number"]) in renamed}
         self._fixpack = {t["tp2"] for mod in mods if mod.get("bg2ee_too")
                          for t in mod.get("tp2s") or ()}
         self._copy = None
@@ -802,6 +836,7 @@ class ModsPage(QWidget):
         self.apply_filter()
         self._count()
         self.check_conflicts()
+        self._what_changed(chosen, named)
 
     def _mod_item(self, mod: dict, saved: set[Key]) -> QTreeWidgetItem:
         latest = mod.get("latest") or {}
@@ -832,8 +867,10 @@ class ModsPage(QWidget):
         item.setToolTip(KIND_COLUMN, qtext.plain_tip(_said(mod) or kind))
         if not any(t["components"] and not t.get("refused") for t in tp2s):
             item.setDisabled(True)
-            item.setToolTip(0, "Its components are not known until it is downloaded: "
-                               "nothing to choose yet.")
+            item.setToolTip(0, qtext.plain_tip(
+                "BWS-NG's list has no component of it for this game."
+                if mod.get("none_for_game") else
+                "Its components are not known until it is downloaded: nothing to choose yet."))
             return item
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable
                       | Qt.ItemFlag.ItemIsAutoTristate)
@@ -855,6 +892,11 @@ class ModsPage(QWidget):
                 child = QTreeWidgetItem([f"#{component['number']}  {name}", "", ""])
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 child.setData(0, ROLE, ("component", key, component))
+                if tp2["origin"] == "bws-ng":
+                    child.setToolTip(0, qtext.plain_tip(
+                        "From BWS-NG's list, which can be older than the mod. Its tp2 file's "
+                        "name is presumed until the mod is downloaded; then the mod's own "
+                        "files decide."))
                 if tp2.get("refused"):
                     child.setDisabled(True)
                     child.setToolTip(0, qtext.plain_tip(tp2["refused"]))
@@ -877,6 +919,120 @@ class ModsPage(QWidget):
                     self.exclusive.setdefault((tp2["tp2"], component["exclusive"]),
                                               []).append(child)
         return item
+
+    def reload(self) -> None:
+        """The list again after a download, when something chosen came from a
+        list: the mods' own files decide now (ADR-0096)."""
+        if self._thread is not None:            # loading: _finished loads again
+            self._stale = True
+            return
+        if not self.mods or not self.game:
+            return
+        listed = {t["tp2"] for mod in self.mods for t in mod.get("tp2s") or ()
+                  if t.get("origin") != "tp2"}
+        if any(api.split_bg2ee(tp2)[0] in listed for tp2, _number in self.chosen()):
+            self._stale = True
+            self.start(self.game)
+
+    def _saved_labels(self) -> dict[Key, str]:
+        path = os.path.join(self.project_dir, api.SELECTION_FILE)
+        try:
+            selection = api.load_selection(path)
+        except Exception:        # none, or one the CLI would refuse
+            return {}
+        return {(c.tp2.lower(), c.component): c.label
+                for install in selection.installs for c in install.components if c.label}
+
+    def _what_changed(self, chosen: set[Key], named: dict[Key, str]) -> None:
+        """What the downloaded mods no longer have, or use for something else
+        than what was chosen: said, and unticked or moved to the number that
+        has it. The mods' files are read off the window's thread."""
+        labels = {(api.split_bg2ee(tp2)[0].lower(), number): label
+                  for (tp2, number), label in named.items()}
+        self._name_round += 1               # an answer on its way is about older ticks
+        self._naming, self._pending = False, {}
+        came = {api.same_mod_file(t["tp2"]): {c["number"] for c in t["components"]}
+                for mod in self.mods for t in mod.get("tp2s") or ()
+                if t.get("origin") == "tp2"}
+        gone, asked = [], {}
+        for given, number in sorted(chosen):
+            tp2 = api.split_bg2ee(given)[0]
+            label = labels.get((tp2.lower(), number), "")
+            have = came.get(api.same_mod_file(tp2))
+            if have is None:
+                continue                      # not downloaded: as it was chosen
+            if number not in have:
+                gone.append(f"{label or tp2} (#{number}) is not in the downloaded mod.")
+                continue
+            key = next((k for k in self.items if k[1] == number
+                        and api.same_mod_file(k[0]) == api.same_mod_file(tp2)), None)
+            if key is not None and label and label != self.items[key].data(0, ROLE)[2]["name"]:
+                asked[key] = label
+        if not asked:
+            self.completeChanged.emit(self.is_complete())
+            self._say_changed(gone)
+            return
+        target = _target(api.load_project(self.project_dir))
+        generation, round_ = self._generation, self._name_round
+        self._pending, self._naming = dict(asked), True
+        self.completeChanged.emit(False)
+
+        def run() -> tuple:
+            try:
+                found = api.changed_components(list(asked), asked, target)
+            except Exception:               # a tp2 that cannot be read: nothing claimed
+                _LOG.exception("the chosen names could not be checked")
+                found = None
+            return (generation, round_), found, gone
+        _in_thread(run, self._names_checked, _LOG.error, lambda: None, owner=self)
+
+    def _names_checked(self, outcome: tuple) -> None:
+        (generation, round_), changed, lines = outcome
+        if generation != self._generation or round_ != self._name_round:
+            return                          # another list, or newer ticks
+        if changed is None:                 # the names chosen by are kept
+            self._naming = False
+            self.completeChanged.emit(self.is_complete())
+            unchecked = "The names chosen could not be checked against the downloaded mods."
+            self._say_changed([*lines, unchecked])
+            return
+        off, on = [], []
+        unsure: list[str] = []          # said first: the list shown is cut short
+        for key, check in changed.items():
+            item = self.items.get(key)
+            if key not in self._pending or item is None \
+                    or item.checkState(0) != Qt.CheckState.Checked:
+                continue                    # chosen again since it was asked
+            said = f'#{key[1]} was "{check.chosen}", and the downloaded mod has "{check.now}" there'
+            if check.unsure:
+                unsure.append(f"{said}: kept - check it, it may be another component.")
+                continue
+            if check.reworded:
+                lines.append(f"{said}: kept, it reads as the same component.")
+                continue
+            off.append(key)
+            there = (key[0], check.to)
+            if check.to is not None and there in self.items and qtext.question(
+                    self, "The downloaded mods differ",
+                    f"{said}. #{check.to} has that name now.\n\nTick #{check.to} instead?") \
+                    == QMessageBox.StandardButton.Yes:
+                on.append(there)
+                lines.append(f"{said}: #{check.to} ticked instead.")
+            else:
+                lines.append(f"{said}: unticked.")
+        self._pending, self._naming = {}, False
+        if off:
+            self.deselect(off)
+        for there in on:
+            self.items[there].setCheckState(0, Qt.CheckState.Checked)
+        self.completeChanged.emit(self.is_complete())
+        self.namesSettled.emit()            # saved and looked at again before it is used
+        self._say_changed(unsure + lines)
+
+    def _say_changed(self, lines: list[str]) -> None:
+        if lines:
+            qtext.information(self, "The downloaded mods differ",
+                              "\n".join(lines[:15]) + ("\n..." if len(lines) > 15 else ""))
 
     def _saved_selection(self) -> set[Key]:
         path = os.path.join(self.project_dir, api.SELECTION_FILE)
@@ -915,6 +1071,11 @@ class ModsPage(QWidget):
                 self._settle(item, self._burst_before)
             self._count()
             return
+        self._given.pop(data[1], None)  # chosen from this list, by its name
+        self._pending.pop(data[1], None)
+        if self._naming:                # the player goes on: the answer is not awaited
+            self._naming = False
+            self._name_round += 1       # the other names stay as chosen, for the plan
         if data[1][0] in self._fixpack:
             if item.checkState(0) != Qt.CheckState.Unchecked:
                 self._dropped = None
@@ -1259,8 +1420,12 @@ class ModsPage(QWidget):
                 != QMessageBox.StandardButton.Yes:
             return
         wanted = [tuple(pair) for pair in preset["chosen"]]
-        skipped = self.apply_preset(wanted)
+        named = {(tp2, number): label for tp2, number, label in preset.get("labels") or ()}
+        skipped = self.apply_preset(wanted, named)
         lines = list(preset["notes"])
+        if not named:
+            lines.append("The preset gives its components no names: whether their numbers "
+                         "still mean what they did could not be checked.")
         missing = preset["unmatched"] + [_left_out(tp2, number) for tp2, number in skipped]
         if missing:
             lines.append(f"{len(missing)} component(s) are not in the list for "
@@ -1277,7 +1442,8 @@ class ModsPage(QWidget):
         if lines:
             qtext.information(self, "Preset loaded", "\n\n".join(lines))
 
-    def apply_preset(self, chosen: list[Key]) -> list[Key]:
+    def apply_preset(self, chosen: list[Key],
+                     named: dict[Key, str] | None = None) -> list[Key]:
         """Choose exactly `chosen` (each as a click would: its SUBCOMPONENT
         cleared, what it needs chosen too); returns what the list cannot."""
         skipped = []
@@ -1299,7 +1465,14 @@ class ModsPage(QWidget):
             skipped += self._set_copy(copy)
         finally:
             self._updating = False
+        # the preset's names, where the list only guesses them; checked at once
+        # where the mod is downloaded
+        guessed = {t["tp2"] for mod in self.mods for t in mod.get("tp2s") or ()
+                   if t.get("origin") != "tp2"}
+        self._given = {key: label for key, label in (named or {}).items()
+                       if key[0] in guessed}
         self._count()
+        self._what_changed({key for key in chosen if key in (named or {})}, named or {})
         return skipped
 
     def _save_preset(self) -> None:
@@ -1383,15 +1556,30 @@ class ModsPage(QWidget):
                                else f" {self._name(self.brought[1])} is among them: EET needs it, "
                                "after every other mod, to finish the merge."))
         self.completeChanged.emit(self.is_complete())
+        self._say_loader()
         if self.mods:
             self.timer.start()                    # what was checked no longer holds
             self._filter_timer.start()
 
     def is_complete(self) -> bool:
-        return bool(self.chosen())
+        return bool(self.chosen()) and not self.settling()
+
+    def settling(self) -> bool:
+        """The list, or the names chosen, are still being read: what is ticked
+        is not yet what would be installed."""
+        return self._loading or self._naming
+
+    def _say_loader(self) -> None:
+        """EEex on the native Linux game, said at the choice."""
+        said = api.loader_note(self.project_dir, self.chosen(),
+                               (self.conflicts or {}).get("findings") or [],
+                               None, self.labels())
+        self.loader.setText(said)
+        self.loader.setVisible(bool(said))
 
     def labels(self) -> dict[Key, str]:
-        return {key: item.data(0, ROLE)[2]["name"] for key, item in self.items.items()}
+        return {key: self._pending.get(key) or self._given.get(key, item.data(0, ROLE)[2]["name"])
+                for key, item in self.items.items()}
 
     def save(self) -> str:
         api.note_chosen_again(self.project_dir, self.chosen())
@@ -1451,6 +1639,7 @@ class ModsPage(QWidget):
             self.panel.show_result(result)
         else:
             self.panel.clear()
+        self._say_loader()
         waiting = len(open_findings(result)) + len(refused_everywhere(result))
         self.tabs.setTabText(1, f"Conflicts ({waiting})" if waiting else "Conflicts")
         if self.filter.currentText() == "Conflicts only":
@@ -1805,4 +1994,6 @@ class ModsPage(QWidget):
                   for t in mod.get("tp2s") or [] if t.get("refused")]
         if any(t["origin"] == "krion64" for t in mod.get("tp2s") or []):
             lines.append(f"<i>{KRION_NOTE}</i>")
+        if any(t["origin"] == "bws-ng" for t in mod.get("tp2s") or []):
+            lines.append(f"<i>{BWS_NOTE}</i>")
         self.details.setHtml("<br>".join(lines))

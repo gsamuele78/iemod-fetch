@@ -452,7 +452,9 @@ def drive_the_wizard(qtbot, tmp_path, monkeypatch, server, request) -> float:
     assert sorted(again) == sorted(f"{name}.zip" for name in shown if name not in done)
     for path in (UB, EET, TW, SCS):
         assert (mods_dir / path).is_file(), path
-    assert main.next.isEnabled() and page.is_complete()
+    # Next waits for the list to be read again with what came (ADR-0096)
+    qtbot.waitUntil(main.next.isEnabled, timeout=30000)
+    assert page.is_complete()
 
     gaps = latency.gaps                      # both runs: start() does not clear it
     second_run = gaps[len(first_run):]
