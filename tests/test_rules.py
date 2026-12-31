@@ -4,6 +4,7 @@ Install-order, incompatibility and dependency checking against a WeiDU log.
 Fixtures use the real rule shapes from BigWorldSetup-Next-Generation.
 """
 import json
+import time
 
 import pytest
 
@@ -484,8 +485,10 @@ def test_spaces_and_a_bar_both_outside_and_within_parentheses():
     "x(1):y((0|1)|2)",
     "x(1):y(1|(2))",
     "x(1:y(2)",
-    "x(1)|w(2):y",            # one mod on the left
-    "x:y(1):z(2)",            # two sides
+    "x(1)|w(2):y",            # several mods are written each with its numbers
+    "x:y(1):z(2)",            # and so are several sides
+    "x(1)&y(2)|z(3):w(1)",    # "all of" and "any of" in one side
+    "x(" + "1" * 5000 + "):y(1)",     # no component has such a number
     "x:y(1)z",
 ])
 def test_a_badly_written_rule_is_said_with_its_file_and_place(tmp_path, text):
@@ -495,4 +498,56 @@ def test_a_badly_written_rule_is_said_with_its_file_and_place(tmp_path, text):
     ruleset = RuleSet.load_file(str(path), INCOMPATIBLE)
     assert len(ruleset.rules) == 1
     [warning] = ruleset.warnings
-    assert warning.startswith("mine.json: skipped unparseable rule 2: ") and text in warning
+    assert warning.startswith("mine.json: skipped unparseable rule 2: ")
+    assert text[:60] in warning
+
+
+def read(tmp_path, entries, name="incompatibilities.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps(entries), encoding="utf-8")
+    return RuleSet.load_file(str(path))
+
+
+def pairs(ruleset):
+    return [(r.left.mod, r.left.components and set(r.left.components),
+             r.right[0].mod, r.right[0].components and set(r.right[0].components))
+            for r in ruleset.rules]
+
+
+def test_bws_ng_rule_files_several_sides_are_every_pair(tmp_path):
+    """85 rules of BWS-NG e96985e were read as mods there are not: several
+    sides, `|` on the left, `&`."""
+    ruleset = read(tmp_path, [{"rule": "a(1):b(2):c(-)", "severity": "error",
+                               "translations": {"en_US": "one of the three"}}])
+    assert pairs(ruleset) == [("a", {1}, "b", {2}), ("a", {1}, "c", None),
+                              ("b", {2}, "c", None)]
+    assert {(r.severity, r.message, r.origin, r.id_origin) for r in ruleset.rules} == {
+        ("error", "one of the three", "incompatibilities.json", "")}
+    assert ruleset.warnings == []
+
+
+def test_bws_ng_rule_files_a_bar_on_either_side_and_a_choice_within_a_component(tmp_path):
+    ruleset = read(tmp_path, [{"rule": "a(-)|b(-):c(3183.4.1,7)"}])
+    assert pairs(ruleset) == [("a", None, "c", {3183, 7}), ("b", None, "c", {3183, 7})]
+    assert {r.severity for r in ruleset.rules} == {"warning"}   # as any rule file's
+
+
+def test_bws_ng_rule_files_all_of_them_and_quoted_names(tmp_path):
+    ruleset = read(tmp_path, [{"rule": 'a(1)&b(2):"x & y"(0)'}], "dependencies.json")
+    assert [(r.kind, r.left.mod, [s.mod for s in r.right] + [s.mod for s in r.also])
+            for r in ruleset.rules] == [(DEPENDS, "a", ["xy", "b"])]
+    assert ruleset.warnings == []
+
+
+@pytest.mark.parametrize("text", [
+    "x" + " " * 100_000 + "y(",
+    "x(1):y" + " " * 100_000,
+    "x(1):" + "|(" * 100_000,
+    "x(1):" + "|" * 100_000,
+    " " * 100_000 + "(:y",
+])
+def test_a_hostile_rule_is_read_at_once(tmp_path, text):
+    """Rule data comes from the network: overlapping `\\s*` took hours."""
+    started = time.monotonic()
+    read(tmp_path, [{"rule": text}])
+    assert time.monotonic() - started < 2
