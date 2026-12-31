@@ -5,6 +5,12 @@ its manners with the sites, the cache it trusts, what it keeps - and what a
 hostile mod can do to it - checked with a WeiDU written for the test, which
 skips a component as WeiDU 251 does; the box itself in a real container
 where Docker runs.
+
+Linux only, the whole file: tools/real_mods.py is the tool of one workflow,
+run on the Linux runner, in Docker - prctl, process groups, #! scripts and
+Docker's box are Linux's. The program itself does not use it; what it uses of
+the program (the simulator, the tp2 and tra readers) is tested by their own
+files on every system.
 """
 import importlib.util
 import io
@@ -18,8 +24,12 @@ import time
 
 import pytest
 
-from iemod_fetch.results import Words
-from iemod_fetch.tp2 import Tp2Component
+if sys.platform != "linux":
+    pytest.skip("tools/real_mods.py runs on the Linux runner, in Docker: Linux only",
+                allow_module_level=True)
+
+from iemod_fetch.results import Words  # noqa: E402
+from iemod_fetch.tp2 import Tp2Component  # noqa: E402
 
 HERE = os.path.dirname(__file__)
 _SPEC = importlib.util.spec_from_file_location(
