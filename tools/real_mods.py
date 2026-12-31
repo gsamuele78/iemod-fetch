@@ -443,6 +443,9 @@ def _plan_fields(record: dict) -> dict:
         out["listed"] = _n(record["listed"])
     if "unpacked_mb" in record:
         out["unpacked_mb"] = _n(record["unpacked_mb"])
+    if isinstance(record.get("sources"), list):
+        out["sources"] = [{"mod": _s(m.get("mod")), "url": _s(m.get("url"))}
+                          for m in record["sources"][:200] if isinstance(m, dict)]
     if isinstance(record.get("missing"), list):
         out["missing"] = [{"mod": _s(m.get("mod")), "why": _s(m.get("why"))}
                           for m in record["missing"][:200] if isinstance(m, dict)]
@@ -460,7 +463,7 @@ def valid_cache(value) -> dict:
             continue
         clean = valid_box(record)
         clean.update({k: _s(record.get(k)) for k in ("mod", "version", "sha256", "status",
-                                                      "key", "judge")})
+                                                      "key", "judge", "url")})
         out[mod[:_STR]] = clean
     return out
 
@@ -1500,7 +1503,8 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
     results: list[dict] = []
     for i, line in enumerate(ln for ln in lines
                              if ln.get("group", group_of(ln, of)) == group and ln.get("url")):
-        record = {"mod": line["mod"], "version": line.get("version", "")}
+        record = {"mod": line["mod"], "version": line.get("version", ""),
+                  "url": line.get("url", "")}
         try:
             if time.monotonic() > deadline:
                 record.update(status="not tried", why="the job's time ran out before it")
@@ -1622,17 +1626,18 @@ _WHY_NOT = (("needs Windows", ("windows",)),
                                "could not be put back")))
 
 
+def _why_not(record: dict) -> str:
+    text = str(record.get("why", "")).lower()
+    return next((name for name, words in _WHY_NOT if any(w in text for w in words)),
+                "other reasons")
+
+
 def plain_words(results: list[dict]) -> str:
     """The night in a sentence, for the owner: tried, how many could not be
     and why, how many differ."""
     mods = [r for r in results if "mod" in r and r.get("status") != "had"]
     tried = [r for r in mods if r.get("status") in TRIED]
-    why: Counter = Counter()
-    for r in mods:
-        if r not in tried:
-            text = str(r.get("why", "")).lower()
-            why[next((name for name, words in _WHY_NOT if any(w in text for w in words)),
-                     "other reasons")] += 1
+    why: Counter = Counter(_why_not(r) for r in mods if r not in tried)
     differ = sum(1 for r in tried if r.get("differ"))
     part = sum(1 for r in tried if r.get("status") == "tried in part")
     out = (f"In plain words: {len(tried)} mods tried"
@@ -1682,6 +1687,11 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
             out.append(f"| {md(r['mod'], 60)} | {_n(r.get('compared'))} | "
                        f"{sum(n for k, n in mine.items() if k.endswith(DECIDES))} | "
                        f"{sum(n for k, n in v.items() if k.endswith(NOT_TRIED))} |")
+    hosts = Counter(host_of(r["url"]) for r in mods if r.get("status") not in TRIED
+                    and r.get("url") and _why_not(r) == "could not be downloaded")
+    if hosts:
+        out.append("Not downloadable here, by host: " + ", ".join(
+            f"{md(h, 100)} {n}" for h, n in hosts.most_common(30)) + ".")
     for r in tried:
         if not _n(r.get("compared")):
             out.append(f"- nothing compared: {md(r['mod'])} - every verdict was left to WeiDU "
@@ -1704,6 +1714,9 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     today = time.strftime("%Y-%m-%d", time.gmtime())
     for plan in (r for r in results if "plan" in r):
         out += ["", md(plan_in_plain_words(plan, today), 600)]
+        if plan.get("sources"):
+            out.append("Its mods came from: " + "; ".join(
+                md(f"{m.get('mod')} from {m.get('url')}", 300) for m in plan["sources"]) + ".")
         out += ["", (f"### Plan {md(plan['plan'])}: {plan.get('steps', 0)} steps, "
                      f"{plan.get('same', 0)} the same, {len(plan.get('differ', []))} different, "
                      f"{len(plan.get('not_tried', []))} not tried")]
@@ -1849,6 +1862,10 @@ def main(argv=None) -> int:
     if args.command == "prior":
         found = prior(args.group, args.out, os.environ["GITHUB_REPOSITORY"],
                       os.environ["GITHUB_TOKEN"])
+        if not found:               # a group's first night: an empty cache, not a missing one
+            os.makedirs(args.out, exist_ok=True)
+            with open(os.path.join(args.out, "cache.json"), "w", encoding="utf-8") as fh:
+                json.dump({}, fh)
         print(f"group {args.group}: {'cache of an earlier run' if found else 'no earlier cache'}")
         return 0
     if args.command == "summary":
@@ -1857,7 +1874,7 @@ def main(argv=None) -> int:
             with open(path, encoding="utf-8") as fh:
                 loaded = json.load(fh)
             results += [valid_box(r) | {k: _s(r.get(k)) for k in ("mod", "status", "why", "plan",
-                                                                  "fingerprint")
+                                                                  "fingerprint", "url")
                                         if k in r} | _plan_fields(r)
                         for r in (loaded if isinstance(loaded, list) else []) if isinstance(r, dict)]
         census_lines = None
@@ -1924,6 +1941,8 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
             continue
         line = by_mod.get(mod)
         record: dict = {"mod": mod, "status": "not tried"}
+        if line is not None:
+            record["url"] = line.get("url", "")
         if tp2_identity(mod) in LEFT_OUT:
             record["why"] = LEFT_OUT[tp2_identity(mod)]
         elif line is None:
@@ -1935,6 +1954,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
                                          mods_root, orphans))
             for extra in record.pop("also", []):
                 sizes[extra["mod"]] = extra.pop("bytes")
+                extra["url"] = line.get("url", "")
                 results.append(extra)
             if record.get("status") == "had":
                 sizes[mod] = record.pop("bytes")
@@ -1970,7 +1990,9 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         answer = run_box(box_command(name, args.weidu, mods_root, plan=path,
                                      minutes=left / 60), name, left + 120)
         results.append({"plan": plan["name"], **answer, "fingerprint": plan["fingerprint"],
-                        "listed": len(plan_steps(plan)), "missing": missing})
+                        "listed": len(plan_steps(plan)), "missing": missing,
+                        "sources": [{"mod": r["mod"], "url": r.get("url", "")} for r in results
+                                    if r.get("status") == "had" and r.get("mod") in mods]})
         keep()
     return results
 

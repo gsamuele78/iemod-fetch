@@ -1657,3 +1657,43 @@ def test_the_census_counts_keep_host_names_and_the_reason_left_out():
     assert rm.md("(www.gibberlings3.net)") in text
     assert "left out, waiting for the owner" in text
     assert "not tried: 2 - not resolved" in text
+
+
+def test_a_groups_first_night_has_an_empty_earlier_cache_not_a_missing_one(tmp_path, monkeypatch):
+    """The first run by hand: "Artifact not found for name: real-mods-prior-0"
+    as an error, for a group with no earlier run. The prior job writes an
+    empty cache.json then, which the group's job finds and reads as nothing."""
+    monkeypatch.setattr(rm, "prior", lambda group, out_dir, repo, token: None)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    out = tmp_path / "prior"
+    assert rm.main(["prior", "--group", "0", "--out", str(out)]) == 0
+    assert json.loads((out / "cache.json").read_text()) == {}
+    assert rm.valid_cache({}) == {}
+
+
+def test_where_each_mod_came_from_is_said_and_the_undownloadable_by_host(tmp_path, monkeypatch):
+    """The plans ran EET from EET_Android, and no one could see it: each
+    plan says where each of its mods came from, and the summary says by host
+    what could not be downloaded here."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("EET",)))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    url = "https://github.com/Gibberlings3/EET/archive/abc.zip"
+    out = rm.test_plans(args, [{"mod": "EET", "url": url}], None, str(tmp_path / "s"),
+                        time.monotonic() + 3600)
+    plan = next(r for r in out if "plan" in r)
+    assert plan["sources"] == [{"mod": "eet", "url": url}]
+    text = rm.summary(out + [
+        {"mod": "x", "status": "not tried", "why": "not downloaded: HTTP 404",
+         "url": "https://www.example.org/x.zip"},
+        {"mod": "y", "status": "not tried", "why": "not downloaded: HTTP 403",
+         "url": "https://www.example.org/y.zip"},
+        {"mod": "z", "status": "not tried", "why": "not downloaded: timed out",
+         "url": "https://other.example/z.zip"}])
+    assert rm.md("eet from https://github.com/Gibberlings3/EET/archive/abc.zip") in text
+    assert "Not downloadable here, by host: www.example.org 2, other.example 1" in text
+    kept = rm._plan_fields({"sources": plan["sources"]})
+    assert kept["sources"] == plan["sources"]
