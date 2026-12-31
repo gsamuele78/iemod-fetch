@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a cd2a87d. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a cde9cc4. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228 e #231 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #231, #233 e #234 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -17,6 +17,18 @@ di sicurezza, con il pulsante per farlo.
 **Con la patch 2.7, niente EEex sbagliato.** Se la copia di EEex, StickLuaFunctions o StickMultiKit è
 fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
 sempre rimetterla: la tua parola resta. Le altre mod non le tocca.
+
+**Una lista già pronta, da cui partire.** Nella pagina delle mod, *Choose a ready preset...* propone una
+scelta già fatta. Per ora ce n'è una: 79 componenti per EET, con tutti e due i giochi alla patch 2.7.3
+nella versione nativa per Linux. **Nessuno l'ha mai installata per intero in un gioco vero**: è stata
+controllata, e 24 componenti sono stati installati in un gioco finto. Il programma lo dice e
+chiede conferma. Fai prima il backup di tutti e due i giochi.
+
+**Una scelta non sparisce più in silenzio.** Se una lista di mod oggi non ha un componente che avevi scelto,
+resta salvato e il programma te lo dice, finché non decidi di toglierlo.
+
+**Mod che non vanno d'accordo.** Le coppie che lcc-docs segnala ora si vedono come avviso. È solo un
+consiglio: non viene tolto niente.
 
 **Molte mod grigie ora si possono scegliere.** Prima, di tante mod non si conoscevano i componenti finché
 non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano circa 160. I nomi vengono
@@ -80,6 +92,17 @@ project. If a game already has mods, it tells you to restore its backup first, w
 2.6 alone, the program takes it out of your choice and says which release works. You can always put it
 back, and it stays. It touches no other mod.
 
+**A ready list to start from.** On the mods page, *Choose a ready preset...* offers a choice already
+made. There is one for now: 79 components for EET, with both games at patch 2.7.3 in their native Linux
+version. **Nobody has ever installed all of it in a real game**: it was checked, and 24 components were
+installed in a made-up one. The program says so and asks you first. Back up both games before.
+
+**A choice no longer disappears in silence.** If today's list of mods lacks a component you had chosen, it
+stays saved and the program tells you, until you decide to remove it.
+
+**Mods that do not get along.** The pairs lcc-docs names are now shown as a warning. It is only advice:
+nothing is removed.
+
 **Many greyed-out mods can now be chosen.** The components of many mods were not known until they were
 downloaded, so they could not be chosen: 435 for EET, and about 160 are left. The names come from
 BWS-NG's or krion64's lists, which can be older than the mod: once it is downloaded, the program checks them
@@ -135,6 +158,16 @@ il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
 
 **At the end it says what is missing.** If a mod did not go in, the page no longer says "Installed": it
 names the component, WeiDU's error, the likely cause and what to do.
+
+## In attesa: da mettere nel testo solo quando ADR-0097 è unita
+
+**Una mod sconosciuta si può scaricare per guardarla.** Se nessuna lista conosce i suoi componenti,
+selezionala: *Download it to see its components* scarica solo quella e te li mostra. Ciò che non
+spunti non viene installato.
+
+**An unknown mod can be downloaded to look at it.** If no list knows its components, select it:
+*Download it to see its components* downloads that one alone and shows them. What you do not tick is not
+installed.
 
 ## Lasciato fuori apposta
 
