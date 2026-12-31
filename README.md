@@ -374,8 +374,9 @@ at the game folders - checked as WeiDU's GAME_IS sees them while you type, so
 swapped folders, an EET-converted BG2:EE or a BG:EE without Siege of
 Dragonspear are named before you go on - and the languages: *Install in* and *else in* are the mods', *Play the
 game in* is the game's. A game keeps each language's texts apart, and the mods' texts, with EET also
-BG:EE's, go into that one alone. Left as it is, it is the first of the mods' languages that every one
-of the games has, else English, and the page says which; one you choose that a game has not holds *Next*.
+BG:EE's, go into that one alone. *Automatic* is the first of the mods' languages that every one of the games
+has, else English, and shows which; the others offered are those they all have. If the one chosen is
+no longer there, *Next* waits.
 Next saves `iemod-fetch.ini` in the project folder, the file the CLI reads:
 `iemod-fetch` run there uses the same folders and languages, so the command
 line can carry on where the wizard stops.
@@ -588,7 +589,7 @@ steps that are each yours.
    Cancel stopped a component half-way: its files are in the game but not in the
    log, and WeiDU installing it again would keep them as the originals. The program can
    be closed in between: opened again, *Next* leads to the installation page (ADR-0098). It goes
-   on in the language the install was begun in, and says so; for another, *Restore a backup...*
+   on in the game's texts the install was begun in, and says so; for another language, *Restore a backup...*
    and install again. While mod_installer is still at work after the program was closed by force,
    *Install* is off, and the page says so and looks again by itself.
 
