@@ -857,16 +857,22 @@ COMPONENT CONFLICT REPORT
           vs (same mod) cdtweaks: #1257 Move all six
           fix: deselect one of the two groups of cdtweaks above - 6 vs 1 component(s)
 
-  KNOWN ISSUES FOR COMPONENTS YOU INSTALLED (13 outstanding of 13):
-    !! [WeiDU.log] stratagems (whole mod)
+  KNOWN ISSUES FOR COMPONENTS YOU INSTALLED (0 outstanding of 13, 13 advice):
+     ! [WeiDU.log] stratagems (whole mod)
           why: SPLSTATE.IDS has a 256-entry limit. SCS adds ~40 entries...
           verified: someone traced the mechanism
           workaround: Reduce the number of kit mods...
+          advice: nothing to decide
 
   ORDER-SENSITIVE COMPONENTS (0 outstanding of 46):
      ! [WeiDU.log] cdtweaks (whole mod) vs EET_end (whole mod)
           FIXED by --plan-order: install cdtweaks before EET_end
 ```
+
+A known issue that says what the installer would print (all of krion64's) is **advice**:
+a problem that may show up, not one found. It is never counted as a conflict, no whole
+mod is offered to be dropped for it, and nothing here reads an installation's output to
+confirm it. In the wizard it is a box headed *Advice*.
 
 | Marker | Meaning |
 |---|---|

@@ -89,6 +89,10 @@
               "null"
             ]
           },
+          "advice": {
+            "type": "boolean",
+            "description": "a known issue that may show up: said, never a conflict to decide"
+          },
           "options": {
             "type": "array",
             "description": "every way to clear the finding, recommended first then cheapest; an id goes into decisions.json",

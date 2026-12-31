@@ -9,6 +9,13 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **A possible problem krion64 records was counted as a conflict**, some as errors, with a
+  button that took the whole mod out - `EET_end` too. A known issue that says what the
+  installer would print is now *advice*: its whole text is shown, nothing is to be
+  decided, and no whole mod is offered to be dropped. With the ready preset one error is
+  left, the one it announces. `--check-only` lists them as advice; its exit code is as
+  before. A saved choice to drop a mod for one is still followed, but for EET's: that one
+  is listed as left to you.
 - **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
   written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
   downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU

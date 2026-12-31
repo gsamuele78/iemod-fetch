@@ -62,7 +62,8 @@ def side_text(side: dict | None) -> str:
 def open_findings(result: dict) -> list[dict]:
     """The findings that are still the player's: not settled by the plan, not decided."""
     return [f for f in result.get("findings") or []
-            if not f.get("fixed_by_plan") and not f.get("decision") and not only_said(f)]
+            if not f.get("fixed_by_plan") and not f.get("decision") and not only_said(f)
+            and not f.get("advice")]
 
 
 def refused(result: dict, which: str = "refused") -> list[dict]:
@@ -197,6 +198,8 @@ class ConflictsPanel(QWidget):
         waiting = open_findings(result)
         notes = [f for f in findings if only_said(f) and not f.get("fixed_by_plan")
                  and not f.get("decision")]
+        advised_of = [f for f in findings if f.get("advice") and not f.get("fixed_by_plan")
+                      and not f.get("decision")]
         parts = [f"{len(waiting)} conflict(s) to decide"]
         left_out = refused(result)
         advised = refused(result, "advised")
@@ -219,6 +222,8 @@ class ConflictsPanel(QWidget):
             parts.append(f"{settled} settled by the install order")
         if notes:
             parts.append(f"{len(notes)} note(s)")
+        if advised_of:
+            parts.append(f"{len(advised_of)} piece(s) of advice, nothing to decide")
         if not result.get("planned"):
             parts.append("no install order to judge by (no krion64 data)")
         if not result.get("rules_checked"):
@@ -269,7 +274,7 @@ class ConflictsPanel(QWidget):
         order = sorted(waiting, key=lambda f: (
             ranks.index(f["severity"]) if f["severity"] in ranks else 3,
             bool(f.get("choose_one"))))     # what must be answered, first
-        for found in api.group_findings(order + notes + decided):
+        for found in api.group_findings(order + notes + advised_of + decided):
             self.rows.insertWidget(self.rows.count() - 1,
                                    self._row(found[0]) if len(found) == 1 else
                                    self._pair(found))
@@ -394,7 +399,9 @@ class ConflictsPanel(QWidget):
     def _row(self, finding: dict) -> QGroupBox:
         title = SEVERITY.get(finding["severity"], finding["severity"].title())
         choose_one = bool(finding.get("choose_one"))
-        box = QGroupBox(f"{title}: {'choose one' if choose_one else finding['kind']}")
+        advice = bool(finding.get("advice"))
+        box = QGroupBox(f"Advice: {finding['left']['mod']}" if advice else
+                        f"{title}: {'choose one' if choose_one else finding['kind']}")
         layout = QVBoxLayout(box)
         what = side_text(finding["left"])
         if finding["kind"] == "depends" and finding.get("alternatives"):
@@ -404,6 +411,9 @@ class ConflictsPanel(QWidget):
             what += ("  needs  " if finding["kind"] == "depends" else "  vs  ") + \
                 side_text(finding["right"])
         layout.addWidget(plain(what))
+        if advice:
+            layout.addWidget(plain("A problem that may show up while installing or in the "
+                                   "game. There is nothing to decide."))
         if choose_one:
             layout.addWidget(plain(finding["remedy"][:1].upper() + finding["remedy"][1:] + "."))
         for text in (finding.get("reason"), finding.get("workaround")):
@@ -439,13 +449,15 @@ class ConflictsPanel(QWidget):
                 line.addWidget(button)
                 line.addWidget(plain(said[:1].upper() + said[1:]), 1)
                 layout.addLayout(line)
-            accept = QPushButton("Accept...")
-            accept.setToolTip("Keep both sides; you give the reason, and the report "
-                              "keeps it visible as accepted.")
-            accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
-            self.buttons["accept:" + finding["id"]] = accept
-            buttons.append(accept)
-        layout.addWidget(room.Buttons(buttons, last=0, shrink=True))
+            if not advice:                              # nothing to accept
+                accept = QPushButton("Accept...")
+                accept.setToolTip("Keep both sides; you give the reason, and the report "
+                                  "keeps it visible as accepted.")
+                accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
+                self.buttons["accept:" + finding["id"]] = accept
+                buttons.append(accept)
+        if buttons:
+            layout.addWidget(room.Buttons(buttons, last=0, shrink=True))
         return box
 
     def named(self, side: dict) -> str:

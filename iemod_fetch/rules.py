@@ -288,6 +288,9 @@ class ComponentNote:
     evidence: str = ""
     forum: str = ""
     origin: str = ""
+    # what the installer would print if the problem showed up: nothing reads an
+    # installation's output, so such a note is a possible problem, not a finding
+    pattern: str = ""
 
 
 @dataclass
@@ -495,7 +498,8 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
                 str(said.get("severity") or ""), "warning"),
             summary=summary, workaround=said.get("workaround") or "",
             evidence=said.get("evidenceLevel") or "",
-            forum=said.get("forum") or "", origin=origin))
+            forum=said.get("forum") or "", origin=origin,
+            pattern=str(said.get("pattern") or "")))
     return out
 
 
