@@ -68,9 +68,11 @@ E 22 delle 26 si sono installate sopra Infinity UI++ con WeiDU 251 su un gioco f
 **Non è una prova in gioco:** se le opzioni mancano o i menu sono rotti, questo è
 il primo sospetto.
 
-La scheda elenca anche problemi noti di EET_end, Tweaks Anthology, SCS e BGGO.
-Sono avvisi generali, da leggere. Il loro pulsante toglie tutto o parte del mod: senza
-EET_end non è più un'installazione EET.
+La scheda elenca anche, nei riquadri *Advice*, problemi possibili che krion64 registra
+per EET_end, Tweaks Anthology, SCS (e BGGO, se c'è). Non sono contati come conflitti:
+vanno letti, giudicando se riguardano ciò che hai scelto. Nessuno propone di togliere un
+mod intero; dove un consiglio
+nomina dei componenti, si possono togliere solo quelli.
 
 ## Che cosa contiene
 

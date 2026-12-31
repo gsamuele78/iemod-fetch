@@ -110,6 +110,8 @@ class Finding:
     # an error that 4.5.0 showed as a warning, under the warning's id: it has
     # an id of its own, so that an answer to the warning is not taken for it
     hidden_before: bool = False
+    # KNOWN_ISSUE: a problem that may show up, said whole and never to decide
+    advice: bool = False
 
     @property
     def rank(self) -> int:
@@ -148,6 +150,11 @@ class Finding:
     def options(self) -> list[Option]:
         return finding_options(self)
 
+    def withdrawn(self) -> list[Option]:
+        """What advice offered when it was taken for an error: a decision saved
+        then names one of these."""
+        return [_deselect(self.left, False)] if self.advice else []
+
     def as_dict(self) -> dict:
         return {
             "id": self.id,
@@ -170,6 +177,7 @@ class Finding:
             "fixed_by_plan": self.fixed_by_plan,
             "stale_risk": self.stale_risk, "suppressed": self.suppressed,
             "options": [o.as_dict(self.id) for o in self.options],
+            "advice": self.advice,
         }
 
 
@@ -215,6 +223,9 @@ def _pinned_cost(side: Side) -> int:
     return 10 ** 6 if side.whole_mod else len(side.components)
 
 
+NEVER_DROPPED = frozenset({"eet", "eetend"})     # the conversion and its last step
+
+
 def _deselect(side: Side, recommended: bool, verb: str = "deselect") -> Option:
     what = f"drop {side.mod} (whole mod)" if side.whole_mod else f"{verb} {side.describe(3)}"
     return Option(DESELECT, side.mod, side.key, side.numbers, side.whole_mod,
@@ -224,6 +235,10 @@ def _deselect(side: Side, recommended: bool, verb: str = "deselect") -> Option:
 def finding_options(finding: Finding) -> list[Option]:
     """Every way to clear `finding`, cheapest first."""
     left, right = finding.left, finding.right
+    if finding.advice:
+        # a possible problem is no reason to drop a mod, and none to drop EET
+        keep = left.whole_mod or left.key in NEVER_DROPPED
+        return [] if keep else [_deselect(left, False)]
     if finding.kind == ORDER and right is not None:
         first, second = (left, right) if finding.first == left.key else (right, left)
         return [Option(REORDER, second.mod, second.key, (), False, 0, True, True,
@@ -532,7 +547,8 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     report.findings.extend(_known_issues(installs, ruleset))
     report.findings.extend(_subcomponent_clashes(installs))
     # of one severity, what must be answered first; "choose one" after it
-    report.findings.sort(key=lambda f: (f.rank, f.choose_one, f.kind, f.left.mod))
+    report.findings.sort(key=lambda f: (                       # advice graded critical first
+        f.rank, f.choose_one, f.kind, f.advice and f.raw_severity != "critical", f.left.mod))
     return report
 
 
@@ -636,17 +652,35 @@ def _known_issues(installs: Sequence[Install], ruleset: RuleSet) -> list[Finding
                 continue
             side = _side(install, note.mod, note.display, sorted(hit),
                          note.components)
+            advice = bool(note.pattern)
             out.append(Finding(
-                kind=KNOWN_ISSUE, severity=note.severity, log=install.label,
+                kind=KNOWN_ISSUE, log=install.label, advice=advice, raw_severity=note.graded,
+                severity="warning" if advice and note.severity == "error" else note.severity,
                 left=side, scope="known-issue", reason=note.summary,
                 evidence=note.evidence, source=note.forum,
                 workaround=note.workaround, origin=note.origin,
-                remedy="" if note.workaround else "read it and decide"))
+                remedy="" if note.workaround or advice else "read it and decide"))
     return out
 
 
 # ------------------------------------------------------------------ grouping
 RULES_SHOWN = 3         # of one pair's, before "list them all"
+
+
+def group_key(finding: dict) -> tuple | None:
+    """What the findings shown as one have in common; None: shown alone."""
+    right = finding.get("right")
+    if finding["kind"] not in (INCOMPATIBLE, ORDER) or not right or finding.get("decision"):
+        return None
+    return (finding["kind"], finding["severity"],
+            finding.get("judged") or finding.get("log"),
+            finding["left"]["mod"], right["mod"],
+            bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
+            bool(finding.get("suppressed") or finding.get("stale_risk")),
+            bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
+            # two opposite orders are two things
+            finding["options"][0]["description"]
+            if finding["kind"] == ORDER and finding.get("options") else "")
 
 
 def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
@@ -658,19 +692,7 @@ def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
     """
     groups: dict[tuple, list[dict]] = {}
     for n, finding in enumerate(findings):
-        right = finding.get("right")
-        key: tuple = (n,)
-        if finding["kind"] in (INCOMPATIBLE, ORDER) and right and not finding.get("decision"):
-            key = (finding["kind"], finding["severity"],
-                   finding.get("judged") or finding.get("log"),
-                   finding["left"]["mod"], right["mod"],
-                   bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
-                   bool(finding.get("suppressed") or finding.get("stale_risk")),
-                   bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
-                   # two opposite orders are two things
-                   finding["options"][0]["description"]
-                   if finding["kind"] == ORDER and finding.get("options") else "")
-        groups.setdefault(key, []).append(finding)
+        groups.setdefault(group_key(finding) or (n,), []).append(finding)
     return list(groups.values())
 
 
@@ -704,9 +726,10 @@ def render_conflict_report(report: ConflictReport, stream, limit: int = 40,
         if not group:
             continue
         shown_any = True
-        outstanding = [f for f in group if f.actionable]
+        outstanding = [f for f in group if f.actionable and not f.advice]
+        advised = sum(f.advice for f in group)
         print(f"\n  {_KIND_TITLE[kind]} ({len(outstanding)} outstanding "
-              f"of {len(group)}):", file=stream)
+              f"of {len(group)}{f', {advised} advice' if advised else ''}):", file=stream)
         pairs = group_findings([{**f.as_dict(), "found": f, "judged": f.log} for f in group])
         for pair in pairs[:limit]:
             if len(pair) > 1:
@@ -745,7 +768,8 @@ def _render_one(finding: Finding, stream) -> None:
             finding.scope, "vs")
         print(f"          {joiner} {finding.right.describe()}", file=stream)
     if finding.reason:
-        print(f"          why: {finding.reason[:220]}", file=stream)
+        whole = None if finding.advice else 220      # advice has nothing else to show
+        print(f"          why: {finding.reason[:whole]}", file=stream)
     if finding.evidence in EVIDENCE_NOTE:
         print(f"          {EVIDENCE_NOTE[finding.evidence]}", file=stream)
     if finding.source:
@@ -755,12 +779,16 @@ def _render_one(finding: Finding, stream) -> None:
     elif finding.remedy:
         print(f"          fix: {finding.remedy}", file=stream)
     if finding.workaround:
-        print(f"          workaround: {finding.workaround[:200]}", file=stream)
+        whole = None if finding.advice else 200
+        print(f"          workaround: {finding.workaround[:whole]}", file=stream)
     if finding.stale_risk:
         print(f"          may be stale: {finding.stale_risk}", file=stream)
     if finding.suppressed:
         print(f"          suppressed: {finding.suppressed}", file=stream)
-    if finding.actionable:
+    if finding.advice:
+        graded = ", graded critical" if finding.raw_severity == "critical" else ""
+        print(f"          advice{graded}: not counted as a conflict, read it", file=stream)
+    if finding.actionable and finding.options:
         # What decisions.json needs: the finding's id and one option's id.
         print(f"          id: {finding.id}; options:", file=stream)
         for option in finding.options:

@@ -711,8 +711,9 @@ there is no install to report on.
 diagnostic report...*) writes what a bug report needs, your names and folders
 replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
 the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
-game. If it says *something that names you is still in it*, it wrote nothing:
-report the file and rule names it prints (they hold no value). Check the zip
+game. A file in which *something that names you* was still found is left out, and the
+report lists it; if that is the report itself, nothing is written. Either way, please report
+the file and rule names it prints (they hold no value). Check the zip
 before you attach it. Its `report.md` opens with one sentence: where the install stopped,
 since when, and why when that is known.
 
@@ -839,7 +840,8 @@ coexist. That is the second half of the same run:
 Every rule broken is a finding with its own id. Where two mods break several of
 one severity they come together ("14 rules on a and b"), the first three with
 their components and the rest in `--conflict-report`; the wizard's Conflicts tab
-does the same, with *List them all...*. `--resolve-conflicts` takes them one
+does the same, with *List them all...*, which stays open as you answer for up to 500 rules on
+two mods. `--resolve-conflicts` takes them one
 rule at a time.
 
 Between two portrait mods an error reads *choose one*: a later one replaces the
@@ -861,21 +863,29 @@ COMPONENT CONFLICT REPORT
           vs (same mod) cdtweaks: #1257 Move all six
           fix: deselect one of the two groups of cdtweaks above - 6 vs 1 component(s)
 
-  KNOWN ISSUES FOR COMPONENTS YOU INSTALLED (13 outstanding of 13):
-    !! [WeiDU.log] stratagems (whole mod)
+  KNOWN ISSUES FOR COMPONENTS YOU INSTALLED (0 outstanding of 13, 13 advice):
+     ! [WeiDU.log] stratagems (whole mod)
           why: SPLSTATE.IDS has a 256-entry limit. SCS adds ~40 entries...
           verified: someone traced the mechanism
           workaround: Reduce the number of kit mods...
+          advice: not counted as a conflict, read it
 
   ORDER-SENSITIVE COMPONENTS (0 outstanding of 46):
      ! [WeiDU.log] cdtweaks (whole mod) vs EET_end (whole mod)
           FIXED by --plan-order: install cdtweaks before EET_end
 ```
 
+A known issue that says what the installer would print (all of krion64's) is **advice**:
+a problem that may show up, not one found. It is never counted as a conflict, no whole
+mod is offered to be dropped for it, and nothing here reads an installation's output to
+confirm it. In the wizard it is a box headed *Advice*: read it, and judge whether it is
+about what you chose - nothing else may say it. One the source grades critical says so,
+and comes before the other advice.
+
 | Marker | Meaning |
 |---|---|
-| `!!` | error — the upstream graded this `hard` / `critical` |
-| ` !` | warning — graded `partial`, or ungraded (never promoted to error) |
+| `!!` | error — the upstream graded this `hard` / `critical` (a known issue that is advice is never one) |
+| ` !` | warning — graded `partial`, or ungraded (never promoted to error); advice graded critical or error |
 | ` ~` | advisory — nobody traced it; hidden unless `--show-advisories` |
 | `verified:` | krion64 `mechanism-verified`: someone followed the mechanism |
 | `SPECULATIVE:` | krion64 `speculative`: an observation, not a diagnosis |

@@ -2158,17 +2158,19 @@ class ModsPage(QWidget):
             return                      # checked a list this page no longer shows
         if result is None:
             self._answered = ""
-            self._set_conflicts({})
-            self.panel.failed(problem)
+            self._set_conflicts({}, problem)
             return
         self._answered = digest
         self._set_conflicts(result)
 
-    def _set_conflicts(self, result: dict) -> None:
-        """Show `result` ({} for none): the panel, the tab's count, the filter."""
+    def _set_conflicts(self, result: dict, problem: str | None = None) -> None:
+        """Show `result` ({} for none, or for the `problem` that kept it from
+        being made): the panel, the tab's count, the filter."""
         self.conflicts = result
         if result:
             self.panel.show_result(result)
+        elif problem is not None:
+            self.panel.failed(problem)
         else:
             self.panel.clear()
         self._say_loader()

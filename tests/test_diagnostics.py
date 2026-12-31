@@ -117,16 +117,36 @@ def test_the_report_says_to_check_it_and_what_happened(world):
     assert run["seconds"] >= 0 and run["batches"][0]["batch"] == ["setup-ub.tp2 #0"]
 
 
-def test_a_leftover_writes_nothing_and_names_the_file_and_rule_not_the_value(
+def test_with_nothing_hidden_no_file_that_names_the_player_is_in_the_zip(
         world, monkeypatch):
     install(world)
     monkeypatch.setattr(redact.Redactor, "text", lambda _self, text: text)
-    with pytest.raises(diagnostics.LeftOver) as stopped:
-        api.write_diagnostics(str(world["out"]), str(world["project"]))
-    said = str(stopped.value)
-    assert "output.log: name:USER" in said and "output.log: path:HOME" in said
-    assert not leaks(said.encode(), world["home"])
-    assert not world["out"].exists() and not list(world["out"].parent.glob("*.zip"))
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    said = dict(done["excluded"])
+    assert "name:USER" in said["output.log"] and "path:HOME" in said["output.log"]
+    assert "were left out" in done["note"]
+    for name, data in entries(world["out"]).items():
+        assert leaks(data, world["home"]) == [], name
+
+
+def test_one_file_with_a_name_left_stays_out_and_the_rest_is_written(world, monkeypatch):
+    """One line of a mod refused the whole report, and there was none to send (review of #266)."""
+    install(world)
+    real = redact.Redactor.text
+    with open(world["plan"] / "output.log", "a", encoding="utf-8") as fh:
+        fh.write(f"a line that is missed: {USER}\n")
+    monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
+        text if "that is missed" in text else real(self, text)))
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]))
+    found = entries(world["out"])
+    assert "plan/run.json" in found and "output.log" not in found
+    assert [n for n, why in done["excluded"] if "names you" in why] == ["output.log"]
+    report = found["report.md"].decode()
+    assert "## Left out" in report and "- `output.log`: something that names you was still in it (" in report
+    assert "name:USER" in report
+    assert "output.log" in str(json.loads(found["manifest.json"])["excluded"])
+    for name, data in found.items():
+        assert leaks(data, world["home"]) == [], name
 
 
 def test_a_computer_named_like_the_system_keeps_the_systems_name(world, monkeypatch):
@@ -483,5 +503,81 @@ def test_the_second_look_reads_the_reports_first_sentence(world, monkeypatch):
     monkeypatch.setattr(diagnostics, "_where", lambda _run, _plan: f"It stopped, {USER}")
     monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
         text if text.startswith("It stopped") else real(self, text)))
-    with pytest.raises(diagnostics.LeftOver, match="report.md: "):
+    api.write_diagnostics(str(world["out"]), str(world["project"]))
+    report = entries(world["out"])["report.md"]
+    assert b"**left out: (name:USER)**" in report and leaks(report, world["home"]) == []
+
+
+def missed(monkeypatch):
+    """Texts with these words are not cleaned: what a rule of redact.py does not know."""
+    real = redact.Redactor.text
+    monkeypatch.setattr(redact.Redactor, "text", lambda self, text: (
+        text if "that is missed" in text else real(self, text)))
+
+
+@pytest.mark.parametrize("where", ["error", "name", "note"])
+def test_a_text_of_the_report_that_names_the_player_is_left_out_alone(world, monkeypatch, where):
+    """The error of an install that failed is when the report is needed (review of #270)."""
+    install(world)
+    path = world["plan"] / "results.json"
+    data = json.loads(path.read_text())
+    data["components"].append({"tp2": "b.tp2", "component": 7, "name": "B", "status": "skipped", "note": "gui"})
+    line = f"one that is missed: {USER}"
+    if where != "error":
+        data["components"][-1][where] = line
+    path.write_text(json.dumps(data))
+    missed(monkeypatch)
+    done = api.write_diagnostics(str(world["out"]), str(world["project"]),
+                                 error=line if where == "error" else "it ended with 2")
+    found = entries(world["out"])
+    report = found["report.md"].decode()
+    assert report.count("left out: (name:USER)") == {"error": 1, "name": 2, "note": 1}[where]
+    assert "| setup-ub.tp2 #0 " in report and "- b.tp2 #7 " in report and "were left out" in done["note"]
+    assert ("it ended with 2" in report) == (where != "error")
+    assert ("plan/results.json" in dict(done["excluded"])) == (where != "error")
+    for name, text in found.items():
+        assert leaks(text, world["home"]) == [], name
+
+
+def test_a_short_windows_name_in_the_error_does_not_cost_the_report(world):
+    """Nothing is made to be missed here: the first look does not know it alone."""
+    install(world)
+    who = redact.Identity(roots=((r"D:\\Giochi Slarti\\bg2", "GAME"),), users=(USER,))
+    error = r"ERROR: cannot open GIOCHI~1\bg2\x"
+    done = diagnostics.write(str(world["out"]), str(world["project"]), {}, who=who, error=error)
+    report = entries(world["out"])["report.md"].decode()
+    assert "left out: (path:GAME)" in report and "GIOCHI" not in report and done["note"]
+
+
+def test_the_last_look_is_at_the_whole_report_and_says_every_file(world, monkeypatch):
+    """What is not one of the texts looked at alone; and the files left out are said too."""
+    install(world)
+    path = world["plan"] / "run.json"
+    run = json.loads(path.read_text())
+    run["state"] = f"one that is missed: {USER}"
+    path.write_text(json.dumps(run))
+    with open(world["plan"] / "output.log", "a", encoding="utf-8") as fh:
+        fh.write(f"one that is missed: {USER}\n")
+    missed(monkeypatch)
+    monkeypatch.setattr(diagnostics, "_where", lambda _run, _plan: "It ended.")
+    with pytest.raises(diagnostics.LeftOver) as stopped:
         api.write_diagnostics(str(world["out"]), str(world["project"]))
+    said = str(stopped.value)
+    assert "report.md: " in said and "; output.log: " in said and "name:USER" in said, said
+    assert not leaks(said.encode(), world["home"])
+    assert not world["out"].exists() and not list(world["out"].parent.glob("*.zip"))
+
+
+def test_the_last_look_is_at_why_a_file_was_left_out(world, monkeypatch):
+    install(world)
+    real = diagnostics._read
+
+    def read(source, clean):
+        if source.name == "output.log":
+            raise diagnostics.Outside(f"one that is missed: {USER}")
+        return real(source, clean)
+    monkeypatch.setattr(diagnostics, "_read", read)
+    missed(monkeypatch)
+    with pytest.raises(diagnostics.LeftOver, match="manifest.json: name:USER"):
+        api.write_diagnostics(str(world["out"]), str(world["project"]))
+    assert not world["out"].exists()
