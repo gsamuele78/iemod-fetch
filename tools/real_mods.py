@@ -691,7 +691,10 @@ def counted(lines: list[dict], tried: Iterable[str] = ()) -> list[str]:
             f"{sum(1 for ln in ee if ln['mod'] in tried)} tried)"),
            f"- the rest: {len(rest)} (" + ", ".join(
                f"{n} {k}" for k, n in sorted(Counter(ln.get("games") for ln in rest).items())) + ")"]
-    why = Counter(re.sub(r"\d[\d,.]*", "N", ln["why"].split(":")[0]) for ln in ee if ln.get("why"))
+    # a reason without its detail, numbers folded - never a host's (gibberlings3.net)
+    why = Counter(re.sub(r"(?<![\w.])\d[\d,.]*\b", "N",
+                         ln["why"].removeprefix("not tried: ").split(":")[0])
+                  for ln in ee if ln.get("why"))
     out += [f"  - not tried: {n} - {md(k)}" for k, n in why.most_common()]
     big = [ln for ln in ee if (ln.get("size") or 0) > MAX_BYTES]
     if big:

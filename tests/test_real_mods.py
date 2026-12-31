@@ -1642,3 +1642,18 @@ def test_the_census_resolves_a_presets_mods(tmp_path, monkeypatch):
                         asked.update(also=set(also)) or [])
     rm.main(["census", "--out", str(tmp_path / "c.json"), "--plans", str(plans)])
     assert asked["also"] == {"dlcmerger", "eefixpack", "eet", "hps_portraits_project"}
+
+
+def test_the_census_counts_keep_host_names_and_the_reason_left_out():
+    """The first run by hand: "its links are on hosts this job never reads
+    (www.gibberlingsNnet)" - the numbers folded ate a host's digit and dot -
+    and BGGO's "not tried: left out, waiting for the owner" said "not tried"."""
+    lines = [{"mod": "a", "games": "EE", "why": "its links are on hosts this job never reads "
+                                                "(www.gibberlings3.net)"},
+             {"mod": "bggo", "games": "EE", "why": "not tried: left out, waiting for the owner"},
+             {"mod": "c", "games": "EE", "why": "not resolved: HTTP 404 on 12 tries"},
+             {"mod": "d", "games": "EE", "why": "not resolved: HTTP 404 on 3 tries"}]
+    text = "\n".join(rm.counted(lines))
+    assert rm.md("(www.gibberlings3.net)") in text
+    assert "left out, waiting for the owner" in text
+    assert "not tried: 2 - not resolved" in text
