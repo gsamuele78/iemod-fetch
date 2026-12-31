@@ -89,6 +89,11 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
+  conflict report kept one rule per pair of mods, the first in the rule data,
+  whatever its severity. A pair now shows its error beside its warning, and
+  `--resolve-conflicts` sees it. Of several errors on one pair still only the
+  first is shown.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
