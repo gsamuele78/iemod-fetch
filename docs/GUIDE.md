@@ -503,8 +503,8 @@ out of `selection.json` yourself.
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
 stops mod_installer and WeiDU at once: the component being installed may be left
-half done. *Restore a backup...* gets the game back as it was, or use *Resume*
-when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
+half done, and then only *Restore a backup...* helps: it gets the game back as it was. When
+none was, *Install* on the installation page goes on from there, now or after the program was closed. Closing is asked first;
 *Keep installing* leaves everything running (ADR-0074).
 
 ## When an install stops by itself, or ends with less than you chose
@@ -514,12 +514,16 @@ through the pages to the installation page, and *Install* goes on from there. No
 or the computer was stopped inside a component: its files are half in the game, and the page says
 to restore the backup. *Save diagnostic report...* is in the *Game* menu too.
 
+It goes on in the language it was begun in, and the page says which: half the texts in one language
+and half in another would be wrong in both. One begun with 4.5.0 or older is in English, whatever
+you had chosen. For your own, *Restore a backup...* and install again.
+
 Measured with mod_installer 16.0.0 and WeiDU 251:
 
 - **A component fails with an error**: mod_installer stops there and ends with exit status
   1. Nothing after it is tried; what went in before it stays. The page names the component,
   WeiDU's own error and the likely cause. *Install*
-  resumes from there, with **the mod's copy in the game folder**: mod_installer copies a mod
+  resumes from there, also after the program was closed, with **the mod's copy in the game folder**: mod_installer copies a mod
   there only when it is not there yet. Correct that copy; the one in the project's mods
   folder, downloaded again or corrected, is read only after *Restore a backup...*. If it
   cannot be mended, take the component
@@ -589,6 +593,19 @@ is back already. If that backup is damaged, restore another one; with no other, 
 the game in your store's launcher, then use *Forget the interrupted restore...*. Use that
 too if you deleted the game and installed it again since. Otherwise do not: the game may
 be incomplete.
+
+## The language you play in, in the wizard
+
+A game keeps the texts of each language in a folder of its own, `lang/it_IT` for Italian, and an
+install writes into one of them. It is the first language of the first page, *Install in*: choose the one
+you play in. The second is for the mods that do not have the first: their texts are then in that
+language, in the same place.
+
+**A game installed with 4.5.0 or older has them in English's folder**, whatever you had chosen. If
+you play in another language, the mods' texts are missing there, and with EET those of Baldur's Gate 1.
+To see: `weidu.conf`, in the game's folder, says `lang_dir = en_US`. To mend it, *Restore a
+backup...*, choose your language on the first page and install again. Playing in English there is nothing
+to do, nor after an install by the command line's scripts, which had the language right.
 
 ## A new installation from the beginning, in the wizard
 
@@ -1053,7 +1070,7 @@ log onto BG2EE, handing EET's core the BGEE path, and stops at the first error.
 | `WEIDU` | `weidu` on PATH | |
 | `MOD_INSTALLER` | `mod_installer` on PATH | |
 | `MODS_DIR` | the `-t` directory, relative to the plan | |
-| `LANGUAGE` | `--game-language` (en_US) | |
+| `LANGUAGE` | `--game-language`, else the first `--language-preference`, else en_US | the game's texts it writes into |
 | `DRY_RUN=1` | off | print, do not run |
 | `ALLOW_EXISTING=1` | off | install over a modded game |
 | `ALLOW_MIXED_CASE=1` | off | skip the Linux lower-case check |
