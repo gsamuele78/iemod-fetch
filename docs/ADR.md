@@ -1,7 +1,10 @@
 # Architecture Decision Records
 
 Format: context → decision → consequences. One record per decision that a future
-maintainer would otherwise be tempted to reverse.
+maintainer would otherwise be tempted to reverse. From ADR-0099 on, two more:
+
+- **Existing solutions looked at**: name, licence, why it is or is not used.
+- **How it was verified**: the command and what it answered, and what was not tried.
 
 ---
 
@@ -6578,7 +6581,8 @@ WeiDU left out", naming only one that was skipped.
   Why an install cannot resume is said once.
 - **A mod is corrected in the game's copy.** Measured: mod_installer 16.0.0 does not copy a mod
   the game folder already has, so after a failure what is downloaded again is not read.
-  The page names the copy that is. This program does not write it itself.
+  The page names the copy that is, for when it is the mod that has to be corrected: the
+  cause may be another. This program does not write it itself.
 - **WeiDU ended from outside** (killed, a crash) while in a component: that one is where it
   stopped, on the page as in `run.json` and the timeline, and its result says so.
 - The diagnostic report's own messages have a line of their own: they took the place of
@@ -7554,6 +7558,108 @@ the EET log before the core, is still said VERIFIED, as before this decision.
 `tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
 without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
 (146 mods), before and after: only HPS moves.
+
+---
+
+## ADR-0096 — BWS-NG's records are the third source of components
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A mod could be chosen only when its components were known: from its own tp2 once
+downloaded, or from krion64. For EET 435 of 1,151 listed mods had neither, so
+they could be neither chosen nor downloaded (measured with the real lists).
+BWS-NG's per-mod records carry components, translated names and SUBCOMPONENT
+groups for 268 of them. On the 695 mods krion64 and BWS-NG both list, the numbers
+are identical for 569, a subset on one side for 98, different for 28.
+
+A record names the tp2 (`sadoee`), not its file. On 716 krion64 mods the folder
+is the name, but the file is `x.tp2` 432 times and `setup-x.tp2` 279, and
+mod_installer looks for the exact name.
+
+### Decision
+
+- Order of sources: the mod's own tp2, then krion64, then BWS-NG. The mods page
+  says which in "Components from". Read at run time from the data cache; nothing
+  is copied into the repository (GPL-3.0, docs/CREDITS.md).
+- `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
+  the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
+  the saved ticks, the install plan and the command line's logs. With no file, or
+  two that are not the one named, the install plan stops and says so.
+- A LABEL is not shown as a name: without a translation the row says BWS-NG has
+  none.
+- A number the downloaded tp2 does not have is said before installing (ADR-0092).
+
+### Consequences
+
+- BWS-NG's lists can be older than the mod: a number can have moved, and one
+  that still exists can mean something else. Names are BWS-NG's until download.
+- A mod whose folder is not its tp2's name is not found by the realignment and
+  the plan stops.
+- Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### After the review
+
+- **A number can mean something else** in the downloaded mod (`iconfix` #0 is
+  "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
+  BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
+  are its own (151 of 451 differ on cdtweaks). Names are compared by their
+  letters and figures only, in every language of the tp2. Then, in this order:
+  1. the name chosen is the title of **one other** number: that component has
+     moved (krion64's lists swap numbers, which BWS-NG cannot show since it
+     agrees with the tp2). The wizard offers the other number; a title several
+     numbers share moves nothing. On krion64's names for the whole of cdtweaks
+     and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
+     with #1100 (measured in review on 705 real mods, 5,485 choices: 35 names
+     moved, in 14 mods);
+  2. else BWS-NG's name for that number is the witness. If it names something
+     else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
+     and planned under the mod's own name; anything else is unticked, the
+     install plan refuses and the command line does not plan it. Names that
+     differ only by their figures ("Party 1", "Party 2") are not rewordings;
+  3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
+     list had something else at that number): where another **chosen** number of
+     the same mod is proven moved, it stays ticked and is said, "check it". Only
+     the chosen ones are looked at: such a component chosen alone is not said,
+     though the mod may have moved others (`mih_ip` #5). Elsewhere it is
+     **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
+     nearly all are true rewordings, and a warning on each would be read by
+     none. A component changed in a mod with no proven move passes unseen;
+  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
+     can tell a rewording from another component.
+- Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
+  `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
+  the same component, reworded beyond 0.6.
+- While the list is read again after a download, and while the names are
+  checked, the wizard keeps the names chosen by and Next waits; what was
+  saved and looked at meanwhile is made again with the answer. Answered on the
+  mods page, what the check unticks is saved by the player's own Next, after
+  they have seen it.
+- Presets and imported logs carry their names along for this check; a preset
+  with no names is said to be unchecked.
+- In the wizard the check reads each tp2 once, off the window's thread (a row at
+  a time, 451 names took 10.7 s).
+- On the command line what cannot be settled is a warning and a comment in the
+  planned log; only the installer script is refused.
+- A component is offered only for the games BWS-NG lists for it.
+- EEex chosen or needed with the native Linux game is said at the choice, by
+  ADR-0093's own test of the game folder (`launch.eeex_never`), and so are the
+  chosen mods BWS-NG says can use it (`plaguewielder`, `poisoned_pathways`),
+  which no finding names. EEex's own component was #0 until v0.11: the
+  downloaded copy says which number it is; before the download, #1.
+- Three mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
+  `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list. Two BWS-NG records, `bg1npc_portrait_pack`
+  and `realisticnpcportraitsforbgee`, are not paired with an entry of the list.
+
+### Validation
+
+`tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
+download.
 
 ---
 
@@ -8639,3 +8745,88 @@ windows (the lock, from another process), a disk that is full at the copy, a pro
 of its writes, a restore half done, and the question on a 640x420 screen. The packages'
 tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
 (`tests/packages/drive.py`). Not tried by hand.
+
+---
+
+## ADR-0099 — Checks and a short page for who works here, an AI agent included
+
+**Status:** accepted
+**Date:** 2026-12-31
+
+### Context
+
+This program is made with the help of an AI. Several of its sessions work at once, each starting from
+nothing, and the same rules were being written to each by hand. What the documents say is what such
+a session believes first. Measured on main (2707d0f):
+
+- README and `docs/TESTING.md` said "mypy clean, 75 source files": there are 99. "Runtime dependencies:
+  0", on the badge too: `requirements/runtime.txt` has two, since ADR-0043.
+- `docs/ARCHITECTURE.md` said five contracts and listed five, `docs/TESTING.md` four: `.importlinter` has
+  seven. `docs/INDEX.md` said the ADRs end at 0020.
+- "2,200 tests, about 30 s": 4,632 are collected, and take minutes.
+- Of the ADRs cited in documents, code, tests and workflows, none was missing.
+- Four paths between backquotes are not here, and none is an error: they are files of other projects,
+  named in the same sentence.
+
+### Decision
+
+- **`tests/test_docs_facts.py`: what the documents say of today is counted.** The numbers above, each ADR
+  cited, two ADRs with one number, each path of ours, each `make` target. No network, an ordinary
+  test: no workflow changes.
+- **What it cannot judge it does not call wrong.** The CHANGELOG, a dated ADR and the roadmap give the
+  numbers of their day. A row of a table of numbers is either counted or in a list with the
+  reason it is not. A path that is not here is "moved, misspelled, or another project's", and the last has
+  a list, with whose it is.
+- **A number nobody needs is taken out, not corrected.** The count of source files and the last ADR's
+  number change with nearly every branch: two branches, each right alone, would be wrong together.
+- **`AGENTS.md`, under 100 lines**: the commands, the map, the rules that had to be repeated. It sends to
+  CONTRIBUTING and does not repeat it. `CLAUDE.md` is one line, `@AGENTS.md`: the form Claude Code's
+  documentation gives for one file shared by several tools (<https://code.claude.com/docs/en/memory>,
+  read 2026-12-31). Newer versions read `AGENTS.md` alone; not all sessions do.
+- **Two headings more**, in an ADR and in a pull request: the existing solutions looked at, and how it was
+  verified.
+- **Complexity has a ceiling that does not rise, and nothing is divided now.** Of 1,939 functions, 25 are
+  over 15 by ruff's C901 (`runner._process` 35, `api._run` 33, `install_run._pump` 30) and 32 have
+  more than 50 statements by PLR0915 (the longest, 143, builds the mods page).
+  `tests/test_complexity.py` holds the first: no more than there are, none worse than the worst. It is
+  set at 26, for a branch reviewed before this one (components from BWS-NG's records) adds one. The statements are measured
+  only: the longest are lists of widgets, and dividing them would make nothing clearer.
+
+### Existing solutions looked at
+
+| What | Licence | Why, or why not |
+|---|---|---|
+| ruff's C901 (0.17, here already) | MIT | it refuses a function over a limit, and has no "no more than now": 25 exceptions to write, and new ones as easy to add |
+| mccabe 0.7.0 | MIT (Expat) | tried on the program: 263 of 1,855 functions differ from ruff's count, and 84 are not reported one by one |
+| radon 6.0.1, xenon 0.9.3 | MIT | a threshold on ranks and averages, not a number that only falls; a dependency of the tests, with others |
+| wily 1.25.0 | Apache-2.0 | follows the history in git; eight dependencies |
+| lychee, markdown-link-check | Apache-2.0 or MIT; ISC | they follow links, on the network; a path between backquotes and a number are not links |
+
+So both are here, on the standard library alone: about 25 lines count the complexity. The idea of
+checks by script and of a ceiling that only comes down is from another project of this owner's;
+nothing of its text or code was read or copied for this.
+
+### Alternatives
+
+**Trials for each agent**, the same tasks given to it again and its answers recorded, are not for now.
+There are no agents defined in this repository, so nothing to compare; each run costs, and the answers
+change from one to the next, so one trial says little. To be looked at again if agents are
+defined here.
+
+**One long page with every rule**: it is read at the start of each session and pushes aside what the
+task needs.
+
+### Consequences
+
+- A branch that adds a contract or a library changes the documents, or a test says so.
+- A branch cannot cite an ADR of another that is not in yet: it waits, or names it without the number.
+- The ceiling looks at how many and at the worst: one function may get worse while another gets better.
+- Nothing checks that `AGENTS.md` is obeyed. A rule that can be a test is better as one.
+
+### How it was verified
+
+- `python3 -m pytest tests/test_docs_facts.py` on main, before the documents were corrected: red for the
+  README, `docs/INDEX.md`, `docs/ARCHITECTURE.md` and `docs/TESTING.md`; green after.
+- The count of complexity against `ruff check --select C901`, limit 0: the same on all 1,939 functions.
+- Each check was broken in turn, and a test failed.
+- Not verified: that an agent works better with this page than without.

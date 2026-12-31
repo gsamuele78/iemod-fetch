@@ -793,7 +793,12 @@ def test_how_far_an_install_went_says_which_games_it_was_for(world):
     phase, = api.install_progress(plan, games)["phases"]
     assert phase["next"] and phase["copy"] == ""                # not copied there yet
     (world.root / "game" / "UB").mkdir()
-    assert api.install_progress(plan, games)["phases"][0]["copy"] == str(world.root / "game" / "UB")
+    assert api.install_progress(plan, games)["phases"][0]["copy"] and os.path.samefile(
+        api.install_progress(plan, games)["phases"][0]["copy"], world.root / "game" / "UB")
+    (world.root / "game" / "UB").rmdir()
+    (world.root / "game" / "UB").write_text("a file, no mod's folder")
+    assert api.install_progress(plan, games)["phases"][0]["copy"] == ""
+    (world.root / "game" / "UB").unlink()
     world.install().run()
     assert api.install_progress(plan, games)["ran_in"] == [str(world.root / "game")]
     for damaged in ("{", "[]", "{}", '{"games": 3}', '{"games": [3]}', '{"games": [{}]}', '{"folders": 3}'):

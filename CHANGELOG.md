@@ -9,6 +9,16 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods that could not be chosen before being downloaded now can** (ADR-0096):
+  BWS-NG's records are a third source of components, after the mod's own tp2 and
+  krion64. For EET, mods without components go from 435 to 167. The tp2 file's
+  name is presumed until the download, then read from the mod; it never reaches
+  an install log presumed.
+  A name chosen that the downloaded mod has at another number is offered there;
+  a number that now means something else is unticked and said. The wizard's
+  Next waits while this is checked.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -71,6 +81,9 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
+  are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
+  short page for an AI agent. The README said the program needs no library: it carries two.
 - **The mouse wheel changes a list's choice only once you clicked it or came to it with
   Tab**: passing over it scrolls the page.
 - **Tab brings into sight what it reaches**, a list's current row too.

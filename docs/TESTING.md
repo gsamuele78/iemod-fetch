@@ -28,7 +28,7 @@ the thing being fixed. Delete the legacy file and the evidence goes with it.
 
 ## 2. Example tests — the ordinary TDD layer
 
-~540 example tests across 26 files, one per module. Offline, no network, no mocking
+Most of the tests, in a file for each module. Offline, no network, no mocking
 framework: the test doubles are small hand-written classes, and where the real
 code raises `HttpStatusError` the double raises `HttpStatusError` too. (It did
 not, once. The double raised a bare `NetworkError`, and a retry path that only
@@ -72,7 +72,7 @@ the same properties 20,000.
 
 ## 4. Architecture tests — the layering as a gate
 
-`.importlinter`, four contracts, run in CI. The design in `docs/ARCHITECTURE.md`
+`.importlinter`, seven contracts, run in CI. The design in `docs/ARCHITECTURE.md`
 is not a diagram that drifts away from the code: an import that crosses a
 boundary fails the build.
 
@@ -741,19 +741,23 @@ make cover            # with the branch-coverage floor
 make audit            # bandit and pip-audit
 make mutants          # slow; the nightly job runs this
 
-python3 -m pytest -q                              # the suite, ~13s
+python3 -m pytest -q                              # the suite, some minutes
 python3 -m pytest tests/test_properties.py -q     # the properties alone
 python3 -m pytest -k "security" -q                # the boundary tests
 ```
 
 ## Current numbers
 
+`tests/test_docs_facts.py` compares the numbers the documents give for today with what the repository
+has, and `tests/test_complexity.py` keeps the tangled functions from growing (ADR-0099). A number with
+a day beside it was measured then: no test follows it.
+
 | | |
 |---|---|
-| Tests | 2,200 collected (25 run the real WeiDU, 204 drive the GUI with pytest-qt; both opt-in) |
-| Branch coverage | 92% (floor: 85%) |
+| Tests | 4,632 collected on 2026-12-31 (135 in the files for the real WeiDU and mod_installer, 737 drive the GUI with pytest-qt; both opt-in) |
+| Branch coverage | 94% on 2026-12-31 (floor: 85%) |
 | Architecture contracts | 7, all kept |
-| mypy | clean, 75 source files |
+| mypy | clean |
 | ruff | clean |
 | bandit | 0 high, 0 medium |
-| Runtime dependencies | 0 |
+| Runtime dependencies | 2 (`requirements/runtime.txt`) |

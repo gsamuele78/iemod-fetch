@@ -136,11 +136,15 @@ class _Question:
 
 def _before_mods(backup: dict, listed: list, mods_in: Callable[[str], dict]) -> dict:
     """Of `backup`, the newest of `listed`: "holds", what mods it has already,
-    in words, "" for none; "clean": the newest of all with none, or None. By
-    what each holds: a time says nothing of an install made in two goes."""
+    in words, "" for none, and "traces", the files of them; "clean": the newest
+    of all with none, or None. By what each holds: a time says nothing of an
+    install made in two goes."""
+    traces: dict[str, list] = {}
+
     def holds(one: dict) -> str:
         try:
             found = mods_in(one["path"])
+            traces[one["path"]] = found["traces"]
         except Exception:                           # unreadable: not to be relied on
             _LOG.exception("shown to the player")
             return "cannot be read"
@@ -150,7 +154,7 @@ def _before_mods(backup: dict, listed: list, mods_in: Callable[[str], dict]) -> 
     said = holds(backup)
     clean = backup if not said else next(
         (b for b in listed if b["path"] != backup["path"] and not holds(b)), None)
-    return {"holds": said, "clean": clean}
+    return {"holds": said, "clean": clean, "traces": traces.get(backup["path"], [])}
 
 
 def _despite(issues: list, unfit: list) -> str:
@@ -184,6 +188,7 @@ class InstallPage(QWidget):
         self.games: dict[str, str] = {}
         self.backed_up: dict[str, str] = {}     # game folder -> the backup to go back to
         self._backups_of: dict[str, list] = {}  # -> all of that folder, newest first
+        self._held: dict[str, dict] = {}        # a backup's path -> what mods it has (_before_mods)
         self.restored: dict[str, str] = {}      # -> the one it was brought back to here
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
@@ -708,6 +713,7 @@ class InstallPage(QWidget):
     def _checked(self, newest: dict[str, dict], results: dict) -> None:
         for folder, result in results.items():
             backup = newest[folder]
+            self._held[backup["path"]] = result
             label = self.backup_state.get(folder)
             if label is None:
                 continue
@@ -732,8 +738,8 @@ class InstallPage(QWidget):
                 else:
                     label.setText(
                         f"{folder}\nbacked up {backup['created']}: {backup['path']} - it "
-                        f"{result['holds']}: \"{RESTORE}\" goes back to that, not to before "
-                        f"{before}")
+                        f"{result['holds']}: \"{RESTORE}\" goes back to how the game was "
+                        f"then, with those mods")
             elif changed:
                 # where the install cannot resume another backup would not help
                 again = "" if self.progress.get("state") == "mismatch" else " - make a new backup"
@@ -758,6 +764,27 @@ class InstallPage(QWidget):
         return self.progress.get("state") == "partial" or (
             self.progress.get("state") in ("mismatch", "finished")
             and any(_same(folder, one) for one in self.progress.get("ran_in") or []))
+
+    def _ways_back(self) -> list[str]:
+        """The backups to start again from, and of each whether it has mods."""
+        said = [(path, self._held.get(path, {}).get("holds", "")) for path in self.backed_up.values()]
+        return [f"{path} (it {holds})" if holds else path for path, holds in said]
+
+    def _once_it_is_fixed(self, then: str, restore: str) -> str:
+        """`then`, and which copy of the mod is read if it is the mod that is
+        wrong: it may be the order, the disk or another mod."""
+        copy = next((p.get("copy") for p in self.progress.get("phases") or [] if p.get("next")), "")
+        if not copy:
+            return f"Once it is fixed: {then}"
+        # measured: mod_installer copies a mod only where the game does not have it
+        game, name = os.path.split(copy)
+        kept = next((path for folder, path in self.backed_up.items() if _same(folder, game)), "")
+        out = ("" if not any(trace.lower().startswith(name.lower() + "/")
+                             for trace in self._held.get(kept, {}).get("traces", [])) else
+               ", take that folder out of the game, which the backup has too,")
+        return (f"Once it is fixed, {then} If it is the mod that has to be corrected, correct its "
+                f"copy in the game, {copy}: a new download does not change it. For a new download "
+                f"to be used, {restore}{out} and install again.")
 
     def _what_came_before(self) -> str:
         return ("the install that stopped" if self.progress.get("state") == "partial"
@@ -940,7 +967,7 @@ class InstallPage(QWidget):
         if coverage is None:
             return
         folders = "\n".join(f"  {name}: {folder}" for name, folder in self.games.items())
-        backups = "\n".join(f"  {path}" for path in self.backed_up.values())
+        backups = "\n".join(f"  {path}" for path in self._ways_back())
         broken = list(plan.get("violations", [])) + [
             "a cycle: " + " -> ".join(cycle) for cycle in plan.get("cycles", [])]
         shown = [f"  - {b}" for b in broken[:MAX_SHOWN]]
@@ -1292,7 +1319,7 @@ class InstallPage(QWidget):
         self.outcome = outcome
         self.cancelled_in = self._running_batch if getattr(outcome, "cancelled", False) else None
         self._running_batch = None
-        backups = ", ".join(self.backed_up.values())
+        backups = ", ".join(self._ways_back())
         shown = self._show_results(getattr(outcome, "results", []) or [])
         left_out = self._left_out_text(outcome)
         missing, _skipped = api.not_in(getattr(outcome, "results", []) or [])
@@ -1310,16 +1337,10 @@ class InstallPage(QWidget):
             then = fixed = f"It cannot resume: {restore} to start again."
         elif state == "partial":
             then = f"Install resumes from there, or {restore} to start again."
-            fixed = f"Once it is fixed: {then}"
-            copy = next((p.get("copy") for p in self.progress.get("phases") or [] if p.get("next")), "")
-            if copy:
-                # measured: what is downloaded again is not copied over it
-                fixed = (f"The mod is read from its copy in the game, {copy}: correct that one, and "
-                         f"Install resumes from there. A new download does not change it: for "
-                         f"that, {restore} first, and install again.")
+            fixed = self._once_it_is_fixed(then, restore)
         else:
             then = f"Install starts it again, or {restore} if the game changed."
-            fixed = f"Once it is fixed: {then}"
+            fixed = self._once_it_is_fixed(then, restore)      # the first mod is copied too
         if outcome.ok:
             self._say(self._what_is_missing(missing, fixed)
                       + (f"\nAlso without {left_out}." if left_out else "")

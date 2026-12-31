@@ -4,7 +4,7 @@ The components a player chooses from, before and after a mod is downloaded
 
 A choice has to be offered before anything is downloaded, but the only exact
 list of a mod's components is its own tp2, read the way WeiDU reads it
-(tra.describe, 9,889 of 9,889 names identical to WeiDU's). So there are two
+(tra.describe, 9,889 of 9,889 names identical to WeiDU's). So there are three
 sources, and every component says which one it came from:
 
 * `tp2` - the staged mod's own tp2. Once a mod is staged, it alone decides.
@@ -14,18 +14,22 @@ sources, and every component says which one it came from:
   components a mod added or dropped since the record was written. So a choice
   made from them is checked again against the tp2 once the mod is staged.
 
+* `bws-ng` - BigWorldSetup-NG's per-mod records, for a mod neither of those
+  has (ADR-0096). Its names are the tp2's own; its tp2 file name is presumed.
+
 Exclusive choices are WeiDU's SUBCOMPONENTs: of the components that share
 one, a player installs at most one. From a tp2 that is the subgroup; from
 krion64 its `g` (mutex group) with `scn` as the subgroup's name. A component
 removed from the mod (`gone`) or that WeiDU hides (DEPRECATED) is not offered.
 """
 from dataclasses import dataclass, field
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from .naming import normalize_key, where_shipped
 
 TP2 = "tp2"
 KRION = "krion64"
+BWS = "bws-ng"
 
 
 @dataclass
@@ -179,10 +183,85 @@ def from_krion(records: Iterable[dict]) -> dict[str, list[ModTp2]]:
     return {key: list(tp2s.values()) for key, tp2s in out.items()}
 
 
-def merged(staged: dict[str, list[ModTp2]],
-           krion: dict[str, list[ModTp2]]) -> dict[str, list[ModTp2]]:
-    """Per mod folder, the staged tp2s if the mod is staged, else krion64's."""
-    out = dict(krion)
+# the games a BWS-NG component's `games` must name for a build: it lists "eet"
+# where a component goes in an EET one
+_BWS_GAMES = {"BGEE": {"bgee", "sod"}}
+
+
+def _bws_for(entry: dict, game: str | None) -> bool:
+    games = entry.get("games")
+    if not game or not isinstance(games, list) or not games:
+        return True
+    wanted = _BWS_GAMES.get(game.upper(), {game.lower()})
+    return any(isinstance(g, str) and g.lower() in wanted for g in games)
+
+
+def from_bws(records: Iterable[dict], preferences: Sequence[str] = (),
+             game: str | None = None) -> dict[str, list[ModTp2]]:
+    """
+    BigWorldSetup-NG's per-mod records (ADR-0096): folder key -> its tp2. A
+    record names the tp2, not its file: `x/x.tp2` is presumed until the mod is
+    in Mods, where the real one is read. Names are the record's translations,
+    the first of `preferences` it has, else English; its LABELs are no names.
+    A "muc" entry is a SUBCOMPONENT group: its choices exclude each other.
+    With `game`, a component BWS-NG does not offer for it is left out. What a
+    record has in the wrong shape is passed over, never the rest of the list.
+    """
+    out: dict[str, list[ModTp2]] = {}
+    for record in records:
+        name = record.get("tp2") if isinstance(record, dict) else None
+        listed = record.get("components") if isinstance(record, dict) else None
+        if not isinstance(name, str) or not name or "/" in name or not isinstance(listed, dict):
+            continue
+        texts = _bws_texts(record.get("translations"), preferences)
+        components: list[Component] = []
+        for key, entry in listed.items():
+            if (not isinstance(entry, dict) or entry.get("type") == "dwn"
+                    or not _bws_for(entry, game)):
+                continue                    # a download, not a WeiDU component
+            if entry.get("type") == "muc":
+                numbers = entry.get("components")
+                raw = entry.get("labels")
+                labels: dict = raw if isinstance(raw, dict) else {}
+                group, exclusive = _text(texts.get(key)) or key, f"muc:{key}"
+                wanted = [(n, labels.get(n)) for n in numbers if isinstance(n, str)] \
+                    if isinstance(numbers, list) else []
+            else:
+                group, exclusive, wanted = "", "", [(key, entry.get("label"))]
+            for number, label in wanted:
+                if not (isinstance(number, str) and number.isascii() and number.isdigit()
+                        and len(number) < 10):
+                    continue
+                said = _text(texts.get(number))
+                if not said:
+                    called = _text(label) or f"#{number}"
+                    said = f"{called} (BWS-NG has no name for it)"
+                components.append(Component(int(number), said, subgroup=group,
+                                            exclusive=exclusive))
+        if components:
+            components.sort(key=lambda c: c.number)
+            out.setdefault(folder_key(name), [ModTp2(f"{name}/{name}.tp2", BWS, components)])
+    return out
+
+
+def _bws_texts(translations, preferences: Sequence[str]) -> dict:
+    """A record's component texts: English's, overlaid by the preferred language's."""
+    found = translations if isinstance(translations, dict) else {}
+    preferred = next((code for code in preferences if isinstance(found.get(code), dict)), None)
+    out: dict = {}
+    for code in ("en_US", preferred):
+        entry = found.get(code)
+        if isinstance(entry, dict) and isinstance(entry.get("components"), dict):
+            out.update(entry["components"])
+    return out
+
+
+def merged(staged: dict[str, list[ModTp2]], krion: dict[str, list[ModTp2]],
+           bws: dict[str, list[ModTp2]] | None = None) -> dict[str, list[ModTp2]]:
+    """Per mod folder, the staged tp2s if the mod is staged, else krion64's,
+    else BWS-NG's (ADR-0096)."""
+    out = dict(bws or {})
+    out.update(krion)
     out.update(staged)
     return out
 

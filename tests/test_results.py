@@ -308,4 +308,6 @@ def test_the_component_weidu_was_in_when_it_was_killed_is_said():
     a, b = r.results(planned, "", "", debug)
     assert (a.status, a.note) == (r.NOT_REACHED, r.CUT_OFF) and b.note == ""
     assert r.results(planned, "", "", debug + "\t\tWeiDU Timings\n")[0].note == ""
+    stopped = r.results(planned, "", "", debug + "ERROR: x\nStopping installation because of error.\n")[0]
+    assert (stopped.status, stopped.note) == (r.ERRORS, "")            # it failed first
     assert r.results(planned, "", "~A/A.TP2~ #0 #0 // A\n", debug)[0].status == r.OK

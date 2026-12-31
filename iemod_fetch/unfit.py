@@ -58,7 +58,7 @@ def components(copy: Copy) -> set[int]:
     if copy.key == EEEX:
         if not _loads(copy, OLD) or _loads(copy, NEW):
             return set()
-        return _loading(copy)
+        return loading(copy)
     if copy.key in ROWS and _fixed(copy) and not _knows(copy):
         return set(copy.parts)
     return set()
@@ -70,7 +70,7 @@ def fits(copy: Copy | None, number: int, patch: str | None) -> bool:
     if copy is None or number not in copy.parts or patch not in (OLD, NEW):
         return False
     if copy.key == EEEX:
-        return number in _loading(copy) and _loads(copy, patch)
+        return number in loading(copy) and _loads(copy, patch)
     return patch == OLD or _knows(copy)
 
 
@@ -82,15 +82,16 @@ def number_now(copy: Copy | None, number: int) -> int | None:
         return number
     if copy.key != EEEX:
         return number if number in copy.parts else None
-    loading = _loading(copy)
-    return number if number in loading else loading.pop() if len(loading) == 1 else None
+    own = loading(copy)
+    return number if number in own else own.pop() if len(own) == 1 else None
 
 
 def _loads(copy: Copy, patch: str) -> bool:
     return any(patch in name for name in copy.loader)
 
 
-def _loading(copy: Copy) -> set[int]:
+def loading(copy: Copy) -> set[int]:
+    """The components that copy EEex's loader into the game."""
     return {number for number, text in copy.parts.items() if _LOADER.search(text)}
 
 

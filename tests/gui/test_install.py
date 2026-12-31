@@ -1936,6 +1936,7 @@ def after_an_install(world, state, **more):
 def test_the_backup_to_go_back_to_is_the_one_without_mods(qtbot, world, state):
     """One made between an install that stopped and its resume holds mods."""
     before = made(world, "before", "2026-10-24T08:00")
+    made(world, "first stop", "2026-10-24T08:30", holds=1)
     between = made(world, "between", "2026-10-24T09:00", holds=3)
     after_an_install(world, state)
     page = page_of(qtbot, world)
@@ -1956,7 +1957,9 @@ def test_a_backup_with_mods_is_not_said_to_be_from_before(qtbot, world, state):
     after_an_install(world, state)
     page = page_of(qtbot, world)
     text = page.backup_state[str(world["game"])].text()
-    assert f"{only} - it already holds 3 component(s)" in text and "not to before the" in text
+    assert f"{only} - it already holds 3 component(s)" in text
+    assert "goes back to how the game was then, with those mods" in text and "before the" not in text
+    assert "make a new backup" not in text
     world["services"].backup_mods = lambda _path: {"components": 0, "traces": ["setup-x.tp2"]}
     page.refresh()                                   # no log, and still not from before any mod
     settled(qtbot, page)
@@ -1996,12 +1999,26 @@ def test_the_copy_the_game_has_is_the_one_to_correct(qtbot, world, monkeypatch):
     settled(qtbot, page)
     (world["game"] / "UB").mkdir()
     (world["game"] / "WeiDU.log").unlink(missing_ok=True)
+    run_to_end(qtbot, page)                          # nothing in yet, and copied all the same
+    said = page.summary.text()
+    assert "Once it is fixed, Install starts it again" in said and "correct its copy in the game" in said
+    settled(qtbot, page)
     world["state"]["plan_lines"] = ["~UB/SETUP-UB.TP2~ #0 #10 // y", "~UB/SETUP-UB.TP2~ #0 #0 // x"]
     run_to_end(qtbot, page)
     said = page.summary.text()
     assert page.progress["state"] == "partial"
-    assert f"read from its copy in the game, {world['game'] / 'UB'}: correct that one" in said
-    assert "A new download does not change it" in said and "Once it is fixed" not in said
+    assert "Once it is fixed, Install resumes from there" in said    # whatever the cause is
+    told = said.split("correct its copy in the game, ")[1].split(": a new download does not change it")[0]
+    assert os.path.normcase(told) == os.path.normcase(str(world["game"] / "UB")) or \
+        os.path.samefile(told, world["game"] / "UB")
+    assert "If it is the mod that has to be corrected" in said and "take that folder out" not in said
+    settled(qtbot, page)
+    page._held = {path: {"holds": "already holds 1 component(s)", "traces": ["ub/setup-ub.tp2"]}
+                  for path in page.backed_up.values()}                # the backup has the folder too
+    page._installed(page.outcome)
+    said = page.summary.text()
+    assert "take that folder out of the game, which the backup has too, and install again" in said
+    assert f"{world['game']}-backup (it already holds 1 component(s))" in said
 
 
 def test_where_it_stopped_is_named_though_weidu_said_no_error(qtbot, world):

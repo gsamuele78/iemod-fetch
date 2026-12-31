@@ -10,7 +10,7 @@ to change it, and `AUDIT.md` if you want to know why it exists.
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The functional core / imperative shell shape, the module map, and the layering contracts CI enforces |
 | [`TESTING.md`](TESTING.md) | Seven testing techniques, what class of defect each exists for, and the defects each has actually found |
 | [`SECURITY-MODEL.md`](SECURITY-MODEL.md) | The four trust boundaries, the controls on each, and what is deliberately out of scope |
-| [`ADR.md`](ADR.md) | Architecture Decision Records 0001–0020: the decisions, their context, and their consequences |
+| [`ADR.md`](ADR.md) | Architecture Decision Records: the decisions, their context, and their consequences |
 | [`AUDIT.md`](AUDIT.md) | What was wrong with the original script, ranked by severity, with evidence from real data |
 | [`PLAN.md`](PLAN.md) | The original three-phase delivery plan for the rewrite |
 | [`ANNOUNCEMENT-G3.md`](ANNOUNCEMENT-G3.md) | Draft of the forum post that asks for testers; not posted |
@@ -22,5 +22,5 @@ to change it, and `AUDIT.md` if you want to know why it exists.
 | [`RICERCA-GRAFICA.md`](RICERCA-GRAFICA.md) | Graphics mods for EET on native Linux, in Italian: what the sources say, what was measured, two proposed profiles; nothing tried in a game |
 
 Repository root: [`README.md`](../README.md) ·
-[`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`SECURITY.md`](../SECURITY.md) ·
+[`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`AGENTS.md`](../AGENTS.md) · [`SECURITY.md`](../SECURITY.md) ·
 [`CHANGELOG.md`](../CHANGELOG.md)

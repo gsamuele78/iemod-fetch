@@ -257,8 +257,7 @@ def _runs(text: str, words: Words) -> list[_Run]:
                 left.remove(match)
                 run.failures[match[0]] = said_of_it
         run.stopped = stopped or bool(given_up)
-        if ordered and pending and taken[-1][2] and not (
-                run.stopped or any(_ENDED in line for line in block)):
+        if ordered and pending and taken[-1][2] and not any(_ENDED in line for line in block):
             run.cut = taken[-1][0]
         run.errors = segment() or (given_up[-1][1] if given_up else [])
         out.append(run)
