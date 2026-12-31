@@ -235,7 +235,7 @@ def build(work: str) -> str:
             "--paths", ROOT]
     for module in EXCLUDE:
         args += ["--exclude-module", module]
-    args += runtime_args() + wayland_args()
+    args += runtime_args() + wayland_args() + ready_args()
     args += version_args(work, NAME, "iemod-fetch, the wizard")
     subprocess.run(args + [entry], check=True, cwd=work)
     folder = os.path.join(work, "out", NAME)
@@ -272,6 +272,12 @@ def runtime_args() -> list[str]:
                              f"pins {pinned}")
         args += ["--collect-data", name, "--copy-metadata", name]
     return args
+
+
+def ready_args() -> list[str]:
+    """The ready presets (ADR-0095): data files, which PyInstaller does not see."""
+    return ["--add-data", os.path.join(ROOT, "iemod_fetch", "ready") + os.pathsep
+            + os.path.join("iemod_fetch", "ready")]
 
 
 # What Qt's Wayland plugin links to and PyInstaller leaves out by name, with
@@ -560,9 +566,20 @@ def check_unwanted(folder: str) -> None:
                          "the LGPL, and NOTICE-Qt.txt says Qt is: " + ", ".join(qt))
 
 
+def check_ready(folder: str) -> None:
+    """The ready presets are in: without them the button only is not there."""
+    source = os.path.join(ROOT, "iemod_fetch", "ready")
+    for here, _dirs, files in os.walk(folder):
+        if here.endswith(os.path.join("iemod_fetch", "ready")) and \
+                set(os.listdir(source)) <= set(files):
+            return
+    raise SystemExit("build aborted: the ready presets are not in the bundle")
+
+
 def check(folder: str, work: str) -> None:
     """Start the built program once, offscreen, as a player would."""
     check_unwanted(folder)
+    check_ready(folder)
     if os.name == "nt":
         check_version_resource(executable(folder))
     project = os.path.join(work, "project")

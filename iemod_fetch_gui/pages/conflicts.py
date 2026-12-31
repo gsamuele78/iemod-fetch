@@ -38,7 +38,6 @@ from iemod_fetch_gui.scroll import SteadyScrollArea
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
          "keep-both": "Keep both"}
-RULES_SHOWN = 3     # of one pair's rules, before "List them all..."
 SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
@@ -342,7 +341,8 @@ class ConflictsPanel(QWidget):
                           "whole_mod": any(f[name].get("whole_mod") for f in findings),
                           "chosen": sorted(map(list, pairs))})
         layout.addWidget(plain(f"{side_text(sides[0])}  vs  {side_text(sides[1])}"))
-        if first["kind"] == "incompatible" and not first.get("fixed_by_plan"):
+        if (first["kind"] == "incompatible" and not first.get("fixed_by_plan")
+                and sides[0]["mod"] != sides[1]["mod"]):    # one mod: which is which?
             line = QHBoxLayout()
             for side in sides:
                 button = QPushButton(f"Deselect {side['mod']} ({len(side['chosen'])})")
@@ -355,9 +355,9 @@ class ConflictsPanel(QWidget):
                 line.addWidget(button)
             line.addStretch(1)
             layout.addLayout(line)
-        for finding in findings[:RULES_SHOWN]:
+        for finding in findings[:api.RULES_SHOWN]:
             layout.addWidget(self._row(finding))
-        rest = findings[RULES_SHOWN:]
+        rest = findings[api.RULES_SHOWN:]
         if rest:
             more = QPushButton(f"List them all ({len(findings)})...")
 

@@ -4,6 +4,7 @@ GUI-AUDIT item 18, ADR-0039). The downloader is injected: it answers the way
 api.download_selection answers, sending its events from other threads as the
 run's worker pool does (test_download_selection.py checks the real one).
 """
+import json
 import threading
 
 import pytest
@@ -13,6 +14,7 @@ pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
 
+from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui.pages.download import DownloadPage  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
 
@@ -648,3 +650,40 @@ def test_the_confirmation_says_source_archive_only_for_a_tag_without_a_release(q
         widget.rows["ascension"].setCheckState(4, Qt.CheckState.Checked)
         widget.newer_button.click()
         assert ("its source archive" in asked[-1]) is archive
+
+
+# ------------------------------- what today's list of mods lacks (ADR-0095)
+def test_a_choice_no_list_has_is_said_and_forgotten_from_here(qtbot, tmp_path, monkeypatch):
+    """Its mod cannot be downloaded: it held Next shut, and nothing said why."""
+    from .test_mods import MODS, TP2
+    chosen = [{"tp2": TP2, "component": 0, "label": "Restoration"},
+              {"tp2": "Ghost/Ghost.tp2", "component": 3, "label": "A ghost"}]
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": chosen}]}), encoding="utf-8")
+    fake = Fake(mods=("bg1ub", "Ghost"), failing=("Ghost",))
+    main = MainWindow(str(tmp_path), load=lambda *_: json.loads(json.dumps(MODS)),
+                      check=lambda *_: {}, plan=lambda *_a, **_k: {}, download=fake)
+    qtbot.addWidget(main)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    main.stack.setCurrentIndex(2)
+    monkeypatch.setattr(main.order, "is_complete", lambda: True)
+    main.go_next()
+    assert main.current == 3 and not main.download.forget_button.isHidden()
+    text = main.download.absent.text()
+    assert "Ghost/Ghost.tp2 #3 (A ghost)" in text and "will not be installed" in text
+    run(qtbot, main.download)
+    qtbot.waitUntil(lambda: not main.mods.settling(), timeout=5000)
+    assert not main.next.isEnabled()
+    main.download.forget_button.click()
+    assert states(main.download) == {"bg1ub": "Done"} and main.next.isEnabled()
+    assert main.download.forget_button.isHidden()
+    (install,) = api.load_selection(str(tmp_path / api.SELECTION_FILE)).installs
+    assert [c.tp2 for c in install.components] == [TP2]
+
+
+def test_a_mod_with_something_else_chosen_keeps_its_row(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "B"), failing=("B",)))
+    run(qtbot, widget)
+    widget.drop(["b"])
+    assert states(widget) == {"a": "Done"} and widget.is_complete()

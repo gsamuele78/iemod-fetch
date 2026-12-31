@@ -252,6 +252,28 @@ def test_unrankable_versions_do_not_claim_staleness():
     assert check(install_ab(), incompat_rule(), context)[0].stale_risk == ""
 
 
+@pytest.mark.parametrize("recorded", [
+    "35.21 (master@a083ec2)", "35.21 (devel@264611a)", "35.21 (releases@ac14fbf)",
+    "master@bee2427", "main@17087c0"])
+def test_the_branch_a_record_was_read_in_does_not_make_it_older(recorded):
+    """
+    BWS-NG writes the branch and commit after the version, or alone. `master`
+    was ranked as a pre-release: the very release named was "newer" than its
+    record, and an error of the rules did not count.
+    """
+    context = Context(installed_versions={"hgo": "v35.21"},
+                      baseline=FakeDB({"hgo": recorded}))
+    found = check(install_ab(), incompat_rule(), context)
+    assert found[0].stale_risk == "" and found[0].blocking
+
+
+def test_a_newer_copy_than_such_a_record_is_still_flagged():
+    context = Context(installed_versions={"hgo": "v36"},
+                      baseline=FakeDB({"hgo": "35.21 (master@a083ec2)"}))
+    found = check(install_ab(), incompat_rule(), context)
+    assert "rules written against 35.21." in found[0].stale_risk
+
+
 def test_without_a_baseline_nothing_is_claimed():
     context = Context(installed_versions={"hgo": "v5.2"})
     assert check(install_ab(), incompat_rule(), context)[0].stale_risk == ""
