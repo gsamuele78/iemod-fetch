@@ -453,6 +453,7 @@ def _plan_fields(record: dict) -> dict:
         out["unpacked_mb"] = _n(record["unpacked_mb"])
     if isinstance(record.get("sources"), list):
         out["sources"] = [{"mod": _s(m.get("mod")), "url": _s(m.get("url"))}
+                          | ({"how": _s(m["how"])} if m.get("how") else {})
                           for m in record["sources"][:200] if isinstance(m, dict)]
     if isinstance(record.get("missing"), list):
         out["missing"] = [{"mod": _s(m.get("mod")), "why": _s(m.get("why"))}
@@ -1735,7 +1736,9 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
         out += ["", md(plan_in_plain_words(plan, today), 600)]
         if plan.get("sources"):
             out.append("Its mods came from: " + "; ".join(
-                md(f"{m.get('mod')} from {m.get('url')}", 300) for m in plan["sources"]) + ".")
+                md(f"{m.get('mod')} from {m.get('url')}"
+                   + (f" ({m['how']})" if m.get("how") else ""), 300)
+                for m in plan["sources"]) + ".")
         out += ["", (f"### Plan {md(plan['plan'])}: {plan.get('steps', 0)} steps, "
                      f"{plan.get('same', 0)} the same, {len(plan.get('differ', []))} different, "
                      f"{len(plan.get('not_tried', []))} not tried")]
@@ -1969,7 +1972,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
     for ln in lines:
         if ln["mod"].lower() in wanted:
             of_mod.setdefault(ln["mod"].lower(), []).append(ln)
-    by_mod = {mod: chosen_line(mine, mod) for mod, mine in of_mod.items()}
+    by_mod, how = choose_lines(plans, of_mod)
     orphans = {m for m in wanted if m not in by_mod and tp2_identity(m) not in LEFT_OUT}
     mods_root = os.path.join(scratch, "mods")
     os.makedirs(mods_root)
@@ -1988,6 +1991,8 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         record: dict = {"mod": mod, "status": "not tried"}
         if line is not None:
             record["url"] = line.get("url", "")
+            if how.get(mod):
+                record["how"] = how[mod]
         if tp2_identity(mod) in LEFT_OUT:
             record["why"] = LEFT_OUT[tp2_identity(mod)]
         elif line is not None and line.get("why"):      # the chosen line failed: no other taken
@@ -2038,23 +2043,55 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
                                      minutes=left / 60), name, left + 120)
         results.append({"plan": plan["name"], **answer, "fingerprint": plan["fingerprint"],
                         "listed": len(plan_steps(plan)), "missing": missing,
-                        "sources": [{"mod": r["mod"], "url": r.get("url", "")} for r in results
+                        "sources": [{"mod": r["mod"], "url": r.get("url", "")}
+                                    | ({"how": r["how"]} if r.get("how") else {}) for r in results
                                     if r.get("status") == "had" and r.get("mod") in mods]})
         keep()
     return results
 
 
-def chosen_line(lines: list[dict], mod: str) -> dict:
+def _named_after(line: dict, mod: str) -> bool:
+    return normalize_key(str(line.get("repo") or "").split("/", 1)[-1]) == normalize_key(mod)
+
+
+def chosen_line(lines: list[dict], mod: str, prefer: Iterable[str] = ()) -> tuple[dict, str]:
     """The census line of `mod` the catalogue's lookup would take, failed or
-    not: one with a repository named after the mod (EET's own over
-    EET_Android, which ships the same tp2s), else one with a repository,
-    else the first."""
-    key = normalize_key(mod)
+    not, and how, when it was not by name: one with a repository named after
+    the mod (EET's own over EET_Android, which ships the same tp2s); else one
+    whose repository is in `prefer` (chosen by name for another mod of its
+    plan: EET_end takes EET's); else the first with a repository - said when
+    there were several; else the first."""
     mine = [ln for ln in lines if ln["mod"].lower() == mod]
     with_repo = [ln for ln in mine if ln.get("repo")]
-    named = [ln for ln in with_repo
-             if normalize_key(str(ln["repo"]).split("/", 1)[-1]) == key]
-    return (named or with_repo or mine)[0]
+    named = [ln for ln in with_repo if _named_after(ln, mod)]
+    if named:
+        return named[0], ""
+    prefer = {p.lower() for p in prefer}
+    kin = [ln for ln in with_repo if str(ln["repo"]).lower() in prefer]
+    if kin:
+        return kin[0], f"the repository chosen by name for another mod of its plan, {kin[0]['repo']}"
+    repos = {str(ln["repo"]).lower() for ln in with_repo}
+    if len(repos) > 1:
+        return with_repo[0], (f"the first of {len(repos)} repositories, none named after it "
+                              f"nor chosen for another mod of its plan")
+    return (with_repo or mine)[0], ""
+
+
+def choose_lines(plans: list[dict], of_mod: dict[str, list[dict]]) -> tuple[dict, dict]:
+    """Each plan mod's line, and how it was chosen when not by name: the
+    mods with a repository named after them first, then the others, which
+    prefer a repository chosen so for a mod of one of their plans."""
+    by_mod, how = {}, {}
+    for mod, mine in of_mod.items():
+        if any(ln.get("repo") and _named_after(ln, mod) for ln in mine):
+            by_mod[mod] = chosen_line(mine, mod)[0]
+    for mod, mine in of_mod.items():
+        if mod in by_mod:
+            continue
+        kin = {by_mod[other].get("repo", "") for plan in plans if mod in plan_mods([plan])
+               for other in plan_mods([plan]) if other in by_mod}
+        by_mod[mod], how[mod] = chosen_line(mine, mod, kin)
+    return by_mod, how
 
 
 def _top_size(path: str) -> int:

@@ -1853,3 +1853,41 @@ def test_a_mods_own_folder_already_there_is_named_and_not_moved(tmp_path, monkey
                             str(root), set())
     assert got.get("status") != "had" and "its a is there already" in got["why"]
     assert os.listdir(root / "a") == ["keep"]
+
+
+def test_a_mod_no_repository_is_named_after_takes_the_one_its_plan_chose_by_name(tmp_path,
+                                                                                monkeypatch):
+    """EET_end: neither EET nor EET_Android is named after it, so the rule
+    took the first line - luck, wrong once the catalogue's order changes.
+    It takes the repository chosen by name for another mod of its plan
+    (EET's); only with none, the first of several, and the plan says so."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": t, "components": [0]}
+                                  for t in ("EET/EET.tp2", "EET_end/EET_end.tp2")])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: (line["mod"],))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 2, "same": 2, "differ": [],
+                                                   "verdicts": {"EET: accepted": 2},
+                                                   "not_tried": []})
+    lines = [{"mod": m, "repo": r, "url": f"{r}/{m}"}
+             for r in ("Someone/EET_Android", "Gibberlings3/EET") for m in ("EET", "EET_end")]
+    out = rm.test_plans(args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert sorted(asked) == ["Gibberlings3/EET/EET", "Gibberlings3/EET/EET_end"]
+    plan = next(r for r in out if "plan" in r)
+    how = {s["mod"]: s.get("how", "") for s in plan["sources"]}
+    assert how["eet"] == "" and "chosen by name" in how["eet_end"] and "Gibberlings3/EET" in \
+        how["eet_end"]
+    # alone in its plan, nothing chosen by name: the first of several, said
+    (tmp_path / "alone").mkdir()
+    alone = _plans_args(tmp_path / "alone", [{"game": "EET", "tp2": "EET_end/EET_end.tp2",
+                                              "components": [0]}])
+    asked.clear()
+    out = rm.test_plans(alone, lines, None, str(tmp_path / "t"), time.monotonic() + 3600)
+    assert asked == ["Someone/EET_Android/EET_end"]
+    plan = next(r for r in out if "plan" in r)
+    assert "the first of 2 repositories" in plan["sources"][0]["how"]
+    assert rm._plan_fields(plan)["sources"][0]["how"] == plan["sources"][0]["how"]
+    assert "the first of 2 repositories" in rm.summary(out)

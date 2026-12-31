@@ -7026,7 +7026,10 @@ job gets only what it needs:
    EET_Android's, which ships the same tp2s - chosen before the lines that
    failed are dropped: when the chosen line failed (EET's own answered 502 and
    the first night's plan ran EET_Android, green), the mod is not had, never
-   taken from another repository. The downloads
+   taken from another repository. A mod no repository is named after
+   (EET_end, beside EET and EET_Android) takes the repository chosen by name
+   for another mod of its plan (EET's); only with none, the first of several,
+   and the plan's result says so. The downloads
    end 30 minutes before the job's time - checked before each download, so one
    that starts just before may eat into those 30 minutes; each mod past it is
    named. Of each, only its own top folder - the one its steps name, with a
