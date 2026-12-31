@@ -53,7 +53,7 @@ from . import gamelock
 from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
-from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import NEVER_DROPPED, ConflictReport, build_conflict_report, render_conflict_report
 from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
 from .conflicts import group_findings as group_findings
 from .conflicts import group_key as group_key
@@ -2803,10 +2803,7 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
             described["key"] = option.key
             described["chosen"] = _covered(option.key, option.components,
                                            option.whole_mod, chosen)
-        entry["decision"] = (
-            {"choose": decided["choose"][finding.id]} if finding.id in decided["choose"]
-            else {"accept": decided["accept"][finding.id]}
-            if finding.id in decided["accept"] else None)
+        entry["decision"] = _decision(finding, decided)
         findings.append(entry)
     known = {f["id"] for f in findings}
     # With no rule to judge by there are no findings, and every decision
@@ -2816,6 +2813,21 @@ def selection_conflicts(game: str, chosen: Sequence[tuple[str, int]],
     return {"findings": findings, "stale": stale, "rules_checked": report.rules_checked,
             "planned": plan is not None, "problem": decided["problem"], "needs": needs,
             "refusals": refusals}
+
+
+def _decision(finding, decided: dict) -> dict | None:
+    """What decisions.json says of `finding`. A choice that is offered no more
+    is named ("said"), and marked "not_done" where it is not followed either."""
+    if finding.id not in decided["choose"]:
+        return ({"accept": decided["accept"][finding.id]}
+                if finding.id in decided["accept"] else None)
+    out = {"choose": decided["choose"][finding.id]}
+    for option in finding.withdrawn():
+        if option.id(finding.id) == out["choose"]:
+            out["said"] = option.description
+            if option.key in NEVER_DROPPED:
+                out["not_done"] = True
+    return out
 
 
 def _not_in_a_finding(refused: list[dict], report: ConflictReport) -> list[dict]:
@@ -3022,7 +3034,8 @@ def _why(plan, ruleset, context, constraints, simulation, decided, own_order, la
                 else f"{finding_id}, which this plan no longer has")
     choices = ["your own order (install-order.txt) is used, over every source"] if own_order else []
     for finding_id, option_id in sorted(decided["choose"].items()):
-        options = findings[finding_id].options if finding_id in findings else ()
+        found = findings.get(finding_id)
+        options = [*found.options, *found.withdrawn()] if found else []
         what = next((o.description for o in options if o.id(finding_id) == option_id), option_id)
         choices.append(f"decided: {named(finding_id)}: {what}")
     choices += [f"accepted: {named(finding_id)}: {why}"

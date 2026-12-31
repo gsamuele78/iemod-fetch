@@ -13,7 +13,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QGroupBox, QInputDialog, QLabel,  # noqa: E402
+                             QMessageBox, QPushButton)
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import room  # noqa: E402
@@ -1130,3 +1131,80 @@ def test_the_box_of_a_pair_of_portrait_mods_says_choose_one(qtbot):
     findings = [f | {"choose_one": True, "remedy": "choose one: either"} for f in many(5)]
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     assert panel.body.findChildren(QGroupBox)[0].title() == "Error: choose one - 5 rules"
+
+
+def test_advice_is_shown_whole_and_is_no_conflict_to_decide(qtbot):
+    """A catalogue's possible problem (`advice`): its words, no count, no button."""
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel, open_findings
+    advice = {"id": "conflict-a", "kind": "known-issue", "severity": "warning",
+              "advice": True, "options": [], "decision": None, "fixed_by_plan": None,
+              "left": {"mod": "stratagems", "components": [], "whole_mod": True,
+                       "key": "stratagems", "chosen": []},
+              "right": None, "reason": "the engine counts the states", "evidence": "",
+              "workaround": "install fewer kits"}
+    result = {"findings": [advice], "stale": [], "rules_checked": 1, "planned": True,
+              "problem": None}
+    assert open_findings(result) == []
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result(result)
+    said = " ".join(label.text() for label in panel.findChildren(QLabel))
+    assert "0 conflict(s) to decide" in said and "1 piece(s) of advice to read" in said
+    assert "judge whether it is about what you chose" in said and "nothing to decide" not in said
+    assert "the engine counts the states" in said and "install fewer kits" in said
+    assert [box.title() for box in panel.findChildren(QGroupBox)] == ["Advice: stratagems"]
+    assert not any(button.text() == "Accept..." for button in panel.findChildren(QPushButton))
+
+
+def test_critical_advice_comes_first_and_an_undone_drop_is_not_called_decided(qtbot):
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+
+    def advice(mod, graded, **more):
+        return {"id": f"conflict-{mod}", "kind": "known-issue", "severity": "warning",
+                "raw_severity": graded, "advice": True, "options": [], "decision": None,
+                "fixed_by_plan": None, "right": None, "reason": mod, "evidence": "",
+                "workaround": "", **more,
+                "left": {"mod": mod, "components": [], "whole_mod": True, "key": mod,
+                         "chosen": []}}
+    kept = advice("EET_end", "error", decision={
+        "choose": "option-x", "said": "drop EET_end (whole mod)", "not_done": True})
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result({"findings": [advice("light", "warning"), advice("grave", "critical"), kept],
+                       "stale": [], "rules_checked": 1, "planned": True, "problem": None})
+    titles = [box.title() for box in panel.findChildren(QGroupBox)]
+    assert titles[0] == "Advice, graded critical: grave"
+    assert sorted(titles[1:]) == ["Advice: EET_end", "Advice: light"]
+    said = " ".join(label.text() for label in panel.findChildren(QLabel))
+    assert "decided" not in said.split(".")[0] and "3 piece(s) of advice" in said
+    assert "drop EET_end (whole mod)" in said and "is not done" in said
+    assert any(button.text() == "Undo" for button in panel.findChildren(QPushButton))
+
+
+def test_the_keyboard_passes_over_advice_and_stops_after_its_undo(qtbot):
+    """Advice has no "Accept...": the focus goes to the next rule that has one,
+    and after "Undo" on advice, which leaves no button, to "Check again"."""
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(260, 400)
+    panel.show()
+    panel.activateWindow()
+    rules = [{**whole(f"mod{n}", f"mod{n}"), "id": f"conflict-{n}"} for n in range(2)]
+    advice = {**whole("a_mod_of_a_very_long_name", "long"), "id": "conflict-a", "advice": True, "options": [],
+              "raw_severity": "critical", "right": None, "kind": "known-issue",
+              "left": side("a_mod_of_a_very_long_name", [], [])}
+    kept = {"choose": "option-x", "said": "drop it", "not_done": True}
+
+    def show(*findings):
+        panel.show_result({"findings": list(findings), "rules_checked": True, "planned": True})
+        qtbot.wait(50)
+    show(*rules, {**advice, "decision": kept})
+    box = next(b for b in panel.body.findChildren(QGroupBox) if b.accessibleName().startswith("Advice"))
+    assert box.accessibleName() == "Advice, graded critical: a_mod_of_a_very_long_name"
+    assert box.title().endswith("\u2026") and panel.body.width() <= panel.scroll.viewport().width()
+    panel.buttons["accept:conflict-1"].setFocus()
+    show(rules[0], {**advice, "decision": kept})
+    assert panel.buttons["accept:conflict-0"].hasFocus()        # not the advice's Undo
+    panel.buttons["undo:conflict-a"].setFocus()
+    show(rules[0], advice)
+    assert panel.again.hasFocus()

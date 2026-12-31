@@ -445,3 +445,51 @@ def test_cancel_stops_an_unpacker_and_leaves_nothing(tmp_path, monkeypatch, seve
     assert time.monotonic() - began < 10 and started == ["bsdtar"]          # and no other is tried
     assert children[0].returncode not in (None, 0)
     assert os.listdir(tmp_path / "Mods") == []
+
+
+@pytest.mark.parametrize("kind", [tarfile.LNKTYPE, tarfile.SYMTYPE])
+@pytest.mark.parametrize("links", [True, False])
+def test_a_tars_links_are_weighed_where_the_disk_has_none(tmp_path, monkeypatch, kind, links):
+    """exFAT, or Windows for a symbolic one: tarfile then copies the file for each link,
+    and a small tar of many filled the disk (review of #265)."""
+    def none(*_args, **_kw):
+        raise OSError("no links on this disk")
+    if not links:
+        monkeypatch.setattr(os, "link", none)
+        monkeypatch.setattr(os, "symlink", none)
+    monkeypatch.setattr(archives, "MAX_TOTAL_BYTES", 5000)
+    path = tmp_path / "m.tar"
+    with tarfile.open(path, "w") as tf:
+        info = tarfile.TarInfo("m/big.bif")
+        info.size = 1000
+        tf.addfile(info, io.BytesIO(bytes(1000)))
+        for n in range(20):
+            info = tarfile.TarInfo(f"m/{n}.bif")
+            info.type, info.linkname = kind, "m/big.bif" if kind == tarfile.LNKTYPE else "big.bif"
+            tf.addfile(info)
+    if links:
+        try:
+            os.symlink("x", tmp_path / "x")
+            os.link(path, tmp_path / "y")
+        except OSError:
+            pytest.skip("no links here")
+        safe_extract(str(path), str(tmp_path / "out"))
+        assert len(os.listdir(tmp_path / "out" / "m")) == 21
+        return
+    with pytest.raises(UnsafeArchive, match="exceeds"):
+        safe_extract(str(path), str(tmp_path / "out"))
+    assert len(os.listdir(tmp_path / "out" / "m")) <= 6              # stopped there, not at the end
+
+
+def test_links_that_lead_to_each_other_are_refused_where_the_disk_has_none(tmp_path, monkeypatch):
+    def none(*_args, **_kw):
+        raise OSError("no links on this disk")
+    monkeypatch.setattr(os, "symlink", none)
+    path = tmp_path / "m.tar"
+    with tarfile.open(path, "w") as tf:
+        for name, to in (("a", "b"), ("b", "a")):
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = tarfile.SYMTYPE, to
+            tf.addfile(info)
+    with pytest.raises(UnsafeArchive, match="each other"):
+        safe_extract(str(path), str(tmp_path / "out"))

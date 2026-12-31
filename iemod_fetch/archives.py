@@ -13,6 +13,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -203,6 +204,22 @@ def _extract_zip(path: str, dest: str, cancel: threading.Event | None = None) ->
             _assert_within(dest, written)
 
 
+def _copies_weighed(members: list[tarfile.TarInfo], dest: str,
+                    total: int) -> Generator[tarfile.TarInfo]:
+    """`members`, for extractall, which writes each before it asks for the next. Where
+    the disk has no links (exFAT; Windows, symbolic ones) tarfile copies the file for
+    each: what is there is weighed with `total`, for a list can name one file twice."""
+    for member in members:
+        yield member
+        if member.islnk() or member.issym():
+            with contextlib.suppress(OSError):
+                found = os.lstat(os.path.join(dest, member.name))
+                if stat.S_ISREG(found.st_mode) and found.st_nlink < 2:
+                    total += found.st_size
+            if total > MAX_TOTAL_BYTES:
+                raise UnsafeArchive("uncompressed size exceeds ceiling (tar bomb?)")
+
+
 def _extract_tar(path: str, dest: str, cancel: threading.Event | None = None) -> None:
     try:
         with (io.BufferedReader(_Stoppable(path, cancel)) as read,
@@ -223,7 +240,9 @@ def _extract_tar(path: str, dest: str, cancel: threading.Event | None = None) ->
                     raise UnsafeArchive("uncompressed size exceeds ceiling (tar bomb?)")
             # `filter="data"` is the stdlib's own hardened extraction, on top of
             # the checks above; every supported Python has it (ADR-0043).
-            tf.extractall(dest, filter="data")
+            tf.extractall(dest, _copies_weighed(members, dest, total), filter="data")
+    except RecursionError as exc:           # tarfile's own, looking for what to copy
+        raise UnsafeArchive("archive contains links that lead to each other") from exc
     except _DAMAGED as exc:
         raise _damaged(path, exc) from exc
 

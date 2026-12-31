@@ -6,7 +6,8 @@ Only what is listed here goes in: the plan, the choices and answers, the
 run's record and output, and of each game its WeiDU.log and what this run
 added to WSETUP.DEBUG. No game or mod file, no environment, no settings file,
 no download state or cache. Names and paths are removed (redact.py), then
-looked for again: if anything is left, nothing is written. Nothing is sent
+looked for again: a file in which anything is left stays out, and with anything
+left in the report itself nothing is written. Nothing is sent
 anywhere: the player chooses what to do with the file.
 """
 import contextlib
@@ -365,6 +366,48 @@ def _for_versions(who: redact.Identity) -> redact.Identity:
     return redact.Identity(who.roots, real(who.users), real(who.hosts), who.names)
 
 
+def _collected(sources, redactor: redact.Redactor) -> tuple[
+        list[tuple[str, str]], list[tuple[str, str]], list[tuple[str, int]], list[str]]:
+    """The files of the zip, cleaned: (name, text); those left out: (name, why);
+    those cut: (name, bytes); and in which something still named the player."""
+    entries: list[tuple[str, str]] = []
+    excluded: list[tuple[str, str]] = []
+    cut: list[tuple[str, int]] = []
+    left: list[str] = []
+    total = 0
+    for source in sources:
+        if not os.path.lexists(source.path):
+            continue
+        clean = redactor.text
+        if source.name.endswith(".json"):
+            clean = lambda text: redactor.text(_json_plain(text))     # noqa: E731
+        try:
+            text, dropped = _read(source, clean)
+        except Outside as exc:
+            excluded.append((source.name, str(exc)))
+            continue
+        except OSError as exc:
+            excluded.append((source.name, f"cannot be read: {exc.strerror}"))
+            continue
+        if text is None:
+            excluded.append((source.name, "not a text file"))
+            continue
+        # look again; one file that is not clean does not cost the player the report
+        if rules := redactor.residue(text):
+            left.append(f"{source.name}: {', '.join(rules)}")
+            excluded.append((source.name, f"something that names you was still in it ({', '.join(rules)})"))
+            continue
+        size = len(text.encode("utf-8"))
+        if total + size > TOTAL:
+            excluded.append((source.name, "over the zip's total size"))
+            continue
+        total += size
+        entries.append((source.name, text))
+        if dropped:
+            cut.append((source.name, dropped))
+    return entries, excluded, cut, left
+
+
 def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None = None,
           tools: dict[str, str | None] | None = None, error: str | None = None,
           who: redact.Identity | None = None,
@@ -374,7 +417,7 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     The diagnostic zip at `dest`: {"path", "bytes", "files": [(name, size)],
     "redactions", "excluded": [(name, why)], "note"}. ConfigError when there
     is no plan or `dest` cannot be written; LeftOver, naming the file and the
-    rule, when something that names the player is still there.
+    rule, when something that names the player is still in the report itself.
     """
     plan = plan_folder(project)
     run = _load(os.path.join(plan, install_run.RUN_FILE), plan)
@@ -396,46 +439,20 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     seen = {name: version_redactor.text(str(value)) for name, value in
             {**versions(tools), **{k: v for k, v in recorded.items() if v}}.items()}
 
-    entries: list[tuple[str, str]] = []
-    excluded: list[tuple[str, str]] = []
-    cut: list[tuple[str, int]] = []
-    total = 0
-    for source in _sources(project, plan, games, run, logs):
-        if not os.path.lexists(source.path):
-            continue
-        clean = redactor.text
-        if source.name.endswith(".json"):
-            clean = lambda text: redactor.text(_json_plain(text))     # noqa: E731
-        try:
-            text, dropped = _read(source, clean)
-        except Outside as exc:
-            excluded.append((source.name, str(exc)))
-            continue
-        except OSError as exc:
-            excluded.append((source.name, f"cannot be read: {exc.strerror}"))
-            continue
-        if text is None:
-            excluded.append((source.name, "not a text file"))
-            continue
-        size = len(text.encode("utf-8"))
-        if total + size > TOTAL:
-            excluded.append((source.name, "over the zip's total size"))
-            continue
-        total += size
-        entries.append((source.name, text))
-        if dropped:
-            cut.append((source.name, dropped))
-
+    entries, excluded, cut, left = _collected(_sources(project, plan, games, run, logs), redactor)
     components, source_of = _components(plan, games)
     where = redactor.text(_where(run, plan))
     body = redactor.text(_report(run, redactor.data(components), source_of, error))
     # the names in the zip are this program's own words: never redacted
     listed = "\n## Files\n\n" + "".join(
         f"- `{n}` ({len(t.encode('utf-8')):,} bytes)\n" for n, t in entries)
+    reasons = redactor.data([why for _name, why in excluded])
+    if excluded:
+        listed += "\n## Left out\n\n" + "".join(
+            f"- `{n}`: {why}\n" for (n, _), why in zip(excluded, reasons, strict=True))
     header = (CHECK_FIRST + "\n\n# iemod-fetch diagnostic report\n\n"
               + f"**{where}**\n\n## Versions\n\n"
               + "".join(f"- {name}: {value}\n" for name, value in seen.items()) + "\n")
-    reasons = redactor.data([why for _name, why in excluded])
     manifest = {
         "v": 1, "written": round(clock()), "versions": seen,
         "files": [{"name": n, "bytes": len(t.encode("utf-8"))} for n, t in entries],
@@ -445,26 +462,29 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
         "redactions": dict(sorted(redactor.counts.items())),
     }
 
-    # look again, everywhere: what was read, the report and the versions
-    left = [f"{name}: {rule}" for name, text in entries for rule in redactor.residue(text)]
-    left += [f"report.md: {rule}" for rule in redactor.residue(f"{where}\n{body}")]
-    left += [f"manifest.json: {rule}" for rule in redactor.residue("\n".join(reasons))]
-    left += [f"the versions: {rule}"
+    # look again at what holds the rest together: without it there is no report
+    ours = [f"report.md: {rule}" for rule in redactor.residue(f"{where}\n{body}")]
+    ours += [f"manifest.json: {rule}" for rule in redactor.residue("\n".join(reasons))]
+    ours += [f"the versions: {rule}"
              for rule in version_redactor.residue("\n".join(seen.values()))]
     entries = [("report.md", header + body + listed),
                ("manifest.json", json.dumps(manifest, indent=1, ensure_ascii=False) + "\n"),
                *entries]
-    if left:
+    if ours:
         raise LeftOver("the diagnostic zip was not written: something that names you is "
-                       "still in it (the value is not shown) - " + "; ".join(left)
+                       "still in it (the value is not shown) - " + "; ".join(ours + left)
                        + ". Please report these file and rule names.")
 
     size = _zip(dest, entries)
+    notes = []
+    if left:
+        notes.append(f"{len(left)} file(s) in which something still names you were left out")
+    if size > ATTACHABLE:
+        notes.append(f"{size:,} bytes: more than GitHub takes as an attachment")
     return {"path": dest, "bytes": size,
             "files": [(n, len(t.encode("utf-8"))) for n, t in entries],
             "redactions": sum(redactor.counts.values()), "excluded": excluded,
-            "note": (f"{size:,} bytes: more than GitHub takes as an attachment"
-                     if size > ATTACHABLE else None)}
+            "note": "; ".join(notes) or None}
 
 
 def _zip(dest: str, entries: list[tuple[str, str]]) -> int:
