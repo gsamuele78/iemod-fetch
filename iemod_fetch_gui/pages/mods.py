@@ -416,6 +416,7 @@ class ModsPage(QWidget):
     completeChanged = Signal(bool)
     loaded = Signal()
     checked = Signal()
+    namesSettled = Signal()     # the names were checked: what is chosen may differ
 
     def __init__(self, project_dir: str, load: Loader = load_choices,
                  check: Checker = find_conflicts) -> None:
@@ -443,6 +444,11 @@ class ModsPage(QWidget):
         # the names a preset gave components the list only guesses: what the
         # downloaded mod is checked against
         self._given: dict[Key, str] = {}
+        # while the downloaded mods are read: the names chosen by, which the
+        # list shown no longer has, and the check they belong to
+        self._pending: dict[Key, str] = {}
+        self._naming = False
+        self._name_round = 0
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
@@ -711,6 +717,7 @@ class ModsPage(QWidget):
         self._filter_timer.stop()
         self._generation += 1
         self._loading = True
+        self.completeChanged.emit(False)     # Next waits for this list
         self._presets(False)            # the tree shown is not the new game's yet
         self._set_conflicts({})
         self.game = game
@@ -744,6 +751,8 @@ class ModsPage(QWidget):
         if self._carry is not None and self.mods:
             self._carry, self._carry_labels = set(self.chosen()), self.labels()
         self.mods = []
+        self._name_round += 1
+        self._naming, self._pending = False, {}
         self.tree.clear()
         # its items went with the tree: nothing is chosen, Next waits (third
         # review of #183: Back raised "already deleted", Next stayed on)
@@ -936,6 +945,8 @@ class ModsPage(QWidget):
         has it. The mods' files are read off the window's thread."""
         labels = {(api.split_bg2ee(tp2)[0].lower(), number): label
                   for (tp2, number), label in named.items()}
+        self._name_round += 1               # an answer on its way is about older ticks
+        self._naming, self._pending = False, {}
         came = {api.same_mod_file(t["tp2"]): {c["number"] for c in t["components"]}
                 for mod in self.mods for t in mod.get("tp2s") or ()
                 if t.get("origin") == "tp2"}
@@ -954,26 +965,43 @@ class ModsPage(QWidget):
             if key is not None and label and label != self.items[key].data(0, ROLE)[2]["name"]:
                 asked[key] = label
         if not asked:
+            self.completeChanged.emit(self.is_complete())
             self._say_changed(gone)
             return
         target = _target(api.load_project(self.project_dir))
-        generation = self._generation
+        generation, round_ = self._generation, self._name_round
+        self._pending, self._naming = dict(asked), True
+        self.completeChanged.emit(False)
 
         def run() -> tuple:
             try:
-                return generation, api.changed_components(list(asked), asked, target), gone
+                found = api.changed_components(list(asked), asked, target)
             except Exception:               # a tp2 that cannot be read: nothing claimed
                 _LOG.exception("the chosen names could not be checked")
-                return generation, {}, gone
+                found = None
+            return (generation, round_), found, gone
         _in_thread(run, self._names_checked, _LOG.error, lambda: None, owner=self)
 
     def _names_checked(self, outcome: tuple) -> None:
-        generation, changed, lines = outcome
-        if generation != self._generation:
-            return                          # another list is shown now
+        (generation, round_), changed, lines = outcome
+        if generation != self._generation or round_ != self._name_round:
+            return                          # another list, or newer ticks
+        if changed is None:                 # the names chosen by are kept
+            self._naming = False
+            self.completeChanged.emit(self.is_complete())
+            unchecked = "The names chosen could not be checked against the downloaded mods."
+            self._say_changed([*lines, unchecked])
+            return
         off, on = [], []
         for key, check in changed.items():
+            item = self.items.get(key)
+            if key not in self._pending or item is None \
+                    or item.checkState(0) != Qt.CheckState.Checked:
+                continue                    # chosen again since it was asked
             said = f'#{key[1]} was "{check.chosen}", and the downloaded mod has "{check.now}" there'
+            if check.unsure:
+                lines.append(f"{said}: kept - check it, it may be another component.")
+                continue
             if check.reworded:
                 lines.append(f"{said}: kept, it reads as the same component.")
                 continue
@@ -987,10 +1015,13 @@ class ModsPage(QWidget):
                 lines.append(f"{said}: #{check.to} ticked instead.")
             else:
                 lines.append(f"{said}: unticked.")
+        self._pending, self._naming = {}, False
         if off:
             self.deselect(off)
         for there in on:
             self.items[there].setCheckState(0, Qt.CheckState.Checked)
+        self.completeChanged.emit(self.is_complete())
+        self.namesSettled.emit()            # saved and looked at again before it is used
         self._say_changed(lines)
 
     def _say_changed(self, lines: list[str]) -> None:
@@ -1036,6 +1067,7 @@ class ModsPage(QWidget):
             self._count()
             return
         self._given.pop(data[1], None)  # chosen from this list, by its name
+        self._pending.pop(data[1], None)
         if data[1][0] in self._fixpack:
             if item.checkState(0) != Qt.CheckState.Unchecked:
                 self._dropped = None
@@ -1522,17 +1554,23 @@ class ModsPage(QWidget):
             self._filter_timer.start()
 
     def is_complete(self) -> bool:
-        return bool(self.chosen())
+        return bool(self.chosen()) and not self.settling()
+
+    def settling(self) -> bool:
+        """The list, or the names chosen, are still being read: what is ticked
+        is not yet what would be installed."""
+        return self._loading or self._naming
 
     def _say_loader(self) -> None:
         """EEex on the native Linux game, said at the choice."""
         said = api.loader_note(self.project_dir, self.chosen(),
-                               (self.conflicts or {}).get("findings") or [])
+                               (self.conflicts or {}).get("findings") or [],
+                               None, self.labels())
         self.loader.setText(said)
         self.loader.setVisible(bool(said))
 
     def labels(self) -> dict[Key, str]:
-        return {key: self._given.get(key, item.data(0, ROLE)[2]["name"])
+        return {key: self._pending.get(key) or self._given.get(key, item.data(0, ROLE)[2]["name"])
                 for key, item in self.items.items()}
 
     def save(self) -> str:

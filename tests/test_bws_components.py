@@ -328,11 +328,15 @@ def test_the_command_line_does_not_plan_a_number_that_changed(tmp_path, capsys):
 
 
 def test_eeex_quick_menu_alone_says_nothing(tmp_path):
+    """Unless the list it was chosen from names #0 "EEex", as krion64 does."""
     game = tmp_path / "game"
     game.mkdir()
     (game / "BaldursGateII").write_bytes(b"")
     api.save_project(str(tmp_path), "BG2EE", None, str(game))
     assert api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 0)], []) == ""
+    old = api.loader_note(str(tmp_path), [("EEex/EEex.tp2", 0)], [], None,
+                          {("EEex/EEex.tp2", 0): "EEex"})
+    assert "needs EEex" in old
 
 
 def test_a_mod_with_nothing_for_the_game_says_so(tmp_path):
@@ -394,3 +398,115 @@ def test_a_mod_that_can_use_eeex_is_said_on_native_linux(tmp_path, rule, optiona
         {"tp2": "lantern", "rules": {"dependencies": [{"rule": rule, "optional": optional}]}}))
     note = api.loader_note(str(tmp_path), [(GUESS, number)], [], str(records))
     assert ("lantern can also use EEex" in note) == said and bool(note) == said
+
+
+# ----------------------------------------------- the review of 44a9cb5
+def test_the_mod_list_reads_bws_records_once(tmp_path, monkeypatch):
+    """Once per mod of the EET list, it took 15 s and not 0.6."""
+    given = project(tmp_path)
+    catalogue = tmp_path / "lcc.json"
+    catalogue.write_text(json.dumps(
+        {"mods": [{"tp2": f"other{n}", "name": f"Other {n}"} for n in range(20)]}))
+    real, read = api._json_records, []
+    monkeypatch.setattr(api, "_json_records",
+                        lambda folder: read.append(folder) or real(folder))
+    api.mod_choices("EET", catalogues=[str(catalogue)], mod_db=given["mod_db"],
+                    krion=given["order_catalogue"], data_dir=given["data_dir"])
+    assert read.count(given["mod_db"]) == 1
+
+
+def test_a_number_bws_gives_no_name_accuses_no_one(tmp_path):
+    given = tp2_of(tmp_path, "Camp", "Something else entirely")      # #11: LABEL only
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(
+        {"tp2": "lantern", "components": {"11": {"type": "std", "label": "LC-MERCHANT"}}}))
+    assert checked(given, {11: "Merchant"}) == {}
+
+
+@pytest.mark.parametrize("swapped, unsure", [(True, {10}), (False, set())])
+def test_a_different_name_bws_agrees_with_is_said_where_a_number_moved(
+        tmp_path, swapped, unsure):
+    """mih_ip: krion64 had another component at #5, BWS-NG the tp2's: silent."""
+    given = tp2_of(tmp_path, "Camp", "Quick menu", "Planescape Torment items")
+    record = json.loads(json.dumps(RECORD))
+    record["translations"] = {"en_US": {"components": {"10": "Camp"}}}
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(record))
+    chosen = {10: "Healing potions work as in Pen and Paper"}
+    if swapped:
+        chosen[11] = "Planescape Torment items"     # it is #12's
+    found = checked(given, chosen)
+    assert {n for (_tp2, n), c in found.items() if c.unsure} == unsure
+    assert all(c.reworded and "check it" in c.said(GUESS, n)
+               for (_tp2, n), c in found.items() if c.unsure)
+
+
+@pytest.mark.parametrize("label, now, reworded", [
+    ("Party 1", "Party 2", False),
+    ("Party of 6 members", "Party of 6 member", True),
+    # 0.6 alike and not 0.9: the same component, said otherwise
+    ("A camp with a fire", "The camp and its fire", True),
+])
+def test_names_apart_by_their_figures_are_two_components(label, now, reworded):
+    assert (api._alike(label, now) >= api._REWORDED) is reworded
+
+
+def by_reference(tmp_path, text):
+    """`BEGIN ~@1~` is the text "@1"; unquoted, it is the reference."""
+    path = tmp_path / "Mods" / "lantern" / "setup-lantern.tp2"
+    path.write_text(path.read_text().replace(f"~{text}~", text))
+
+
+def test_a_name_in_a_later_language_is_the_same_component(tmp_path):
+    given = tp2_of(tmp_path, "@1", languages=(
+        "LANGUAGE ~English~ ~english~ ~lantern/en.tra~\n"
+        "LANGUAGE ~Deutsch~ ~german~ ~lantern/de.tra~\n"))
+    by_reference(tmp_path, "@1")
+    (tmp_path / "Mods" / "lantern" / "en.tra").write_text("@1 = ~Camp~\n")
+    (tmp_path / "Mods" / "lantern" / "de.tra").write_text("@1 = ~Lagerplatz~\n")
+    # BWS-NG's name is an older one: only the German title says it is the same
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(
+        {"tp2": "lantern", "translations": {"en_US": {"components": {"10": "Old name"}}}}))
+    assert checked(given, {10: "Lagerplatz"}) == {}
+    assert (GUESS, 10) in checked(given, {10: "Missing icon frames"})
+
+
+def test_a_number_with_no_text_in_the_mod_claims_nothing(tmp_path):
+    given = tp2_of(tmp_path, "@7")
+    by_reference(tmp_path, "@7")
+    assert checked(given, {10: "Missing icon frames"}) == {}
+
+
+def test_the_new_name_replaces_the_comment_never_the_path(tmp_path, capsys):
+    record = json.loads(json.dumps(RECORD))
+    record["translations"] = {"en_US": {"components": {"10": "lantern camps"}}}
+    given = tp2_of(tmp_path, "Lantern camp")
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(record))
+    log = tmp_path / "WeiDU.log"
+    log.write_text("~lantern/setup-lantern.tp2~ #0 #10 // lantern\n")
+    settings = api.Settings(selection=None, manifest=None, catalogue=[],
+                            target=given["target"], mod_db=given["mod_db"],
+                            order_catalogue=given["order_catalogue"])
+    settings.selection_logs = [str(log)]
+    api._realign_selection_logs(settings)
+    assert log.read_text() == "~lantern/setup-lantern.tp2~ #0 #10 // Lantern camp\n"
+    assert "kept" in capsys.readouterr().err
+
+
+def test_no_installer_is_written_when_a_number_changed(tmp_path):
+    given = tp2_of(tmp_path, "Missing icon frames")
+    command_line(tmp_path, given, emit_installer=str(tmp_path / "installer"))
+    assert not (tmp_path / "installer" / "install.sh").exists()
+
+
+def test_a_component_for_sod_is_offered_for_bgee():
+    record = {"tp2": "lantern", "components": {"10": {"type": "std", "games": ["sod"]}}}
+    [tp2] = choices.from_bws([record], game="BGEE")["lantern"]
+    assert [c.number for c in tp2.components] == [10]
+
+
+def test_the_rules_are_checked_on_the_logs_as_rewritten(tmp_path, monkeypatch):
+    given = tp2_of(tmp_path, "Missing icon frames")         # chosen as "Camp"
+    real, seen = api._check_rules, []
+    monkeypatch.setattr(api, "_check_rules", lambda settings, installed, stream:
+                        seen.append(installed) or real(settings, installed, stream))
+    command_line(tmp_path, given)
+    assert seen and "lantern" not in str(seen[-1]).lower()

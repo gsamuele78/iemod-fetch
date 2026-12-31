@@ -44,6 +44,9 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
               "closes once they have stopped.\n\nCancel the install and close?")
 
 
+WAITING = ("Waiting: the mods list and the names chosen are being read again, with what "
+           "was downloaded.")
+
 class MainWindow(QMainWindow):
     def __init__(self, project_dir: str, load: Loader = load_choices,
                  check: Checker = find_conflicts, plan: Planner = plan_selection,
@@ -158,6 +161,7 @@ class MainWindow(QMainWindow):
         for page in self.pages:
             self.stack.addWidget(page)
         self.download.finished.connect(self.mods.reload)     # ADR-0096
+        self.mods.namesSettled.connect(self._names_settled)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):
@@ -210,6 +214,9 @@ class MainWindow(QMainWindow):
         return int(self.stack.currentIndex())
 
     def go_next(self) -> None:
+        if self._waiting():
+            self._refresh()
+            return
         if self.current == 0:
             if not self.game.check()["ok"]:      # what is typed now, not before
                 self._refresh()
@@ -236,6 +243,22 @@ class MainWindow(QMainWindow):
                                  self.mods.hidden_by_language())
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
+        self._refresh()
+
+    def _waiting(self) -> bool:
+        """Past the mods page, nothing goes on while it reads what was chosen."""
+        return self.current >= 1 and self.mods.settling()
+
+    def _names_settled(self) -> None:
+        """The downloaded mods' names were checked after the player went on:
+        what was saved, planned and looked at is made again."""
+        if self.current < 2 or self.busy():
+            return                              # saved when the page is left
+        if not self.mods.chosen():
+            self.stack.setCurrentIndex(1)
+        elif self._save_and_plan() and self.pages[self.current] is self.install:
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
         self._refresh()
 
     def _leave_out(self, keys: list) -> None:
@@ -368,6 +391,11 @@ class MainWindow(QMainWindow):
         self.back.setEnabled(self.current > 0 and not self.busy())
         for action in (self.restore_action, self.over_action):
             action.setEnabled(not self.busy())
+        if self._waiting():
+            complete = False
+            self.status.setText(WAITING)
+        elif self.status.text() == WAITING:
+            self.status.setText("")
         self.next.setEnabled(complete and self.current + 1 < len(self.pages))
         for row in range(self.phases.count()):
             item = self.phases.item(row)

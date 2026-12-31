@@ -453,7 +453,12 @@ with the mod's own:
 - a name that now belongs to another number is offered there (the wizard), or
   left out of the plan and said (the command line);
 - a number that now means something else is unticked and said; one only
-  reworded is kept and said.
+  reworded is kept and said;
+- in a mod where one number moved, a component whose name differs is kept and
+  marked "check it".
+
+The wizard's *Next* waits while the list is read again and the names are
+checked.
 
 **Not every number can be checked.** Where BWS-NG has no name for it, a change
 of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655

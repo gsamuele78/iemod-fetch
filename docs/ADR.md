@@ -7304,15 +7304,28 @@ mod_installer looks for the exact name.
      agrees with the tp2). The wizard offers the other number; a title several
      numbers share moves nothing. On krion64's names for the whole of cdtweaks
      and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
-     with #1100 (measured in review, on more sources: at least 26 cases in 12
-     mods);
+     with #1100 (measured in review on 705 real mods, 5,485 choices: 35 names
+     moved, in 14 mods);
   2. else BWS-NG's name for that number is the witness. If it names something
      else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
      and planned under the mod's own name; anything else is unticked, the
-     install plan refuses and the command line does not plan it;
-  3. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     install plan refuses and the command line does not plan it. Names that
+     differ only by their figures ("Party 1", "Party 2") are not rewordings;
+  3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
+     list had something else at that number): where one number of the same mod
+     is proven moved, it stays ticked and is said, "check it". Elsewhere it is
+     **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
+     nearly all are true rewordings, and a warning on each would be read by
+     none. A component changed in a mod with no proven move passes unseen;
+  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
      components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
      can tell a rewording from another component.
+- Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
+  `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
+  the same component, reworded beyond 0.6.
+- While the list is read again after a download, and while the names are
+  checked, the wizard keeps the names chosen by and Next waits; what was
+  saved and looked at meanwhile is made again with the answer.
 - Presets and imported logs carry their names along for this check; a preset
   with no names is said to be unchecked.
 - In the wizard the check reads each tp2 once, off the window's thread (a row at

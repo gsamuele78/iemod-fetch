@@ -797,8 +797,10 @@ def mod_choices(game: str | None = None, target: str | None = None,
                     for d in on_disk if d.get("version")}
     listed = _eet_list(cached.eet_list) if (game or "").upper() == "EET" else None
     staged_languages = _staged_languages(on_disk)
-    tp2s = choices.merged(staged, _krion_tp2s(krion),
-                          _bws_tp2s(mod_db, preferences, game))
+    records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
+    codes = parse_preferences(preferences) if preferences else []
+    tp2s = choices.merged(staged, _krion_tp2s(krion), choices.from_bws(records, codes, game))
+    in_bws = set(choices.from_bws(records))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
     out = []
@@ -823,7 +825,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
         entry["tp2s"] = []
         if (choices.folder_key(mod.tp2) not in tp2s
-                and choices.folder_key(mod.tp2) in _bws_tp2s(mod_db)):
+                and choices.folder_key(mod.tp2) in in_bws):
             entry["none_for_game"] = True      # listed, but nothing for this game
         for tp2 in tp2s.get(choices.folder_key(mod.tp2), []):
             described = tp2.as_dict()
@@ -847,12 +849,8 @@ def _krion_tp2s(krion: str | None) -> dict:
             if records and os.path.isdir(records) else {})
 
 
-def _bws_tp2s(mod_db: str | None, preferences: Sequence[str] = (),
-              game: str | None = None) -> dict:
-    if not mod_db or not os.path.isdir(mod_db):
-        return {}
-    codes = parse_preferences(preferences) if preferences else []
-    return choices.from_bws(_json_records(mod_db), codes, game)
+def _bws_records(mod_db: str | None) -> list:
+    return list(_json_records(mod_db)) if mod_db and os.path.isdir(mod_db) else []
 
 
 def _presumed_tp2s(mod_db: str | None, krion: str | None) -> set[str]:
@@ -865,7 +863,8 @@ def _presumed_tp2s(mod_db: str | None, krion: str | None) -> set[str]:
 @functools.lru_cache(maxsize=4)        # two thousand files, asked at every check
 def _presumed_cached(mod_db: str | None, krion: str | None, _stamps: tuple) -> frozenset:
     listed = _krion_tp2s(krion)
-    return frozenset(tp2.tp2.lower() for key, tp2s in _bws_tp2s(mod_db).items()
+    records = _bws_records(mod_db)
+    return frozenset(tp2.tp2.lower() for key, tp2s in choices.from_bws(records).items()
                      if key not in listed for tp2 in tp2s)
 
 
@@ -909,9 +908,11 @@ class NameCheck:
     now: str                    # the name the mod gives that number
     to: int | None = None       # the number that has the chosen name, when one only
     reworded: bool = False      # alike enough to keep, with the new name, and say
+    unsure: bool = False        # kept too, but it may well be another component
 
     def said(self, tp2: str, number: int) -> str:
         where = f"; #{self.to} has that name now" if self.to is not None else ""
+        where += "; check it" if self.unsure else ""
         return f'{tp2} #{number} was chosen as "{self.chosen}" and is now "{self.now}"{where}'
 
 
@@ -943,6 +944,8 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
             continue
         titles, now = _titles_of(target, text, [(number, _name_key(label))
                                                 for _given, number, label in rows])
+        moved = False
+        unsure: list[tuple[str, int, str]] = []
         for given, number, label in rows:
             wanted = _name_key(label)
             if not wanted or not titles.get(number) or wanted in titles[number]:
@@ -950,6 +953,7 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
             others = [n for n, found in titles.items() if n != number and wanted in found]
             if len(others) == 1:
                 out[given, number] = NameCheck(label, now[number], others[0])
+                moved = True
                 continue
             if records is None:
                 mod_db = mod_db or datasync.data_paths(datasync.default_data_dir()).mod_db
@@ -958,12 +962,28 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
                            if isinstance(r, dict)}
             witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
                 tp2.split("/")[0].lower()), number)
-            if not witness or witness & titles[number]:
+            if not witness:
                 continue
-            alike = difflib.SequenceMatcher(None, wanted, _name_key(now[number]),
-                                            autojunk=False).ratio()
-            out[given, number] = NameCheck(label, now[number], reworded=alike >= _REWORDED)
+            if witness & titles[number]:
+                # BWS-NG knows the tp2's name; the list chosen from had another
+                if _alike(label, now[number]) < _REWORDED:
+                    unsure.append((given, number, label))
+                continue
+            out[given, number] = NameCheck(label, now[number],
+                                           reworded=_alike(label, now[number]) >= _REWORDED)
+        # where one number is proven moved, the mod's list is not to be trusted
+        for given, number, label in unsure if moved else ():
+            out[given, number] = NameCheck(label, now[number], reworded=True, unsure=True)
     return out
+
+
+def _alike(chosen: str, now: str) -> float:
+    """How alike two names of a component are; 0 where only their figures
+    differ ("Party 1", "Party 2"): those are two components."""
+    a, b = _name_key(chosen), _name_key(now)
+    if a != b and re.sub(r"\d+", "#", a) == re.sub(r"\d+", "#", b):
+        return 0.0
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
 def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
@@ -1002,7 +1022,8 @@ def _bws_names(record: dict | None, number: int) -> set[str]:
 
 
 def loader_note(folder: str, chosen: Sequence[tuple[str, int]],
-                findings: Sequence[dict], mod_db: str | None = None) -> str:
+                findings: Sequence[dict], mod_db: str | None = None,
+                labels: dict | None = None) -> str:
     """
     Said when choosing, not after installing: a component chosen needs EEex, or
     can use it, and the project's game is the native Linux one, which starts no
@@ -1016,7 +1037,12 @@ def loader_note(folder: str, chosen: Sequence[tuple[str, int]],
         return ""
     # EEex's own component was #0 until v0.11: the copy that came says which
     copy = install_run.unfit_copy(game, project_settings(folder).target, "EEex/EEex.tp2")
-    own = (unfit.loading(copy) if copy else set()) or launch.LOADERS["eeex.tp2"].components
+    own = launch.LOADERS["eeex.tp2"].components
+    if copy:
+        own = unfit.loading(copy) or own
+    else:       # a list may have the old numbering (krion64: "EEex" #0): by its name
+        own = own | {number for (tp2, number), label in (labels or {}).items()
+                     if tp2_key(tp2) == "eeex" and _name_key(label) == "eeex"}
     said = []
     if any(tp2_key(tp2) == "eeex" and number in own for tp2, number in chosen) or any(
             f.get("kind") == DEPENDS and normalize_key(str((f.get("right") or {}).get("key")
@@ -3408,8 +3434,9 @@ def _realign_selection_logs(settings) -> None:
             continue
         said = check.said(tp2, number)
         if check.reworded:
-            print(f"warning: {said}: kept", file=sys.stderr)
-            logs[path][at] = logs[path][at].replace(label, check.now)
+            print(f"warning: {said}: kept", file=sys.stderr)   # "check it" if unsure
+            entry, mark, comment = logs[path][at].partition("//")    # never the path
+            logs[path][at] = entry + mark + comment.replace(label, check.now)
         else:
             settings.unsettled.append(f"{said}: choose it again")
             logs[path][at] = f"// not planned, {said}: choose it again\n"
