@@ -294,3 +294,68 @@ def test_nothing_is_taken_out_while_something_runs(qtbot, tmp_path, monkeypatch)
     monkeypatch.setattr(main.download, "running", lambda: True)
     main._take_out(main.install.refusals["unfit"])
     assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()
+
+
+# ------------------------------------------------- the trial of 4.6.0 as a whole
+def at_the_download(qtbot, tmp_path):
+    """The window on the download page, the order planned with no mod here."""
+    from gui.test_m3_end_to_end import EET, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    seen = []
+
+    def planned(*args):
+        seen.append(os.path.isdir(tmp_path / "Mods" / "ub"))
+        found = plan(*args)
+        if seen[-1]:
+            found["violations"] = ["[WeiDU.log] UB should be installed before EET"]
+        return found
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=planned)
+    qtbot.addWidget(main)
+    main.install.services.refusals = lambda *_args: {}
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    main.stack.setCurrentIndex(1)
+    with qtbot.waitSignal(main.order.planned, timeout=5000):
+        main.go_next()
+    assert seen == [False] and "should be" not in main.order.problems.text()
+    main.go_next()
+    folder = tmp_path / "Mods" / "ub"
+    folder.mkdir(parents=True)
+    (folder / "setup-ub.tp2").write_text("BACKUP ~ub/backup~\nAUTHOR ~x~\nBEGIN ~c~\n")
+    return main, seen
+
+
+def test_the_order_is_planned_again_once_the_mods_are_here(qtbot, tmp_path):
+    """Their own tp2s say what goes before what: the order planned without them
+    showed no rule in red, and the install then said it broke two."""
+    main, seen = at_the_download(qtbot, tmp_path)
+    main.download.finished.emit()                        # a run of it has ended
+    qtbot.waitUntil(lambda: seen == [False, True] and main.order.is_complete(), timeout=5000)
+    main.go_back()
+    assert "UB should be installed before EET" in main.order.problems.text()
+    main.download.finished.emit()                        # nothing new: not planned again
+    qtbot.wait(200)
+    assert seen == [False, True]
+
+
+def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch):
+    main, seen = at_the_download(qtbot, tmp_path)
+    monkeypatch.setattr(main.install, "running", lambda: True)
+    main.download.finished.emit()                        # and Install pressed at once
+    qtbot.wait(200)
+    assert seen == [False]
+    monkeypatch.setattr(main.install, "running", lambda: False)
+    monkeypatch.setattr(main.mods, "settling", lambda: True)      # the list is being read
+    main.install.finished.emit()
+    qtbot.wait(100)
+    assert seen == [False]
+    monkeypatch.setattr(main.mods, "settling", lambda: False)
+    main.mods.failed = True                              # no list: nothing to plan
+    main.install.finished.emit()
+    qtbot.wait(100)
+    assert seen == [False]
+    main.mods.failed = False
+    main.install.finished.emit()
+    qtbot.waitUntil(lambda: seen == [False, True], timeout=5000)

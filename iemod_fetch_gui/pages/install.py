@@ -890,10 +890,10 @@ class InstallPage(QWidget):
             "a cycle: " + " -> ".join(cycle) for cycle in plan.get("cycles", [])]
         shown = [f"  - {b}" for b in broken[:MAX_SHOWN]]
         if len(broken) > MAX_SHOWN:
-            shown.append(f"  ... and {len(broken) - MAX_SHOWN} more (the order page lists them)")
+            shown.append(f"  ... and {len(broken) - MAX_SHOWN} more (install-plan/why.txt lists them)")
         warning = ("" if not broken else
-                   f"The order still breaks {len(broken)} rule(s) - in red on the order "
-                   f"page. Going on installs it as it is:\n" + "\n".join(shown) + "\n\n")
+                   f"The order still breaks {len(broken)} rule(s). Going on installs it "
+                   f"as it is:\n" + "\n".join(shown) + "\n\n")
         skipped = progress.get("skipped") or 0
         what = (f"Resume the install that stopped: {progress['done'] - skipped} of "
                 f"{progress['total']} component(s) are already in"

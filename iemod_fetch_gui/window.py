@@ -171,6 +171,10 @@ class MainWindow(QMainWindow):
         self._resave = False            # the names were checked while a download ran
         self.download.finished.connect(self._resave_if_due)     # after the reload
         self.mods.loaded.connect(self._resave_if_due)
+        self._arrived = False           # mods came whose own rules the order has not read
+        self.download.finished.connect(self._mods_arrived)
+        self.mods.loaded.connect(self._plan_if_due)
+        self.install.finished.connect(self._plan_if_due)       # it waited for what ran
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):
@@ -308,6 +312,19 @@ class MainWindow(QMainWindow):
         if self._resave and not self.mods.settling():
             self._names_settled()
 
+    def _mods_arrived(self) -> None:
+        self._arrived = True
+        self._plan_if_due()
+
+    def _plan_if_due(self) -> None:
+        """The order was planned before the mods were here, and their own tp2s
+        say what goes before what: planned again once the list is read, on the
+        order page's thread, and not at all when they change nothing."""
+        if self._arrived and self.current >= 2 and not (
+                self.mods.settling() or self.mods.failed or self.busy()):
+            self._arrived = False
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:
         what was saved, planned and looked at is made again."""
@@ -383,6 +400,7 @@ class MainWindow(QMainWindow):
     def _save_and_plan(self, chosen: bool = True) -> bool:
         if not self._save_selection(chosen):
             return False
+        self._arrived = False
         self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         return True
 
