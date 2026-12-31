@@ -182,6 +182,10 @@ Python API, which is internal.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **Two portrait packs on one character are "choose one"**, not an error to
+  fix by force: nothing is taken out by `--resolve-conflicts` or recommended,
+  and they are listed after the other errors. A rule with no text now says
+  where it comes from.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.

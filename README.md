@@ -1219,7 +1219,9 @@ not warned on, because the community counts include states a mod only reads
 Every rule broken is a finding of its own, with its own components, options and
 id; a warning on a pair of mods does not hide an error on it. The text report
 and the wizard put the rules of one severity between two mods together, the
-first three and then the rest on request (ADR-0030).
+first three and then the rest on request (ADR-0030). Between two portrait or
+sound mods an error reads *choose one* and nothing is taken out by itself, unless
+a mod's own tp2 refuses the pair.
 
 Every outstanding finding is printed with its id and the options that clear
 it, the one the rules recommend marked `*` (none on a tie):
