@@ -44,6 +44,12 @@ def _traces(inventory: dict) -> list[str]:
                   if TRACE.fullmatch(rel.lower()) and rel.count("/") <= 1)
 
 
+def mods_in(path: str) -> dict:
+    """{"components", "traces"} of the backup at `path`, as in choices()."""
+    return {"components": _components(path),
+            "traces": _traces(backup.read_manifest(path)["inventory"])}
+
+
 def _content(manifest: dict) -> dict[str, object]:
     """What a backup says the game was, to compare with another's: names
     without case (they may have been lower-cased since), WeiDU's own files out."""

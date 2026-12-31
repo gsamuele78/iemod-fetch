@@ -83,6 +83,10 @@ class Outcome:
     # the longest stretch without output in each batch, in seconds (the
     # watchdog's measurement, ADR-0049 point 4)
     silences: list[tuple[tuple, float]] = field(default_factory=list)
+    # where it stopped, one of `results`, and why where that is known: as
+    # run.json and the timeline say (ADR-0086)
+    stopped: verdicts.Result | None = None
+    why: str = ""
 
     @property
     def ok(self) -> bool:
@@ -202,6 +206,18 @@ class Journal:
             with contextlib.suppress(OSError, TypeError, ValueError):
                 write_text(os.path.join(self.folder, RUN_FILE),
                            json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
+
+
+def last_games(plan_dir: str) -> list[str]:
+    """The game folders of the last install in `plan_dir`, by its record - all
+    of them after a resume too; [] when it is not known."""
+    try:
+        with open(os.path.join(plan_dir, RUN_FILE), encoding="utf-8") as fh:
+            run = json.load(fh)
+            return [str(folder) for folder in run.get("folders") or
+                    [game["folder"] for game in run["games"]]]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return []
 
 
 def save_results(path: str | None, found: list,
@@ -752,6 +768,8 @@ class InstallRun:
                 state = f"cancelled {self._why}"
                 self.journal.line(f"-- the install was {state}")
             self.journal.end(state, outcome.results, returncode=outcome.returncode)
+            if self.journal.timeline.stopped is not None:
+                outcome.stopped, outcome.why = self.journal.timeline.stopped
             _LOG.info("install %s, exit status %s; %s", state, outcome.returncode,
                       "; ".join(f"{r.key[0]} #{r.key[1]} {r.status} {r.errors}"
                                 for r in outcome.results if r.status != verdicts.OK))
@@ -1637,6 +1655,16 @@ def resume_state(plan_dir: str, games: dict[str, str]) -> resume.Resume:
     return state
 
 
+def copy_in_game(plan_dir: str, games: dict[str, str], log: str, component: str | None) -> str:
+    """The game's own copy of the mod of `component` ("ub/setup-ub.tp2 #0"),
+    "" when it has none. mod_installer copies a mod only where the game does
+    not have it (16.0.0, measured): while this one is there, it is the one read."""
+    folder = dict(_phases(plan_dir, games)).get(log)
+    found = _in_folder(folder, component.replace("\\", "/").split("/")[0]) \
+        if folder and component else None
+    return found if found and os.path.isdir(found) else ""
+
+
 def _write_rest(plan_dir: str, games: dict[str, str],
                 state: resume.Resume) -> tuple[str, dict[str, str]]:
     """The logs of what is left, in plan_dir/resume/, and the games to run
@@ -1685,6 +1713,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     # EET's core asks for BG:EE's folder: known from the games as given, also
     # when a resume runs the EET game alone (review of #89)
     bgee_dir = games.get("BGEE") if "EET" in games else None
+    whole = list(games.values())                 # a resume may be of EET's game alone
     if resume_install:
         state = resume_state(plan_dir, games)
         if state.state == "mismatch":
@@ -1706,7 +1735,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     argv = command(plan_dir, games, mods_dir, mod_installer, weidu, language)
     logs = [os.path.join(plan_dir, name) for name in (PRE_EET_LOG, EET_LOG)]
     installed = phases(plan_dir, games)
-    record = dict(record or {}, resumed=resume_install, games=[
+    record = dict(record or {}, resumed=resume_install, folders=whole, games=[
         {"log": os.path.basename(log), "folder": folder,
          "debug_from": _size(os.path.join(folder, DEBUG_FILE))}
         for log, folder in installed])

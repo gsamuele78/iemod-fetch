@@ -36,7 +36,7 @@ from collections.abc import Collection, Mapping, Sequence
 from .contract import stable_id
 from .errors import ConfigError
 from .naming import normalize_key
-from .versions import is_newer
+from .versions import is_newer, without_commit
 from .weidu import IEX_CORE, STOOD_FOR
 
 ORDER, INCOMPATIBLE, DEPENDS = "order", "incompatible", "depends"
@@ -873,7 +873,7 @@ class Context:
         if self.baseline is None:
             return None
         record = self.baseline.get(key)
-        return getattr(record, "version", None)
+        return without_commit(getattr(record, "version", None) or "") or None
 
     def stale_note(self, keys) -> str:
         """A rule is suspect when a mod it names is newer than the rules' baseline."""

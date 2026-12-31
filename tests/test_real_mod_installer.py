@@ -805,3 +805,39 @@ def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, num
     assert not outcome.ok and outcome.returncode == 1
     assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]
     assert f"It stopped at after.tp2 #{number} (x)" in timeline_of(tmp_path)[2]
+
+
+def test_a_mod_weidu_cannot_read_is_a_failure_though_mod_installer_ends_with_0(tmp_path):
+    """The trial of 4.6.0: what the wizard, results.json and the timeline say of it."""
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
+                                     "THIS IS NOT A TP2 {{{\n")
+    assert outcome.ok
+    assert came_to == [("drizztsaga.tp2", 0, "installed"), ("eet.tp2", 0, "not installed (errors)"),
+                       ("after.tp2", 0, "installed")]
+    (failed,), skipped = api.not_in(outcome.results)
+    assert skipped == []                            # WeiDU writes eet\\eet.tp2 on Windows
+    assert "ERROR: parsing [eet/eet.tp2]" in failed.errors[-1].replace("\\", "/")
+    assert timeline_of(tmp_path)[2].startswith("The install ran to its end, but 1 planned component(s) "
+                                               "are not in: first eet.tp2 #0 (x), ERROR: parsing")
+
+
+def test_a_mod_corrected_is_read_from_the_games_copy(tmp_path):
+    """What the page advises after a failure: mod_installer 16.0.0 does not copy
+    a mod the game has already."""
+    broken = "BEGIN ~core~\nCOPY ~eet/lost.itm~ ~override~\n"
+    outcome, _came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)], broken)
+    assert not outcome.ok
+    plan, games = str(tmp_path / "plan"), {n: str(tmp_path / n) for n in ("BGEE", "EET")}
+    copy = next(p["copy"] for p in api.install_progress(plan, games)["phases"] if p["next"])
+    assert copy == os.path.join(games["EET"], "eet")
+
+    def resume():
+        return api.start_install(plan, games, str(tmp_path / "mods"), MOD_INSTALLER, WEIDU,
+                                 ask=lambda q, b: None, resume=True).run().ok
+    for where, goes_on in ((str(tmp_path / "mods" / "eet"), False), (copy, True)):
+        path = os.path.join(where, "eet.tp2")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace("COPY ~eet/lost.itm~ ~override~", "PRINT ~mended~"))
+        assert resume() is goes_on
