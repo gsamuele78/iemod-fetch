@@ -22,7 +22,7 @@ RAR4 = b"Rar!\x1a\x07\x00" + b"\x00" * 600
 
 def unpacking(run):
     """archives._watched by a stand-in for subprocess.run."""
-    def watched(args, _work):
+    def watched(args, _work, _cancel=None):
         done = run(args)
         return done.returncode, done.stdout
     return watched

@@ -198,7 +198,7 @@ class LookPanel(QWidget):
         self.started.emit()
 
     def stop(self) -> None:
-        """Stop at the next chunk."""
+        """Stop the download or the unpacking."""
         self._cancel.set()
         self._say_work("stopping...")
         self.cancel_button.setEnabled(False)
