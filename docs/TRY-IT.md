@@ -33,8 +33,8 @@ made-up games. That is why your try matters, whether it works or not.
 ## The way through
 
 Five pages, with *Next*: the game and its folder, the mods, their order, the download, the
-installation. On the first, *Install in* is the language you play in: the texts go into that one
-alone. The last page needs two programs: mod_installer is already inside, and
+installation. On the first, *Install in* is the language of the mods and *Play the game in* the one
+you play in: check both, for the mods' texts go into that one alone. The last page needs two programs: mod_installer is already inside, and
 *Download WeiDU...* gets WeiDU, after asking you. **Then press *Back up now*, once for each
 game: until you do, *Install* stays off.** *Restore a backup...*, in the *Game* menu, goes back.
 
@@ -115,8 +115,8 @@ finti. Per questo la tua prova conta, che vada bene o no.
 ## Il percorso
 
 Cinque pagine, con *Next*: il gioco e la sua cartella, le mod, il loro ordine, lo
-scaricamento, l'installazione. Nella prima, *Install in* è la lingua in cui giochi: i testi vanno
-solo in quella. All'ultima servono due programmi: mod_installer c'è già, e
+scaricamento, l'installazione. Nella prima, *Install in* è la lingua delle mod e *Play the game in*
+quella in cui giochi: controllale tutte e due, perché i testi vanno solo in quest'ultima. All'ultima servono due programmi: mod_installer c'è già, e
 *Download WeiDU...* scarica WeiDU dopo avertelo chiesto. **Poi premi *Back up now*, una volta
 per ogni gioco: finché non lo fai, *Install* resta spento.** *Restore a backup...*, nel menu
 *Game*, torna indietro.

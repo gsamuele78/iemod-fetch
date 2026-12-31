@@ -372,9 +372,10 @@ and send back.
 **Phase 1, game and folders**: choose EET, BG:EE or BG2:EE, point
 at the game folders - checked as WeiDU's GAME_IS sees them while you type, so
 swapped folders, an EET-converted BG2:EE or a BG:EE without Siege of
-Dragonspear are named before you go on - and the language to install in, with a second for the mods
-that do not have it. The first is the game's too: the mods' texts, and for EET BG:EE's, go into its
-texts and no other language's, so choose the one you play in.
+Dragonspear are named before you go on - and the languages: *Install in* and *else in* are the mods', *Play the
+game in* is the game's. A game keeps each language's texts apart, and the mods' texts, with EET also
+BG:EE's, go into that one alone. Left as it is, it is the first of the mods' languages that every one
+of the games has, else English, and the page says which; one you choose that a game has not holds *Next*.
 Next saves `iemod-fetch.ini` in the project folder, the file the CLI reads:
 `iemod-fetch` run there uses the same folders and languages, so the command
 line can carry on where the wizard stops.
@@ -588,7 +589,8 @@ steps that are each yours.
    log, and WeiDU installing it again would keep them as the originals. The program can
    be closed in between: opened again, *Next* leads to the installation page (ADR-0098). It goes
    on in the language the install was begun in, and says so; for another, *Restore a backup...*
-   and install again.
+   and install again. While mod_installer is still at work after the program was closed by force,
+   *Install* is off, and the page says so and looks again by itself.
 
 **Restore a backup...** (ADR-0078), in the *Game* menu on every page and on the
 installation page, brings the game folders back to how they were: for EET both in one
