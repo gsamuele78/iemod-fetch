@@ -63,6 +63,9 @@ Python API, which is internal.
 - **A chosen name that the downloaded mod has nothing like is said**, "check it", where no list can
   tell whether the number still means the same (ADR-0096). It stays ticked. On 5,183 real choices it
   says 8; about four changes in ten are still not seen.
+- **What differs in the downloaded mods is said by the mod's name**, and all of it: it said "#0 was...",
+  of no mod in particular, and stopped at 15 lines. A name the program could not read, "@910000", is
+  no longer compared with the one chosen.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -110,6 +113,8 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- ***Resolve for this component* says why when it can do nothing**: pressed on a component
+  whose conflicts are all yours to decide, it did nothing in silence.
 - **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
   are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
   short page for an AI agent. The README said the program needs no library: it carries two.
@@ -143,9 +148,31 @@ Python API, which is internal.
   backup that holds no mod as the one to go back to, not "make a new backup"; one made
   half-way through says it already holds mods. Why an install cannot resume is said once,
   and saving the diagnostic report leaves what the install came to in sight.
+- **An EET installation that stopped can be gone on with after closing the program**.
+  In 4.5.0 it cannot. BG2:EE is EET by then, or has mods, and the first page refused it: *Next* stayed
+  off, and the installation page, the one that resumes, restores and saves the diagnostic
+  report, was past it. What this project's own installation put there is now said, not refused;
+  one component of somebody else's in it, or no record of it, and it is refused as before, with
+  what to do. Killed inside a component, an installation still cannot be gone on with, and says so.
+- **No second installation starts beside one still at work** (in 4.5.0 too, it did). Closed by force, the program
+  leaves mod_installer going on alone: opened again, *Install* put the same components in twice and
+  said "Installed". The page now says that it is at work, waits for it to end, and then says how far it went.
+- ***Save diagnostic report...* is in the *Game* menu too**, from any page.
 - **After a failure the page says which copy of the mod to correct**: the one in the game
   folder, which is what the resumed install reads. It said to download the mod again,
   which changed nothing.
+- **The mods' texts go to the language you play in** (ADR-0100; in 4.5.0 too, always English). A game
+  has its texts once for each language, and WeiDU adds a mod's to one of them alone: the wizard
+  always said English, so with the game in Italian the mods' texts were missing. Now it is your
+  first language that every game of the plan has, else the next, else English; the first page
+  shows it, *Play the game in*, and lets you choose another the games have, and it is said before
+  and after installing. EET sets the game to it by itself. **An installation
+  begun with 4.5.0 goes on in the game's English texts**, and says so: play it in English, or restore the
+  backup and install again. With EET and nothing to install in BG:EE, a BG:EE that had mods in another
+  language is said before installing: EET would take Baldur's Gate 1's texts in that one.
+- **No installation starts in a language the game has not**, from the wizard, or from the command line
+  when it is given the game's folder: WeiDU ends there with an error, and says to the system
+  that all went well.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
@@ -225,6 +252,15 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: what
+  the unpacker writes is measured while it writes, and it is stopped at 2 GiB or 100,000
+  files. A few KB could unpack to any size. Names that lead out of the folder are
+  refused before, by bsdtar's list (Windows' own `tar.exe`).
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, one
+  with a `;` in it is not cut there, and of two names the exact one (`filename*`) is taken.
+- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
+  whole paths**, as their specification says: the data and the log went under the
+  folder the program was started in.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
 - The packages' tests give up a registry or a mirror that has stopped answering, say so
   and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test

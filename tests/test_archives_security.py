@@ -259,6 +259,7 @@ def fake_7z(monkeypatch, tmp_path):
         monkeypatch.setattr(archives, "find_tool",
                             lambda n: "/opt/7z" if n in ("7z", "7za") else None)
         monkeypatch.setattr(archives.subprocess, "run", fake)
+        monkeypatch.setattr(archives, "_watched", lambda cmd, _work: (fake(cmd).returncode, b""))
         arc = tmp_path / "m.7z"
         arc.write_bytes(b"7z\xbc\xaf\x27\x1c" + b"\x00" * 600)
         return fake, str(arc)

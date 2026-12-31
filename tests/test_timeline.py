@@ -69,9 +69,10 @@ def world(tmp_path, monkeypatch):
             return question
 
         def hush(self, component, seen=lambda _line: True):
-            """That component is silent until the program has looked at the
+            """That component is silent until the program has looked at a
             silence and `seen` says so of its timeline: in a time of its own, a
-            reader held up meanwhile finds the next line and no silence."""
+            reader held up meanwhile finds the next line and no silence. Any
+            silence, one before it too, unless `seen` asks which."""
             until, real = tmp_path / "seen", timeline.Timeline.silent
             monkeypatch.setenv("FAKE_HUSH", component)
             monkeypatch.setenv("FAKE_HUSH_UNTIL", str(until))
@@ -199,12 +200,16 @@ def test_a_real_silence_is_in_the_file(world, monkeypatch):
     assert first.endswith("the last line: Working [31m for long")
 
 
-def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch):
+@pytest.mark.parametrize("slow_start", [False, True])
+def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch, slow_start):
     """Red on Windows once: held up at the batch while mod_installer went on, the
-    reader found the next line where the silence had been, and nothing to say."""
+    reader found the next line where the silence had been, and nothing to say. And
+    on a slow Mac: mod_installer took its time to start, and that was a silence too."""
     world.speak("english")
-    world.hush("ub.tp2#10")
+    world.hush("ub.tp2#10", seen=lambda line: line._current == ("ub.tp2", 10))
     install = world.install()
+    if slow_start:
+        install.journal.timeline.silent(0.2)            # looked at before any component
     started = install._game_started
 
     def late(batch):

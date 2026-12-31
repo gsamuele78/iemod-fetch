@@ -10,13 +10,17 @@ import enum
 import gzip
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import zipfile
 import zlib
+from collections.abc import Generator
 from dataclasses import dataclass
 
 from . import atomic
@@ -29,6 +33,18 @@ MAX_ENTRIES = 100_000
 MAX_RATIO = 200                       # compression ratio bomb threshold
 _RATIO_FLOOR = 8 * 1024 * 1024        # only apply the ratio guard above 8 MiB
 _TOOL_TIMEOUT = 600
+_LIST_TIMEOUT = 120                  # names only; a solid RAR is unpacked for them
+_LOOK_EVERY = 0.25                   # seconds between two looks at what is written
+_LONGEST_WAIT = 1.0                  # however long a look at a large tree takes
+_LONGEST_LINE = 64 * 1024             # of a program's list: a name, escaped, and more
+_ESCAPES = {b"a": b"\a", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r", b"t": b"\t", b"v": b"\v"}
+# libarchive reads a 7z's names only in a UTF-8 locale; "": the player's own
+_LOCALES = ("",) if sys.platform == "win32" else (
+    ("en_US.UTF-8", "") if sys.platform == "darwin" else ("C.UTF-8", ""))
+
+
+class _NotListed(Exception):
+    """No list of an archive could be had: no reason to refuse it."""
 
 
 class Kind(enum.Enum):
@@ -122,7 +138,8 @@ def _assert_within(root: str, path: str) -> None:
 
 
 def _audit_extracted_tree(root: str) -> None:
-    """Post-extraction sweep: no symlink may point outside the root."""
+    """Post-extraction sweep: no symlink may point outside the root, and
+    nothing but files, folders and links is there: reading a pipe never ends."""
     for dirpath, dirnames, filenames in os.walk(root):
         for entry in list(dirnames) + list(filenames):
             full = os.path.join(dirpath, entry)
@@ -132,6 +149,8 @@ def _audit_extracted_tree(root: str) -> None:
                 if target != root_real and not target.startswith(root_real + os.sep):
                     raise UnsafeArchive(
                         f"archive contains a symlink escaping the root: {full} -> {target}")
+            elif not (os.path.isfile(full) or os.path.isdir(full)):
+                raise UnsafeArchive(f"archive contains a special file ({full}); refusing")
 
 
 # --------------------------------------------------------------- extraction
@@ -278,14 +297,132 @@ def _seven_zip_listing(path: str) -> list[tuple] | None:
     return members
 
 
+def _lines(binary: str, args: list[str], locale: str) -> Generator[bytes]:
+    """The lines `binary` writes, as they come: a list may be made to have no
+    end, and is not held in memory. Raises _NotListed unless it ends well,
+    UnsafeArchive where it does not end in time."""
+    env = dict(child_env() or os.environ, **({"LC_ALL": locale} if locale else {}))
+    late = threading.Event()
+    try:
+        with childenv.popen([binary, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env) as proc:
+            def stop() -> None:
+                late.set()
+                proc.kill()
+            timer = threading.Timer(_LIST_TIMEOUT, stop)
+            timer.daemon = True
+            timer.start()
+            try:
+                while line := proc.stdout.readline(_LONGEST_LINE) if proc.stdout else b"":
+                    if len(line) == _LONGEST_LINE:
+                        raise UnsafeArchive("archive member name too long")
+                    yield line.rstrip(b"\r\n")
+                proc.wait()                        # it may close its output and stay
+            except BaseException:                  # refused, or nobody reads on
+                proc.kill()
+                raise
+            finally:
+                timer.cancel()
+    except OSError as exc:
+        raise _NotListed(str(exc)) from exc
+    if late.is_set():
+        raise UnsafeArchive(f"its list of names took more than {_LIST_TIMEOUT} s")
+    if proc.returncode:
+        raise _NotListed(f"exit status {proc.returncode}")
+
+
+def _unescaped(name: bytes) -> str:
+    """A name as libarchive's list writes it: \\303\\240, \\n, \\\\."""
+    plain = re.sub(rb"\\([0-3][0-7]{2}|.)", lambda m: (
+        bytes([int(m[1], 8)]) if len(m[1]) == 3 else _ESCAPES.get(m[1], m[1])), name)
+    return plain.decode("utf-8", "replace")
+
+
+def _names_by_bsdtar(binary: str, path: str) -> None:
+    """How many members, and their names as they are in the archive. bsdtar
+    writes nothing for it, but a solid RAR is unpacked to get at them. Sizes are not asked here: each way bsdtar has to say them can
+    be made to lie or to unpack it all (review of #235); _watched counts them."""
+    for locale in _LOCALES:
+        count = 0
+        with contextlib.suppress(_NotListed), \
+                contextlib.closing(_lines(binary, ["-tf", path], locale)) as lines:
+            for count, line in enumerate(lines, 1):
+                if count > MAX_ENTRIES:
+                    raise UnsafeArchive(f"archive has more entries than the limit {MAX_ENTRIES}")
+                name = _unescaped(line)
+                while name.startswith("./"):
+                    name = name[2:]
+                if name.rstrip("/") not in ("", "."):       # the root itself
+                    _reject_member(name)
+            return
+
+
+def _written(folder: str) -> tuple[int, int]:
+    """How many entries are under `folder`, and the bytes of its files."""
+    count = total = 0
+    left = [folder]
+    while left:
+        with contextlib.suppress(OSError), os.scandir(left.pop()) as entries:
+            for entry in entries:
+                count += 1
+                with contextlib.suppress(OSError):          # gone, or being made
+                    # a junction is a folder elsewhere, on Windows: not what was written
+                    if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
+                        left.append(entry.path)
+                    else:
+                        # of the file, not of its folder: Windows writes there only at its close
+                        total += os.stat(entry.path, follow_symlinks=False).st_size
+    return count, total
+
+
+def _over_the_limits(folder: str) -> None:
+    count, total = _written(folder)
+    if count > MAX_ENTRIES:
+        raise UnsafeArchive(f"archive unpacks to more entries than the limit {MAX_ENTRIES}")
+    if total > MAX_TOTAL_BYTES:
+        raise UnsafeArchive(
+            f"uncompressed size exceeds {MAX_TOTAL_BYTES} bytes (archive bomb?)")
+
+
+def _watched(args: list[str], work: str) -> tuple[int, bytes]:
+    """An unpacker run into the folder `work`: its exit status and the start of
+    what it said. Stopped as soon as what it has written is over the limits,
+    whatever a list of the archive says: what is there is the one thing that
+    cannot lie. UnsafeArchive then, once it has ended."""
+    with tempfile.TemporaryFile() as said:
+        with childenv.popen(args, stdin=subprocess.DEVNULL, stdout=said,
+                            stderr=subprocess.STDOUT, env=child_env()) as proc:
+            try:
+                end = time.monotonic() + _TOOL_TIMEOUT
+                while proc.poll() is None:
+                    began = time.monotonic()
+                    _over_the_limits(work)
+                    if began > end:
+                        raise subprocess.TimeoutExpired(args, _TOOL_TIMEOUT)
+                    # a large tree takes longer to look at: a tenth of the time, but never
+                    # left alone for long - many small files, then one without end
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        proc.wait(min(_LONGEST_WAIT,
+                                      max(_LOOK_EVERY, 9 * (time.monotonic() - began))))
+            except BaseException:
+                proc.kill()
+                raise
+        _over_the_limits(work)
+        said.seek(0)
+        return proc.returncode, said.read(4096)
+
+
 def _preflight_external(path: str) -> None:
     """
-    Hold an archive bound for an external unpacker to the zip/tar rules -
-    names, entry count, total size - before anything is written. Without
-    7-Zip there is no listing, and the post-extraction audit is what remains.
+    Hold an archive bound for an external unpacker to the zip/tar rules
+    before anything is written: names, entry count and total size by 7-Zip's
+    list, else names and count by bsdtar's. What neither can list is unpacked
+    all the same: _watched, and the post-extraction audit (ADR-0047, amended).
     """
     members = _seven_zip_listing(path)
     if members is None:
+        if bsdtar := find_tool("bsdtar"):
+            _names_by_bsdtar(bsdtar, path)
         return
     if len(members) > MAX_ENTRIES:
         raise UnsafeArchive(f"archive has {len(members)} entries (limit {MAX_ENTRIES})")
@@ -337,13 +474,12 @@ def _extract_external(path: str, dest: str, kind: Kind) -> None:
         work = tempfile.mkdtemp(prefix=".unpack-", dir=os.path.dirname(os.path.abspath(dest)))
         try:
             try:
-                proc = childenv.run([binary, *_COMMANDS[tool](path, work)],
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      timeout=_TOOL_TIMEOUT, check=False, env=child_env())
+                status, output = _watched([binary, *_COMMANDS[tool](path, work)], work)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 failures.append(f"{tool}: {exc}")
                 continue
-            if proc.returncode == 0:
+            if status == 0:
+                _audit_extracted_tree(work)     # here, so that nothing of it is moved
                 moved: list[str] = []
                 try:
                     for entry in os.listdir(work):
@@ -356,8 +492,8 @@ def _extract_external(path: str, dest: str, kind: Kind) -> None:
                     failures.append(f"{tool}: extracted, but could not be moved into "
                                     f"place: {exc}")
                     continue
-            failures.append(f"{tool}: exit {proc.returncode}: "
-                            f"{proc.stdout.decode('utf-8', 'replace').strip()[:200]}")
+            failures.append(f"{tool}: exit {status}: "
+                            f"{output.decode('utf-8', 'replace').strip()[:200]}")
         finally:
             with contextlib.suppress(OSError):     # a leftover, not a failure
                 _remove(work)

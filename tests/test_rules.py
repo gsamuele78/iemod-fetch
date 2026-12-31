@@ -232,7 +232,7 @@ def test_a_rule_older_than_the_installed_mod_is_flagged_and_not_counted():
     found = check(install_ab(), incompat_rule(), context)
     assert len(found) == 1
     assert found[0].stale_risk
-    assert "v5.2 installed, rules written against 5.0" in found[0].stale_risk
+    assert "v5.2 installed, the rules' source knows 5.0" in found[0].stale_risk
     assert found[0].blocking is False           # reported, but does not gate
 
 
@@ -274,7 +274,7 @@ def test_a_newer_copy_than_such_a_record_is_still_flagged():
     context = Context(installed_versions={"hgo": "v36"},
                       baseline=FakeDB({"hgo": "35.21 (master@a083ec2)"}))
     found = check(install_ab(), incompat_rule(), context)
-    assert "rules written against 35.21." in found[0].stale_risk
+    assert "the rules' source knows 35.21." in found[0].stale_risk
 
 
 def test_without_a_baseline_nothing_is_claimed():

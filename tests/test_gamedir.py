@@ -15,6 +15,7 @@ from iemod_fetch import gamedir
 from iemod_fetch.gamedir import identify, key_resources, verify_eet
 
 ARE, TWODA = 0x3F2, 0x3F4
+TLK = b"TLK V1  " + struct.pack("<HII", 0, 0, 18)      # a text file with no texts
 
 
 def chitin(resources):
@@ -34,7 +35,7 @@ def game(tmp_path, name, resources=(), override=(), files=()):
     for item in files:
         path = root / item
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"")
+        path.write_bytes(TLK if path.name.lower() == "dialog.tlk" else b"")
     return str(root)
 
 

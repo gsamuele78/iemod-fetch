@@ -7,6 +7,9 @@ and, failing that, installed the first hit of a GitHub code search - a name
 anyone can register. Both are removed. An unresolvable entry is reported for a
 human to decide, which is slower and correct.
 """
+import contextlib
+import email.message
+import email.utils
 import logging
 import fnmatch
 import posixpath
@@ -685,6 +688,22 @@ def _same_page(link: str, page_url: str) -> bool:
     return key(link) == key(page_url)
 
 
+def _said_name(headers: email.message.Message) -> str:
+    """Content-Disposition's file name, "" when it says none that can be read.
+    filename* before filename, where a site gives both (RFC 6266, 4.3)."""
+    try:
+        params = headers.get_params([], "Content-Disposition")
+    except ValueError:              # filename*N with an N of thousands of digits
+        return ""
+    given = [value for name, value in params if name.lower() == "filename"]
+    given.sort(key=lambda value: not isinstance(value, tuple))      # a tuple: RFC 2231's
+    for value in given:
+        with contextlib.suppress(ValueError):       # an encoding that cannot decode it
+            if said := email.utils.collapse_rfc2231_value(value):
+                return said
+    return ""
+
+
 class LandingPageResolver:
     """
     Scrapes a mod's landing page for its download link.
@@ -769,10 +788,10 @@ class LandingPageResolver:
 
     @staticmethod
     def _filename(resp, url, source) -> str:
-        disp = resp.headers.get("Content-Disposition") or ""
-        match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', disp, re.IGNORECASE)
-        if match:
-            return posixpath.basename(match.group(1).strip())
+        # quoted names and RFC 2231's filename*=UTF-8''..., by the library's own rules
+        said = posixpath.basename(_said_name(resp.headers).strip())
+        if said:
+            return said
         return posixpath.basename(urllib.parse.urlparse(url).path) or f"{source.key}.zip"
 
     def _from_html(self, source, page_url, body) -> Resolution:
