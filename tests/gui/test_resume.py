@@ -418,7 +418,8 @@ def look():
     print("asked" if window.asking is not None and window.asking.isVisible() else "not asked", flush=True)
     window.close()
     qt.quit()
-QTimer.singleShot(300, look)
+if "--check" not in sys.argv:       # it ends by itself: a slow start is longer than any wait here
+    QTimer.singleShot(0, look)      # in the event loop, so after the program has asked
 sys.exit(app.main(sys.argv[1:]))
 """
 
@@ -431,5 +432,5 @@ def test_the_program_itself_asks_but_not_to_check_a_build(project, tmp_path, mor
            "IEMOD_FETCH_LOG_DIR": str(tmp_path / "state")}
     done = subprocess.run([sys.executable, "-c", ASKED, "--project", str(project[0]), *more], env=env,
                           capture_output=True, text=True, timeout=60, check=False)
-    assert done.stdout.split("\n")[0] == said, done.stderr
+    assert done.stdout.split() == said.split(), done.stderr
     assert (tmp_path / "state" / "open").exists() is (not more)     # looked at only when it asks
