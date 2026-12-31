@@ -25,6 +25,15 @@ Python API, which is internal.
   list* shows only those. Advice only: a mod not in the list is not
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
+- **Every night, the catalogue's mods against the real WeiDU** (ADR-0094): the
+  `Real mods` workflow tries two of 14 groups a night - every mod for the EE
+  games once a week, of any licence, downloaded from where the program takes
+  it - and the fixed plans in their order, on BG:EE, BG2:EE and EET folders
+  with no game. Each mod runs alone in a container thrown away after it, with
+  no network, no token and no secret; the job reads nothing WeiDU wrote. The
+  summary opens in plain words: tried, could not be tried and why, and where our
+  reading of a tp2 and WeiDU's differ. A mod not tried never reads as passed.
+  BGGO is left out, waiting for its owner. Nothing of a mod is kept.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -80,6 +89,9 @@ Python API, which is internal.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
+- **Only dropbox.com and its own subdomains are taken for Dropbox**: an address on a
+  look-alike host (`dropbox.com.example.net`) was used as a direct download, unread,
+  instead of as a page. Found by CodeQL; no address of the catalogues is known to do it.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a

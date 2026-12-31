@@ -6941,6 +6941,286 @@ reaches them (a read-only CI job, the player's machine) is to come.
 
 ---
 
+## ADR-0094 — The real mods against the real WeiDU, with no game, every week
+
+**Status:** accepted; the workflow has not run yet
+**Date:** 2026-12-30
+
+### Context
+
+The tests install mock mods: excerpts of real tp2s and tp2s written for them
+(tests/test_real_weidu.py, ADR-0026). They prove the simulator against the
+real WeiDU on what the excerpts keep, not on the mods as published - their
+full predicates, their INCLUDEs, their languages. tools/tra_oracle.py
+measured the names on 105 real mods (1,499 of 1,499 components), by hand.
+
+The catalogue the program uses with no manifest (lcc-docs, 2026-12-30): 2,005
+mods. 1,493 for the EE games - 1,058 with a GitHub repository, 9 on GitLab,
+425 on other sites, 1 with no link; 88 of them for IWDEE or PSTEE only - and
+508 for the classic games only, with 4 that say no game. The community's
+reading for ADR-0093 cloned 622 repositories' default branches (6,109
+components in 604); 47 asked for an account, 18 have their tp2 only in a
+release.
+
+Measured on the runners (download-sources.yml, 2026-12-30): 20 mods
+downloaded in 24 s, 4 over 300 MB (BGGO 1.46 GB, Autumn's Twilight 853 MB,
+BGEE Classic Movies 585 MB, Aura); Gibberlings3's site, SHS and Nexus answer
+the runners with Cloudflare's 403. WeiDU 251 on real mods and a folder with
+no game, one component alone (measured by the reviewing session): cdtweaks
+0.49 s a call, SCS 0.24 s, others 0.07-0.19 s.
+
+A tp2 is a program, and these are third parties': WeiDU runs what they say.
+A first design - WeiDU as another user, `unshare --net`, the folder put back by
+the job - was got round by running it: putting the folder back followed links
+(a mod wrote in the job's home, and could have replaced this tool), processes
+outlived their timeout, and folders left 0777 for the user were the job's
+too.
+
+### Decision
+
+A workflow, `real-mods.yml`, on a schedule and by hand, never on a pull
+request. `permissions: {}` and `cache-mode: none` for the whole workflow; a
+job gets only what it needs:
+
+1. **Census** (`contents: read`, the job's token for GitHub's API - 60
+   requests an hour without, 1,000 with), every night: every mod of the
+   catalogue counted and given its group, by the catalogue's own link; the
+   mods of tonight's groups and of the plans resolved as the program resolves
+   them - source, version, size, ETag - downloading nothing. A thousand mods
+   at one to three asks each do not fit an hour: a night resolves a seventh.
+   Measured on the catalogue: 1,015 mods to resolve on GitHub, 59 to 93 a
+   group; a night's two groups and the plans' 18 mods are 143 to 175 mods,
+   at most 525 asks of GitHub's API (latest release, else the repository and
+   its commit) - under the hour's 1,000, with no wait, one ask a second: some
+   9 minutes, beside the other sites' asks, each host on its own. Only when
+   other runs have spent the hour does GitHub say so; then the next ask waits
+   for its reset (65 minutes at most) - a spent hour is not a refusal - and
+   525 asks cannot need a second wait: the census's 120 minutes hold it.
+   Each mod gets a line: to be tried, or why not.
+2. **Prior** (`actions: read`): each of tonight's groups' earlier results,
+   found by the artifact's name (`real-mods-cache-N`), the newest unexpired
+   one made in this repository - not by a fork's branch called main - by
+   this workflow on a schedule or by hand. Only its cache.json is taken, into
+   an empty folder outside the checkout, its shape checked, and handed on as
+   an artifact of this run.
+3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
+   B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
+   them - each in one box, in its order, each step in its language, our
+   verdict taken with what WeiDU.log holds by then. C2 is a Windows game's:
+   here only its conditions are tried, as for every plan.
+4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a
+   site's mods all in one group, so two jobs never ask one site at once; a
+   forge's (GitHub, GitLab) spread by name - two groups a night, after the
+   plans: two jobs at a time at most. On a BG:EE, a BG2:EE and an EET folder
+   with no game (the marker files, an empty chitin.key and dialog.tlk), each
+   component:
+   - its name, ours against `weidu --nogame --list-components`, byte for byte;
+   - our verdict (simulate._check: refused, accepted, WeiDU decides - a
+     REQUIRE_FILE or a condition we do not read is WeiDU's) against what
+     WeiDU 251 does with it alone: `SKIPPING`, or "fails its requirements", is
+     refused; an ABORT is the mod's own refusal (DlcMerger #1); `Installing`
+     is accepted by its condition - an error after it, for want of the game's
+     files, is said as that and never "the mod is broken"; an error before it
+     (a tp2 WeiDU cannot parse, a language) is "not tried"; a DEPRECATED
+     component "WeiDU does not offer it". A condition that reads the game's
+     own files - FILE_EXISTS_IN_GAME and the like - is left to WeiDU where it
+     can decide: a REQUIRE_PREDICATE of the component's, or of the first of
+     its SUBCOMPONENT group, which holds for the group (EEUITweaks asks for
+     ui.menu there, "common to all subcomponents"), or its SUBCOMPONENT's own
+     condition; and an ACTION_IF or PATCH_IF on the game whose FAIL or ABORT
+     hangs on it and fires with none of the game's files - on a file missing,
+     or in the ELSE of one there - the component's own, or the tp2's ALWAYS,
+     which runs before each. A check on the game beside an unrelated FAIL, or
+     a FAIL on a file being there (cdtweaks and bgqe stop if the SoD archive
+     is still unmerged), is no reason: such a reading made 1,016 of
+     cdtweaks's 1,377 components on a game WeiDU's (287 now), and hid its
+     #1310. A check through a function (DlcMerger's LAF that looks for the
+     SoD archive, then an ABORT on its answer) is not seen: such a
+     difference is the missing game's, and is named. The words WeiDU says in the mod's language are read
+     from that language's .tra files, its LANGUAGE over as many lines as it
+     takes; names, output and files are compared as bytes.
+   An unpacked archive is opened where its main tp2 says - the one named for
+   the mod, or setup- and its name, or in a folder of the mod's name, else
+   the shallowest: the folder above it when it is in a folder of its own
+   (<mod>/<mod>.tp2, questpack/aaa.tp2), its own when a folder of its name is
+   beside it (setup-<mod>.tp2 beside <mod>/) or it is on top. GitHub's and
+   GitLab's own archives of a commit or tag put everything under
+   `owner-repo-sha/`, which is never the mod's: the download, knowing the
+   address, goes into that one folder first (a release's asset is the
+   author's zip, kept as is); a release often has its mod under <mod>/ alone;
+   the BACKUP folder is no guide (weidu_external/ is in no archive, and
+   EET's own checker has a tp2 deeper down, with its own). A mod with no
+   component read, whose folder could not be put back, or with nothing
+   compared - every verdict WeiDU's, or none had - is "not tried", with why,
+   and never kept.
+5. **The box.** Each mod, and each plan, runs in a container thrown away after
+   it: `docker run --rm --network none --read-only --cap-drop ALL
+   --security-opt no-new-privileges --user 65534:65534`, limits on processes
+   (256), memory (4 GB), CPU (2) and time (40 minutes, enforced from outside
+   with `docker kill`); the work in a tmpfs; the repository, WeiDU and the mod
+   mounted read-only; the image tools/real_mods.Dockerfile - python 3.14
+   slim fixed by its digest, and unzip, which some mods run on their own
+   files (DlcMerger) - built in the job. Inside, the whole cycle - the fake
+   games, each component, the folder put back from the read-only mod itself
+   (links removed or remade, never written through), each WeiDU call in its
+   own process group killed at its time or at 1 MB of output. One copy of the
+   mod is in the tmpfs; one bigger than the box (2.9 of its 3 GB) is said so.
+   The job reads no file WeiDU wrote: the box answers on its standard output,
+   cut at 8 MB, and the answer is taken only if it opens with a secret the
+   job gave on the box's standard input - read before any mod's code runs -
+   and the box ended with 0; the signals a mod could send its python are
+   ignored. Each job that runs mods first runs `real_mods.py probe` on the
+   image it built - the box tried from a mod's own code, below - and stops
+   if it does not hold. The mod runs as the box's own user, so the box's python first
+   makes itself not dumpable (prctl): /proc/<it>/mem, environ and fd are then
+   root's, and a mod can neither read the secret there nor write the box's
+   standard output. Measured with the real box and a mod's own code
+   (tests/test_real_mods.py, where Docker runs): /proc/1/mem, environ and
+   fd/1 refused (EACCES); ptrace attach refused (EPERM); SIGSTOP, SIGTERM,
+   SIGINT and SIGKILL sent to the box's python - the container's first
+   process, which the kernel keeps from its own namespace's signals it has
+   no handler for - and the box alive, giving its answer with its secret. A user
+   of its own for the mod would need a capability the box does not have. Then it is taken as untrusted: its fields and types checked, every
+   string cut and made writable, and escaped where the summary shows it.
+6. A mod is downloaded by the program's own client with manners in it - every
+   request and every redirect: one ask at a time per host, a second between
+   two, robots.txt read under our own name, which the User-Agent says - never
+   by a redirect, and a 403 on it a refusal; no retry, and a host that
+   answered 403 or 429 not asked again in the run.
+   gibberlings3.net, nexusmods.com and shsforums.net, with every subdomain,
+   are never read. GitHub's anonymous API archives are taken from github.com.
+   Unpacked by the program's own extractor; over 300 MB, a mod with a GitHub
+   repository gives its tp2s, tph, tpa and .tra by a sparse clone of its tag
+   ("tp2 only"), one without is named, not tried. Deleted before the next.
+7. A mod is not downloaded again when its file (address and ETag or size) and
+   our code (the hash of every module of the project a verdict comes from -
+   simulate, tp2, predicates, weidu_lex, tra, results and theirs, found from
+   the imports by a test - the tool and the box's Dockerfile)
+   are those of a complete earlier result; a partial one - a component on a game WeiDU did
+   not get to, or a tp2 not run (BGGO inside another entry's archive is not run,
+   and said so) - is "tried in part", shown so in the summary, and never kept.
+8. Nothing of a mod is kept - not in the results, the artifacts, the job's
+   log: its name, version, sha256, the components' numbers and, where ours
+   and WeiDU's differ, a line of why in our words. Mods whose licence forbids
+   redistribution (SCS, Tweaks Anthology, EE Fixpack, UB) are tried too:
+   downloading and running is not redistributing.
+9. **BGGO** is left out by name, everywhere, "not tried: left out, waiting for
+   the owner": running WeiDU on its files was refused elsewhere, and is the
+   owner's call. The plans run without it, and their summary says so.
+10. A difference goes to the summary; no issue is opened. Our own error on a
+    mod makes that mod "not tried: our error", and the group goes on; the
+    results are written after each mod.
+
+### Consequences
+
+- The summary opens in plain words for the owner: how many mods were tried
+  and how many of them differ, how many could not be tried and why (could
+  not be downloaded, nothing to compare, ran out of time, too big for the
+  box, needs Windows, our own error) - "a mod not tried is not a mod that
+  passed". Then "tried N of M", with each one not tried named and why. M is
+  given in two lines: the mods for the EE games, and the rest (classic only:
+  counted, not tried). Per mod: how many components were compared, left to
+  WeiDU, not tried - with no game a large share cannot be compared, and the
+  summary says how large.
+- It proves our reading of the tp2s and their conditions against WeiDU's, not
+  the game: a component accepted then failing is the missing game's files.
+  The game is tried on a player's machine (F5). IEX and EEex are programs
+  that start with the game: only what WeiDU does with them is tried.
+- Every combination of every mod cannot be tried (the plans' are); a
+  difference between two mods outside the plans is not found here.
+- About 16,000 components on three games at the measured times: a group takes
+  some 15-45 minutes with its downloads; the week's two groups a night fit.
+  If a group does not end in its 300 minutes, what is left is named "the
+  job's time ran out" and the groups are made more.
+- Mods for IWDEE or PSTEE only (88) are counted among the EE ones and not
+  tried: no fake game for them yet.
+- **What risk remains.** The box shares the runner's kernel. A mod that broke
+  out of the container would be on the runner: a machine thrown away after
+  the job, with no secret and no GITHUB_TOKEN - the jobs that run WeiDU have
+  `permissions: {}` - but with what the runner always has: its own token for
+  this run's artifacts, and the Internet. With them it could upload false
+  artifacts of this run - this tool's results and, for its group, a false
+  cache that the group's next run, a week later, would trust: mods marked
+  tried that were not. The cache is checked for its shape, not for its truth.
+  It cannot write the Actions cache that other workflows restore:
+  `cache-mode: none` - "`cache-mode` controls the cache access granted to the
+  job's token, and it is enforced with scoped cache tokens" (docs.github.com,
+  Dependency caching reference, read on 2026-12-30); without it a `schedule`
+  or `workflow_dispatch` run on the default branch may write its cache.
+- Inside its own box a mod can always spoil its own result, and falsify it
+  through what it makes WeiDU print - a component's verdict is read from
+  WeiDU's output, which the mod's code writes into; never another mod's,
+  each having its own box - except in a plan, where the plan's mods share
+  one box, in their order as a player's game would have them: there a mod
+  can spoil or falsify the steps after it, and a plan's result is the
+  plan's, never a mod's.
+- What was tried where. The box with every option above was run in this
+  repository's development container (Docker 29, cgroup v1) with a WeiDU
+  written for the test and a hostile mod - links to a file and a folder
+  outside, a folder 0555, a process left behind, output with no end, a fake
+  answer written to the box's standard output, SIGINT to the box's python:
+  the job's files untouched, the box gone, the fake answer not taken. WeiDU
+  251 could not be downloaded there; the reviewing session ran it in the box,
+  with 12 real mods, plans A and C1 and hostile tp2s: the box held. The image
+  with unzip could not be built there (its network does not reach Debian's
+  mirrors): it is built on the runner, and not yet tried.
+- The third review measured, here, the 12 mods of the second one -
+  tools/real_mods_measured.json names each archive by its commit and gives
+  its sha256 and its main tp2's, those of the reviewer's copies - before
+  (9b0bd14) and after, in the box with WeiDU 251, on the same archives, in
+  the image without apt (python slim and, for measuring only, a stand-in
+  for unzip). The game's folder, for GitHub's archive, its contents alone
+  and a release's <mod>/ alone: before, wrong for EET in all three, and for
+  DlcMerger, HiddenGameplayOptions, cdtweaks, eefixpack, SCS and tod as a
+  release; after, right in all 36. Per mod, the three games summed - tried,
+  refused by WeiDU, differences, left to WeiDU by us - before -> after, with
+  main (b9fab1f) in, whose simulator reads more conditions: EET 3/0/0/0 (one
+  tp2, its checker's) -> 18/16/0/0; cdtweaks 1323/557/0/1016 -> 1323/557/0/287
+  (#1310, a difference with the old simulator, is now refused by both); bgqe 54/18/0/36 -> 54/18/0/0; EEUITweaks 183/181/54/126 ->
+  183/181/0/162; tod 12/10/0/11 -> 12/10/0/9; SCS 423/263/23/230 ->
+  423/263/24/164 (the 15 components before, #100 aborting itself with no
+  game's files among them, and now #3022 on BG2:EE, which WeiDU skips "for
+  its requirements", its SUBCOMPONENT group's);
+  DlcMerger 12/9/0/7 -> 12/9/4/1 (#1 and #3 abort for want of the SoD archive,
+  the check through a function above); HiddenGameplayOptions 132/132/0/107 ->
+  132/132/0/103; LeUI 9/0/0/0, eefixpack 9/7/0/6, remastered_spell_icons
+  6/0/0/0 and c#sb_silber 3/1/0/0 the same. A condition whose value is not
+  known here - `IS_AN_INT` or `VARIABLE_IS_SET` of a flag the mod sets
+  itself in batch mode (SCS's batch_mode.tpc, cdtweaks's comp_0.tpa) - is
+  WeiDU's, as the program has it: taken for accepted, it made 143 pairs of
+  SCS and 2 of cdtweaks differ, called alone where no flag is set. Every HiddenGameplayOptions
+  component asks for ui.menu, which a folder with no game lacks: WeiDU
+  refuses all, and what is compared (29) are the ones our own check refuses
+  too - a mod with nothing compared is said to prove nothing. GitHub's
+  archives are made on demand: the same commit may one day give other
+  bytes, never other files.
+
+### Verification
+
+`tests/test_real_mods.py` (89 tests): WeiDU's verdicts read from its output,
+in the mod's language too; ours; the comparison; the groups by site; the
+domains never read; GitHub's archives; the manners in the client, on every
+request and redirect; the census's lines; which earlier cache is trusted, and
+its shape; the cache's key; each component alone on each game with a fake
+WeiDU; a difference named in our words; the folder put back without writing
+through a link; a folder 0555; a call that floods or never ends; the box's
+answer checked and cut, taken only with its secret and a box ended well;
+a lone surrogate and a deep JSON; a group going on after our own error; a mod
+with nothing read or not put back neither tried nor kept; an archive's outer
+folder, and the game's folder from the main tp2 in each form an archive
+comes in; what WeiDU decides - a stop that hangs on the game and fires
+with none of its files, a SUBCOMPONENT group's predicate, and cdtweaks's
+ALWAYS no reason, a predicate on the game's scripts, a value not known here; a forge's outer folder lost, a release's kept; nothing compared neither tried nor kept; the box not dumpable, and probed from a mod with ptrace, signals and /proc; the census resolving tonight's
+groups only, and GitHub's hour waited for; LANGUAGE over lines, and seven
+.tra in one; names as bytes; a condition on the game's files;
+robots.txt without its redirects; a mod bigger than the box; the workflow's
+guards (`cache-mode`, `permissions`); the plans in their order and their
+languages; the summary escaped; and, where Docker runs, a hostile mod in a
+real box. The workflow is checked by zizmor with the
+others.
+
+---
+
 ## ADR-0080 — The application's log
 
 **Status:** accepted
@@ -7327,7 +7607,9 @@ mod_installer looks for the exact name.
   the same component, reworded beyond 0.6.
 - While the list is read again after a download, and while the names are
   checked, the wizard keeps the names chosen by and Next waits; what was
-  saved and looked at meanwhile is made again with the answer.
+  saved and looked at meanwhile is made again with the answer. Answered on the
+  mods page, what the check unticks is saved by the player's own Next, after
+  they have seen it.
 - Presets and imported logs carry their names along for this check; a preset
   with no names is said to be unchecked.
 - In the wizard the check reads each tp2 once, off the window's thread (a row at

@@ -860,9 +860,27 @@ def _bws_records(mod_db: str | None) -> list:
 
 def _presumed_tp2s(mod_db: str | None, krion: str | None) -> set[str]:
     """The tp2 paths, lower-cased, that only BWS-NG's guess gives (ADR-0096)."""
-    stamps = tuple(os.stat(path).st_mtime_ns if path and os.path.isdir(path) else 0
-                   for path in (mod_db, krion and os.path.join(krion, "mods")))
+    stamps = tuple(map(_records_stamp, (mod_db, krion and os.path.join(krion, "mods"))))
     return set(_presumed_cached(mod_db, krion, stamps))
+
+
+def _records_stamp(directory: str | None) -> tuple:
+    """(name, time, size) of each record file in `directory`, to know whether
+    what was read from them still holds. The folder's own time does not: two
+    writes can get the same one (seen on Windows), and a file changed in place
+    leaves it."""
+    if not directory or not os.path.isdir(directory):
+        return ()
+    found = []
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if entry.name.endswith(".json"):
+                try:
+                    stat = entry.stat()
+                except OSError:
+                    continue
+                found.append((entry.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(sorted(found))
 
 
 @functools.lru_cache(maxsize=4)        # two thousand files, asked at every check
@@ -1071,11 +1089,11 @@ def _optional_eeex(mod_db: str | None) -> frozenset:
     needing it."""
     if not mod_db or not os.path.isdir(mod_db):
         return frozenset()
-    return _optional_cached(mod_db, os.stat(mod_db).st_mtime_ns)
+    return _optional_cached(mod_db, _records_stamp(mod_db))
 
 
 @functools.lru_cache(maxsize=4)        # two thousand files, asked at every tick
-def _optional_cached(mod_db: str, _stamp: int) -> frozenset:
+def _optional_cached(mod_db: str, _stamp: tuple) -> frozenset:
     out = set()
     for record in _json_records(mod_db):
         rules = record.get("rules") if isinstance(record, dict) else None
