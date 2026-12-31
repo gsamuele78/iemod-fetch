@@ -479,10 +479,12 @@ def test_resolve_chooses_what_it_needs_then_keeps_it_against_an_error(qtbot, tmp
     widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
     assert widget.resolve.isEnabled()
     shown = []
-    widget.confirm_resolve = lambda text: shown.append(text) or True
+    widget.confirm_resolve = lambda *said: shown.append(said) or True
     with qtbot.waitSignal(widget.checked, timeout=5000):
         widget.resolve.click()
-    assert shown == ["Choose bg1ub #0\nDeselect Another mod #0  Other"]
+    said = ("To keep An addon #0, 1 component of bg1ub is chosen and 1 component of Another mod is "
+            "deselected. Go on?")
+    assert shown == [(said, "Choose bg1ub #0\nDeselect Another mod #0  Other")]
     # one alternative chosen, not every target; the other side deselected
     assert widget.chosen() == [(TP2, 0), (ADDON, 0)]
 
@@ -493,11 +495,34 @@ def test_resolve_leaves_a_warning_to_the_player_and_does_nothing_unconfirmed(
                              [(ADDON, 0), (OTHER, 0)], "only")
     widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
     shown = []
-    widget.confirm_resolve = lambda text: shown.append(text) or False
+    widget.confirm_resolve = lambda *said: shown.append(said) or False
     widget.resolve.click()
-    assert shown[0].splitlines() == [
+    assert shown[0][0].endswith("1 conflict is left to you: see the details. Go on?")
+    assert shown[0][1].splitlines() == [
         "Choose bg1ub #0", "Left to you: warning: other - a warning is yours to decide"]
     assert widget.chosen() == [(ADDON, 0), (OTHER, 0)]           # not confirmed
+
+
+def test_resolve_says_in_one_sentence_what_becomes_of_each_mod(qtbot, tmp_path, monkeypatch):
+    """The trial of 4.6.0: for Infinity UI++ it was 24 lines of "Deselect...",
+    nothing of what would happen, and Yes already chosen."""
+    from PySide6.QtWidgets import QMessageBox
+    widget, _asked = guarded(qtbot, tmp_path, no_check, [(TP2, 0), (TP2, 10), (OTHER, 0)], "only")
+    monkeypatch.setattr(widget, "resolution", lambda _key: (
+        [], [[TP2, 0], [TP2, 10], [f"bg2ee:{TP2}", 0], [ADDON, 0]], ["one", "two"]))
+    seen = []
+
+    def answer(box):
+        seen.append((box.text(), box.detailedText(), box.defaultButton().text().replace("&", "")))
+        return QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "exec", answer)
+    widget.tree.setCurrentItem(widget.items[(OTHER, 0)])
+    widget._resolve()
+    (text, details, default), = seen
+    assert text == ("To keep Another mod #0, 3 components of BG1 Unfinished Business and 1 component of "
+                    "An addon are deselected. 2 conflicts are left to you: see the details. Go on?")
+    assert len(details.splitlines()) == 6 and default == "No"
+    assert set(widget.chosen()) == {(TP2, 0), (TP2, 10), (OTHER, 0)}
 
 
 def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, monkeypatch):
@@ -508,7 +533,7 @@ def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, mon
     assert widget.resolve.isEnabled()
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
-    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.confirm_resolve = lambda *_said: pytest.fail("there is nothing to confirm")
     widget.resolve.click()
     assert said == ["Left to you: warning: other - a warning is yours to decide"]
     assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
@@ -527,7 +552,7 @@ def test_resolve_says_that_one_of_two_is_to_be_chosen(qtbot, tmp_path, monkeypat
     assert widget.resolve.isEnabled()
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
-    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.confirm_resolve = lambda *_said: pytest.fail("there is nothing to confirm")
     widget.resolve.click()
     assert said == ["Left to you: other - choose one of the two"]
     assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
