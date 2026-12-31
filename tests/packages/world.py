@@ -58,7 +58,8 @@ def _cache(data, chosen):
     """The community data as a refresh a minute ago left it: the tests' own
     excerpts, so the catalogue the wizard shows does not change under the test.
     krion64's excerpts name no component: the chosen ones are listed, as its
-    real records list a mod's."""
+    real records list a mod's, by number: a made-up word is not in the mod, and
+    the wizard says so (ADR-0096)."""
     mock, krion = (os.path.join(TESTS, "data", n) for n in ("eetmock", "krion"))
     shutil.copytree(krion, os.path.join(data, "krion64", "data"))
     records = os.path.join(data, "krion64", "data", "mods")
@@ -72,7 +73,7 @@ def _cache(data, chosen):
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as fh:
                 record = json.load(fh)
-        record["co"] = [{"wf": mod, "wp": tp2.replace("/", "\\"), "wc": n, "n": f"part {n}"}
+        record["co"] = [{"wf": mod, "wp": tp2.replace("/", "\\"), "wc": n, "n": f"#{n}"}
                         for tp2, n in sorted(found)]
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(record, fh)
