@@ -500,6 +500,39 @@ def test_resolve_leaves_a_warning_to_the_player_and_does_nothing_unconfirmed(
     assert widget.chosen() == [(ADDON, 0), (OTHER, 0)]           # not confirmed
 
 
+def test_resolve_says_what_it_leaves_when_it_can_do_nothing(qtbot, tmp_path, monkeypatch):
+    """A warning alone: the button was on, and pressing it did nothing in silence."""
+    widget, _asked = guarded(qtbot, tmp_path, resolving("warning"),
+                             [(TP2, 0), (ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    assert widget.resolve.isEnabled()
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.resolve.click()
+    assert said == ["Left to you: warning: other - a warning is yours to decide"]
+    assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
+
+
+def test_resolve_says_that_one_of_two_is_to_be_chosen(qtbot, tmp_path, monkeypatch):
+    """A "choose one" alone, graded an error: the button was on and did nothing."""
+    def check(*args):
+        result = resolving("error")(*args)
+        for finding in result["findings"]:
+            finding.update(choose_one=True, remedy="choose one of the two")
+        return result
+
+    widget, _asked = guarded(qtbot, tmp_path, check, [(TP2, 0), (ADDON, 0), (OTHER, 0)], "only")
+    widget.tree.setCurrentItem(widget.items[(ADDON, 0)])
+    assert widget.resolve.isEnabled()
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda *args: said.append(args[2]))
+    widget.confirm_resolve = lambda _text: pytest.fail("there is nothing to confirm")
+    widget.resolve.click()
+    assert said == ["Left to you: other - choose one of the two"]
+    assert set(widget.chosen()) == {(TP2, 0), (ADDON, 0), (OTHER, 0)}
+
+
 def test_resolve_is_off_where_there_is_nothing_to_resolve(qtbot, tmp_path):
     widget, _asked = guarded(qtbot, tmp_path, resolving("error"), [(TP2, 10)], "only")
     widget.tree.setCurrentItem(widget.items[(TP2, 10)])
@@ -1820,7 +1853,10 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     mods = downloaded(tmp_path, (0, "Classic Icon Fix"), *((n, "x") for n in range(100, 116)))
     page(qtbot, tmp_path, mods)
     qtbot.waitUntil(lambda: bool(said), timeout=5000)
-    assert said[0].startswith('#0 was "Classic Icon Fix"') and "check it" in said[0]
+    lines = said[0].split("\n\n")
+    assert lines[0].startswith('EE Fixpack #0 was "Classic Icon Fix"') and "check it" in lines[0]
+    # all of them: the box scrolls, and a name cut off is one nobody was told
+    assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."
 
 
 def test_a_disagreement_of_the_lists_is_said_in_the_details_and_on_the_name(qtbot, tmp_path):

@@ -1672,6 +1672,30 @@ finding stays an error. The kind covers sound packs too, hence "files".
 **Consequences.** This grades down BWS-NG's judgement for these pairs. A pack
 tagged otherwise keeps the old behaviour.
 
+### Amendment (2026-12-31): two ways not to trust a rule, tried and dropped
+
+BWS-NG's rule on Infinity UI++ and Hidden Gameplay Options takes out 24 of the
+26 options in the native preset, C1 and C2, though the options' own readme says
+"fully compatible". Two criteria were tried so that such a rule would neither
+advise nor remove. Neither is in the program.
+
+- **The version**: no advice where the mod is newer than BWS-NG's record of it.
+  With 4af413f (24 December) the 24 became 0, and 17 became 2 on the
+  780-component log. With e96985e (30 December) they were 24 and 17 again: the
+  record had moved from 1.4 to 1.42, the rule had not changed. A record's version
+  says nothing of when a rule was written.
+- **The author's word**: no advice on the components a mod's own tp2 does not
+  forbid with the other mod, when it forbids some. With BWS-NG e96985e and
+  krion64 932d204 it touches 34 of the 405 error rules between two mods, 16
+  pairs, and by their text is wrong for most: "choose one of these two" rules of Tweaks
+  Anthology with Item Revisions, Tweaks and Tricks and Stratagems, and
+  krion64's `mechanism-verified` ones. An author forbids for one reason, a rule
+  is there for another: silence is not leave. Kept to rules that name a whole
+  mod and that nobody verified, it touches 2 pairs.
+
+A rule that is too wide is put right where it is kept. Until then the player
+accepts the conflict, with a reason, and the preset's notes say so.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI
@@ -3789,6 +3813,42 @@ error.
   build. With 7-Zip installed - common there - the rest open.
 - The bundles stay as they are; this is no new dependency. The measurement
   workflow can be re-run when libarchive or unar change.
+
+**Amendment (2026-12-31): the zip rules without 7-Zip.** An audit found that only
+7-Zip's list held a .7z or .rar to them. Without it - most Linux desktops, Windows
+as installed - a 4.5 KB .7z of 30 MB of zeros, with the limit at 10 MB, was unpacked
+whole, where the same .zip was refused.
+
+- **What an unpacker writes is watched while it runs**, whichever it is: its folder is
+  measured every quarter of a second, a file that is still growing too, and once more at its
+  end. A large tree takes longer to look at, so the looks are spaced out to a tenth of the
+  time, but never by more than a second; a folder reached by a link or by a Windows junction
+  is not looked into. Over the ceiling, 2 GiB or 100,000 entries, it is
+  stopped, what it wrote is deleted and no other tool is tried. It is the one limit that
+  no list can get round. Measured (Linux, 3 GiB of zeros in 450 KB): bsdtar stopped after
+  5.0 s and 2,101 MiB, unar after 9.7 s and 2,050 MiB; a 300 MB archive takes as long as
+  before, one of 40,000 files 1.3 s instead of 0.6 with bsdtar. Without that second a bomb
+  could buy itself time: 99,000 files of one byte, then 9 GiB of zeros, were stopped at
+  2,598 MiB here and at 3,104 in the review, and are now at 2,220 and 2,387 (two runs). So
+  a bomb can take the disk 2 GiB and what is written in the second or so after, for some
+  seconds - more on a disk where a look is slow.
+- **bsdtar lists the names and how many they are**, `bsdtar -tf`, where 7-Zip does not:
+  read as it comes and stopped at the limit. A .7z has them in its headers; a solid .rar is
+  unpacked to get at them, though nothing is written (in the review, one of 1.77 GB: 13.6 s
+  in all instead of 7.5). Absolute names and
+  `../` are refused before anything is written. It is asked in a UTF-8 locale, then in
+  the player's own: libarchive reads a .7z's names in no other. A list that fails is no
+  refusal; one that does not end in 120 s is.
+  Windows' own `tar.exe` cannot be told: with a name outside the system's code page
+  (Japanese, on windows-latest) both its list and its extraction end with status 1, so
+  such a .7z needs 7-Zip there, as before.
+- **It is not asked for the sizes.** Its mtree list unpacks everything to make them (7 s
+  for 4 GB) and gives a name used twice once; the long list's columns move with the date
+  and the owner's name. With the folder watched neither is needed.
+- **Links, and an archive nothing lists, are left to the check after the unpacking**, now
+  made before anything is moved into place: a symbolic link out of the root, and what is
+  neither file, folder nor link. bsdtar writes nothing through a link (its default).
+  Hard links are not told from files.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 
@@ -7750,6 +7810,12 @@ mod_installer looks for the exact name.
      of 1,392 names put against another of their mod 803. A name in a language the
      mod does not have can be a false alarm. Where BWS-NG agrees with the mod and
      krion64 does not (70 of 1,198) nothing is said, as in 3.
+     **A name that was not read is not compared** (added 2026-12-31): one that is, whole or in a
+     part, a string's number ("@910000"). Of 6,112 components in 647 tp2s of the real mods here
+     222 have a string no `.tra` gives, and were passed over already; none has the number as its
+     own text. The packages' made-up mods do, and it was said of them.
+- What is found is said with the mod's name, all of it - the message scrolls; it was cut at 15 lines,
+  and the rest was told to nobody - as the download ends, before *Next* can be pressed.
 - Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
   `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
   the same component, reworded beyond 0.6.
@@ -8976,6 +9042,30 @@ copy of the games needs.
   a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
   the choices are changed - on the order and installation pages too - or begun again; not when the
   program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **What this project's own installation put in BG2:EE is a note, not a refusal** (added
+  2026-12-31). EET wants a clean BG2:EE, and the first page refused one that is EET already or
+  has mods: once the program was closed, an installation that had stopped could not be gone on
+  with, nor a report of one that had ended be saved, for the page that does both comes after.
+  "Its own" is by the records in `install-plan`: `run.json` names the folder (the same by a link or
+  other capitals), and every component in the game's WeiDU.log is in the plan, in the last run or
+  in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
+  readable: refused, and it says that the record is what is missing. *Start over...* moves the
+  records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
+  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
+  `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
+  mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to
+  83; killed with `kill -9` inside a component, the page is reached and sends to the backup.
+- **One installation at a time on a game.** mod_installer outlives the program that is killed, and works on
+  until a question comes. While it or WeiDU is at work on these games nothing is installed, nor is it said how
+  far it went - inside a component it looks stopped half-way, and it is not - and the page looks again
+  every 3 seconds. On Linux whose games it works on is read from its folder and arguments; elsewhere
+  that is not told without more, and any one at work counts, as for a restore. In a sandbox no other
+  program is seen, and the player is asked, as before (ADR-0063). Measured with the real two: killed while a
+  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended. Killed while a mod's
+  question is open, mod_installer waits for hours for an answer nobody can give: what stops says to
+  restart the computer if it does not end.
+- ***Save diagnostic report...* is in the *Game* menu**, for the page with its button is the last one.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no
   longer true. While a restore is half done the folders cannot be forgotten at all, for only
@@ -9326,3 +9416,93 @@ What was found reading and running today's code:
 **Alternatives**: the versions pinned, so the level never lapses - the program would install
 old mods, and a pinned manifest is there for who wants it; the settings written by the
 program - point 6; every preset shown with its level - an experimental one looks offered.
+
+---
+
+## ADR-0100 — The mods' texts go to the language the game is played in
+
+**Status:** accepted
+**Date:** 2026-12-31
+
+### Context
+
+An Enhanced Edition has all its texts once for each language, in `lang/<code>/dialog.tlk`. WeiDU adds
+a mod's texts to one of them. Which one is `--use-lang`, that mod_installer passes from its
+`--language`. It is not the language a mod is installed in (ADR-0024): that says which translation
+of its texts is added, this says where.
+
+The wizard never passed it, and the default was `en_US`: with the game played in Italian and the mods
+installed in Italian, the Italian texts were in the English dialog.tlk, and missing in the game. The
+command line used the first language preferred, without looking whether the game has it.
+
+Measured with WeiDU 251 on made-up games it takes for BG:EE and BG2:EE (their area in `chitin.key`;
+without it WeiDU sees no Enhanced Edition and `--use-lang` counts for nothing):
+
+- `--use-lang it_IT`: the new texts are in `lang/it_IT` alone, `lang/en_US` is untouched; the same with
+  a folder in lower case. The option goes before what `weidu.conf` keeps, and is then kept there (`lang_dir`).
+- A language with no folder: "None of the dialog paths were a match", a fatal error, **exit status 0**.
+- No `--use-lang` and no `weidu.conf`: WeiDU asks, and goes round for ever with nobody to answer.
+- The same text's number is another text in another language, once mods went to one of them: half an installation
+  in each leaves no language with all of them.
+- A component with `REQUIRE_PREDICATE (~%EE_LANGUAGE%~ STRING_EQUAL_CASE ~%LANGUAGE%~)`, which EEFixpack's
+  "Game Text Update" has, is left out, with no error, when the two languages differ.
+
+Read in EET.tp2, not tried: its core takes `lang_dir` from the `weidu.conf` of both games, and
+imports BG:EE's texts from the first to the second (`lib/bgee_dir.tph` for BG:EE's). It sets the EET game's own language to it
+in the player's `Baldur.lua`, so the game opens in it.
+
+### Decision
+
+- **The first language preferred that every game of the plan has**, by `lang/*/dialog.tlk`; else the next;
+  else English; else the first they have. One for both games of an EET, for its core reads both.
+- **It is said and can be changed**: *Play the game in*, on the first page, offers only the languages all the
+  games have. The question before installing and the line after it name it. If it is not the first
+  preferred, that is said too.
+- **Never started in one that is missing.** Chosen and no longer there: *Next* waits, and the installation is refused
+  before mod_installer runs. The command line ends with status 2, where the game folders are given to it;
+  where they are not it cannot know, as before.
+- **An installation goes on in the language it was begun in**: what `weidu.conf` says of each game that has
+  something of it, for that is WeiDU's own, and `run.json`, which keeps it from now on. If they do not all
+  agree it is refused, with the way out: the backup. 4.5.0 recorded none and wrote English alone.
+  It is said as "the game's English texts": the mods' texts there may be Italian. The choice is off.
+  Begun is what `run.json` says this project ran in: a DLC Merger put in by hand before is none, and
+  there may be no backup of before it.
+- **A BG:EE that EET reads and nothing is left to install in.** A step of the plan that is in already changes
+  nothing there: a DLC Merger put in by hand, the only one, in English. EET takes its texts as its `weidu.conf` says,
+  and nothing of the plan writes that anew: with mods put in it before in another language it is a
+  problem, said with the three ways out, and nothing starts. Known only once the plan is: before
+  installing, and on the command line. The program does not touch that file. Without one EET takes
+  the language it is itself installed in: said when it is another, as where it has none of the game's (Korean).
+- **An Enhanced Edition with no `lang/` that can be read has no language**, and nothing starts; so has a
+  `dialog.tlk` that is empty or no TLK file, and a game without `lang/en_US`: with Italian alone WeiDU ends with
+  "Unable to find DIALOG.TLK", exit status 0 (measured). Only a folder that is no Enhanced Edition is let through.
+- **Mods already in a game in another language** are said before installing, never refused.
+- **`EE_LANGUAGE` in a condition stays "WeiDU decides"** (ADR-0082). To work it out takes the tp2's folder
+  name for the language each component is planned in, handed through the reader, the simulation
+  and the rules, for one component known today. When the languages agree there is nothing to say.
+
+**Alternatives**: the texts in every language - WeiDU writes one a run; the game's own setting
+(`Baldur.lua`, in the player's documents) - it is another folder for each system and store, and says
+how it was played last, not how it will be; a question at each installation - it has an answer already.
+
+### Existing solutions looked at
+
+mod_installer (GPL-3.0) takes `--language` and chooses nothing. The READMEs of Project Infinity
+(ALIENQuake) and BiG World Setup say nothing of it; how they behave was not tried. No code is taken.
+
+### How it was verified
+
+- `tests/test_real_mod_installer.py`, `test_the_texts_go_to_the_language_the_game_is_played_in`: the real
+  mod_installer 16.0.0 and WeiDU 251, BG:EE and EET made up; Italian, a folder in lower case,
+  English chosen, no Italian in the game; each `dialog.tlk` read after, and EEFixpack's condition.
+- `tests/gui/test_install.py`: the wizard's own command line. Red before: `en_US` where `it_IT` is due.
+- The backup has every `lang/*/dialog*.tlk` already (`tests/test_backup.py`), so a restore takes the texts away.
+- The made-up games of `tests/test_real_weidu.py` were not Enhanced Editions for WeiDU: their area is in
+  `chitin.key` now. The other tests with the real programs give what they gave, once the three that call
+  WeiDU themselves pass `--use-lang`: without it it asked for ever.
+- **Not tried**: a real game, EET's import of BG:EE's texts, and which languages have a `dialogF.tlk`.
+
+### Consequences
+
+- An EET begun with 4.5.0 is finished in English. Italian texts in it need the backup and a new installation.
+- A game downloaded with fewer languages than the other narrows the choice of an EET to those they share.

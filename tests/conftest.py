@@ -1,6 +1,7 @@
 """Shared test doubles: an offline urllib opener so no test ever touches the network."""
 import http.server
 import importlib.util
+import email.message
 import io
 import json
 import os
@@ -78,6 +79,12 @@ class _Headers(dict):
             if k.lower() == str(key).lower():
                 return v
         return default
+
+    def get_params(self, failobj=None, header="content-type"):   # as http.client's own do
+        message = email.message.Message()
+        for name, value in self.items():
+            message[name] = value
+        return message.get_params(failobj, header)
 
 
 class RecordingOpener:

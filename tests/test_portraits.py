@@ -14,7 +14,7 @@ from iemod_fetch.conflicts import build_conflict_report, group_findings
 from iemod_fetch.constraints import ORIGIN
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
 from iemod_fetch.resolution import resolve_conflicts
-from iemod_fetch.rules import Install, RuleSet, _bws_entry
+from iemod_fetch.rules import Install, RuleSet, _bws_entry, _drop_repeated
 from iemod_fetch.weidu import parse_weidu_files
 
 KRION = __file__.replace("test_portraits.py", "data/krion")
@@ -143,3 +143,12 @@ def test_the_run_knows_portrait_mods_by_what_the_records_say(tmp_path):
         no_update_data=True, no_default_data=True))
     with open(tmp_path / "out.json", encoding="utf-8") as fh:
         assert [f.get("choose_one") for f in json.load(fh)["findings"]] == [True]
+
+
+@pytest.mark.parametrize("curated", [0, 1])
+def test_a_repeated_entry_keeps_that_the_tp2_says_it(curated):
+    """The plain entry first, the one with "origin": "tp2" dropped as equal."""
+    entry = {"rule": "faces(1):looks(1)"}
+    stated = [*_bws_entry("incompatible", entry, "faces.json"),
+              *_bws_entry("incompatible", entry | {"origin": "tp2"}, "looks.json")]
+    assert [r.tp2_says for r in _drop_repeated(stated, curated)] == [True]
