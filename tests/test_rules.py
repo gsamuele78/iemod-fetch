@@ -4,13 +4,15 @@ Install-order, incompatibility and dependency checking against a WeiDU log.
 Fixtures use the real rule shapes from BigWorldSetup-Next-Generation.
 """
 import json
+import time
 
 import pytest
 
+from iemod_fetch.conflicts import build_conflict_report
 from iemod_fetch.errors import ConfigError
 from iemod_fetch.rules import (DEPENDS, INCOMPATIBLE, ORDER, Install, RuleSet,
-                               check, check_all, parse_spec)
-from iemod_fetch.weidu import parse_weidu_log
+                               check, check_all, parse_rule, parse_spec)
+from iemod_fetch.weidu import parse_weidu_files, parse_weidu_log
 
 
 def log(*lines):
@@ -455,3 +457,166 @@ def test_catalog_and_index_files_are_not_read_as_mods(tmp_path):
     (tmp_path / "_catalog.json").write_text(json.dumps({"3": "DlcMerger.json"}))
     (tmp_path / "stratagems.json").write_text(json.dumps(krion()))
     assert len(RuleSet.load([str(tmp_path)])) == 0      # neither yields a rule
+
+
+@pytest.mark.parametrize("text, right", [
+    ("x(1):y(0|1)", [("y", {0, 1})]),
+    ("x(1):y(0|1)|z(2|3)", [("y", {0, 1}), ("z", {2, 3})]),
+    ("x(1):y|z(2)", [("y", None), ("z", {2})]),
+])
+def test_a_bar_within_parentheses_is_not_another_mod(text, right):
+    """`x(1):y(0|1)` in a rule file was cut into "y(0" and "1)": the rule named
+    no mod there is, and was lost without a word."""
+    rule = parse_rule({"rule": text}, INCOMPATIBLE, "mine.json")
+    assert [(spec.mod, spec.components and set(spec.components))
+            for spec in rule.right] == right
+
+
+def test_spaces_and_a_bar_both_outside_and_within_parentheses():
+    rule = parse_rule({"rule": " x (1|2) : y ( 0 | 1 ) | z | w(3) "}, INCOMPATIBLE, "mine.json")
+    assert rule.left.components == {1, 2}
+    assert [(s.mod, s.components and set(s.components)) for s in rule.right] == [
+        ("y", {0, 1}), ("z", None), ("w", {3})]
+
+
+@pytest.mark.parametrize("text", [
+    "x(1):y(0|1",             # not closed
+    "x(1):y0|1)",             # not opened
+    "x(1):y((0|1))",          # nested: which numbers it means is not said
+    "x(1):y((0|1)|2)",
+    "x(1):y(1|(2))",
+    "x(1:y(2)",
+    "x(1)|w(2):y",            # several mods are written each with its numbers
+    "x:y(1):z(2)",            # and so are several sides
+    "x(1)&y(2)|z(3):w(1)",    # "all of" and "any of" in one side
+    "x(" + "1" * 5000 + "):y(1)",     # no component has such a number
+    "x:y(1)z",
+])
+def test_a_badly_written_rule_is_said_with_its_file_and_place(tmp_path, text):
+    """It named a mod there is not, and never matched, without a word."""
+    path = tmp_path / "mine.json"
+    path.write_text(json.dumps([{"rule": "a:b"}, {"rule": text}]), encoding="utf-8")
+    ruleset = RuleSet.load_file(str(path), INCOMPATIBLE)
+    assert len(ruleset.rules) == 1
+    [warning] = ruleset.warnings
+    assert warning.startswith("mine.json: skipped unparseable rule 2: ")
+    assert text[:60] in warning
+
+
+def read(tmp_path, entries, name="incompatibilities.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps(entries), encoding="utf-8")
+    return RuleSet.load_file(str(path))
+
+
+def pairs(ruleset):
+    return [(r.left.mod, r.left.components and set(r.left.components),
+             r.right[0].mod, r.right[0].components and set(r.right[0].components))
+            for r in ruleset.rules]
+
+
+def test_bws_ng_rule_files_several_sides_are_every_pair(tmp_path):
+    """85 rules of BWS-NG e96985e were read as mods there are not: several
+    sides, `|` on the left, `&`."""
+    ruleset = read(tmp_path, [{"rule": "a(1):b(2):c(-)", "severity": "error",
+                               "translations": {"en_US": "one of the three"}}])
+    assert pairs(ruleset) == [("a", {1}, "b", {2}), ("a", {1}, "c", None),
+                              ("b", {2}, "c", None)]
+    assert {(r.severity, r.message, r.origin, r.id_origin) for r in ruleset.rules} == {
+        ("error", "one of the three", "incompatibilities.json", "BWS-NG mod records")}
+    assert ruleset.warnings == []
+
+
+def test_bws_ng_rule_files_a_bar_on_either_side_and_a_choice_within_a_component(tmp_path):
+    ruleset = read(tmp_path, [{"rule": "a(-)|b(-):c(3183.4.1,7)"}])
+    assert pairs(ruleset) == [("a", None, "c", {3183, 7}), ("b", None, "c", {3183, 7})]
+    assert {r.severity for r in ruleset.rules} == {"warning"}   # as any rule file's
+
+
+def test_bws_ng_rule_files_all_of_them_and_quoted_names(tmp_path):
+    ruleset = read(tmp_path, [{"rule": 'a(1)&b(2):"x & y"(0)'}], "dependencies.json")
+    assert [(r.kind, r.left.mod, [s.mod for s in r.right] + [s.mod for s in r.also])
+            for r in ruleset.rules] == [(DEPENDS, "a", ["xy", "b"])]
+    assert ruleset.warnings == []
+
+
+@pytest.mark.parametrize("text", [
+    "x" + " " * 100_000 + "y(",
+    "x(1):y" + " " * 100_000,
+    "x(1):" + "|(" * 100_000,
+    "x(1):" + "|" * 100_000,
+    " " * 100_000 + "(:y",
+    "x(1):" + "|(" * 400_000,      # one pass: four times the text, four times the time
+])
+def test_a_hostile_rule_is_read_at_once(tmp_path, text):
+    """Rule data comes from the network: overlapping `\\s*` took hours."""
+    started = time.monotonic()
+    read(tmp_path, [{"rule": text}])
+    assert time.monotonic() - started < 2
+
+
+def bws_data(tmp_path, files, records):
+    """A BWS-NG data folder: the rule file beside the mods' records."""
+    (tmp_path / "rules").mkdir(parents=True)
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "rules" / "incompatibilities.json").write_text(json.dumps(files))
+    for name, entry in records.items():
+        (tmp_path / "mods" / f"{name}.json").write_text(json.dumps(
+            {"tp2": name, "rules": {"incompatibilities": [entry]}}))
+    return RuleSet.load([str(tmp_path / "rules")])
+
+
+def found(tmp_path, ruleset):
+    log = tmp_path / "WeiDU.log"
+    log.write_text("~alpha/alpha.tp2~ #0 #1 // a\n~leui/leui.tp2~ #0 #0 // l\n",
+                   encoding="utf-8")
+    install = Install.from_log(parse_weidu_files([(str(log), None)]), label="WeiDU.log")
+    return build_conflict_report([install], ruleset).findings
+
+
+RECORD = {"rule": "leui(0):alpha(1)", "severity": "error",
+          "translations": {"en_US": "the record's words"}}
+SEVERAL = {"rule": "alpha(1)|other(0):leui(0)", "severity": "error",
+           "translations": {"en_US": "the file's words"}}
+
+
+def test_a_file_rule_of_several_mods_keeps_the_id_and_words_the_record_had(tmp_path):
+    """273 findings changed id: a saved "accept" was called stale, and
+    --resolve-conflicts took the component out."""
+    left = {"rule": "leui(0)|x(0):alpha(1)", "severity": "error"}
+    [was] = found(tmp_path, bws_data(tmp_path / "a", [], {"leui": RECORD}))
+    for n, entry in enumerate((SEVERAL, left)):
+        [now] = found(tmp_path, bws_data(tmp_path / f"b{n}", [entry], {"leui": RECORD}))
+        assert (now.id, now.left.key, now.reason) == (was.id, was.left.key, "the record's words")
+
+
+def test_the_repeated_statement_gives_the_one_kept_what_the_tp2_says(tmp_path):
+    other = {"rule": "alpha(1)|third(0):leui(0)", "severity": "error"}
+    ruleset = bws_data(tmp_path, [SEVERAL, other], {"leui": RECORD | {"origin": "tp2"}})
+    same = [r for r in ruleset.rules if {r.left.mod, r.right[0].mod} == {"alpha", "leui"}]
+    assert [r.tp2_says for r in same] == [True, False]
+
+
+def test_a_rule_of_several_mods_keeps_its_evidence_and_english_words(tmp_path):
+    entry = {"rule": "a(1):b(2):c(3)", "evidenceLevel": "speculative",
+             "description": "en francais", "translations": {"en_US": "in English"}}
+    rules = read(tmp_path, [entry]).rules
+    assert {(r.evidence, r.message) for r in rules} == {("speculative", "in English")}
+
+
+@pytest.mark.parametrize("text", [
+    "x(1):y(1),z(2)", "x(1) y(2):z(3)", "x(1);y(2):z(3)", '"x(1):y(2)'])
+def test_two_mods_run_together_are_not_read_as_a_name(tmp_path, text):
+    """Read as one mod there is not, they were lost without a word."""
+    ruleset = read(tmp_path, [{"rule": text}])
+    assert ruleset.rules == [] and len(ruleset.warnings) == 1
+
+
+def test_a_file_rule_repeated_by_two_records_takes_the_first_ones_words(tmp_path):
+    """The first record's words are what was shown for the pair; a second one
+    repeating it does not replace them."""
+    ruleset = bws_data(tmp_path, [{"rule": "alpha(1)|other(0):leui(0)"}], {
+        "alpha": {"rule": "alpha(1):leui(0)", "translations": {"en_US": "the first"}},
+        "leui": {"rule": "leui(0):alpha(1)", "translations": {"en_US": "the second"}}})
+    [kept] = [r for r in ruleset.rules if {r.left.mod, r.right[0].mod} == {"alpha", "leui"}]
+    assert kept.message == "the first"

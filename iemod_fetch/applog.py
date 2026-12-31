@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from . import atomic, diagnostics, redact
+from . import atomic, childenv, diagnostics, redact
 
 NAME = "iemod-fetch.log"
 CRASH = "iemod-fetch-gui-crash.log"     # what a crash of the interpreter or Qt leaves
@@ -39,9 +39,9 @@ def folder() -> str:
         return os.path.join(base, "iemod-fetch", "logs")
     if sys.platform == "darwin":
         return os.path.expanduser("~/Library/Logs/iemod-fetch")
-    base = env("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    base = childenv.xdg_home("XDG_STATE_HOME", "~/.local/state")
     if env("FLATPAK_ID"):
-        base = env("XDG_DATA_HOME") or base
+        base = childenv.xdg_home("XDG_DATA_HOME", base)
     return os.path.join(base, "iemod-fetch", "logs")
 
 

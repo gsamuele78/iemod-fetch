@@ -243,7 +243,7 @@ def test_one_very_long_line_keeps_its_end(tmp_path):
     path.write_text("x " * 4000 + f"/home/{USER}/end")
     text, cut = diagnostics._read(diagnostics.Source("one.log", str(path), tail=300),
                                   redact.Redactor(redact.Identity(users=(USER,))).text)
-    assert text.endswith("/home/<USER>/end") and cut > 7000
+    assert text.endswith("/home/<USER>/<ELSEWHERE>") and cut > 7000
 
 
 def test_a_folder_that_takes_no_second_file_gets_the_zip_in_place(world, monkeypatch):

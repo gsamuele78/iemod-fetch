@@ -60,15 +60,15 @@ def test_known_folders_get_their_own_names_the_longest_first():
 
 def test_other_accounts_and_passing_folders_are_removed():
     redactor = Redactor(NIX)
-    assert redactor.text("/home/giulia/x") == "/home/<USER>/x"
-    assert redactor.text(r"C:\Users\Anna Verdi\x") == r"C:\Users\<USER>\x"
+    assert redactor.text("/home/giulia/x") == "/home/<USER>/<ELSEWHERE>"
+    assert redactor.text(r"C:\Users\Anna Verdi\x") == r"C:\Users\<USER>\<ELSEWHERE>"
     assert redactor.text("/run/user/1000/doc/ab12/BG") == "<ELSEWHERE>"
     assert redactor.text("/tmp/.mount_iemodAb3/usr/bin") == "<APP>/usr/bin"
 
 
 def test_words_that_only_contain_a_name_are_kept():
     assert Redactor(NIX).text("tanaka and mrossini") == "tanaka and mrossini"
-    assert Redactor(NIX).text("/home/mrossini/x") == "/home/<USER>/x"
+    assert Redactor(NIX).text("/home/mrossini/x") == "/home/<USER>/<ELSEWHERE>"
 
 
 def test_a_one_or_two_letter_name_is_removed_from_paths_only():
@@ -176,7 +176,7 @@ def test_a_path_inside_another_folder_is_not_taken_for_the_home():
 def test_a_sentence_after_a_home_is_not_eaten():
     redactor = Redactor(Identity())
     assert redactor.text("/home/jerome is here /x") == "/home/<USER> is here /x"
-    assert redactor.text(r"C:\Users\Mary Jane Watson\x") == r"C:\Users\<USER>\x"
+    assert redactor.text(r"C:\Users\Mary Jane Watson\x") == r"C:\Users\<USER>\<ELSEWHERE>"
 
 
 @pytest.mark.parametrize("secret", [
@@ -191,7 +191,7 @@ def test_another_accounts_name_with_spaces_goes_whole_whatever_the_slashes():
     for sep in ("\\", "\\\\", "/", "%5C"):
         text = sep.join(["C:", "Users", "Anna Verdi", "x"])
         shown = "\\" if sep == "%5C" else sep            # escapes are read whole
-        assert Redactor(Identity()).text(text) == shown.join(["C:", "Users", "<USER>", "x"])
+        assert Redactor(Identity()).text(text) == shown.join(["C:", "Users", "<USER>", "<ELSEWHERE>"])
 
 
 # ------------------------------------------- the second review of #171
@@ -230,7 +230,7 @@ def test_percent_and_escaped_names_go_whole(text):
 def test_a_japanese_name_split_by_its_backslash_byte_goes_without_a_home_root():
     text = decode("C:\\Users\\ソウタ\\Documents\n".encode("cp932"))
     redactor = Redactor(Identity(users=("ソウタ",)))
-    assert redactor.text(text) == "C:\\Users\\<USER>\\Documents\n"
+    assert redactor.text(text) == "C:\\Users\\<USER>\\<ELSEWHERE>\n"
 
 
 @pytest.mark.parametrize("name", ["王伟", "ソウタ", "김민"])
@@ -243,7 +243,7 @@ def test_a_short_name_in_a_script_without_spaces_is_removed(name):
 def test_wines_own_users_folder_is_not_the_windows_home():
     redactor = Redactor(Identity(roots=(("C:\\Users\\jerome", "HOME"),), users=("jerome",)))
     out = redactor.text("Z:\\home\\jerome\\.wine\\drive_c\\users\\jerome\\x")
-    assert out == "Z:\\home\\<USER>\\.wine\\drive_c\\users\\<USER>\\x"
+    assert out == "Z:\\home\\<USER>\\<ELSEWHERE>"
     assert redactor.residue(out) == []
     assert redactor.text("c:\\users\\jerome\\x") == "<HOME>\\x"
 
@@ -306,7 +306,7 @@ def test_escaped_control_characters_stay_escaped():
 
 def test_a_home_ends_before_an_escape_left_undecoded():
     assert Redactor(Identity()).text("/home/anna%0Ax") == "/home/<USER>%0Ax"
-    assert Redactor(Identity()).text("/home/100%sure/x") == "/home/<USER>/x"
+    assert Redactor(Identity()).text("/home/100%sure/x") == "/home/<USER>/<ELSEWHERE>"
 
 
 # ------------------------------------------ the fourth review of #171
@@ -366,6 +366,16 @@ def test_a_short_folder_under_the_players_name_is_not_taken_for_one_at_the_root(
     assert red.residue("at /x/y") == ["path:FOLDER"]
     deeper = Redactor(Identity(roots=(("/x", "FOLDER"), ("/mnt/bg", "GAME"))))
     assert deeper.text("/mnt/bg/x/y log>/x/y") == "<GAME>/x/y log><FOLDER>/y"
+    # a folder of Windows' without its drive too, as \\x is written there
+    windows = Redactor(Identity(roots=(("D:\\x", "FOLDER"), ("C:\\bg", "GAME"), ("C:\\c", "MODS"))))
+    assert windows.text("C:\\bg\\x, C:\\bg/c/c, \\x\\y") == "<GAME>\\x, <GAME>/c/c, <FOLDER>\\y"
+
+
+def test_nothing_of_somebody_elses_home_is_told():
+    """Its name was gone, and the folders in it were not: `Anna's thesis`."""
+    red = Redactor(NIX)
+    assert red.text("'/home/giulia/Tesi di Anna/x y'") == "'/home/<USER>/<ELSEWHERE>'"
+    assert red.text(r"C:\Users\giulia\AppData\Local\Temp\Anna Rossi\a.tp2") == r"C:\Users\<USER>\<ELSEWHERE>/a.tp2"
 
 
 @pytest.mark.parametrize("text,out", [
@@ -395,7 +405,7 @@ def test_a_folder_nobody_thought_of_is_hidden(text, out):
     "https://example.org/anna/x and http://127.0.0.1:8791/a/b.zip", "/usr/lib/x.so /etc/os-release /proc/1/exe",
     r"C:\Windows\System32\cmd.exe C:\Program Files (x86)\7-Zip\7z.exe", "[./override/x.itm] ../a/b",
     "<GAME>/override/x.itm <HOME>/a b/c", "ub.tp2 #0: 12:30 C: x", "~eet/eet.tp2~ #0 #0 // a: b/c",
-    "/home/<USER>/x"])
+    "/home/<USER> is", "in /home/<USER>/"])
 def test_what_is_no_folder_of_the_players_stays(text):
     assert Redactor(NIX).text(text) == text
 
@@ -414,9 +424,11 @@ def test_windows_own_short_names_refuse_no_report():
 
 @pytest.mark.parametrize("piece", ["/", "/a", "a ", "/a b", "/a b c d e f g h", "'/a", "'/a '", "\\", "\\\\a\\",
                                    "C:\\", "~/a", "-o/", "<USER>/", "' ", "/a.b "])
-def test_a_long_line_takes_no_time(piece):
+@pytest.mark.parametrize("before", ["", "'", 'x "'])
+@pytest.mark.parametrize("who", [NIX, Identity(roots=((r"D:\Giochi\BG2EE", "GAME"),))], ids=["nix", "windows"])
+def test_a_long_line_takes_no_time(piece, before, who):
     import time
-    text = piece * (100_000 // len(piece))
+    text = before + piece * (100_000 // len(piece))
     began = time.monotonic()
-    Redactor(NIX).text(text)
+    Redactor(who).text(text)
     assert time.monotonic() - began < 5

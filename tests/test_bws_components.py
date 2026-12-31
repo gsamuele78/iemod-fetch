@@ -433,7 +433,9 @@ def test_the_mod_list_reads_bws_records_once(tmp_path, monkeypatch):
     ("One merchant", "Many things a camp has: food, beds, and also a merchant of rare goods", False),
     ("Mercante", "Marchand", False),                # none is, and they are much alike
     ("An elf", "Something else entirely", False),   # no word to compare
-    ("Merchant", "", False)])                       # nor a name in the mod
+    ("Merchant", "", False),                        # nor a name in the mod
+    ("part 0", "@910000", False),                   # a string's number is no name
+    ("Merchant", "@-7", False)])
 def test_a_number_bws_gives_no_name_is_said_when_nothing_is_alike(tmp_path, label, now, unsure):
     """Kept, and never said to be another: nothing here can tell."""
     given = tp2_of(tmp_path, "Camp", now)      # #11: LABEL only
@@ -441,6 +443,13 @@ def test_a_number_bws_gives_no_name_is_said_when_nothing_is_alike(tmp_path, labe
         {"tp2": "lantern", "components": {"11": {"type": "std", "label": "LC-MERCHANT"}}}))
     assert checked(given, {11: label}) == ({(GUESS, 11): api.NameCheck(
         label, now, reworded=True, unsure=True)} if unsure else {})
+
+
+@pytest.mark.parametrize("group, title", [("@910000", "@910002"), ("Tweaks", "@1"), ("@0", "Wares")])
+def test_a_name_that_is_in_part_a_strings_number_is_not_compared(tmp_path, group, title):
+    """Said by the packages' tests: "the downloaded mod has "@0 -> @1" there"."""
+    given = tp2_of(tmp_path, "Camp", f"{title}~ SUBCOMPONENT ~{group}")
+    assert checked(given, {11: "Merchant"}) == {}
 
 
 def test_a_word_of_the_name_is_looked_for_in_every_language(tmp_path):

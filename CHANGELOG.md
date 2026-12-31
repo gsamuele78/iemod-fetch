@@ -63,6 +63,9 @@ Python API, which is internal.
 - **A chosen name that the downloaded mod has nothing like is said**, "check it", where no list can
   tell whether the number still means the same (ADR-0096). It stays ticked. On 5,183 real choices it
   says 8; about four changes in ten are still not seen.
+- **What differs in the downloaded mods is said by the mod's name**, and all of it: it said "#0 was...",
+  of no mod in particular, and stopped at 15 lines. A name the program could not read, "@910000", is
+  no longer compared with the one chosen.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for
@@ -129,6 +132,13 @@ Python API, which is internal.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
+- **A rule whose right side lists numbers with `|` was lost without a word**:
+  `x(1):y(0|1)` in a rule file was read as two mods there are not, and never
+  matched. **85 of BWS-NG's rules written with several mods were ignored** - several
+  sides, `|` or `&` - and are now read: more conflicts may be shown, and
+  `--resolve-conflicts` may take more out. A rule no reading understands is
+  skipped with a warning that says the file, its place in it and the rule. A
+  long run of spaces in a rule no longer stops the program for hours.
 - **The installation page gives one piece of advice**: after an install, it names the newest
   backup that holds no mod as the one to go back to, not "make a new backup"; one made
   half-way through says it already holds mods. Why an install cannot resume is said once,
@@ -221,6 +231,15 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: what
+  the unpacker writes is measured while it writes, and it is stopped at 2 GiB or 100,000
+  files. A few KB could unpack to any size. Names that lead out of the folder are
+  refused before, by bsdtar's list (Windows' own `tar.exe`).
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, one
+  with a `;` in it is not cut there, and of two names the exact one (`filename*`) is taken.
+- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
+  whole paths**, as their specification says: the data and the log went under the
+  folder the program was started in.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
 - The packages' tests give up a registry or a mirror that has stopped answering, say so
   and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test

@@ -3790,6 +3790,42 @@ error.
 - The bundles stay as they are; this is no new dependency. The measurement
   workflow can be re-run when libarchive or unar change.
 
+**Amendment (2026-12-31): the zip rules without 7-Zip.** An audit found that only
+7-Zip's list held a .7z or .rar to them. Without it - most Linux desktops, Windows
+as installed - a 4.5 KB .7z of 30 MB of zeros, with the limit at 10 MB, was unpacked
+whole, where the same .zip was refused.
+
+- **What an unpacker writes is watched while it runs**, whichever it is: its folder is
+  measured every quarter of a second, a file that is still growing too, and once more at its
+  end. A large tree takes longer to look at, so the looks are spaced out to a tenth of the
+  time, but never by more than a second; a folder reached by a link or by a Windows junction
+  is not looked into. Over the ceiling, 2 GiB or 100,000 entries, it is
+  stopped, what it wrote is deleted and no other tool is tried. It is the one limit that
+  no list can get round. Measured (Linux, 3 GiB of zeros in 450 KB): bsdtar stopped after
+  5.0 s and 2,101 MiB, unar after 9.7 s and 2,050 MiB; a 300 MB archive takes as long as
+  before, one of 40,000 files 1.3 s instead of 0.6 with bsdtar. Without that second a bomb
+  could buy itself time: 99,000 files of one byte, then 9 GiB of zeros, were stopped at
+  2,598 MiB here and at 3,104 in the review, and are now at 2,220 and 2,387 (two runs). So
+  a bomb can take the disk 2 GiB and what is written in the second or so after, for some
+  seconds - more on a disk where a look is slow.
+- **bsdtar lists the names and how many they are**, `bsdtar -tf`, where 7-Zip does not:
+  read as it comes and stopped at the limit. A .7z has them in its headers; a solid .rar is
+  unpacked to get at them, though nothing is written (in the review, one of 1.77 GB: 13.6 s
+  in all instead of 7.5). Absolute names and
+  `../` are refused before anything is written. It is asked in a UTF-8 locale, then in
+  the player's own: libarchive reads a .7z's names in no other. A list that fails is no
+  refusal; one that does not end in 120 s is.
+  Windows' own `tar.exe` cannot be told: with a name outside the system's code page
+  (Japanese, on windows-latest) both its list and its extraction end with status 1, so
+  such a .7z needs 7-Zip there, as before.
+- **It is not asked for the sizes.** Its mtree list unpacks everything to make them (7 s
+  for 4 GB) and gives a name used twice once; the long list's columns move with the date
+  and the owner's name. With the folder watched neither is needed.
+- **Links, and an archive nothing lists, are left to the check after the unpacking**, now
+  made before anything is moved into place: a symbolic link out of the root, and what is
+  neither file, folder nor link. bsdtar writes nothing through a link (its default).
+  Hard links are not told from files.
+
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 
 **Context.** The release gate of 4.0.0 failed on the M3 test's limit: the
@@ -6371,7 +6407,7 @@ duration was recorded. The command line runs no install (ADR-0022).
   command line's files, a temporary folder. So what is left at the end is hidden whatever it is: `/a/b`,
   `D:\a`, `\\server\a`, after an option's letter or `=`, to the closing quote where there is one. Not `/usr`,
   `/etc`, `C:\Windows`, `C:\Program Files` and the like, nor a URL, nor what is relative, as the paths in a mod are;
-  nor one word after a slash. Its last name is told only when it is a file of a game, mod or program (`.tp2`,
+  nor one word after a slash. In somebody else's home the rest goes too: `/home/<USER>/<ELSEWHERE>`. Its last name is told only when it is a file of a game, mod or program (`.tp2`,
   `.log`, `.exe`...): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
   cannot tell where the name ends - and that is the side to be wrong on. Without quotes a last folder of two
   words leaves its second. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
@@ -7766,6 +7802,12 @@ mod_installer looks for the exact name.
      of 1,392 names put against another of their mod 803. A name in a language the
      mod does not have can be a false alarm. Where BWS-NG agrees with the mod and
      krion64 does not (70 of 1,198) nothing is said, as in 3.
+     **A name that was not read is not compared** (added 2026-12-31): one that is, whole or in a
+     part, a string's number ("@910000"). Of 6,112 components in 647 tp2s of the real mods here
+     222 have a string no `.tra` gives, and were passed over already; none has the number as its
+     own text. The packages' made-up mods do, and it was said of them.
+- What is found is said with the mod's name, all of it - the message scrolls; it was cut at 15 lines,
+  and the rest was told to nobody - as the download ends, before *Next* can be pressed.
 - Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
   `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
   the same component, reworded beyond 0.6.

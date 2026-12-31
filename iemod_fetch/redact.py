@@ -42,7 +42,7 @@ _OPTION = r"(?:(?<=[\s'\"=(\[,]-[A-Za-z])|(?<=^-[A-Za-z]))"
 
 # ---- any absolute path. A name in it: no more than six words when it goes on; an
 # apostrophe inside, a ~ only of a short name (~ closes WeiDU's strings), a placeholder
-_CHAR = r"(?:[^\\/\s\"'<>|:*?~]|'(?=\w)|~(?=\d)|<(?:USER|HOST|UID)>)"
+_CHAR = r"(?:[^\\/\s\"'<>|:*?~%]|%(?![01][0-9A-Fa-f])|'(?=\w)|~(?=\d)|<(?:USER|HOST|UID)>)"
 _NAMED = rf"{_CHAR}{{1,255}}"
 # a file's name ends it: "from /mnt/x/a.itm to override/a.itm", "/mnt/x/weidu ub/ub.tp2"
 _ENDED = r"(?<!\.\w{2})(?<!\.\w{3})(?<!\.\w{4})(?<![\\/]weidu)(?<![\\/]mod_installer)"
@@ -52,13 +52,14 @@ _STARTS = (rf"(?:(?:(?<![\w.%/\\-]){_INSIDE}|{_OPTION})(?=/)"                   
            rf"|(?<![\w.:/\\-]){_INSIDE}(?=\\{{2,}}[\w.$-]+\\))")                          # \\server\anna
 _ABSOLUTE = re.compile(rf"{_STARTS}[\\/]+{_FURTHER}*(?:{_NAMED})?")
 # between quotes it goes on to the closing one, its last name's spaces too
-_QUOTED = re.compile(r"""(?<=(['"]))(?:-[A-Za-z]|--[\w-]{1,40}=)?((?:[A-Za-z]:)?[\\/]+"""
+# (++: a row of slashes is taken once, or one with no closing quote took 19 s)
+_QUOTED = re.compile(r"""(?<=(['"]))(?:-[A-Za-z]|--[\w-]{1,40}=)?((?:[A-Za-z]:)?[\\/]++"""
                      r"""(?:(?!\1)[^\n<>|:*?]|<(?:USER|HOST|UID)>){1,4000})(?=\1)""")
 _SYSTEM = re.compile(
     r"(?i)(?:/+(?:usr|etc|lib|lib32|lib64|bin|sbin|proc|sys|dev|System|Library)(?=[\\/]|$)"
-    r"|[A-Z]:[\\/]+(?:Windows|Program Files(?: \(x86\))?|PROGRA~\d|ProgramData)(?=[\\/]|$)"
-    # anyone's home, its name gone already
-    r"|(?:[A-Z]:)?[\\/]+(?:var[\\/]+)?(?:home|Users)[\\/]+<USER>)")
+    r"|[A-Z]:[\\/]+(?:Windows|Program Files(?: \(x86\))?|PROGRA~\d|ProgramData)(?=[\\/]|$))")
+# somebody's home, the name gone already: whose it is not, and nothing of what is in it
+_SOMEBODYS = re.compile(r"(?i)(?:[A-Z]:)?[\\/]+(?:var[\\/]+)?(?:home|Users)[\\/]+<USER>(?:[\\/]+|$)")
 # a file's own name is told where it is of a game, a mod or a program
 _TOLD = re.compile(r"(?i)[^\\/]+\.(?:tp2|tpa|tph|tra|exe|dll|so|log|debug|key|tlk|bif|2da|ids)$")
 # the short names every Windows has, which tell nobody's folder
@@ -166,7 +167,7 @@ def _root_pattern(path: str, reader: str) -> re.Pattern | None:
         short = [rf"{stem}~\d+" for stem in _short_names(part)]
         named.append("(?:" + "|".join([_alternatives(part, reader), *short]) + ")")
     # C:\x also as /c/x and /mnt/c/x; /home/x also as Wine's Z:\home\x
-    start = (rf"(?:\b{drive}(?::|%3A)|(?:/mnt)?/{drive}(?=/)|(?<![\w.-]))" if drive
+    start = (rf"(?:\b{drive}(?::|%3A)|{_INSIDE}(?:/mnt)?/{drive}(?=/)|(?<![\w.\\/-]){_INSIDE})" if drive
              # not inside another folder: .../drive_c/users/x is not /Users/x
              else rf"(?:(?<![\w.\\/-]){_INSIDE}|{_OPTION})(?:\b[A-Z]:)?")
     return re.compile(start + _SEP + _SEP.join(named) + _END, re.IGNORECASE)
@@ -261,8 +262,11 @@ class Redactor:
                 return path
             end = path[len(path.rstrip(")],.;")):]
             told = _TOLD.search(path.rstrip(")],.;"))
+            home = _SOMEBODYS.match(path)
+            if home and home.end() == len(path):
+                return path
             self.counts["path:ELSEWHERE"] += 1
-            return "<ELSEWHERE>" + (f"/{told[0]}" if told else "") + end
+            return (home[0] if home else "") + "<ELSEWHERE>" + (f"/{told[0]}" if told else "") + end
 
         def quoted(match: re.Match[str]) -> str:
             whole, path = match[0], match[2]
