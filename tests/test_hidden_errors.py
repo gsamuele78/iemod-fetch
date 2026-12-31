@@ -25,10 +25,12 @@ from iemod_fetch.constraints import ModConstraints
 from iemod_fetch.decisions import parse_decisions
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
 from iemod_fetch.resolution import (
+    Removal,
     ResolutionResult,
     apply_decisions,
     drop_settled,
     resolve_conflicts,
+    settled_by,
     side_gone,
 )
 from iemod_fetch.rules import (
@@ -427,3 +429,26 @@ def test_a_tie_that_a_refusal_ended_is_not_left(tmp_path, monkeypatch):
           plan_order=str(tmp_path / "plan"), resolve_conflicts=True)
     with open(tmp_path / "plan" / "RESOLUTION.json", encoding="utf-8") as fh:
         assert json.load(fh)["left_for_operator"] == []
+
+
+def test_a_side_moved_to_the_other_game_and_removed_there_is_settled(tmp_path):
+    """--reassign-phase takes bg1ub to BG:EE, where another rule removes it:
+    the report said "deselect bg1ub" for the pair it had in the EET log."""
+    findings = a_run(tmp_path, [pair("stratagems(4):bg1ub(11)"),
+                                pair("other(1|2):bg1ub(11)")], {
+        "WeiDU.log:EET": ["~eet/eet.tp2~ #0 #0 // core", "~bg1ub/bg1ub.tp2~ #0 #11 // Scar",
+                          "~stratagems/stratagems.tp2~ #0 #4 // s4"],
+        "WeiDU-BGEE.log:BGEE": ["~other/other.tp2~ #0 #1 // o1",
+                                "~other/other.tp2~ #0 #2 // o2"],
+    }, plan_order=str(tmp_path / "plan"), resolve_conflicts=True, reassign_phase=True)
+    [found] = [f for f in findings if f["reason"] == "stratagems(4):bg1ub(11)"]
+    assert found["fixed_by_plan"] is True
+
+
+@pytest.mark.parametrize("third, credited", [([], True), ([unit("foo", "foo", 5)], False)])
+def test_a_removal_from_another_log_counts_only_when_no_log_has_the_side(third, credited):
+    plan = SimpleNamespace(logs={"A": [unit("bar", "bar", 1)], "B": [], "C": third})
+    finding = SimpleNamespace(kind=INCOMPATIBLE, log="A", left=side("foo", 5),
+                              right=side("bar", 1))
+    removed = [Removal("B", "foo", (5,), ("",), because="x")]
+    assert settled_by(plan, finding, removed) is credited
