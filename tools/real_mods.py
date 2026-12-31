@@ -298,12 +298,15 @@ _ACCEPTED = {ACCEPTED, ACCEPTED_THEN_ERROR}
 _REFUSED = {REFUSED, ABORTED, REQUIREMENTS}
 # our verdict against WeiDU's, as classes: an error after acceptance - there is
 # no game here - is accepted
-OURS_CLASSES = ("accepted", "refused", "decides")
+OURS_CLASSES = ("accepted", "refused", "decides", "unread")
 WEIDU_CLASSES = ("accepted", "refused", "no answer")
 
 
-def pair_of(ours: str, theirs: str) -> str:
-    mine = "decides" if ours == DECIDES else "refused" if ours in _REFUSED else "accepted"
+def pair_of(ours: str | None, theirs: str) -> str:
+    """Our verdict and WeiDU's as classes; None for ours: a component WeiDU
+    lists and we do not read."""
+    mine = ("unread" if ours is None else "decides" if ours == DECIDES
+            else "refused" if ours in _REFUSED else "accepted")
     said = ("accepted" if theirs in _ACCEPTED else "refused" if theirs in _REFUSED
             else "no answer")
     return f"{mine}|{said}"
@@ -450,8 +453,10 @@ def valid_box(answer) -> dict:
     known = {f"{o}|{w}" for o in OURS_CLASSES for w in WEIDU_CLASSES}
     out["pairs"] = {k: _n(n) for k, n in list(pairs.items())[:16] if k in known}
     by_tp2 = answer.get("by_tp2") if isinstance(answer.get("by_tp2"), dict) else {}
+    if len(by_tp2) > 20000:
+        raise ValueError(f"{len(by_tp2)} tp2s")
     out["by_tp2"] = {_s(tp2): {k: _n(n) for k, n in list(cells.items())[:16] if k in known}
-                     for tp2, cells in list(by_tp2.items())[:500] if isinstance(cells, dict)}
+                     for tp2, cells in by_tp2.items() if isinstance(cells, dict)}
     for name in ("steps", "same", "compared"):
         if name in answer:
             out[name] = _n(answer[name])
@@ -476,6 +481,17 @@ def _counts_can_be(out: dict) -> None:
             raise ValueError(f"{answered} pairs answered, {out.get('compared', 0)} compared")
         if sum(out["pairs"].values()) > sum(out["verdicts"].values()):
             raise ValueError("more pairs of verdicts than WeiDU's verdicts")
+        said: Counter = Counter()
+        for key, n in out["verdicts"].items():
+            said[pair_of(ACCEPTED, key.partition(": ")[2]).partition("|")[2]] += n
+        paired: Counter = Counter()
+        for key, n in out["pairs"].items():
+            paired[key.partition("|")[2]] += n
+        if any(paired[c] != said[c] for c in ("accepted", "refused")) or \
+                paired["no answer"] > said["no answer"]:
+            raise ValueError("the pairs are not WeiDU's verdicts, class by class")
+        if not out["by_tp2"]:
+            raise ValueError("pairs without their tp2s")
     if out["by_tp2"]:
         summed: Counter = Counter()
         for cells in out["by_tp2"].values():
@@ -486,7 +502,7 @@ def _counts_can_be(out: dict) -> None:
 
 def _answered(pair: str) -> bool:
     ours, _, theirs = pair.partition("|")
-    return ours != "decides" and theirs != "no answer"
+    return ours in ("accepted", "refused") and theirs != "no answer"
 
 
 def _plan_fields(record: dict) -> dict:
@@ -509,7 +525,7 @@ def _plan_fields(record: dict) -> dict:
     return out
 
 
-def valid_cache(value) -> dict:
+def valid_cache(value, refused: list[str] | None = None) -> dict:
     """A cache artifact of an earlier run, checked as the container's answer:
     a mod's name to its result, nothing else."""
     if not isinstance(value, dict):
@@ -520,10 +536,13 @@ def valid_cache(value) -> dict:
             continue
         try:
             clean = valid_box(record)
-        except ValueError:          # this record, not the whole cache
+        except ValueError as exc:   # this record, not the whole cache - named
+            if refused is not None:
+                refused.append(f"{_s(record.get('mod') or mod, 100)}: its counts cannot be: {exc}")
             continue
         clean.update({k: _s(record.get(k)) for k in ("mod", "version", "sha256", "status",
-                                                      "key", "judge", "url", "repo", "commit")})
+                                                      "key", "judge", "url", "repo", "commit",
+                                                      "date")})
         if "group" in record:
             clean["group"] = _n(record["group"])
         out[mod[:_STR]] = clean
@@ -1059,10 +1078,9 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                 out["verdicts"][f"{game}: {said[0]}"] += 1
                 verdict = agree(mine[0], said[0]) if component is not None else None
                 out["compared"] += verdict is not None
-                if component is not None:
-                    out["pairs"][pair_of(mine[0], said[0])] += 1
-                    cells = out["by_tp2"].setdefault(tp2, Counter())
-                    cells[pair_of(mine[0], said[0])] += 1
+                pair = pair_of(mine[0] if component is not None else None, said[0])
+                out["pairs"][pair] += 1
+                out["by_tp2"].setdefault(tp2, Counter())[pair] += 1
                 if component is None:
                     out["differ"].append({"tp2": tp2, "component": number, "game": game,
                                           "why": "WeiDU lists it, we do not read it"})
@@ -1584,7 +1602,8 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                              if ln.get("group", group_of(ln, of)) == group and ln.get("url")):
         record = {"mod": line["mod"], "version": line.get("version", ""),
                   "url": line.get("url", ""), "group": group, "repo": line.get("repo", ""),
-                  "commit": os.environ.get("GITHUB_SHA", "")[:40]}
+                  "commit": os.environ.get("GITHUB_SHA", "")[:40],
+                  "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         try:
             if time.monotonic() > deadline:
                 record.update(status="not tried", why="the job's time ran out before it")
@@ -1733,6 +1752,32 @@ SEEN = dict.fromkeys((
     "2026-12-31")
 
 
+# named by the code without a fixture of its own
+SEEN.update(dict.fromkeys(("soa", "lca", "ctb", "sadoee"), "2026-12-31"))
+
+
+def seen_names(root: str = ROOT) -> set[str]:
+    """SEEN, and every tp2 the tests' data and the plans name, taken from the
+    files themselves: WeiDU logs' lines, the fixtures' tp2 files, the plans'
+    steps - a list by hand misses some. Each as tp2_identity gives it."""
+    names = {tp2_identity(name) for name in SEEN}
+    tests = os.path.join(root, "tests")
+    for folder, _dirs, files in os.walk(tests):
+        for name in files:
+            path = os.path.join(folder, name)
+            if name.lower().endswith(".tp2"):
+                names.add(tp2_identity(name))
+            elif name.lower().endswith(".log"):
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    for found in re.findall(r"^~([^~]+)~", fh.read(), re.MULTILINE):
+                        names.add(tp2_identity(found.replace("\\", "/").rsplit("/", 1)[-1]))
+    with contextlib.suppress(OSError, ValueError):
+        for plan in load_plans(os.path.join(root, "tools", "real_mods_plans.json"), root):
+            names.update(tp2_identity(step["tp2"].rsplit("/", 1)[-1])
+                         for step in plan.get("steps", []))
+    return names
+
+
 def place_of(record: dict) -> str:
     """Where a mod's file comes from: its repository, else its address, else
     its name - every name a repository carries in one place."""
@@ -1749,7 +1794,9 @@ def _units(records: list[dict]) -> list[tuple[dict, Counter]]:
     tries every tp2 of an archive, and one repository carries several names."""
     seen: set[tuple[str, str]] = set()
     out = []
-    for r in records:
+    # a complete result before a partial one, then the newest: never the groups' order
+    newest = sorted(records, key=lambda r: str(r.get("date") or ""), reverse=True)
+    for r in sorted(newest, key=lambda r: r.get("status") not in ("tried", "tp2 only")):
         place, cells = place_of(r), Counter()
         parts = (r.get("by_tp2") or {}).items() if r.get("by_tp2") else [("*", r.get("pairs") or {})]
         for tp2, part in parts:
@@ -1777,7 +1824,13 @@ def verdict_table(records: list[dict]) -> dict:
 
 
 def _ratio(hits: int, of: int) -> str:
-    return f"{hits / of:.2f}" if of else "not measurable"
+    """Two decimals, never rounded up to 1.00 (999 of 1000 is 0.99), nor down to 0.00."""
+    if not of:
+        return "not measurable"
+    text = f"{hits / of:.2f}"
+    if text == "1.00" and hits < of:
+        return "0.99"
+    return "0.01" if text == "0.00" and hits else text
 
 
 def _mod_errors(records: list[dict]) -> tuple[int, int]:
@@ -1799,7 +1852,8 @@ def table_lines(records: list[dict], label: str) -> list[str]:
     denominator is "not measurable", never 0 or 1."""
     t = verdict_table(records)
     cells = t["cells"]
-    names = {"accepted": "accepted", "refused": "refused", "decides": "WeiDU decides"}
+    names = {"accepted": "accepted", "refused": "refused", "decides": "WeiDU decides",
+             "unread": "not read by us"}
     out = [f"Our verdict against WeiDU's, {label}, per component and game:", "",
            "| ours \\ WeiDU | accepted | refused | no answer |", "|---|---|---|---|"]
     out += [f"| {names[o]} | " + " | ".join(str(cells[f"{o}|{w}"]) for w in WEIDU_CLASSES)
@@ -1814,7 +1868,7 @@ def table_lines(records: list[dict], label: str) -> list[str]:
              f"recall of refused: {_ratio(tp, rof)} ({tp} of {rof}); "
              f"F1: {_ratio(*t['f1'])}"),
             (f"- coverage: {_ratio(answered, every)} ({answered} answered of {every}) - "
-             f"\"WeiDU decides\" is neither right nor wrong"),
+             f"\"WeiDU decides\" is neither right nor wrong, \"not read by us\" is a miss"),
             (f"- we refused what WeiDU takes: {t['refused_taken']}; we passed what WeiDU "
              f"skips: {t['passed_skipped']}"),
             (f"- mods with an error: {errors} of {compared} compared (a mod's components are "
@@ -1833,7 +1887,8 @@ def table_lines(records: list[dict], label: str) -> list[str]:
     return out
 
 
-def summary_tables(records: list[dict], groups: int, label: str = "") -> list[str]:
+def summary_tables(records: list[dict], groups: int, label: str = "",
+                   census: list[dict] | None = None) -> list[str]:
     """The table over all the mods given, then the seen and the held out
     apart - a repository whole on one side; no threshold, no red night from
     them yet."""
@@ -1848,9 +1903,14 @@ def summary_tables(records: list[dict], groups: int, label: str = "") -> list[st
     if len(versions) > 1:
         commits = sorted({str(r.get("commit"))[:12] for r in usable if r.get("commit")})
         out.append(f"- these results come from {len(versions)} versions of our code"
-                   + (f" (commits {', '.join(commits[:20])})" if commits else "")
+                   + (f" (commits {', '.join(md(c, 12) for c in commits[:20])})" if commits
+                      else "")
                    + ": a group's last result is from the night it was tried")
-    seen_places = {place_of(r) for r in usable if str(r.get("mod", "")).lower() in SEEN}
+    names = seen_names()
+    # a repository with a seen mod is seen whole: by the census, which says
+    # what it carries, else by the results given
+    seen_places = {place_of(r) for r in (census if census is not None else usable)
+                   if tp2_identity(str(r.get("mod", ""))) in names}
     kept = [r for r in usable if place_of(r) not in seen_places and held_out(place_of(r))]
     seen = [r for r in usable if r not in kept]
     for title, part in (("Seen", seen), ("Held out", kept)):
@@ -1938,7 +1998,7 @@ def summary(results: list[dict], census_lines: list[dict] | None = None) -> str:
     paired = [r for r in mods if r.get("pairs") or r.get("status") in TRIED]
     if any(r.get("pairs") for r in paired):     # whatever its status: "nothing compared" too
         out += [""] + summary_tables(paired, groups=len({_n(r.get("group")) for r in paired}),
-                                     label="tonight")
+                                     label="tonight", census=census_lines)
     for r in tried:
         if not _n(r.get("compared")):
             out.append(f"- nothing compared: {md(r['mod'])} - every verdict was left to WeiDU "
@@ -2159,7 +2219,7 @@ def main(argv=None) -> int:
                     r = dict(r, status="not tried", why=f"its counts cannot be: {exc}")
                 results.append(box | {k: _s(r.get(k)) for k in (
                     "mod", "status", "why", "plan", "fingerprint", "url", "repo", "judge",
-                    "commit") if k in r} | _plan_fields(r))
+                    "commit", "date") if k in r} | _plan_fields(r))
         census_lines = None
         if args.census:
             with open(args.census, encoding="utf-8") as fh:
@@ -2167,10 +2227,11 @@ def main(argv=None) -> int:
         text = summary(results, census_lines)
         last: list[dict] = []
         groups = 0
+        refused: list[str] = []
         for path in args.all:
             try:
                 with open(path, encoding="utf-8") as fh:
-                    cache = valid_cache(json.load(fh))
+                    cache = valid_cache(json.load(fh), refused)
             except (OSError, ValueError, RecursionError):
                 continue
             records = [r for r in cache.values() if r.get("status") in TRIED or r.get("pairs")]
@@ -2182,8 +2243,11 @@ def main(argv=None) -> int:
                      f"{'their' if len(failed) > 1 else 'its'} last cache could not be taken; "
                      f"the table below has none of {'their' if len(failed) > 1 else 'its'} "
                      f"mods.\n")
+        if refused:
+            text += "\nLeft out of the table, their counts cannot be:\n" + "".join(
+                f"- {md(why, 300)}\n" for why in refused[:200])
         if any(r.get("pairs") for r in last):
-            text += "\n" + "\n".join(summary_tables(last, groups)) + "\n"
+            text += "\n" + "\n".join(summary_tables(last, groups, census=census_lines)) + "\n"
         elif args.all or failed:
             text += ("\nThe table of every group's last result is missing: no group's last "
                      "cache had a pair of verdicts.\n")
