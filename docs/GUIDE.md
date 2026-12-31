@@ -657,9 +657,9 @@ need it.
 
 ---
 
-## Trying 4.6.0 on a real EET
+## Trying 4.6.1 on a real EET
 
-4.6.0 was tried on EET's own files, with the real WeiDU and mod_installer, on **made-up games and mods
+4.6.1, like 4.6.0, was tried on EET's own files, with the real WeiDU and mod_installer, on **made-up games and mods
 only** (docs/TESTING.md): **no complete EET install on a real game at patch 2.7 has been done yet**. On copies of
 BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking:
 
@@ -670,7 +670,10 @@ BG:EE (with SoD) and BG2:EE at patch 2.7, worth checking:
 - **at the end**, what is not in is named, with why and what to do;
 - **after the download**, the names that differ are said by mod, and the order is made again if it has to;
 - a mod nobody knows, downloaded to see its components; the ready list; two portrait mods as *choose one*;
-- *Save diagnostic report...*, in the *Game* menu too: no folder of yours in it.
+- *Save diagnostic report...*, in the *Game* menu too: no folder of yours in it;
+- new in 4.6.1: a possible problem krion64 records is advice to read, and the ready list shows one
+  error only; a game folder renamed half-way is told where to be put back; *Resolve for this
+  component* asks in one sentence, with *No* chosen.
 
 Whatever fails, and what works, send the diagnostic report (below). docs/GUIDA-TEST-REALE.md is the
 step-by-step test, in Italian.
