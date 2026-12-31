@@ -8300,5 +8300,6 @@ player who does not look at the first page goes on with old choices, which is wh
 `tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
 of before, the same version, a new one, folders that went, a file not readable or not writable, two
 windows (the lock, from another process), a disk that is full at the copy, a process killed before each
-of its writes, a restore half done, and the question on a 640x420 screen. Not tried by hand on
-an AppImage.
+of its writes, a restore half done, and the question on a 640x420 screen. The packages'
+tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
+(`tests/packages/drive.py`). Not tried by hand.
