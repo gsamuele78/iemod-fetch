@@ -185,10 +185,9 @@ to start the program on each system, and how to make the backup.
 
 ## In attesa: da mettere nel testo solo quando sono in main
 
-### Per prima, sopra tutto il resto: la lingua del gioco (nessuna PR ancora)
+### Per prima, sopra tutto il resto: la lingua del gioco (#253)
 
-*Da rivedere sul codice unito: i nomi delle due scelte, e che
-riprenda davvero nella lingua con cui era cominciata.*
+*Confrontata con il codice della #253 (3a966cd), non ancora unita.*
 
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
@@ -203,6 +202,8 @@ corregge da solo**:
    tutti e due i giochi.
 3. Nella prima pagina controlla *Play the game in*, vai avanti e installa di nuovo. Le mod scelte e quelle
    già scaricate restano.
+
+Se non vuoi reinstallare, puoi giocare in inglese: i testi delle mod sono lì, nella lingua che avevi scelto.
 
 Un'installazione lasciata a metà da una versione vecchia riprende negli stessi testi inglesi, e il
 programma te lo dice: per averla nella tua lingua segui gli stessi passi. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
@@ -221,6 +222,9 @@ mended by itself**:
    both games.
 3. On the first page check *Play the game in*, go on, and install again. The mods you chose and those
    already downloaded stay.
+
+If you would rather not install again, play in English: the mods' texts are there, in the language you had
+chosen.
 
 An install an older version left half-way goes on in the same English texts, and the program says so: to have it in
 your language, take the same steps. We have not tried it with saves already made: keep a copy of them. If
