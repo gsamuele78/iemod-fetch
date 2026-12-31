@@ -41,8 +41,9 @@ def test_spec_parsing(text, mod, components):
 
 
 def test_an_unparseable_component_list_widens_rather_than_drops():
-    """`(3183.4.1)` appears once in the real data; never silently skip a rule."""
-    assert parse_spec("mod(3183.4.1)").components == frozenset({3183, 4, 1})
+    """`(3183.4.1)` appears once in the real data; never silently skip a rule.
+    It is a choice inside component 3183: #4 and #1 are other components."""
+    assert parse_spec("mod(3183.4.1)").components == frozenset({3183})
     assert parse_spec("mod(nonsense)").components is None      # widened to "any"
 
 
@@ -620,3 +621,29 @@ def test_a_file_rule_repeated_by_two_records_takes_the_first_ones_words(tmp_path
         "leui": {"rule": "leui(0):alpha(1)", "translations": {"en_US": "the second"}}})
     [kept] = [r for r in ruleset.rules if {r.left.mod, r.right[0].mod} == {"alpha", "leui"}]
     assert kept.message == "the first"
+
+
+@pytest.mark.parametrize("have, missing", [("10", True), ("200", True), ("10 200", False)])
+def test_mode_all_of_a_plain_rule_needs_every_component(tmp_path, have, missing):
+    """garrick-tt(0):bg1npc(10,200), "mode": "all": one of the two was enough."""
+    ruleset = read(tmp_path, [{"rule": "tt(0):npc(10,200)", "mode": "all", "severity": "error"}],
+                   "dependencies.json")
+    log = tmp_path / "WeiDU.log"
+    lines = [f"~npc/npc.tp2~ #0 #{n} // x" for n in have.split()] + ["~tt/tt.tp2~ #0 #0 // t"]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    install = Install.from_log(parse_weidu_files([(str(log), None)]), label="WeiDU.log")
+    assert bool(check(install, ruleset)) is missing
+
+
+@pytest.mark.parametrize("entry, every", [
+    ({"rule": "a(0):b(1,2)", "mode": "all"}, [True]),
+    ({"rule": "a(0):b(1,2)"}, [False]),
+    ({"rule": "a(0):b|c(2)", "mode": "all"}, [False, False]),       # any of the mods
+    ({"rule": "a(0):b", "mode": "all"}, [False])])                  # no components
+def test_mode_all_is_of_the_components_of_one_mod(entry, every):
+    assert [s.every for s in parse_rule(entry, DEPENDS, "mine.json").right] == every
+
+
+def test_mode_all_says_nothing_of_an_incompatibility():
+    rule = parse_rule({"rule": "a(0):b(1,2)", "mode": "all"}, INCOMPATIBLE, "mine.json")
+    assert [s.every for s in rule.right] == [False]
