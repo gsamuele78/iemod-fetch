@@ -187,20 +187,21 @@ to start the program on each system, and how to make the backup.
 
 ### Per prima, sopra tutto il resto: la lingua del gioco (nessuna PR ancora)
 
-*Da rivedere sul codice unito: che cosa fa se il gioco non ha quella lingua, e che
+*Da rivedere sul codice unito: i nomi delle due scelte, e che
 riprenda davvero nella lingua con cui era cominciata.*
 
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
 italiano, i testi delle mod mancano, e in EET anche quelli di Baldur's Gate 1. Ora
-installa nella lingua che scegli nella prima pagina, in *Install in*. **Un gioco già installato non si
+installa nella lingua in cui giochi: nella prima pagina, *Play the game in* è quella del gioco e *Install in*
+quella delle mod. **Un gioco già installato non si
 corregge da solo**:
 
 1. Controlla: nella cartella del gioco apri `weidu.conf`. Se c'è `lang_dir = en_US` e non giochi in
    inglese, ti riguarda.
 2. Con la versione nuova, *Game* > *Restore a backup...*: scegli la copia fatta prima delle mod. Per EET,
    tutti e due i giochi.
-3. Nella prima pagina scegli la tua lingua, vai avanti e installa di nuovo. Le mod scelte e quelle
+3. Nella prima pagina controlla *Play the game in*, vai avanti e installa di nuovo. Le mod scelte e quelle
    già scaricate restano.
 
 Un'installazione lasciata a metà da una versione vecchia riprende negli stessi testi inglesi, e il
@@ -210,14 +211,15 @@ giochi in inglese, o hai installato con gli script della riga di comando nella t
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
 installed into the game's English texts, whatever language you had chosen. If you play in another
 one, the mods' texts are missing, and in EET those of Baldur's Gate 1 too. It now installs
-in the language you choose on the first page, under *Install in*. **A game already installed is not
+in the language you play in: on the first page, *Play the game in* is the game's and *Install in* the
+mods'. **A game already installed is not
 mended by itself**:
 
 1. Check: open `weidu.conf` in the game's folder. If it says `lang_dir = en_US` and you do not play in
    English, this is about you.
 2. With the new version, *Game* > *Restore a backup...*: choose the one made before any mod. For EET,
    both games.
-3. On the first page choose your language, go on, and install again. The mods you chose and those
+3. On the first page check *Play the game in*, go on, and install again. The mods you chose and those
    already downloaded stay.
 
 An install an older version left half-way goes on in the same English texts, and the program says so: to have it in
@@ -229,13 +231,15 @@ you play in English, or installed with the command line's scripts in your langua
 **Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.** Prima, riaperto, non
 ti lasciava più passare dalla prima pagina. Ora ti dice a che punto era: vai avanti fino alla pagina
 dell'installazione e premi *Install*. Se il programma o il computer si sono spenti nel mezzo di un componente,
-non si può riprendere: serve la copia di sicurezza, e te lo dice. *Save diagnostic report...* ora è anche nel
+non si può riprendere: serve la copia di sicurezza, e te lo dice. Se l'installazione sta ancora andando
+avanti da sola, la pagina lo dice e aspetta. *Save diagnostic report...* ora è anche nel
 menu *Game*.
 
 **A stopped EET install goes on even after the program was closed.** Before, once opened again, it did not
 let you past the first page. Now it says how far it went: go on to the installation page and press
 *Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
-backup is needed, and it says so. *Save diagnostic report...* is in the *Game* menu too.
+backup is needed, and it says so. If the installation is still going on by itself, the page says so and
+waits. *Save diagnostic report...* is in the *Game* menu too.
 
 ## Lasciato fuori apposta
 
