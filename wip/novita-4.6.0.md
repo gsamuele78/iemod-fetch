@@ -173,6 +173,70 @@ to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
 
+## In attesa: da mettere nel testo solo quando sono in main
+
+### Per prima, sopra tutto il resto: la lingua del gioco (nessuna PR ancora)
+
+*Da rivedere sul codice unito: che cosa fa se il gioco non ha quella lingua, e se riprende
+un'installazione cominciata con una versione vecchia.*
+
+**Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
+guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
+italiano, i testi delle mod mancano o sono sbagliati, e in EET anche quelli di Baldur's Gate 1. Ora
+installa nella lingua che scegli nella prima pagina, in *Install in*. **Un gioco già installato non si
+corregge da solo**:
+
+1. Controlla: nella cartella del gioco apri `weidu.conf`. Se c'è `lang_dir = en_US` e non giochi in
+   inglese, ti riguarda.
+2. Con la versione nuova, *Game* > *Restore a backup...*: scegli la copia fatta prima delle mod. Per EET,
+   tutti e due i giochi.
+3. Nella prima pagina scegli la tua lingua, vai avanti e installa di nuovo. Le mod scelte e quelle
+   già scaricate restano.
+
+Non riprendere un'installazione lasciata a metà da una versione vecchia: metà dei testi andrebbe in
+una lingua e metà nell'altra. Con i salvataggi già fatti non abbiamo provato: tienine una copia. Se
+giochi in inglese, o hai installato con gli script della riga di comando nella tua lingua, non devi fare nulla.
+
+**Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
+installed into the game's English texts, whatever language you had chosen. If you play in another
+one, the mods' texts are missing or wrong, and in EET those of Baldur's Gate 1 too. It now installs
+in the language you choose on the first page, under *Install in*. **A game already installed is not
+mended by itself**:
+
+1. Check: open `weidu.conf` in the game's folder. If it says `lang_dir = en_US` and you do not play in
+   English, this is about you.
+2. With the new version, *Game* > *Restore a backup...*: choose the one made before any mod. For EET,
+   both games.
+3. On the first page choose your language, go on, and install again. The mods you chose and those
+   already downloaded stay.
+
+Do not resume an install an older version left half-way: half of the texts would go into one
+language and half into the other. We have not tried it with saves already made: keep a copy of them. If
+you play in English, or installed with the command line's scripts in your language, there is nothing to do.
+
+### Riprendere dopo aver chiuso il programma (#247)
+
+**Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.** Prima, riaperto, non
+ti lasciava più passare dalla prima pagina. Ora ti dice a che punto era: vai avanti fino alla pagina
+dell'installazione e premi *Install*. Se il programma o il computer si sono spenti nel mezzo di un componente,
+non si può riprendere: serve la copia di sicurezza, e te lo dice. *Save diagnostic report...* ora è anche nel
+menu *Game*.
+
+**A stopped EET install goes on even after the program was closed.** Before, once opened again, it did not
+let you past the first page. Now it says how far it went: go on to the installation page and press
+*Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
+backup is needed, and it says so. *Save diagnostic report...* is in the *Game* menu too.
+
+### Ritratti (#248)
+
+**Due mod di ritratti per lo stesso personaggio: scegli tu.** Non è più un errore da correggere per
+forza: dice *choose one*, e il programma non ne toglie nessuna da solo. Se è una delle due mod a
+rifiutare l'altra, resta un errore.
+
+**Two portrait mods for one character: you choose.** It is no longer an error to be fixed by force: it
+says *choose one*, and the program takes neither out by itself. If one of the two mods refuses the
+other, it stays an error.
+
 ## Lasciato fuori apposta
 
 - ADR-0090 (istantanee, installazioni affiancate): è deciso, non è nel programma. Annunciarlo
