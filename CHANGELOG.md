@@ -17,6 +17,9 @@ Python API, which is internal.
 
 ### Fixed
 - **"There is more above" is said of a message only where it scrolls.**
+- **A rule that needs every listed component was met by one of them**
+  (`"mode": "all"` in BWS-NG's `dependencies.json`), and `3183.4.1` in such a
+  file was read as components 3183, 4 and 1 rather than a choice inside 3183.
 - **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
   written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
   downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU

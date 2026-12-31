@@ -425,6 +425,8 @@ Two data sources exist for the rules:
 * **An unparseable component list widens the rule** rather than dropping it. One
   real entry reads `(3183.4.1)`; a rule that is hard to read is not a rule that
   should be ignored.
+  `3183.4.1` is read as component 3183 (amended 2026-12-31): the digits after a
+  dot are a choice inside it, not components 4 and 1.
 * **`--check-only` touches no network at all** — logs plus rules, nothing else.
   It is the fast pre-flight before a long fetch, and it works on a machine with
   no connectivity.
