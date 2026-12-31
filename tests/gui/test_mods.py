@@ -541,6 +541,12 @@ PICKY = [dict(MODS[0], tp2s=[{"tp2": TP2, "origin": "krion64", "components": [
     ("picky", [], [("bg1ub", [0]), ("bg1ub", [0])], [], ["Choose #0", "Choose #99"]),    # twice
     ("picky", [(TP2, 10)], [("bg1ub", [0])], [[TP2, 10], [TP2, 99]],
      ["Choose #0", "Deselect #10"]),
+    # two in one go are not a mod ticked whole, which would keep #10
+    ("picky", [(TP2, 10)], [("other", [0]), ("bg1ub", [0])], [],
+     ["Choose #0", "Choose #99", "Choose #0", "Deselect #10"]),
+    ("picky", [(TP2, 10)], [("bg1ub", [0, 11])], [],
+     ["Choose #0", "Choose #11", "Deselect #10"]),
+    ("grey", [], [("bg1ub", [0])], [], ["Choose #0"]),              # what it needs cannot be chosen
     ("picky", [(TP2, 0)], [("bg1ub", [0])], [], []),                                # there already
     ("picky", [(TP2, 0), "alone"], [("bg1ub", [0])], [], []),       # without what it needs, by choice
     ("eet", [], [("eet", [0])], [], ["Choose #0", "Choose #0"]),                    # EET_end
@@ -552,6 +558,10 @@ PICKY = [dict(MODS[0], tp2s=[{"tp2": TP2, "origin": "krion64", "components": [
     ("both", [("F", 0), "box"], [("eefixpack", [2])], [],
      ["Choose #2", "Choose #2 on BG2:EE"]),
     ("both", [("F", 0), "box", "own"], [("eefixpack", [0])], [], ["Choose #0 on BG2:EE"]),
+    # its own copy, once like the ticks, follows them again
+    ("both", [("F", 0), "box", "own"], [("eefixpack", [0]), ("eefixpack", [2]), ("eefixpack", [4])],
+     [], ["Choose #2", "Choose #3", "Choose #4", "Choose #0 on BG2:EE", "Choose #3 on BG2:EE",
+          "Choose #4 on BG2:EE"]),
 ])
 def test_the_list_resolve_shows_is_what_changes(qtbot, tmp_path, monkeypatch, mods, before, add,
                                                 remove, said):
@@ -559,8 +569,12 @@ def test_the_list_resolve_shows_is_what_changes(qtbot, tmp_path, monkeypatch, mo
     group, and the list said neither; a component two rules ask for was in it twice."""
     def real(key):
         return key[0].replace("F", FIXPACK) if key[0] in ("F", "bg2ee:F") else key[0], key[1]
+    fixpack = both_mods()
+    fixpack[-1]["tp2s"][0]["components"] += [component(3, "Library"), component(4, "Needs it", requires=[3])]
     widget, _asked = guarded(qtbot, tmp_path, no_check, [], "only", mods={
-        "picky": PICKY, "eet": EET_MODS, "both": both_mods()}[mods])
+        "picky": PICKY, "grey": PICKY, "eet": EET_MODS, "both": fixpack}[mods])
+    if mods == "grey":
+        widget.items[(TP2, 99)].setDisabled(True)
     for key in before:
         if key == "box":
             widget.both.setChecked(True)
@@ -599,6 +613,11 @@ def test_resolve_waits_for_the_check_under_way(qtbot, tmp_path):
     check_(widget, (TP2, 20))
     assert not widget.resolve.isEnabled()
     widget.check_conflicts()                        # the same choice: answered at once
+    assert widget.resolve.isEnabled()
+    widget._answered = ""                           # as after *Accept...*: checked, nothing ticked
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        widget.check_conflicts()
+        assert not widget.resolve.isEnabled()
     assert widget.resolve.isEnabled()
 
 

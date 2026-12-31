@@ -1675,6 +1675,7 @@ class ModsPage(QWidget):
                     self._walk(key, on, set())
             if there and copy is not None:
                 own = copy | there
+                own = None if own == ticked() else own      # it follows the ticks again
             elif there and already:
                 both = True
         copied = (ticked() if own is None else own) if both else set()
@@ -2125,6 +2126,7 @@ class ModsPage(QWidget):
                 return generation, None, str(exc), ""
         self._checking = _in_thread(run, self._check_done, self.panel.failed,
                                     self._check_finished)
+        self._can_resolve()
 
     def _check_done(self, outcome: tuple) -> None:
         generation, result, problem, digest = outcome
@@ -2285,6 +2287,7 @@ class ModsPage(QWidget):
         ticked = all(item.checkState(0) == Qt.CheckState.Checked for item in items)
         copy = self._copy               # one of its own, which ticking would drop
         for item in items:
+            self._burst.clear()         # one by one, not a row ticked whole (_settle)
             item.setCheckState(0, Qt.CheckState.Checked)
         if asked and copy is not None:
             # the option does not say for which game: both get it
