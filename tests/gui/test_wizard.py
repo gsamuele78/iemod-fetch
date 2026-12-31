@@ -3,6 +3,7 @@ The wizard's first phase, driven like a player drives it (M3, GUI-AUDIT items
 14-15). The folders are synthetic games WeiDU itself would identify (marker
 files, as tests/test_real_weidu.py); nothing needs a real game.
 """
+import json
 import os
 
 import pytest
@@ -16,6 +17,7 @@ from iemod_fetch import api  # noqa: E402
 from iemod_fetch.config import load_config  # noqa: E402
 from iemod_fetch_gui.pages.game import GamePage  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
+from test_gamedir import TLK  # noqa: E402
 from test_project import bg2ee, bgee  # noqa: E402
 
 
@@ -520,3 +522,69 @@ def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch
     main.mods.failed = False
     main.install.finished.emit()
     qtbot.waitUntil(lambda: seen == [False, True], timeout=5000)
+
+
+# ------------------------------------------- the language of the game (ADR-0100)
+def with_texts(folder, *codes):
+    for code in codes:
+        os.makedirs(os.path.join(folder, "lang", code), exist_ok=True)
+        with open(os.path.join(folder, "lang", code, "dialog.tlk"), "wb") as fh:
+            fh.write(TLK)
+    return folder
+
+
+def pick(combo, code):
+    combo.setCurrentIndex(combo.findData(code))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_the_game_is_played_in_a_language_both_games_have(qtbot, tmp_path):
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    choose(page, with_texts(bgee(tmp_path), "en_US", "it_IT", "fr_FR"),
+           with_texts(bg2ee(tmp_path), "en_US", "it_IT", "de_DE"))
+    assert [page.texts.itemData(n) for n in range(page.texts.count())] == [None, "en_US", "it_IT"]
+    assert page.texts.currentText() == "Automatic: English (en_US)"
+    pick(page.preferred, "it_IT")
+    assert page.texts.currentText() == "Automatic: Italian (it_IT)"
+    pick(page.preferred, "de_DE")
+    assert "the games have no German (de_DE)" in page.findings.text()
+    assert page.is_complete()
+    pick(page.texts, "it_IT")                            # the player's word, kept
+    page.save()
+    again = GamePage(str(tmp_path))
+    qtbot.addWidget(again)
+    assert again.texts.currentData() == "it_IT"
+    (tmp_path / "b").mkdir()
+    other = GamePage(str(tmp_path / "b"))               # start over: what is on this page
+    qtbot.addWidget(other)
+    other.take(page)
+    assert other.texts.currentData() == "it_IT"
+
+
+def test_next_waits_while_a_game_has_not_the_chosen_language(qtbot, tmp_path):
+    first, second = with_texts(bgee(tmp_path), "en_US"), with_texts(bg2ee(tmp_path), "en_US")
+    api.save_project(str(tmp_path), "EET", first, second, ["it_IT"], "it_IT")
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    assert not page.is_complete()
+    assert page.texts.currentText() == "Italian (it_IT) - not in the game"
+    assert "cannot go to Italian (it_IT)" in page.findings.text()
+    pick(page.texts, None)
+    assert page.is_complete()
+
+
+def test_the_language_an_installation_was_begun_in_cannot_be_changed(qtbot, tmp_path):
+    folder = with_texts(bg2ee(tmp_path), "en_US", "it_IT")
+    plan = tmp_path / api.INSTALL_PLAN_DIR
+    plan.mkdir()
+    for path in (plan / "WeiDU.log", os.path.join(folder, "WeiDU.log")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    (plan / "run.json").write_text(json.dumps({"folders": [folder]}))
+    api.save_project(str(tmp_path), "BG2EE", None, folder, ["it_IT"])
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    assert page.texts.currentText() == "English (en_US)" and not page.texts.isEnabled()
+    assert "game&#x27;s English (en_US) texts, and goes on in them" in page.findings.text()
+    assert page.is_complete()

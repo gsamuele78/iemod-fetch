@@ -16,11 +16,11 @@ from test_gamedir import game
 
 def bgee(tmp_path, sod=True):
     return game(tmp_path, "bgee", override=["oh1000.are"],
-                files=[os.path.join("movies", "sodcin05.wbm")] if sod else [])
+                files=["lang/en_US/dialog.tlk", *(["movies/sodcin05.wbm"] if sod else [])])
 
 
 def bg2ee(tmp_path):
-    return game(tmp_path, "bg2ee", override=["oh6000.are"])
+    return game(tmp_path, "bg2ee", override=["oh6000.are"], files=["lang/en_US/dialog.tlk"])
 
 
 # ------------------------------------------------------------ the folders
@@ -223,7 +223,8 @@ def test_a_saved_project_is_what_the_cli_reads(tmp_path):
                       "language_preference": "it_IT,en_US"}
     assert api.load_project(str(tmp_path)) == {
         "path": path, "game": "EET", "bgee_dir": first, "bg2ee_dir": second,
-        "language_preference": ["it_IT", "en_US"], "target": None, "problem": None}
+        "language_preference": ["it_IT", "en_US"], "target": None, "problem": None,
+        "game_language": None}
 
 
 def test_saving_keeps_the_rest_of_the_file_and_drops_an_unused_folder(tmp_path):
