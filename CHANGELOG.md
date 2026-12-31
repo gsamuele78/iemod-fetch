@@ -203,6 +203,7 @@ Python API, which is internal.
   no longer asks for a backup "before installing", but before installing anything more.
 - **Rules that your own order breaks are not said to contradict each other**: the page says that your
   order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
 - **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
   "Mages"), and a *Cancel* that falls between two components no longer says the one just
   installed "was being installed".

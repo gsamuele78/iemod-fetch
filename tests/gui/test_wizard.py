@@ -432,6 +432,15 @@ def test_install_pressed_while_the_order_is_planned_again_has_the_new_order(
     qtbot.waitUntil(lambda: main.order._planning is None, timeout=5000)
 
 
+def test_the_order_page_is_told_that_the_mods_brought_the_rules(qtbot, tmp_path, monkeypatch):
+    main, _seen = at_the_download(qtbot, tmp_path)
+    told = []
+    monkeypatch.setattr(main.order, "start", lambda *_a, **how: told.append(how))
+    main.download.finished.emit()
+    qtbot.waitUntil(lambda: bool(told), timeout=5000)
+    assert told == [{"came": True}]
+
+
 def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch):
     main, seen = at_the_download(qtbot, tmp_path)
     monkeypatch.setattr(main.install, "running", lambda: True)

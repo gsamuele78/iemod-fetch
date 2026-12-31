@@ -245,6 +245,15 @@ class DownloadPage(QWidget):
         """These mods are chosen no more: their rows, a failed one too, go."""
         for folder in [name for name in self.rows if api.folder_key(name) in folders]:
             self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(self.rows.pop(folder)))
+        if self.result:                         # what was said of them goes too
+            records, counts = [], dict(self.result["counts"])
+            for record in self.result["records"]:
+                if api.folder_key(record["folder"]) in folders:
+                    counts[record["status"]] -= 1
+                else:
+                    records.append(record)
+            self.result = {**self.result, "records": records, "counts": counts}
+            self._sum_up(self.result)
         self._buttons()
         self.completeChanged.emit(self.is_complete())
 
@@ -516,10 +525,15 @@ class DownloadPage(QWidget):
             if record.get("bytes"):
                 item.setText(2, _size(int(record["bytes"])))
         self.result = result
+        self._sum_up(result)
+
+    def _sum_up(self, result: dict) -> None:
+        """What `result` came to, and what Next waits for now."""
         counts = {status: n for status, n in result["counts"].items() if n}
         parts = [f"{n} {STATES.get(status, status).lower()}"
                  for status, n in sorted(counts.items())]
-        text = ", ".join(parts) if parts else "nothing to download"
+        text = ", ".join(parts) if parts else (
+            "Every mod chosen is here" if self.is_complete() else "nothing to download")
         if result.get("cancelled"):
             text = "Cancelled: " + text
         offers = [record["newer"] for record in result["records"] if record.get("newer")]

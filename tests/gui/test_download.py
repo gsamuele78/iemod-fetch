@@ -710,3 +710,35 @@ def test_what_is_still_missing_is_said_after_one_was_supplied(qtbot, tmp_path):
         widget.supply_button.click()
     said = widget.summary.text()
     assert "Still missing: tweaks. " in said and "Next waits" in said and not widget.is_complete()
+
+
+def test_a_missing_mod_that_is_dropped_is_not_still_missing(qtbot, tmp_path):
+    """Next was on, and the page said that it waited for that mod."""
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "B"), failing=("B",)))
+    run(qtbot, widget)
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.start(["B"])
+    said = widget.summary.text()
+    assert "1 failed" in said and "Still missing: B" in said and "Next waits" in said
+    widget.drop(["b"])
+    said = widget.summary.text()
+    assert widget.is_complete()
+    assert not any(words in said for words in ("failed", "missing", "Next waits", "by hand")), said
+
+
+def test_what_is_dropped_before_any_download_changes_no_word(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Fake())
+    said = widget.summary.text()
+    widget.drop(["ub"])
+    assert widget.summary.text() == said
+
+
+def test_after_a_cancel_next_is_not_said_to_wait(qtbot, tmp_path):
+    fake = Fake(hold=True)
+    widget = page(qtbot, tmp_path, fake)
+    with qtbot.waitSignal(widget.finished, timeout=10000):
+        widget.start()
+        assert fake.started.wait(5)
+        widget.stop()
+    said = widget.summary.text()
+    assert said.startswith("Cancelled: ") and "Next waits" not in said and not widget.is_complete()

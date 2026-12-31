@@ -1461,31 +1461,90 @@ def test_turn_off_finds_a_choice_saved_under_the_presumed_name():
     assert not order._same_component(unit)(("lantern/lantern.tp2", 11))
 
 
-def test_rules_that_the_players_order_breaks_are_not_said_to_contradict(qtbot, tmp_path):
-    """The trial of 4.6.0: one mod was moved before the download, the mods then
-    brought a rule, and the page said that the rules contradicted each other:
-    Fix mended it at once."""
-    said = {"rules": [], "cycles": [], "custom": True}
+class Broken:
+    """A plan with what the test sets: `red`, the rules its rows break; `early`,
+    what has no row; and the circles, `circles` those the rules make alone."""
 
-    def plan(*_args):
-        return {"phases": [{"role": "EET", "title": "EET", "units": [unit("ub"), unit("eet")]}],
-                "cycles": said["cycles"], "violations": list(said["rules"]), "planned": True,
-                "custom": said["custom"]}
+    def __init__(self, **said):
+        self.said = {"red": [], "early": [], "cycles": [], "circles": [], "custom": True, "why": "", **said}
+
+    def __call__(self, *_args):
+        said, row = self.said, unit("ub", flagged=bool(self.said["red"]))
+        row.update(broken=list(said["red"]),
+                   ignored={"why": said["why"], "after": ""} if said["why"] else None)
+        return {"phases": [{"role": "EET", "title": "EET", "units": [row, unit("eet")]}],
+                "cycles": said["cycles"], "rule_cycles": said["circles"], "planned": True,
+                "violations": [*said["red"], *said["early"]], "custom": said["custom"]}
+
+
+def ordered(qtbot, tmp_path, **said):
+    """The page on such a plan, and what it says when it plans again."""
+    plan = Broken(**said)
     widget = OrderPage(str(tmp_path), plan=plan)
     qtbot.addWidget(widget)
 
-    def shown(**more):
+    def again(**more):
         with qtbot.waitSignal(widget.planned, timeout=5000):
             widget._planned = None                          # what it reads has changed
             widget.start("EET", [("ub/ub.tp2", 0)], {}, **more)
         return widget.problems.text()
-    assert shown() == ""
-    said.update(rules=["ub should be before eet"], cycles=[["eet", "ub"]])
-    text = shown(came=True)
+    return widget, plan.said, again
+
+
+RULE, CIRCLE = "ub should be before eet", ["eet", "ub"]
+
+
+def test_rules_that_the_players_order_breaks_are_not_said_to_contradict(qtbot, tmp_path):
+    """The trial of 4.6.0: one mod was moved before the download, the mods then
+    brought a rule, and the page said that the rules contradicted each other:
+    Fix mended it at once."""
+    _widget, said, again = ordered(qtbot, tmp_path)
+    assert again() == ""
+    said.update(red=[RULE], cycles=[CIRCLE])
+    text = again(came=True)
     assert "The downloaded mods brought rules your own order breaks" in text
-    assert "press Fix..." in text and "contradict" not in text and "ub should be before eet" in text
+    assert "press Fix..." in text and "contradict" not in text and RULE in text
     for more in ({}, {"came": True}):                       # known already: not the download's
-        text = shown(**more)
+        text = again(**more)
         assert "Your own order breaks these rules" in text and "brought" not in text
     said.update(custom=False)                               # the rules alone: a true circle
-    assert "These rules contradict each other, one was set aside: eet -> ub" in shown()
+    assert "These rules contradict each other, one was set aside: eet -> ub" in again()
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_row_moved_after_the_download_is_not_the_downloads(qtbot, tmp_path, answered):
+    """Whether the plan shown answered already when the mods came, or was made again."""
+    widget, said, again = ordered(qtbot, tmp_path)
+    again()
+    if answered:
+        with qtbot.waitSignal(widget.planned, timeout=5000):
+            widget.start("EET", [("ub/ub.tp2", 0)], {}, came=True)
+    else:
+        again(came=True)
+    said.update(red=[RULE])
+    with qtbot.waitSignal(widget.planned, timeout=5000):
+        widget._reordered()                                 # a drop: planned again, not started
+    text = widget.problems.text()
+    assert "Your own order breaks these rules" in text and "brought" not in text
+
+
+def test_no_red_row_is_named_where_there_is_none(qtbot, tmp_path):
+    """A mod put above EET has a sentence of its own and no red row."""
+    _widget, _said, again = ordered(qtbot, tmp_path, early=["ub would install before the EET core"])
+    text = again(came=True)
+    assert "ub would install before the EET core" in text and "Your own order is kept" in text
+    assert "red row" not in text and "brought" not in text and "rules" not in text
+
+
+def test_a_rule_the_player_ignores_is_not_said_to_be_broken(qtbot, tmp_path):
+    _widget, _said, again = ordered(qtbot, tmp_path, red=[RULE], cycles=[CIRCLE], why="tried it")
+    assert again() == f"{RULE} (ignored: tried it)"
+
+
+def test_rules_that_contradict_each_other_are_said_under_an_order_of_ones_own_too(qtbot, tmp_path):
+    _widget, _said, again = ordered(qtbot, tmp_path, red=[RULE], cycles=[CIRCLE, ["a", "b"]],
+                                    circles=[["a", "b"]])
+    text = again()
+    assert "Your own order breaks these rules" in text
+    assert "These rules contradict each other, one was set aside: a -> b" in text
+    assert "eet -> ub" not in text
