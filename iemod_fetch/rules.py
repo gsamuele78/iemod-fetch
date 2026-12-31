@@ -1186,10 +1186,13 @@ def check(install: Install, ruleset: RuleSet,
             if not any(install.met(right) for right in rule.right):
                 wanted = " or ".join(str(r) for r in rule.right)
                 phrase = ("can also integrate with" if rule.optional else "needs")
+                # of components wanted together, some may be there
+                partly = any(spec.every and install.components.get(spec.mod, set())
+                             & (spec.components or frozenset()) for spec in rule.right)
                 violations.append(Violation(
                     DEPENDS, rule.severity,
                     f"{install.name(rule.left)} {phrase} {wanted}, "
-                    f"which is not installed",
+                    + ("not all installed" if partly else "which is not installed"),
                     rule.message, rule.origin, mods=(rule.left.mod,), rule=rule,
                     left_components=tuple(sorted(left_hit)),
                     log=install.label))
