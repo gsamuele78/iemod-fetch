@@ -862,7 +862,9 @@ tried all the same, and may fail or spoil something (ADR-0092). In a project's f
 2.7; the command line takes nothing out (ADR-0093).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
-is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+is installed by then`. An option of a group is refused when the group's first option - the
+one with the lowest number - fails its requirements, as WeiDU does: `WeiDU also asks this of
+every option in the group: option #3021 needs game ...`. `--resolve-conflicts` moves a refused component where it would be
 accepted, when nothing else breaks there; removes it when no order on its side of the EET
 core would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known
