@@ -585,8 +585,15 @@ The choice of mods, the order, the decisions, the answers and the install's plan
 moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
 languages, where the programs are, the backups, your presets and the downloaded mods
 stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
-things). The window lists all of it before
+things), and another, off, forgets the game folders too. The window lists all of it before
 anything moves, and offers the backup when a game still has mods in it.
+
+**A project goes on from where it was**, whichever version opens it (ADR-0098). When that
+is another version than last time and there are choices in it, the wizard asks once:
+*Continue*, a new installation with the same game folders, or with others. Otherwise the
+first page says from which day the choices are, with *Start over...* beside. If a game has mods in
+it, restore its backup first: the button is in the question. What it
+remembers for this is in `wizard-state.json`, in the project.
 
 ### Reporting a problem
 

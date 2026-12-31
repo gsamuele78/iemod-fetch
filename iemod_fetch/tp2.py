@@ -175,8 +175,19 @@ _COMPONENT_START = re.compile(
     re.IGNORECASE | re.MULTILINE)
 _DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.
-_SUBCOMPONENT = re.compile(r'(?:\b|(?<=FORCED_))SUBCOMPONENT\s+(~[^~]*~|"[^"]*"|@-?\d+)',
-                           re.IGNORECASE)
+_SUBCOMPONENT = re.compile(r'(?:\b|(?<=FORCED_))SUBCOMPONENT\s+'
+                           r'(~~~~~.*?~~~~~|~[^~]*~|"[^"]*"|@-?\d+)', re.IGNORECASE | re.DOTALL)
+
+
+def _group_key(token: str) -> str:
+    """A SUBCOMPONENT's group as WeiDU compares it: the string itself,
+    however it is quoted (~G~, "G", ~~~~~G~~~~~), or the number of its
+    translation (@1 and @01 are one)."""
+    if token.startswith("@"):
+        return f"@{int(token[1:])}"
+    if token.startswith("~~~~~"):
+        return token[5:-5]
+    return token[1:-1]
 _ARG = r'(?:~[^~]*~|"[^"]*"|%[^%]*%|[^\s~"%()@]+)'
 _LABEL = re.compile(rf"\bLABEL\s+({_ARG})", re.IGNORECASE)
 _REQUIRE_COMPONENT = re.compile(rf"\bREQUIRE_COMPONENT\s+{_STR}\s+{_STR}", re.IGNORECASE)
@@ -205,10 +216,11 @@ class Tp2Component:
     forbids: list[tuple[str, int]] = field(default_factory=list)
     games: list[str] = field(default_factory=list)       # only on these (all hold)
     not_games: list[str] = field(default_factory=list)   # never on these
-    group: str = ""                                      # SUBCOMPONENT group
+    group: str = ""                     # SUBCOMPONENT group, as WeiDU compares it
     unread: int = 0                                      # predicates not understood
-    # what else it asks for, as predicates.reduce gives it: "A or B", and what
-    # depends on a file or a variable (ADR-0082)
+    # what else its REQUIRE_PREDICATEs ask, as predicates.reduce gives it: "A
+    # or B", and what depends on a file or a variable (ADR-0082). A
+    # REQUIRE_FILE is not read
     conditions: list[Node] = field(default_factory=list)
     # what its author offers it for, after SUBCOMPONENT: WeiDU looks at it in its
     # own menu alone, never in an install by mod_installer (ADR-0092)
@@ -216,6 +228,15 @@ class Tp2Component:
     label: str = ""
     deprecated: bool = False                             # WeiDU has it no more
     game_rules: int = 0                                  # game requirements read
+    # the first of its SUBCOMPONENT group - the lowest DESIGNATED number, where
+    # WeiDU starts looking (WeiDU 251, tpwork.ml) - when it is not that one:
+    # WeiDU skips it "because it fails its requirements" when the first fails
+    # its own
+    leader: Tp2Component | None = field(default=None, compare=False, repr=False)
+    # its games by its flags alone, before what its body ABORTs on: what WeiDU
+    # asks of its group when it is the first
+    flag_games: list[str] = field(default_factory=list, compare=False, repr=False)
+    flag_not_games: list[str] = field(default_factory=list, compare=False, repr=False)
 
 
 def _first(groups) -> str:
@@ -378,7 +399,7 @@ def parse_components(content: str) -> list[Tp2Component]:
         component = Tp2Component(number=designated)
         group = _SUBCOMPONENT.search(chunk)
         component.deprecated = is_deprecated(_flags(chunk))
-        component.group = group.group(1) if group else ""
+        component.group = _group_key(group.group(1)) if group else ""
         component.offered = parse_group(chunk, group.end()) if group else None
         label = _LABEL.search(chunk)
         component.label = _unquote(label.group(1)) if label else ""
@@ -398,6 +419,8 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.unread += 1
                 continue
             _add_condition(component, condition)
+        component.flag_games = list(component.games)
+        component.flag_not_games = list(component.not_games)
         for abort in _BODY_ABORT.finditer(chunk):
             games = _games(abort.group("game"))
             if abort.group("neg"):
@@ -406,6 +429,16 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.not_games.extend(g for g in games
                                            if g not in component.not_games)
         components.append(component)
+    # WeiDU looks a number up once, and takes the file's first component with it
+    looked_up = sorted({one.number: one for one in reversed(components)}.values(),
+                       key=lambda one: one.number)
+    first: dict[str, Tp2Component] = {}
+    for component in looked_up:
+        if component.group:
+            first.setdefault(component.group, component)
+    for component in components:
+        lead = first.get(component.group) if component.group else None
+        component.leader = lead if lead is not None and lead is not component else None
     return components
 
 
@@ -419,8 +452,9 @@ def own_needs(content: str, tp2_file: str) -> dict[int, list[int]]:
     me = tp2_identity(tp2_file)
     out: dict[int, list[int]] = {}
     for component in parse_components(content):
-        needed = [number for tp2, number in component.requires if tp2 == me]
-        for condition in component.conditions:
+        own = [component, *([component.leader] if component.leader else [])]
+        needed = [number for one in own for tp2, number in one.requires if tp2 == me]
+        for condition in (c for one in own for c in one.conditions):
             flagged = _needed_or_flagged(condition, me)
             if flagged is not None:
                 needed.append(flagged)

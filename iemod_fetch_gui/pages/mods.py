@@ -395,7 +395,7 @@ def _in_thread(call: Callable[[], Any], done: Callable, failed: Callable,
 
 # The project's own files: a preset saved under one of these names would
 # replace it (decisions.json holds the player's answers).
-PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.NOTES_FILE, api.DECISIONS_FILE,
+PROJECT_FILES = {name.lower() for name in (api.WIZARD_STATE_FILE, api.SELECTION_FILE, api.NOTES_FILE, api.DECISIONS_FILE,
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 

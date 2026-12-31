@@ -33,6 +33,13 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **A project with choices in it says so when a new version opens it** (ADR-0098): the game, its
+  folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
+  the same game folders, or with others. Nothing is deleted. With the same version there is no
+  question: the first page has a line with it, and *Start over...* beside. It also says when a game
+  folder is gone, a game is at another patch than the one the mods were chosen for, an install or
+  a restore stopped half-way, or a game has mods to be taken out first, with *Restore a backup...*
+  beside. *Start over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
@@ -84,6 +91,15 @@ Python API, which is internal.
 - **The plan says when something would install before the EET core** and may
   not, instead of "verified"; a mod your order or its ini puts above EET no
   longer drags the core late with other mods ahead of it.
+- **An option of a group is refused when the group's first option fails its
+  requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
+  requirements" even when its own hold. The first is the option with the lowest
+  number, wherever it is in the tp2; only its requirements count, never what its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 14 more of its
+  components, were said to install and were left out; the plan now says so -
+  "WeiDU also asks this of every option in the group: option #3021 needs ..." -
+  and orders each option by what the first asks. Measured on 12 real mods
+  against WeiDU 251: no option refused that WeiDU installs.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of
