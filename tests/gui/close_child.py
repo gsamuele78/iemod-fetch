@@ -9,7 +9,7 @@ import pathlib
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
+sys.path[:0] = [HERE, os.path.dirname(HERE), os.path.dirname(os.path.dirname(HERE))]
 
 import test_install as world_of  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402

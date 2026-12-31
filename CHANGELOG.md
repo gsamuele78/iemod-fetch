@@ -113,6 +113,8 @@ Python API, which is internal.
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a
   backup* scroll and put their buttons on more rows.
+- ***Resolve for this component* says why when it can do nothing**: pressed on a component
+  whose conflicts are all yours to decide, it did nothing in silence.
 - **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
   are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
   short page for an AI agent. The README said the program needs no library: it carries two.
@@ -143,9 +145,31 @@ Python API, which is internal.
   backup that holds no mod as the one to go back to, not "make a new backup"; one made
   half-way through says it already holds mods. Why an install cannot resume is said once,
   and saving the diagnostic report leaves what the install came to in sight.
+- **An EET installation that stopped can be gone on with after closing the program**.
+  In 4.5.0 it cannot. BG2:EE is EET by then, or has mods, and the first page refused it: *Next* stayed
+  off, and the installation page, the one that resumes, restores and saves the diagnostic
+  report, was past it. What this project's own installation put there is now said, not refused;
+  one component of somebody else's in it, or no record of it, and it is refused as before, with
+  what to do. Killed inside a component, an installation still cannot be gone on with, and says so.
+- **No second installation starts beside one still at work** (in 4.5.0 too, it did). Closed by force, the program
+  leaves mod_installer going on alone: opened again, *Install* put the same components in twice and
+  said "Installed". The page now says that it is at work, waits for it to end, and then says how far it went.
+- ***Save diagnostic report...* is in the *Game* menu too**, from any page.
 - **After a failure the page says which copy of the mod to correct**: the one in the game
   folder, which is what the resumed install reads. It said to download the mod again,
   which changed nothing.
+- **The mods' texts go to the language you play in** (ADR-0100; in 4.5.0 too, always English). A game
+  has its texts once for each language, and WeiDU adds a mod's to one of them alone: the wizard
+  always said English, so with the game in Italian the mods' texts were missing. Now it is your
+  first language that every game of the plan has, else the next, else English; the first page
+  shows it, *Play the game in*, and lets you choose another the games have, and it is said before
+  and after installing. EET sets the game to it by itself. **An installation
+  begun with 4.5.0 goes on in the game's English texts**, and says so: play it in English, or restore the
+  backup and install again. With EET and nothing to install in BG:EE, a BG:EE that had mods in another
+  language is said before installing: EET would take Baldur's Gate 1's texts in that one.
+- **No installation starts in a language the game has not**, from the wizard, or from the command line
+  when it is given the game's folder: WeiDU ends there with an error, and says to the system
+  that all went well.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
@@ -154,6 +178,12 @@ Python API, which is internal.
 - **An error of the rules did not count for the very version they were written with** (in 4.5.0
   too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
   looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
+- **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
+  1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
+  than the tab has its text cut in the middle, whole in its tooltip.
+- **An answer to a conflict keeps the place and the focus**: the list went back to its top.
+- **A preset made in another language is read in yours**: the ready one, made in Italian, had its
+  components' Italian names in the conflicts, the plan and the results.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -217,6 +247,15 @@ Python API, which is internal.
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
   `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **The download page says what *Next* waits for** after one mod was retried or supplied by hand,
+  and no longer says "Nothing downloaded yet" of mods that are here. An installation that is over
+  no longer asks for a backup "before installing", but before installing anything more.
+- **Rules that your own order breaks are not said to contradict each other**: the page says that your
+  order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
+- **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
+  "Mages"), and a *Cancel* that falls between two components no longer says the one just
+  installed "was being installed".
 - **A pinned manifest names the release's tag, not the mod's VERSION** (from
   GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
   resolve again.

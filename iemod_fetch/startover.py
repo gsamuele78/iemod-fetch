@@ -192,7 +192,7 @@ def begin(project: str, files: dict[str, str], mods_dir: str | None = None,
     busy = at_work()
     if busy:
         raise ConfigError(f"nothing changed: an installation is at work: {busy} - let it end, "
-                          "or stop it, and try again")
+                          f"or stop it, and try again. {gamelock.NEVER_ENDS}")
     if mods_dir is not None:
         mods_dir = os.path.normpath(mods_dir)      # "link/" is a link too
         problem = _not_movable(mods_dir, project, games or {}, kept or {})

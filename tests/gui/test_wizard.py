@@ -17,6 +17,7 @@ from iemod_fetch import api  # noqa: E402
 from iemod_fetch.config import load_config  # noqa: E402
 from iemod_fetch_gui.pages.game import GamePage  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
+from test_gamedir import TLK  # noqa: E402
 from test_project import bg2ee, bgee  # noqa: E402
 
 
@@ -90,6 +91,75 @@ def test_a_saved_project_opens_where_it_was_left(qtbot, tmp_path):
     qtbot.addWidget(page)
     assert page.game() == "BGEE" and page.bgee.path() == first
     assert page.language_preference() == ["fr_FR", "en_US"] and page.is_complete()
+
+
+def test_an_eet_install_that_stopped_is_reached_after_closing(qtbot, tmp_path):
+    """The first page said to go to the installation page, and kept Next off."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    api.save_project(project, "EET", one, two)
+    page = GamePage(project)
+    qtbot.addWidget(page)
+    assert page.is_complete() and "own installation: the installation page" in page.findings.text()
+    assert "Problem" not in page.findings.text() and "are what EET needs" not in page.findings.text()
+
+
+def test_the_folders_are_looked_at_again_after_a_restore(qtbot, tmp_path):
+    """The game was clean again, and the first page still said it was EET."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    api.save_project(project, "EET", one, two)
+    main = window(qtbot, tmp_path / "project")
+    assert "EET already" in main.game.findings.text()
+    os.remove(os.path.join(two, "WeiDU.log"))
+    os.remove(os.path.join(two, "override", "EET.flag"))
+    main._restore_closed(0)
+    assert "are what EET needs" in main.game.findings.text() and main.next.isEnabled()
+
+
+def test_the_report_is_saved_from_any_page(qtbot, tmp_path, monkeypatch):
+    """The page with its button is the last one, and may be out of reach."""
+    from iemod_fetch_gui import text as qtext
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    main = window(qtbot, tmp_path)
+    assert not main.report_action.isEnabled()                       # nothing was installed
+    project = begun(tmp_path, [one, two], record="{")               # and Next is off
+    api.save_project(project, "EET", one, two)
+    main = window(qtbot, tmp_path / "project")
+    assert main.report_action.isEnabled() and not main.next.isEnabled()
+    told, dest = [], tmp_path / "r.zip"
+    monkeypatch.setattr(qtext, "information", lambda *args: told.append(args[2]))
+    monkeypatch.setattr(main.install, "choose_report_path", lambda: "")
+    main.report_action.trigger()                                    # thought better of
+    monkeypatch.setattr(main.install, "choose_report_path", lambda: str(dest))
+    for _ in range(2):
+        with qtbot.waitSignal(main.install.finished, timeout=20000):
+            main.report_action.trigger()
+            assert not main.report_action.isEnabled()
+        qtbot.waitUntil(lambda: main.report_action.isEnabled(), timeout=5000)
+    assert dest.is_file() and len(told) == 2 and "Diagnostic report written" in told[0]
+
+
+def test_an_eet_half_installed_takes_no_other_plan(qtbot, tmp_path):
+    """Past the first page now: the installation page is what refuses it."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    games = {"BGEE": one, "EET": two}
+    plan = os.path.join(project, "install-plan")
+    with open(os.path.join(plan, "WeiDU-BGEE.log"), "w", encoding="utf-8"):
+        pass
+    assert api.install_progress(plan, games)["state"] == "partial"
+    with open(os.path.join(plan, "WeiDU.log"), "w", encoding="utf-8") as fh:
+        fh.write("~OTHER/OTHER.TP2~ #0 #0 // x\n~A/A.TP2~ #0 #0 // x\n")
+    assert api.install_progress(plan, games)["state"] == "mismatch"
+    for resume in (True, False):
+        with pytest.raises(api.ConfigError, match="cannot resume|already"):
+            api.start_install(plan, games, str(tmp_path), "mod_installer", "weidu",
+                              ask=lambda *_: None, resume=resume)
 
 
 def test_typing_a_path_rechecks_once_the_typing_stops(qtbot, tmp_path):
@@ -457,6 +527,15 @@ def test_install_pressed_while_the_order_is_planned_again_has_the_new_order(
     qtbot.waitUntil(lambda: main.order._planning is None, timeout=5000)
 
 
+def test_the_order_page_is_told_that_the_mods_brought_the_rules(qtbot, tmp_path, monkeypatch):
+    main, _seen = at_the_download(qtbot, tmp_path)
+    told = []
+    monkeypatch.setattr(main.order, "start", lambda *_a, **how: told.append(how))
+    main.download.finished.emit()
+    qtbot.waitUntil(lambda: bool(told), timeout=5000)
+    assert told == [{"came": True}]
+
+
 def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch):
     main, seen = at_the_download(qtbot, tmp_path)
     monkeypatch.setattr(main.install, "running", lambda: True)
@@ -476,3 +555,69 @@ def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch
     main.mods.failed = False
     main.install.finished.emit()
     qtbot.waitUntil(lambda: seen == [False, True], timeout=5000)
+
+
+# ------------------------------------------- the language of the game (ADR-0100)
+def with_texts(folder, *codes):
+    for code in codes:
+        os.makedirs(os.path.join(folder, "lang", code), exist_ok=True)
+        with open(os.path.join(folder, "lang", code, "dialog.tlk"), "wb") as fh:
+            fh.write(TLK)
+    return folder
+
+
+def pick(combo, code):
+    combo.setCurrentIndex(combo.findData(code))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_the_game_is_played_in_a_language_both_games_have(qtbot, tmp_path):
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    choose(page, with_texts(bgee(tmp_path), "en_US", "it_IT", "fr_FR"),
+           with_texts(bg2ee(tmp_path), "en_US", "it_IT", "de_DE"))
+    assert [page.texts.itemData(n) for n in range(page.texts.count())] == [None, "en_US", "it_IT"]
+    assert page.texts.currentText() == "Automatic: English (en_US)"
+    pick(page.preferred, "it_IT")
+    assert page.texts.currentText() == "Automatic: Italian (it_IT)"
+    pick(page.preferred, "de_DE")
+    assert "the games have no German (de_DE)" in page.findings.text()
+    assert page.is_complete()
+    pick(page.texts, "it_IT")                            # the player's word, kept
+    page.save()
+    again = GamePage(str(tmp_path))
+    qtbot.addWidget(again)
+    assert again.texts.currentData() == "it_IT"
+    (tmp_path / "b").mkdir()
+    other = GamePage(str(tmp_path / "b"))               # start over: what is on this page
+    qtbot.addWidget(other)
+    other.take(page)
+    assert other.texts.currentData() == "it_IT"
+
+
+def test_next_waits_while_a_game_has_not_the_chosen_language(qtbot, tmp_path):
+    first, second = with_texts(bgee(tmp_path), "en_US"), with_texts(bg2ee(tmp_path), "en_US")
+    api.save_project(str(tmp_path), "EET", first, second, ["it_IT"], "it_IT")
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    assert not page.is_complete()
+    assert page.texts.currentText() == "Italian (it_IT) - not in the game"
+    assert "cannot go to Italian (it_IT)" in page.findings.text()
+    pick(page.texts, None)
+    assert page.is_complete()
+
+
+def test_the_language_an_installation_was_begun_in_cannot_be_changed(qtbot, tmp_path):
+    folder = with_texts(bg2ee(tmp_path), "en_US", "it_IT")
+    plan = tmp_path / api.INSTALL_PLAN_DIR
+    plan.mkdir()
+    for path in (plan / "WeiDU.log", os.path.join(folder, "WeiDU.log")):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    (plan / "run.json").write_text(json.dumps({"folders": [folder]}))
+    api.save_project(str(tmp_path), "BG2EE", None, folder, ["it_IT"])
+    page = GamePage(str(tmp_path))
+    qtbot.addWidget(page)
+    assert page.texts.currentText() == "English (en_US)" and not page.texts.isEnabled()
+    assert "game&#x27;s English (en_US) texts, and goes on in them" in page.findings.text()
+    assert page.is_complete()

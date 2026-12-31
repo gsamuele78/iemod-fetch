@@ -104,9 +104,11 @@ class MainWindow(QMainWindow):
         self.restore_action.triggered.connect(self.open_restore)
         self.over_action = QAction(START_OVER, self)
         self.over_action.triggered.connect(self.open_start_over)
+        self.report_action = QAction("Save diagnostic report...", self)
+        self.report_action.triggered.connect(self.save_report)
         menu = self.menuBar().addMenu("&Game")
-        menu.addAction(self.restore_action)
-        menu.addAction(self.over_action)
+        for action in (self.restore_action, self.over_action, self.report_action):
+            menu.addAction(action)
 
         self.log_button = QPushButton("Open the log folder")
         self.log_button.setToolTip(qtext.plain_tip(
@@ -295,7 +297,7 @@ class MainWindow(QMainWindow):
         elif self.current == 1:
             if not self._save_selection():
                 return
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         elif self.current == 2:
             self._prepare_download()
         elif self.current == 3:
@@ -328,7 +330,7 @@ class MainWindow(QMainWindow):
         if self._arrived and self.current >= 2 and not (
                 self.mods.settling() or self.mods.failed or self.busy()):
             self._arrived = False
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names(), came=True)
 
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:
@@ -445,7 +447,7 @@ class MainWindow(QMainWindow):
         if not self._save_selection(chosen):
             return False
         self._arrived = False
-        self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+        self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         return True
 
     def busy(self) -> bool:
@@ -464,6 +466,20 @@ class MainWindow(QMainWindow):
         dialog.finished.connect(self._restore_closed)
         dialog.open()
 
+    def save_report(self) -> None:
+        """The last install's, from any page: what went wrong may be what keeps
+        the installation page out of reach. It is said where the player is."""
+        page = self.install
+
+        def told() -> None:
+            page.finished.disconnect(told)
+            if self.pages[self.current] is not page:
+                qtext.information(self, "Diagnostic report", page.report_state.text())
+        if not self.busy():
+            page.save_report()
+            if page.running():
+                page.finished.connect(told)
+
     def _restore_closed(self, _result: int) -> None:
         if self.restoring is not None:
             self.restoring.deleteLater()
@@ -474,6 +490,7 @@ class MainWindow(QMainWindow):
             self.starting.look()
         if self.asking is not None:
             self.asking.look()
+        self.game.check()                       # a game with mods may be a clean one now
         if self.current == 0:
             self._say_before()
         self._refresh()
@@ -540,6 +557,8 @@ class MainWindow(QMainWindow):
         self.back.setEnabled(self.current > 0 and not self.busy())
         for action in (self.restore_action, self.over_action):
             action.setEnabled(not self.busy())
+        self.report_action.setEnabled(
+            not self.busy() and self.install.services.has_diagnostics(self.project_dir))
         if self._waiting():
             complete = False
             self.status.setText(WAITING)

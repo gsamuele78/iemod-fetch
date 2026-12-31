@@ -69,9 +69,10 @@ def world(tmp_path, monkeypatch):
             return question
 
         def hush(self, component, seen=lambda _line: True):
-            """That component is silent until the program has looked at the
+            """That component is silent until the program has looked at a
             silence and `seen` says so of its timeline: in a time of its own, a
-            reader held up meanwhile finds the next line and no silence."""
+            reader held up meanwhile finds the next line and no silence. Any
+            silence, one before it too, unless `seen` asks which."""
             until, real = tmp_path / "seen", timeline.Timeline.silent
             monkeypatch.setenv("FAKE_HUSH", component)
             monkeypatch.setenv("FAKE_HUSH_UNTIL", str(until))
@@ -199,12 +200,16 @@ def test_a_real_silence_is_in_the_file(world, monkeypatch):
     assert first.endswith("the last line: Working [31m for long")
 
 
-def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch):
+@pytest.mark.parametrize("slow_start", [False, True])
+def test_a_silence_is_seen_however_late_the_reader_is(world, monkeypatch, slow_start):
     """Red on Windows once: held up at the batch while mod_installer went on, the
-    reader found the next line where the silence had been, and nothing to say."""
+    reader found the next line where the silence had been, and nothing to say. And
+    on a slow Mac: mod_installer took its time to start, and that was a silence too."""
     world.speak("english")
-    world.hush("ub.tp2#10")
+    world.hush("ub.tp2#10", seen=lambda line: line._current == ("ub.tp2", 10))
     install = world.install()
+    if slow_start:
+        install.journal.timeline.silent(0.2)            # looked at before any component
     started = install._game_started
 
     def late(batch):
@@ -876,3 +881,29 @@ def test_a_weidu_ended_from_outside_gives_its_signal(tmp_path):
     one.line.line("[2026-12-31T01:20:43Z ERROR mod_installer] Weidu command failed with exit "
                   "status: signal: 9 (SIGKILL)")
     assert ended(one, (A, NOT))[0]["why"].endswith("signal: 9 (SIGKILL)")
+
+
+def test_a_name_with_a_colon_is_whole_and_only_a_version_is_cut():
+    """The trial of 4.6.0: "mock: a quest put back" was "mock"."""
+    text = "".join(f"~A/A.TP2~ #0 #{n} // {said}\n" for n, said in enumerate((
+        "Mages: smarter ones", "Mages: smarter ones: v35.21", "Zero: v1", "Plain",
+        "Asks: one thing // @wlb-inputs: 42", "Margarita for BG: EE")))
+    from types import SimpleNamespace
+    phase = SimpleNamespace(plan_text=text, planned=[("a.tp2", n) for n in range(6)])
+    assert [name for _key, name in install_run._Phase.named(phase)] == [
+        "Mages: smarter ones", "Mages: smarter ones", "Zero", "Plain", "Asks: one thing",
+        "Margarita for BG: EE"]
+
+
+@pytest.mark.parametrize("went_in", [True, False])
+def test_a_cancel_between_two_components_is_not_during_the_one_that_went_in(tmp_path, went_in):
+    one = Alone(tmp_path, A, B)
+    one.line.batch((A,))
+    one.listed = {A: went_in}
+    run = {"state": "cancelled", "returncode": -15, "ended": one.now, "now": one.line.now}
+    one.line.changed = lambda: run.update(now=one.line.now)         # as the journal keeps it
+    one.line.end(run, [])
+    last = one.path.read_text(encoding="utf-8").splitlines()[-1]
+    assert last.startswith("It was cancelled")
+    assert ("while a.tp2 #0 was being installed" in last) is not went_in
+    assert bool(run["now"]) is not went_in

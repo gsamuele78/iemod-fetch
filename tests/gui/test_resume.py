@@ -295,7 +295,7 @@ def test_nothing_is_looked_at_while_it_begins_again(qtbot, project, monkeypatch)
         looks.append(1)
         if len(looks) == 2:                                 # asked before, answers during
             slow.wait(10)
-            return {**api.project_look(folder), "mods": 77}
+            return {**api.project_look(folder), "mods": 987654}
         return api.project_look(folder)
 
     def begin(folder, **more):
@@ -310,7 +310,7 @@ def test_nothing_is_looked_at_while_it_begins_again(qtbot, project, monkeypatch)
     qtbot.waitUntil(lambda: dialog._looking is None, timeout=5000)
     dialog.look()
     qtbot.wait(100)
-    assert len(looks) == 2 and "77" not in dialog.what.text() and not dialog.go_on.isEnabled()
+    assert len(looks) == 2 and "987654" not in dialog.what.text() and not dialog.go_on.isEnabled()
     release.set()
     qtbot.waitUntil(lambda: window.asking is None, timeout=10000)
 

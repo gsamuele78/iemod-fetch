@@ -388,6 +388,10 @@ def test_nothing_of_somebody_elses_home_is_told():
     (r"run D:\Anna Rossi\WeiDU\weidu.exe --game", "run <ELSEWHERE>/weidu.exe --game"),
     (r'"D:\\Anna\\b c"', '"<ELSEWHERE>"'), (r"at \\\\nas-anna\\games\\x now", "at <ELSEWHERE> now"),
     ("file:///mnt/anna%20rossi/x", "file:<ELSEWHERE>"),
+    # a Windows disk after slashes: its letter was taken for the one name of a lone "/D"
+    (r"file://D:\a b\c", "file://<ELSEWHERE>"), ("file:///D:/a%20b/c", "file:///<ELSEWHERE>"),
+    (r"file:///C:\Users\giulia\x y/z", r"file:///C:\Users\<USER>\<ELSEWHERE>"),
+    ("note:/D:/Anna B/c", "note:/<ELSEWHERE>"), (r"x -o/D:\Anna B/c", "x -o/<ELSEWHERE>"),
     ("COPY ~/mnt/anna/x.itm~ ~override~", "COPY ~<ELSEWHERE>~ ~override~"),
     ("Copying 1 file from /mnt/anna/a/x.itm to override/x.itm", "Copying 1 file from <ELSEWHERE> to override/x.itm"),
     ("/mnt/anna b/weidu ub/setup-ub.tp2 --game .", "<ELSEWHERE> ub/setup-ub.tp2 --game ."),

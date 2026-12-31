@@ -47,7 +47,7 @@ _NAMED = rf"{_CHAR}{{1,255}}"
 # a file's name ends it: "from /mnt/x/a.itm to override/a.itm", "/mnt/x/weidu ub/ub.tp2"
 _ENDED = r"(?<!\.\w{2})(?<!\.\w{3})(?<!\.\w{4})(?<![\\/]weidu)(?<![\\/]mod_installer)"
 _FURTHER = rf"(?:{_NAMED}(?:{_ENDED} {_NAMED}){{0,6}}[\\/]+)"
-_STARTS = (rf"(?:(?:(?<![\w.%/\\-]){_INSIDE}|{_OPTION})(?=/)"                    # /mnt/anna
+_STARTS = (rf"(?:(?:(?<![\w.%/\\-]){_INSIDE}|{_OPTION})(?=/)(?!/+[A-Za-z]:[\\/])"   # /mnt/anna, not file:///D:/
            rf"|(?:(?<![A-Za-z])|{_OPTION})[A-Za-z]:(?=[\\/])"                    # D:\anna
            rf"|(?<![\w.:/\\-]){_INSIDE}(?=\\{{2,}}[\w.$-]+\\))")                          # \\server\anna
 _ABSOLUTE = re.compile(rf"{_STARTS}[\\/]+{_FURTHER}*(?:{_NAMED})?")
