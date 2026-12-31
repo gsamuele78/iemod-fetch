@@ -769,10 +769,10 @@ class LandingPageResolver:
 
     @staticmethod
     def _filename(resp, url, source) -> str:
-        disp = resp.headers.get("Content-Disposition") or ""
-        match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', disp, re.IGNORECASE)
-        if match:
-            return posixpath.basename(match.group(1).strip())
+        # quoted names and RFC 2231's filename*=UTF-8''..., by the library's own rules
+        said = posixpath.basename((resp.headers.get_filename() or "").strip())
+        if said:
+            return said
         return posixpath.basename(urllib.parse.urlparse(url).path) or f"{source.key}.zip"
 
     def _from_html(self, source, page_url, body) -> Resolution:

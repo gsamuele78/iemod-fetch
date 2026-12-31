@@ -79,6 +79,14 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **A .7z or .rar is held to the same limits as a .zip where 7-Zip is not installed**: size,
+  number of files, names and links are looked at with bsdtar (Windows' own `tar.exe`)
+  before anything is written. A few KB could unpack to any size.
+- **A download's name is read as its site means it**: `My%20Mod.zip` is `My Mod.zip`, and
+  one with a `;` in it is whole.
+- **`XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_DATA_HOME` are ignored when they are not
+  whole paths**, as their specification says: the data and the log went under the
+  folder the program was started in.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.

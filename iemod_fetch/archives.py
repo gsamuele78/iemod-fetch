@@ -10,13 +10,16 @@ import enum
 import gzip
 import os
 import posixpath
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import zipfile
 import zlib
+from collections.abc import Generator
 from dataclasses import dataclass
 
 from . import atomic
@@ -29,6 +32,16 @@ MAX_ENTRIES = 100_000
 MAX_RATIO = 200                       # compression ratio bomb threshold
 _RATIO_FLOOR = 8 * 1024 * 1024        # only apply the ratio guard above 8 MiB
 _TOOL_TIMEOUT = 600
+_LONGEST_LINE = 64 * 1024             # of a program's list: a name, escaped, and more
+_ESCAPES = {b"a": b"\a", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r", b"t": b"\t", b"v": b"\v"}
+_SPECIAL = (b"char", b"block", b"fifo", b"socket")
+# libarchive reads a 7z's names only in a UTF-8 locale; "": the player's own
+_LOCALES = ("",) if sys.platform == "win32" else (
+    ("en_US.UTF-8", "") if sys.platform == "darwin" else ("C.UTF-8", ""))
+
+
+class _NotListed(Exception):
+    """No list of an archive could be had: no reason to refuse it."""
 
 
 class Kind(enum.Enum):
@@ -278,14 +291,99 @@ def _seven_zip_listing(path: str) -> list[tuple] | None:
     return members
 
 
+def _lines(binary: str, args: list[str], locale: str) -> Generator[bytes]:
+    """The lines `binary` writes, as they come: a list may be made to have no
+    end, and is not held in memory. Raises _NotListed unless it ends well."""
+    env = dict(child_env() or os.environ, **({"LC_ALL": locale} if locale else {}))
+    try:
+        with childenv.popen([binary, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env) as proc:
+            late = threading.Timer(_TOOL_TIMEOUT, proc.kill)
+            late.daemon = True
+            late.start()
+            try:
+                while line := proc.stdout.readline(_LONGEST_LINE) if proc.stdout else b"":
+                    if len(line) == _LONGEST_LINE:
+                        raise UnsafeArchive("archive member name too long")
+                    yield line.rstrip(b"\r\n")
+            except BaseException:                  # refused, or nobody reads on
+                proc.kill()
+                raise
+            finally:
+                late.cancel()
+    except OSError as exc:
+        raise _NotListed(str(exc)) from exc
+    if proc.returncode:
+        raise _NotListed(f"exit status {proc.returncode}")
+
+
+def _unescaped(name: bytes) -> str:
+    """A name as libarchive's list and mtree write it: \\040, \\n, \\\\."""
+    plain = re.sub(rb"\\([0-3][0-7]{2}|.)", lambda m: (
+        bytes([int(m[1], 8)]) if len(m[1]) == 3 else _ESCAPES.get(m[1], m[1])), name)
+    return plain.decode("utf-8", "replace")
+
+
+def _member_size(line: bytes) -> int | None:
+    """What one line of an mtree list says a member takes; None: no member's.
+    Its type, and where it leads if it is a link, are looked at here."""
+    name, *fields = line.split(b" ")
+    if not name.startswith(b"."):                         # "#mtree", "/set"
+        return None
+    said = dict(field.partition(b"=")[::2] for field in fields)
+    if said.get(b"type") in _SPECIAL:
+        raise UnsafeArchive(f"archive contains a special file ({_unescaped(name)}); refusing")
+    if said.get(b"type") == b"link":
+        target = _unescaped(said.get(b"link", b"")).replace("\\", "/")
+        where = posixpath.normpath(posixpath.join(posixpath.dirname(_unescaped(name)), target))
+        if target.startswith("/") or target[1:2] == ":" or where.split("/")[0] == "..":
+            raise UnsafeArchive(f"archive contains a link out of the extraction root: {target!r}")
+    size = said.get(b"size", b"")
+    return int(size) if size.isdigit() else 0
+
+
+def _preflight_bsdtar(binary: str, path: str, locale: str) -> None:
+    """The zip rules, by what libarchive's bsdtar says of `path`: an mtree list
+    of it (sizes, types, links - made without unpacking), then the names as they
+    are in the archive, which the first one gives without their "../"."""
+    total = count = 0
+    sizes = _lines(binary, ["-cf", "-", "--format=mtree", "--options=!all,size,type,link",
+                            f"@{path}"], locale)
+    names = _lines(binary, ["-tf", path], locale)
+    with contextlib.closing(sizes), contextlib.closing(names):    # ended with a refusal
+        for size in map(_member_size, sizes):
+            if size is None:
+                continue
+            count, total = count + 1, total + size
+            if count > MAX_ENTRIES:
+                raise UnsafeArchive(f"archive has more entries than the limit {MAX_ENTRIES}")
+            if total > MAX_TOTAL_BYTES:
+                raise UnsafeArchive(
+                    f"uncompressed size exceeds {MAX_TOTAL_BYTES} bytes (archive bomb?)")
+        if not count:
+            raise _NotListed("nothing in it")          # said of a file it does not know, too
+        for line in names:
+            name = _unescaped(line)
+            while name.startswith("./"):
+                name = name[2:]
+            if name.rstrip("/"):                       # "./" and "/": the root itself
+                _reject_member(name)
+
+
 def _preflight_external(path: str) -> None:
     """
     Hold an archive bound for an external unpacker to the zip/tar rules -
-    names, entry count, total size - before anything is written. Without
-    7-Zip there is no listing, and the post-extraction audit is what remains.
+    names, entry count, total size - before anything is written: by 7-Zip's
+    list, else by bsdtar's. What neither can list is unpacked all the same,
+    and the post-extraction audit is what remains (ADR-0047, amended).
     """
     members = _seven_zip_listing(path)
     if members is None:
+        bsdtar = find_tool("bsdtar")
+        for locale in _LOCALES if bsdtar else ():
+            with contextlib.suppress(_NotListed):
+                _preflight_bsdtar(bsdtar, path, locale)
+                return
         return
     if len(members) > MAX_ENTRIES:
         raise UnsafeArchive(f"archive has {len(members)} entries (limit {MAX_ENTRIES})")

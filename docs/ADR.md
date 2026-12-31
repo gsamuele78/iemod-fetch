@@ -3681,6 +3681,27 @@ error.
 - The bundles stay as they are; this is no new dependency. The measurement
   workflow can be re-run when libarchive or unar change.
 
+**Amendment (2026-12-31): the zip rules without 7-Zip.** An audit found that only
+7-Zip's list held a .7z or .rar to them. Without it - most Linux desktops, Windows
+as installed - a 4.5 KB .7z of 30 MB of zeros, with the limit at 10 MB, was unpacked
+whole, where the same .zip was refused.
+
+- **bsdtar lists what 7-Zip does not**, with no new dependency: `bsdtar -cf -
+  --format=mtree --options='!all,size,type,link' @FILE` gives each member's size, type
+  and link without unpacking (4 ms for 30 MB). It leaves out a name's `../`, so the
+  names are read from `bsdtar -tf` (measured, 3.7.2). Entries, total size, links out
+  of the root, special files and names are refused before anything is written.
+- **The list is read as it comes and stopped at the limit**: one may be made endless.
+- **A list that fails is no refusal**: libarchive reads a .7z's names only in a UTF-8
+  locale, so it is asked in one, then in the player's own.
+- **Open: an archive nothing lists** (unar alone is installed, or bsdtar fails on it and
+  unar opens it). It is unpacked, and only links are looked at after. The choices:
+  (a) refuse it - no archive unlisted, but solid RAR4s that install today would not;
+  (b) say it, and go on - nothing is lost, and nothing is stopped; (c) watch the
+  folder being written and stop the unpacker at the limit - nothing is lost and a bomb
+  is stopped after 2 GiB, for a thread and a race of a second or so. (c) is what this
+  record proposes. Until it is decided nothing changes for them.
+
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 
 **Context.** The release gate of 4.0.0 failed on the M3 test's limit: the

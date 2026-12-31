@@ -115,8 +115,10 @@ when it fails, so a tool that wrote and then failed leaves nothing for the
 next; only a tool that exits 0 has its files moved into place, and the result
 is walked by the same audit as everything else. Since 2.1.0 the archive is first **listed** with `7z l -slt` and held to
 the zip/tar rules — member names, entry count, total size — before the
-unpacker writes anything. Without 7-Zip there is no listing, and the
-post-extraction audit is what remains.
+unpacker writes anything. Without 7-Zip, or for what it
+cannot read, bsdtar lists it: sizes, links, special files and names, before
+anything is written. An archive neither lists is unpacked all the same, and the
+post-extraction audit is what remains (ADR-0047, amended: an open question).
 
 The archive's own file name is remote input too (a `Content-Disposition`
 header, or a URL path). It is reduced to one safe path component, splitting on
