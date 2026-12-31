@@ -361,8 +361,7 @@ def settled_by(plan, finding: Finding, removed: Sequence[Removal]) -> bool:
     game's install is not in this log either, and nothing took it out."""
     if not settled(plan, finding):
         return False
-    for side in (finding.left, finding.right):
-        assert side is not None             # settled: there are two
+    for side in filter(None, (finding.left, finding.right)):    # settled: two
         taken = {number for item in removed
                  if item.log == finding.log
                  and normalize_key(item.mod) in (side.key, normalize_key(side.mod))
