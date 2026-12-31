@@ -7956,7 +7956,9 @@ box is ticked or unticked. A downloaded mod is named by its tp2 alone.
 
 On the EET catalogue of those commits this is 299 warnings in 78 mods. Against
 krion64 alone, 9 pairs of numbers of a mod come to share a name (`d2mira`, `mih_ip`,
-`mih_eq`, the IWD item pack, the restoration project) and 24 stop sharing one.
+`mih_eq`, the IWD item pack, the restoration project) and 24 stop sharing one. That is
+by exact text: not counting capitals the new pairs are 10 (`derats_powerkits` #289
+and #299 is the other).
 Reading the catalogue took 0.35 s more (0.75 s before), measured before these last
 rules, off the window's thread.
 

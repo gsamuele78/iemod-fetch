@@ -740,3 +740,26 @@ def test_a_group_of_krion64s_keeps_krion64s_heading(tmp_path):
     [tp2] = next(m for m in mods if m["key"] == "lantern")["tp2s"]
     [component] = tp2["components"]
     assert (component["subgroup"], component["name"]) == ("Colour", "Red lamp")
+
+
+def test_a_number_bws_ng_lists_for_another_game_is_judged_too(tmp_path):
+    """krion64 has it for every game: its name is compared all the same."""
+    given = renamed(tmp_path, {9: "Hunted or Hunter?"}, [{"cn": 9, "n": "Sells arrows"}])
+    path = tmp_path / "bws" / "mods" / "lantern.json"
+    record = json.loads(path.read_text())
+    record["components"]["9"]["games"] = ["bgee"]
+    path.write_text(json.dumps(record))
+    lantern, names = listed(given)                       # of BG2:EE
+    assert names == {9: ("Hunted or Hunter?", "Sells arrows")}
+    assert lantern["names_disputed"] == [9]
+
+
+def test_a_name_bws_ng_gives_two_numbers_is_no_swap(tmp_path):
+    """krion64's is this number's own too, so it is left as krion64 writes it."""
+    given = renamed(tmp_path, {1: "Sells arrows", 2: "Sells arrows"},
+                    [{"cn": 1, "n": "Sells arrows!"}])
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"])
+    [tp2] = next(m for m in mods if m["key"] == "lantern")["tp2s"]
+    [component] = tp2["components"]
+    assert component["name"] == "Sells arrows!" and "krion64_name" not in component
