@@ -8258,7 +8258,8 @@ copy of the games needs.
 - **Both say what is not as it was**: a game folder that is not there, a game at another patch than
   the one the mods were chosen for, an installation or a restore that stopped half-way, components in
   a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
-  the choices are changed or begun again; a game that is not there now keeps what is known of it.
+  the choices are changed - on the order and installation pages too - or begun again; not when the
+  program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no
   longer true. While a restore is half done the folders cannot be forgotten at all, for only
@@ -8267,7 +8268,8 @@ copy of the games needs.
   ini as it was is first copied into the folder of what is moved aside, and read back; only then do the
   lines go, and the moves come last. A disk that is full stops it with nothing changed, and
   a program killed at any point leaves the paths in the ini or in the copy. When nothing can be moved,
-  the ini comes back as it was.
+  the ini comes back as it was. While no game folder is set, the first page and the question say in
+  which file those used before are.
 - **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
   Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
   has none, and counts as another version's. It is written at *Continue*, at a new start, and when
@@ -8277,7 +8279,7 @@ copy of the games needs.
 - **No new start under another window** of the program with the same project open, or while an
   installation runs: the first would write the old choices back. A lock beside the log tells, one a
   project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen. The question
-  looks again every two seconds until nothing is in the way.
+  looks again every two seconds, apart from the window, until nothing is in the way.
 - **However the project was named**: `--project`, or the folder the program was started in. `--check`
   asks nothing.
 

@@ -3309,6 +3309,9 @@ def start_over(folder: str, mods_too: bool = False,
                                _staying(games, programs), {"the downloaded mods": mods},
                                first=first, always=bool(folders))
     except BaseException as exc:
+        with contextlib.suppress(OSError), open(ini, "rb") as fh:
+            if fh.read() == before:             # it was never written: nothing to put back
+                before = b""
         # what could not be moved back is not named again: a run would fail on it
         back = {key: value for key, value in named.items()
                 if os.path.lexists(os.path.join(folder, value))}
@@ -3372,7 +3375,8 @@ def project_look(folder: str) -> dict:
     then, now]] of those another patch since, "installed": {game: components in
     it}, "half_restored": [games a restore stopped half-way in], "unfinished":
     [done, total] of an install that stopped, or None,
-    "at_work": an installation that runs now, or None}.
+    "at_work": an installation that runs now, or None, "folders_in": the ini
+    kept aside that has the game folders, when the project's has none, or None}.
     """
     project, games = load_project(folder), _games_or_none(folder)
     there = [os.path.join(folder, name) for name in _STARTED
@@ -3383,9 +3387,12 @@ def project_look(folder: str) -> dict:
         "game": project["game"], "folders": games, "version": last["version"],
         "other_version": last["version"] != __version__,
         "missing": [name for name, path in games.items() if path and not os.path.isdir(path)],
-        "patches": [], "installed": {}, "half_restored": [], "unfinished": None, "at_work": None}
+        "patches": [], "installed": {}, "half_restored": [], "unfinished": None, "at_work": None,
+        "folders_in": None}
     with contextlib.suppress(OSError):
         out["half_restored"] = _half(games)
+    if not any(games.values()):         # forgotten, or killed while they were
+        out["folders_in"] = startover.kept_copy(folder, PROJECT_FILE)
     if not there:
         return out
     chosen = os.path.join(folder, SELECTION_FILE)

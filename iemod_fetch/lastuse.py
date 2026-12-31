@@ -57,7 +57,7 @@ def hold(project: str, folder: str) -> Any:
         "utf-8", "surrogatepass")).hexdigest()[:24]
     with contextlib.suppress(OSError):
         os.makedirs(folder, exist_ok=True)
-    lock = FileLock(os.path.join(folder, f"{name}.lock"))
+    lock = FileLock(os.path.join(folder, f"{name}.lock"), thread_local=False)     # a worker's too
     try:
         lock.acquire(timeout=0)
     except Timeout:

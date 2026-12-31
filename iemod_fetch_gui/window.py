@@ -213,6 +213,7 @@ class MainWindow(QMainWindow):
         where = [place for place in (done["aside"], done["mods"]) if place]
         self.status.setText("Started over. What there was is in " + " and ".join(where)
                             if where else "Started over.")
+        self._say_before()
         self._refresh()
 
     def alone(self) -> bool:
@@ -270,16 +271,8 @@ class MainWindow(QMainWindow):
                 self.resume_services.used(self.project_dir)
             self.mods.start(self.game.game() or "EET")
         elif self.current == 1:
-            before = self._selection_text()
-            try:
-                path = self.mods.save()
-            except Exception as exc:     # refused by selection.json's own checks
-                qtext.critical(self, "Cannot save the selection", str(exc))
+            if not self._save_selection():
                 return
-            self.status.setText(f"saved {path}")
-            if self._selection_text() != before:     # chosen for the games as they are now
-                with contextlib.suppress(Exception):
-                    self.resume_services.used(self.project_dir, chosen_now=True)
             self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         elif self.current == 2:
             self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
@@ -290,6 +283,21 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
 
+    def _save_selection(self, chosen: bool = True) -> bool:
+        """`chosen`: by the player. What changed is then chosen for the games
+        as they are now, and their earlier patch is said no more (ADR-0098)."""
+        before = self._selection_text()
+        try:
+            path = self.mods.save()
+        except Exception as exc:     # refused by selection.json's own checks
+            qtext.critical(self, "Cannot save the selection", str(exc))
+            return False
+        self.status.setText(f"saved {path}")
+        if chosen and self._selection_text() != before:
+            with contextlib.suppress(Exception):
+                self.resume_services.used(self.project_dir, chosen_now=True)
+        return True
+
     def _selection_text(self) -> bytes:
         try:
             with open(os.path.join(self.project_dir, api.SELECTION_FILE), "rb") as fh:
@@ -297,10 +305,10 @@ class MainWindow(QMainWindow):
         except OSError:
             return b""
 
-    def _leave_out(self, keys: list) -> None:
+    def _leave_out(self, keys: list, chosen: bool = True) -> None:
         """The components WeiDU would leave out, unticked from the install
         page: the selection saved, planned and looked at again."""
-        if self._turn_off(keys):
+        if self._turn_off(keys, chosen):
             self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
                                  self.mods.hidden_by_language())
             self._refresh()
@@ -319,26 +327,22 @@ class MainWindow(QMainWindow):
             _LOG.exception("what is taken out could not be written down")
             self.install.not_taken_out(str(exc))
             return
-        self._leave_out([pair for item in items for pair in item["chosen"]])
+        self._leave_out([pair for item in items for pair in item["chosen"]], chosen=False)
 
     def _put_back(self, items: list) -> None:
         if self.mods.put_back(items) and self._save_and_plan():
             self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
             self._refresh()
 
-    def _turn_off(self, keys: list) -> bool:
+    def _turn_off(self, keys: list, chosen: bool = True) -> bool:
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
-        return self._save_and_plan()
+        return self._save_and_plan(chosen)
 
-    def _save_and_plan(self) -> bool:
-        try:
-            path = self.mods.save()
-        except Exception as exc:     # refused by selection.json's own checks
-            qtext.critical(self, "Cannot save the selection", str(exc))
+    def _save_and_plan(self, chosen: bool = True) -> bool:
+        if not self._save_selection(chosen):
             return False
-        self.status.setText(f"saved {path}")
         self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
         return True
 

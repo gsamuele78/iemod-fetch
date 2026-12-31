@@ -237,7 +237,8 @@ def test_the_games_are_restored_from_the_question(qtbot, project):  # noqa: F811
     (project[1] / "WeiDU.log").unlink()                     # as after the restore
     window.restoring.close()
     qtbot.waitUntil(lambda: window.restoring is None, timeout=10000)
-    assert "installed" not in window.asking.changes.text()
+    assert "installed" not in window.game.before_text.text()        # the first page too
+    qtbot.waitUntil(lambda: "installed" not in window.asking.changes.text(), timeout=5000)
     assert not window.asking.restore_button.isVisibleTo(window.asking)
 
 
@@ -285,6 +286,57 @@ def test_the_window_answers_while_it_begins_again(qtbot, project):  # noqa: F811
                            "forget_games": False}
 
 
+def test_nothing_is_looked_at_while_it_begins_again(qtbot, project, monkeypatch):  # noqa: F811
+    from iemod_fetch_gui import resume
+    monkeypatch.setattr(resume, "LOOK_AGAIN_MS", 20)
+    release, looks, slow = threading.Event(), [], threading.Event()
+
+    def look(folder):
+        looks.append(1)
+        if len(looks) == 2:                                 # asked before, answers during
+            slow.wait(10)
+            return {**api.project_look(folder), "mods": 77}
+        return api.project_look(folder)
+
+    def begin(folder, **more):
+        release.wait(10)
+        return api.start_over(folder, **more)
+    window = made(qtbot, project[0], look=look, begin=begin)
+    dialog = window.asking
+    dialog.look()
+    qtbot.waitUntil(lambda: len(looks) == 2, timeout=5000)
+    dialog.same.click()
+    slow.set()
+    qtbot.waitUntil(lambda: dialog._looking is None, timeout=5000)
+    dialog.look()
+    qtbot.wait(100)
+    assert len(looks) == 2 and "77" not in dialog.what.text() and not dialog.go_on.isEnabled()
+    release.set()
+    qtbot.waitUntil(lambda: window.asking is None, timeout=10000)
+
+
+@pytest.mark.parametrize("by_player", [True, False])
+def test_taken_out_on_a_later_page_is_a_choice_unless_the_program_did_it(
+        qtbot, project, monkeypatch, by_player):  # noqa: F811
+    folder, _game = project
+    api.project_used(str(folder))
+    lastuse.save(str(folder), __version__, {"BG2EE": "2.6"})
+    monkeypatch.setattr(api, "_patch", lambda _path: "2.7")
+    window = made(qtbot, folder)
+    with qtbot.waitSignal(window.mods.loaded, timeout=10000):
+        click(qtbot, window.next)
+    window._leave_out([UB], chosen=by_player)
+    assert lastuse.load(str(folder))["patches"] == {"BG2EE": "2.7" if by_player else "2.6"}
+
+
+def test_where_forgotten_folders_are_is_said(qtbot, project):  # noqa: F811
+    window = made(qtbot, project[0])
+    begun(qtbot, window, window.asking.other)
+    said = window.game.before_text.text()
+    kept = next(project[0].glob("before-start-over-*")) / api.PROJECT_FILE
+    assert "No game folder is set" in said and str(kept) in said
+
+
 def test_the_programs_are_handed_over(qtbot, project):  # noqa: F811
     window = made(qtbot, project[0])
     window.asking.close()
@@ -296,9 +348,16 @@ def test_the_programs_are_handed_over(qtbot, project):  # noqa: F811
 def test_once_the_other_window_is_closed_it_can_begin_again(qtbot, project, monkeypatch):  # noqa: F811
     from iemod_fetch_gui import resume
     monkeypatch.setattr(resume, "LOOK_AGAIN_MS", 50)
-    there = [True]
-    window = made(qtbot, project[0], hold=lambda _f: None if there[0] else object())
+    there, threads, shown = [True], [], []
+
+    def look(folder):
+        threads.append(threading.current_thread() is threading.main_thread())
+        return api.project_look(folder)
+    window = made(qtbot, project[0], look=look, hold=lambda _f: None if there[0] else object())
     assert not window.asking.same.isEnabled()
+    monkeypatch.setattr(window.asking, "_fit", lambda: shown.append(1))
+    qtbot.waitUntil(lambda: len(threads) > 5, timeout=5000)
+    assert not any(threads[2:]) and not shown       # apart, and the window keeps its size
     there[0] = False
     qtbot.waitUntil(window.asking.same.isEnabled, timeout=5000)
     assert window.asking.other.isEnabled() and not window.asking.again.isActive()

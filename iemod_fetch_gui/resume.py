@@ -59,6 +59,8 @@ def changes_text(seen: dict, resume: str = "go to the installation page to resum
     `resume`: how to go on with an install that stopped, from where this is said."""
     out = [f"A restore of {_name(name)} stopped half-way: the game is not whole. Finish it first, "
            f"with \"{RESTORE}\"." for name in seen.get("half_restored") or []]
+    if seen.get("folders_in"):
+        out.append(f"No game folder is set. Those used before are written in {seen['folders_in']}")
     if not seen.get("choices"):
         return out
     out += [f"The {_name(name)} folder is not there: {seen['folders'].get(name)}"
@@ -89,8 +91,9 @@ class ResumeDialog(QDialog):
         self.setWindowTitle("Go on, or begin again?")
         self.setModal(True)
         self.project_dir, self.services, self.programs = project_dir, services, programs
-        self.alone, self.seen = alone, seen
+        self.alone, self.seen, self._alone = alone, seen, alone()
         self._thread: QThread | None = None
+        self._looking: QThread | None = None
         self.what, self.changes, self.status = _plain(""), _plain(""), _plain("")
         self.restore_button = QPushButton(RESTORE)
         self.restore_button.clicked.connect(self.restoreWanted)
@@ -136,21 +139,32 @@ class ResumeDialog(QDialog):
         self.go_on.setFocus()
         # another window closed, an install ended: seen without being asked
         self.again = QTimer(self)
+        self.again.setSingleShot(True)                  # the next when this one has answered
         self.again.setInterval(LOOK_AGAIN_MS)
         self.again.timeout.connect(self.look)
         self._show()
 
     def look(self) -> None:
         """What there is now: again after a restore, or while something else
-        stands in the way."""
-        if self.working():
+        stands in the way. Not in the window's thread: a folder may be slow."""
+        if self.working() or self._looking is not None:
             return
-        try:
-            self.seen = self.services.look(self.project_dir)
-        except Exception:
-            _LOG.exception("what is in the project could not be looked at")
-            return
-        self._show()
+        look, folder, alone = self.services.look, self.project_dir, self.alone
+        self._looking = _in_thread(lambda: (look(folder), alone()), self._looked, self._not_looked,
+                                   self._look_ended, owner=self)
+
+    def _looked(self, answer: tuple[dict, bool]) -> None:
+        if not self.working() and answer != (self.seen, self._alone):
+            self.seen, self._alone = answer
+            self._show()
+
+    def _not_looked(self, message: str) -> None:
+        _LOG.error("what is in the project could not be looked at: %s", message)
+
+    def _look_ended(self) -> None:
+        self._looking = None
+        if self._stopped and self.isVisible() and not self.working():
+            self.again.start()
 
     def _show(self) -> None:
         seen, last = self.seen, self.seen["version"]
@@ -166,7 +180,7 @@ class ResumeDialog(QDialog):
         self.changes.setVisible(bool(self.changes.text()))
         self.restore_button.setVisible(bool(seen["installed"] or seen["half_restored"]))
         stopped = (f"An installation is at work ({seen['at_work']}): let it end before beginning "
-                   "another.") if seen["at_work"] else "" if self.alone() else ELSEWHERE
+                   "another.") if seen["at_work"] else "" if self._alone else ELSEWHERE
         self.status.setText(stopped)
         self.status.setVisible(bool(stopped))
         self._stopped = bool(stopped)

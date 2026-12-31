@@ -195,6 +195,7 @@ def copies(project):
 
 @pytest.fixture
 def commented(project):
+    (project / "decisions.json").write_text("{}")
     ini = project / api.PROJECT_FILE
     ini.write_bytes(b"# mine\n" + ini.read_bytes())
     return project
@@ -239,7 +240,7 @@ def test_a_copy_that_is_not_what_was_written_changes_nothing(commented, monkeypa
     assert everything(commented) == before
 
 
-@pytest.mark.parametrize("step", range(8))
+@pytest.mark.parametrize("step", range(5))
 def test_killed_at_any_step_the_folders_are_written_somewhere(commented, step):
     """A process that ends there and then, before its nth change on the disk."""
     code = f"""
@@ -259,11 +260,37 @@ atomic.rename, os.fsync = cut(atomic.rename), cut(os.fsync)
 api.start_over(sys.argv[1], forget_games=True)
 """
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    subprocess.run([sys.executable, "-c", code, str(commented)], check=False, capture_output=True,
+    done = subprocess.run([sys.executable, "-c", code, str(commented)], check=False, capture_output=True,
                    env={**os.environ, "PYTHONPATH": os.pathsep.join(
                        (os.environ["PYTHONPATH"], root))})
+    assert done.returncode == 9                         # it was killed: the step is there
     assert copies(commented)
     assert [n for n in everything(commented) if n.endswith("selection.json")]
+    seen = look(commented)                              # and it is said where they are
+    assert any(seen["folders"].values()) or (seen["folders_in"] or "").endswith(api.PROJECT_FILE)
+
+
+def test_an_ini_that_could_not_be_written_is_not_said_to_be_lost(commented, monkeypatch):
+    before = everything(commented)
+
+    def full(*_args, **_more):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(api._config, "write_text", full)
+    monkeypatch.setattr(api, "write_text", full)
+    with pytest.raises(ConfigError) as said:
+        api.start_over(str(commented), forget_games=True)
+    assert "nothing changed" in str(said.value) and "put back" not in str(said.value)
+    assert everything(commented) == before
+
+
+def test_the_newest_copy_of_the_folders_is_named_only_without_folders(project):
+    for day in ("20260101T000000", "20260301T000000", "20260401T000000"):
+        (project / f"before-start-over-{day}").mkdir()
+    for day in ("20260101T000000", "20260301T000000"):
+        (project / f"before-start-over-{day}" / api.PROJECT_FILE).write_text("")
+    assert look(project)["folders_in"] is None
+    api.save_project(str(project), "EET", None, None)
+    assert "20260301" in look(project)["folders_in"]
 
 
 def test_a_move_that_fails_leaves_no_copy_behind(commented, monkeypatch):
