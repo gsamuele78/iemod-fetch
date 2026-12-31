@@ -98,9 +98,9 @@ Python API, which is internal.
 ### Fixed
 - **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
   conflict report kept one rule per pair of mods, the first in the rule data,
-  whatever its severity. A pair now shows its error beside its warning, and
-  `--resolve-conflicts` sees it. Of several errors on one pair still only the
-  first is shown.
+  whatever its severity. Every rule broken is now listed, with its own
+  components: the report and the wizard put the rules of one pair and severity
+  together, and `--resolve-conflicts` takes them one at a time.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"

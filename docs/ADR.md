@@ -1589,6 +1589,37 @@ contract it can depend on.
 - Front ends in any language can drive the tool through the CLI alone.
 - Schemas become something to maintain and to version with care.
 
+### Amendment (2026-12-31): every rule of a pair
+
+The report kept one rule for each pair of mods ("A and B are incompatible"), the
+first in the rule data, of any severity: a warning hid errors, from the player
+and from `--resolve-conflicts`, in 4.5.0 too. With BWS-NG e96985e and every
+component of five portrait packs, 516 distinct incompatibilities became 13 lines.
+
+**Decision.** A finding for each rule broken, with its own components, options
+and id: decisions and resolution stay about one rule. On screen and in the text
+report, the incompatibilities (and the order rules) of one severity between two
+mods are one entry holding them all, the first three and then the rest on
+request. The id shown before for a pair is still a finding's id; "keep both"
+said of it accepts that rule alone.
+
+**Components `--resolve-conflicts` takes out**, on real plans (simulated):
+
+| selection | before | rule by rule (taken) | one union for each pair | fewest that end every clash |
+|---|---|---|---|---|
+| the 780-component log | 16 | 17 | 17 | 19 |
+| native preset, C1, C2 | 24 | 24 | 24 | 24 |
+| two portrait packs, every component | 1 | 10 | 14 | 20 |
+| five portrait packs, every component | 9 | 55 | 70 | 77 |
+
+**Rejected.** One finding holding the union of a pair's components: its removal
+takes out more than any rule asks (15 more on the five packs), and one decision
+would accept every rule. The fewest components that end every clash: it settles
+what the rules leave as a tie, which is the player's to settle.
+
+**Consequences.** The JSON report lists more findings for the same selection.
+What the resolution cannot settle stays listed as an error.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI

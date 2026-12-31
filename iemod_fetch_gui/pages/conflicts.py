@@ -31,12 +31,14 @@ from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLa
                                QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
+from iemod_fetch import api
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
          "keep-both": "Keep both"}
+RULES_SHOWN = 3     # of one pair's rules, before "List them all..."
 SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
@@ -245,8 +247,10 @@ class ConflictsPanel(QWidget):
                 "declared by their authors, and is not known here."))
         order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
             f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
-        for finding in order + notes + decided:
-            self.rows.insertWidget(self.rows.count() - 1, self._row(finding))
+        for found in api.group_findings(order + notes + decided):
+            self.rows.insertWidget(self.rows.count() - 1,
+                                   self._row(found[0]) if len(found) == 1 else
+                                   self._pair(found))
 
     def _left_out(self, which: str, items: list[dict], title: str, what: str) -> QGroupBox:
         """Components the mods' own files are against, above the conflicts:
@@ -319,6 +323,50 @@ class ConflictsPanel(QWidget):
             + ("\n..." if len(ids) > 10 else ""))
         if answer == QMessageBox.StandardButton.Yes:
             self.forget.emit(ids)
+
+    def _pair(self, findings: list[dict]) -> QGroupBox:
+        """Every rule on one pair of mods, in one box: each with its own
+        components and buttons, the first few and then all on request."""
+        first = findings[0]
+        title = SEVERITY.get(first["severity"], first["severity"].title())
+        box = QGroupBox(f"{title}: {first['kind']} - {len(findings)} rules")
+        layout = QVBoxLayout(box)
+        sides = []
+        for name in ("left", "right"):
+            numbers = sorted({n for f in findings for n in f[name]["components"]})
+            pairs = {tuple(p) for f in findings for p in f[name].get("chosen") or ()}
+            sides.append({"mod": first[name]["mod"], "components": numbers,
+                          "whole_mod": any(f[name].get("whole_mod") for f in findings),
+                          "chosen": sorted(map(list, pairs))})
+        layout.addWidget(plain(f"{side_text(sides[0])}  vs  {side_text(sides[1])}"))
+        if first["kind"] == "incompatible" and not first.get("fixed_by_plan"):
+            line = QHBoxLayout()
+            for side in sides:
+                button = QPushButton(f"Deselect {side['mod']} ({len(side['chosen'])})")
+                button.setToolTip("Every component of it that a rule below names. To "
+                                  "lose fewer, take them one rule at a time.")
+                button.setEnabled(bool(side["chosen"]))
+                button.clicked.connect(lambda _c=False, p=side["chosen"]:
+                                       self.deselect.emit(p))
+                self.buttons[f"side:{side['mod']}:{first['id']}"] = button
+                line.addWidget(button)
+            line.addStretch(1)
+            layout.addLayout(line)
+        for finding in findings[:RULES_SHOWN]:
+            layout.addWidget(self._row(finding))
+        rest = findings[RULES_SHOWN:]
+        if rest:
+            more = QPushButton(f"List them all ({len(findings)})...")
+
+            def every(_checked: bool = False) -> None:
+                more.hide()
+                for finding in rest:            # built when asked for: there are hundreds
+                    layout.addWidget(self._row(finding))
+
+            more.clicked.connect(every)
+            self.buttons["all:" + first["id"]] = more
+            layout.addWidget(more)
+        return box
 
     def _row(self, finding: dict) -> QGroupBox:
         title = SEVERITY.get(finding["severity"], finding["severity"].title())

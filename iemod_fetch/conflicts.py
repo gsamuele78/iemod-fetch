@@ -435,8 +435,11 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     if plan is not None:
         unresolved_by_plan = {(v.kind, tuple(sorted(v.mods))) for v in plan.residual}
 
-    said: set[str] = set()      # the same sides stated twice: one finding, the graver
-    for violation in check_all(installs, ruleset, context):
+    # one finding for each rule, to be decided and resolved one at a time. An
+    # incompatibility of the same components, said from either end or twice, is
+    # one: the first (the graver), with both reasons
+    said: dict[object, Finding] = {}
+    for violation in check_all(installs, ruleset, context, every=True):
         rule = violation.rule
         if rule is None:
             continue
@@ -498,9 +501,17 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,
             first=(right.key if right is not None and direction != "before"
                    else left.key) if rule.kind == ORDER else "")
-        if finding.id not in said:
-            said.add(finding.id)
+        same: object = finding.id
+        if rule.kind == INCOMPATIBLE and right is not None:
+            same = (finding.log, frozenset(
+                (side.key, side.numbers, side.whole_mod) for side in (left, right)))
+        before = said.get(same)
+        if before is None:
+            said[same] = finding
             report.findings.append(finding)
+        elif (finding.reason and finding.severity == before.severity
+              and finding.reason not in before.reason):
+            before.reason = "; ".join(filter(None, (before.reason, finding.reason)))
 
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
@@ -584,6 +595,33 @@ def _known_issues(installs: Sequence[Install], ruleset: RuleSet) -> list[Finding
     return out
 
 
+# ------------------------------------------------------------------ grouping
+RULES_SHOWN = 3         # of one pair's, before "list them all"
+
+
+def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
+    """
+    `findings` (as_dict's) by pair of mods, for showing: the incompatibilities,
+    and the order rules, of one severity between the same two mods are one
+    entry with every rule in it. Each stays a finding of its own, with its id,
+    its components and its options. In the order of each group's first.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for n, finding in enumerate(findings):
+        right = finding.get("right")
+        key: tuple = (n,)
+        if finding["kind"] in (INCOMPATIBLE, ORDER) and right and not finding.get("decision"):
+            key = (finding["kind"], finding["severity"], finding.get("log"),
+                   finding["left"]["mod"], right["mod"],
+                   bool(finding.get("suppressed") or finding.get("stale_risk")),
+                   bool(finding.get("fixed_by_plan")),
+                   # two opposite orders are two things
+                   finding["options"][0]["description"]
+                   if finding["kind"] == ORDER and finding.get("options") else "")
+        groups.setdefault(key, []).append(finding)
+    return list(groups.values())
+
+
 # ------------------------------------------------------------------ rendering
 _KIND_TITLE = {
     INCOMPATIBLE: "INCOMPATIBLE COMPONENTS",
@@ -617,10 +655,18 @@ def render_conflict_report(report: ConflictReport, stream, limit: int = 40,
         outstanding = [f for f in group if f.actionable]
         print(f"\n  {_KIND_TITLE[kind]} ({len(outstanding)} outstanding "
               f"of {len(group)}):", file=stream)
-        for finding in group[:limit]:
-            _render_one(finding, stream)
-        if len(group) > limit:
-            print(f"    ... {len(group) - limit} more, see --conflict-report",
+        pairs = group_findings([{**f.as_dict(), "found": f} for f in group])
+        for pair in pairs[:limit]:
+            if len(pair) > 1:
+                print(f"    {len(pair)} rules on {pair[0]['left']['mod']} and "
+                      f"{pair[0]['right']['mod']}:", file=stream)
+            for entry in pair[:RULES_SHOWN]:
+                _render_one(entry["found"], stream)
+            if len(pair) > RULES_SHOWN:
+                print(f"    ... {len(pair) - RULES_SHOWN} more rules on this pair, see "
+                      f"--conflict-report", file=stream)
+        if len(pairs) > limit:
+            print(f"    ... {sum(map(len, pairs[limit:]))} more, see --conflict-report",
                   file=stream)
 
     hidden = [f for f in report.findings if f.severity == "note"]

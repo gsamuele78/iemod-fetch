@@ -51,6 +51,7 @@ from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
 from .conflicts import ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import group_findings as group_findings      # the wizard's
 from .constraints import ModConstraints, load_constraints, tp2_rules
 from .errors import ConfigError, HttpStatusError, ModFetchError
 from .freshness import Release, from_github, parse_release_cache, release_offer, repo_of
@@ -3332,11 +3333,21 @@ def _covered(key: str, numbers: Sequence[int], whole_mod: bool,
     names, as the plan keys its units - `eet` is EET.tp2, not EET_end.tp2 in
     the same folder - and only when no tp2 has that key, the folder's.
     """
-    chosen = list(dict.fromkeys(chosen))
-    named = [c for c in chosen if tp2_key(c[0]) == key]
-    if not named:
-        named = [c for c in chosen if choices.folder_key(c[0]) == key]
+    by_tp2, by_folder = _keyed(tuple(chosen))
+    named = by_tp2.get(key) or by_folder.get(key) or ()
     return [[tp2, number] for tp2, number in named if whole_mod or number in numbers]
+
+
+@functools.lru_cache(maxsize=4)
+def _keyed(chosen: tuple) -> tuple[dict, dict]:
+    """`chosen` by the tp2 and by the folder each pair names: worked out once
+    for a selection, not for every side of hundreds of findings."""
+    by_tp2: dict[str, list] = {}
+    by_folder: dict[str, list] = {}
+    for pair in dict.fromkeys(chosen):
+        by_tp2.setdefault(tp2_key(pair[0]), []).append(pair)
+        by_folder.setdefault(choices.folder_key(pair[0]), []).append(pair)
+    return by_tp2, by_folder
 
 
 def _with_needs(target: str, described: list[dict]) -> list[dict]:

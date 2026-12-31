@@ -3,14 +3,20 @@ The report kept one rule per pair of mods, whatever its severity: the first in
 the rule file. A warning stated before an error on the same pair hid it from the
 player, and from --resolve-conflicts (4.5.0 too).
 """
+import io
 import itertools
 import json
 
 import pytest
 
-from iemod_fetch.conflicts import build_conflict_report
+from iemod_fetch.conflicts import (
+    build_conflict_report,
+    group_findings,
+    render_conflict_report,
+)
+from iemod_fetch.decisions import parse_decisions
 from iemod_fetch.ordering import EET_LOG, OrderIndex, plan_order
-from iemod_fetch.resolution import resolve_conflicts
+from iemod_fetch.resolution import apply_decisions, resolve_conflicts
 from iemod_fetch.rules import (
     INCOMPATIBLE,
     ORDER,
@@ -117,3 +123,70 @@ def test_an_order_error_is_never_hidden_behind_an_order_warning(tmp_path, warned
     ruleset.rules.extend([said, *required] if warned_first else [*required, said])
     for found in (check(install, ruleset), check_all([install], ruleset)):   # both callers
         assert sorted(v.severity for v in found if v.kind == ORDER) == ["error", "warning"]
+
+
+# ------------------------------------------------ every rule of a pair is said
+MANY = [ERROR, WARNING, rule("error", "1", "3"), rule("error", "1", "1")]
+
+
+def test_every_rule_of_a_pair_is_a_finding_with_its_own_components(tmp_path):
+    findings, _log, _rules = judged(tmp_path, MANY)
+    # the warning names the same components as an error: one finding, the graver
+    assert shown(findings) == {("error", (2, 3), (2,)), ("error", (1,), (3,)),
+                               ("error", (1,), (1,))}
+    [same] = [f for f in findings if f.right.numbers == (1,)]
+    assert same.reason == "error 1-1"
+    groups = group_findings([f.as_dict() for f in findings])
+    assert [len(g) for g in groups] == [3]
+
+
+def test_two_reasons_for_the_same_components_are_both_said(tmp_path):
+    other = dict(rule("error", "2", "2"), translations={"en_US": "another reason"})
+    [found], _log, _rules = judged(tmp_path, [rule("error", "2", "2"), other])
+    assert found.reason == "error 2-2; another reason"
+
+
+def test_resolution_goes_rule_by_rule_and_leaves_ties_as_errors(tmp_path):
+    """One entry on screen, but never the union of its components taken out."""
+    rules = [rule("error", "2|3", "3"), rule("error", "1", "3")]
+    _findings, log, ruleset = judged(tmp_path, rules)
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    result = resolve_conflicts(plan, report, ruleset)
+    # beta #3 is the cheaper side of the first; the second is then settled
+    assert [(r.mod, r.components) for r in result.removed] == [("beta", (3,))]
+    _findings, log, ruleset = judged(tmp_path, [rule("error", "1", "1"), ERROR])
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    result = resolve_conflicts(plan, report, ruleset)
+    assert [r.components for r in result.removed] == [(2,)]
+    assert len(result.left_for_operator) == 1        # 1 against 1: a tie, still an error
+    assert "equal number" in result.left_for_operator[0].why
+
+
+def test_the_text_report_says_each_rule_of_a_pair(tmp_path):
+    log = tmp_path / "WeiDU.log"
+    findings, _log, ruleset = judged(tmp_path, MANY + [rule("error", "3", "1"),
+                                                       rule("error", "3", "3")])
+    install = Install.from_log(parse_weidu_files([(str(log), None)]), label="WeiDU.log")
+    out = io.StringIO()
+    render_conflict_report(build_conflict_report([install], ruleset), out)
+    text = out.getvalue()
+    assert "5 rules on alpha and beta" in text
+    assert "... 2 more rules on this pair" in text and text.count("why: error") == 3
+
+
+def test_a_decision_is_about_its_rule_alone(tmp_path):
+    """"Keep both" said of one rule of a pair accepts no other in silence."""
+    findings, log, ruleset = judged(tmp_path, [rule("error", "1", "1"), ERROR])
+    plan = plan_order([(log, EET_LOG)], OrderIndex.load(KRION), ruleset)
+    report = build_conflict_report(plan.installs(), ruleset, None, plan)
+    one, other = [f.id for f in report.findings]
+    decisions = parse_decisions(json.dumps(
+        {"schema_version": 1, "decisions": [{"finding": one, "accept": "I want both"}]}), source="d")
+    result = apply_decisions(plan, report, decisions, ruleset)
+    assert [a.finding_id for a in result.accepted] == [one]
+    result = resolve_conflicts(plan, report, ruleset, skip=decisions.findings)
+    named = {u.finding_id for u in result.left_for_operator} | {
+        r.finding_id for r in result.removed}
+    assert other in named and one not in named
