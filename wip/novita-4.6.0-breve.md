@@ -14,12 +14,11 @@ prima pagina e installa di nuovo. Oppure gioca in inglese: i testi delle mod son
 
 **Le altre novità**
 
-<!-- #247 -->
 - Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.
 - Alla fine dice che cosa è entrato e che cosa manca, con il motivo e che cosa fare.
 - Molte mod che erano grigie ora si possono scegliere. Una sconosciuta si può scaricare per guardarla.
 - Dopo lo scaricamento controlla i nomi e rifà l'ordine, se serve.
-<!-- #249, #250, #255 -->
+<!-- #255: solo la frase sui pulsanti -->
 - Conflitti più chiari, e nessun errore nascosto dietro un altro.
 - C'è una lista già pronta per EET su Linux: 79 componenti. **Nessuno l'ha ancora installata tutta in un
   gioco vero.**
@@ -45,12 +44,11 @@ install again. Or play in English: the mods' texts are there.
 
 **What else is new**
 
-<!-- #247 -->
 - An EET install that stopped goes on even after the program was closed.
 - At the end it says what went in and what is missing, with why and what to do.
 - Many greyed-out mods can now be chosen. One nobody knows can be downloaded to look at it.
 - After the download it checks the names, and makes the order again if it has to.
-<!-- #249, #250, #255 -->
+<!-- #255: solo la frase sui pulsanti -->
 - Clearer conflicts, and no error hidden behind another.
 - There is a ready list for EET on Linux: 79 components. **Nobody has installed all of it in a real game yet.**
 - On patch 2.7 it takes out of your choice the copy of EEex that cannot work, and says so.

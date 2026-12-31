@@ -1,9 +1,9 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Scritto per il contenuto chiuso della 4.6.0. `main` è a a0f8519; le frasi di PR non ancora unite hanno il
+Scritto per il contenuto chiuso della 4.6.0. `main` è a 55c5a34; le frasi di PR non ancora unite hanno il
 numero in un commento `<!-- #N -->` subito prima: se una PR resta fuori, si toglie la sua frase, in italiano e in inglese.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248, #252, #235 e #257 cambiano il programma; #221, #225, #230, #232, #239, #243 e #251 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248, #252, #235, #257, #247, #249 e #250 cambiano il programma; #221, #225, #230, #232, #239, #243, #251 e #258 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -40,7 +40,6 @@ di sicurezza, con il pulsante per farlo.
 fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
 sempre rimetterla: la tua parola resta. Le altre mod non le tocca.
 
-<!-- #247 -->
 **Un'installazione di EET interrotta riprende anche dopo aver chiuso il programma.** Prima, riaperto, non
 ti lasciava più passare dalla prima pagina. Ora ti dice a che punto era: vai avanti fino alla pagina
 dell'installazione e premi *Install*. Se il programma o il computer si sono spenti nel mezzo di un componente,
@@ -57,7 +56,7 @@ chiede conferma. Fai prima il backup di tutti e due i giochi.
 **Una scelta non sparisce più in silenzio.** Se una lista di mod oggi non ha un componente che avevi scelto,
 resta salvato e il programma te lo dice, finché non decidi di toglierlo.
 
-<!-- #249, #250, #255 -->
+<!-- #255: solo la frase sui pulsanti -->
 **Conflitti più chiari.** Prima, 85 regole che riguardano più mod insieme venivano ignorate: ora si leggono, quindi puoi vedere più
 conflitti di prima. *Resolve for this component* dice perché, quando non può fare niente. Tutti i pulsanti
 restano in vista anche su uno schermo piccolo.
@@ -170,7 +169,6 @@ project. If a game already has mods, it tells you to restore its backup first, w
 2.6 alone, the program takes it out of your choice and says which release works. You can always put it
 back, and it stays. It touches no other mod.
 
-<!-- #247 -->
 **A stopped EET install goes on even after the program was closed.** Before, once opened again, it did not
 let you past the first page. Now it says how far it went: go on to the installation page and press
 *Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
@@ -185,7 +183,7 @@ installed in a made-up one. The program says so and asks you first. Back up both
 **A choice no longer disappears in silence.** If today's list of mods lacks a component you had chosen, it
 stays saved and the program tells you, until you decide to remove it.
 
-<!-- #249, #250, #255 -->
+<!-- #255: solo la frase sui pulsanti -->
 **Clearer conflicts.** 85 rules about several mods at once were ignored: they are read now, so you may see more
 conflicts than before. *Resolve for this component* says why when it can do nothing. Every button stays in sight
 on a small screen too.
