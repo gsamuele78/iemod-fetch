@@ -159,8 +159,14 @@ def render(plan: OrderPlan, ruleset: RuleSet, context: Context | None, *, when: 
     """
     context = context or Context()
     counted, held_back = _flagged(plan, ruleset, context)
-    placed = [f"  {name}: {why}" for name, _category, why in (*plan.by_sequence, *plan.by_kind)]
+    placed = [f"  {name}: {why}" for name, _category, why in (
+        *plan.by_sequence, *plan.by_kind, *plan.by_other)]
     placed += [f"  {name} [{log}]: {why}" for log, name, why in plan.no_place]
+    said_of = {row[0] for row in (*plan.by_sequence, *plan.by_kind, *plan.by_other)} | {
+        name for _log, name, _why in plan.no_place}
+    placed += [f"  {name}: no source places it: "
+               + ("left where you put it" if name in plan.stayed else "moved, see above")
+               for name in dict.fromkeys(plan.unranked) if name not in said_of]
     total = sum(len(u.lines) for units in plan.logs.values() for u in units)
     lines = [
         f"Why this plan is as it is - written {when}",

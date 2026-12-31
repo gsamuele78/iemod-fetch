@@ -8181,7 +8181,7 @@ Two text files beside the planned logs, in English, for a person to read.
   each mod moved, with the rules that hold it and who says them (krion64, BWS-NG, Infinity
   Mod Forge, a rule file, the mod's own tp2 or ini, your decision); what was left out, moved
   to be accepted or left to you; what is still against a rule; what WeiDU will stop at,
-  leave out or decide itself; what is placed by no rule; the rules read and not used, and
+  leave out or decide itself; each mod placed by no rule, moved or not; the rules read and not used, and
   why; what you chose; the mods your languages hide, by name. Long lists are cut and say so.
 - **Why.txt is never in the plan's way**: if it cannot be made, the plan stands, and the
   one of an earlier plan is removed.
