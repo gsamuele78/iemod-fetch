@@ -466,6 +466,10 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   they are in BG:EE, take them out and use *Restore a backup...*.
 - **A component number the mod does not have**, or no longer offers (`DEPRECATED` in its tp2),
   stops the install as well.
+- **WeiDU cannot read a mod's tp2**: mod_installer goes on with the rest and ends with 0. The
+  page says "Not everything is in", with the component and WeiDU's error. What came after
+  it is in, so the install cannot resume: mend or take out the mod, *Restore a backup...*
+  and install again.
 - **WeiDU refuses a component**, because it is for another game or something it needs is
   not in: it is left out, the install goes on and ends with 0. The page says "Installed
   without N component(s)" and names each; they were listed before installing too

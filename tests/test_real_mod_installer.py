@@ -805,3 +805,16 @@ def test_a_number_the_mod_does_not_have_or_offer_stops_the_install(tmp_path, num
     assert not outcome.ok and outcome.returncode == 1
     assert came_to[-2:] == [("after.tp2", number, "not reached"), ("after.tp2", 0, "not reached")]
     assert f"It stopped at after.tp2 #{number} (x)" in timeline_of(tmp_path)[2]
+
+
+def test_a_mod_weidu_cannot_read_is_a_failure_though_mod_installer_ends_with_0(tmp_path):
+    """The trial of 4.6.0: what the wizard, results.json and the timeline say of it."""
+    outcome, came_to = installed_eet(tmp_path, [("drizztsaga", 0)], [("eet", 0), ("after", 0)],
+                                     "THIS IS NOT A TP2 {{{\n")
+    assert outcome.ok
+    assert came_to == [("drizztsaga.tp2", 0, "installed"), ("eet.tp2", 0, "not installed (errors)"),
+                       ("after.tp2", 0, "installed")]
+    (failed,), skipped = api.not_in(outcome.results)
+    assert skipped == [] and "ERROR: parsing [eet/eet.tp2]" in failed.errors[-1]
+    assert timeline_of(tmp_path)[2].startswith("The install ran to its end, but 1 planned component(s) "
+                                               "are not in: first eet.tp2 #0 (x), ERROR: parsing")

@@ -220,7 +220,7 @@ def test_the_diagnostic_report_is_saved_where_the_player_says(qtbot, world):
     with qtbot.waitSignal(page.finished, timeout=30000):
         page.save_report()
     assert written == [(dest, str(world["tmp"]), None)]
-    assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.summary.text()
+    assert "report.md" in page.output.toPlainText() and "nothing was sent" in page.report_state.text()
 
 
 def test_the_reports_path_ends_in_zip_and_the_bar_shows_while_it_is_written(
@@ -437,7 +437,7 @@ def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, worl
     (world["game"] / "WeiDU.log").write_text("~OTHER/OTHER.TP2~ #0 #0 // x\n")
     page = page_of(qtbot, world)
     assert page.progress["state"] == "mismatch" and not page.install_button.isEnabled()
-    assert "not this plan's install" in page.needs.text()
+    assert "not this plan's install" in page.resume_state.text() and page.needs.text() == ""
     assert '"Restore a backup..." to start again' in page.resume_state.text()
 
 
@@ -1835,3 +1835,95 @@ def test_what_cannot_run_is_in_sight_in_the_question_on_a_small_screen(
         box.close()
     finally:
         qapp.setFont(usual)
+
+
+# ------------------------------------------------- the trial of 4.6.0 as a whole
+UNREAD = "ERROR: parsing [ub/setup-ub.tp2]: Parsing.Parse_error"
+
+
+def ended_with_0(*results):
+    from types import SimpleNamespace
+    return SimpleNamespace(ok=True, cancelled=False, returncode=0, results=[
+        SimpleNamespace(key=(tp2, 0), name=name, status=status, note="", errors=errors)
+        for tp2, name, status, errors in results])
+
+
+@pytest.mark.parametrize("status, errors", [("not installed (errors)", [UNREAD]), ("not reached", [])])
+def test_an_install_that_ends_with_0_without_a_mod_is_not_called_installed(qtbot, world, status, errors):
+    """mod_installer goes on past a mod WeiDU cannot read, and ends with 0."""
+    page = page_of(qtbot, world)
+    page.services.launch = lambda *_a: pytest.fail("no advice on starting a game that lacks a mod")
+    page._installed(ended_with_0(("s.tp2", "S", "skipped", []), ("ub.tp2", "UB", status, errors),
+                                 ("c.tp2", "C", "installed", [])))
+    said = page.summary.text()
+    assert said.startswith("Not everything is in: 1 planned component(s) did not install. ub.tp2: UB (#0).")
+    assert "Installed" not in said and (UNREAD in said) == bool(errors)
+    assert "exit status 0" in said and "without 1 component(s), which WeiDU left out: s.tp2: S (#0)" in said
+    assert "1 installed, 1 skipped" in said and not page.is_complete()
+    assert "Once it is fixed: Install" in said and "It cannot resume" not in said
+    page.services.progress = lambda *_a: {"state": "mismatch", "problem": "p", "phases": []}
+    page._installed(ended_with_0(("ub.tp2", "UB", status, errors)))
+    assert "It cannot resume: use" in page.summary.text() and "Once it is fixed" not in page.summary.text()
+
+
+def test_the_page_the_record_and_the_timeline_name_the_same_component(qtbot, world, tmp_path):
+    from iemod_fetch.results import Result
+    from iemod_fetch.timeline import Timeline
+    found = [Result(("s.tp2", 0), "S", "skipped", "why"), Result(("x.tp2", 0), "X", "not reached"),
+             Result(("ub.tp2", 0), "UB", "not installed (errors)", errors=[UNREAD])]
+    line = Timeline(str(tmp_path), lambda: 1e9)
+    line.begin([(f.key, f.name) for f in found])
+    record = line.end({"state": "ended", "returncode": 0}, found)["not_in"]
+    page = page_of(qtbot, world)
+    outcome = ended_with_0()
+    outcome.results = found
+    page._installed(outcome)
+    said = page.summary.text()
+    assert (record["count"], record["skipped"]) == (2, 1) and record["first"].startswith("x.tp2 #0")
+    assert "2 planned component(s) did not install. x.tp2: X (#0)" in said and "ub.tp2: UB (#0)" in said
+
+
+def test_the_report_does_not_take_the_place_of_what_the_install_came_to(qtbot, world):
+    page = page_of(qtbot, world)
+    page._installed(ended_with_0(("ub.tp2", "UB", "not installed (errors)", [UNREAD])))
+    page.services.has_diagnostics = lambda _folder: True
+    page.choose_report_path = lambda: "r.zip"
+    page.services.diagnostics = lambda dest, *_a, **_k: {"path": dest, "files": [], "excluded": [],
+                                                         "note": ""}
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.save_report()
+    assert UNREAD in page.summary.text()
+    assert "Diagnostic report written: r.zip" in page.report_state.text()
+
+    def refused(*_a, **_k):
+        raise OSError("read-only")
+    page.services.diagnostics = refused
+    with qtbot.waitSignal(page.finished, timeout=10000):
+        page.save_report()
+    assert UNREAD in page.summary.text() and "read-only" in page.report_state.text()
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)                          # another install: of the one before
+    assert page.report_state.text() == ""
+
+
+@pytest.mark.parametrize("state, made_before, said", [
+    ("mismatch", True, "goes back to before it"), ("finished", True, "goes back to before it"),
+    ("mismatch", False, "restoring it would lose that"), ("finished", False, "make a new backup")])
+def test_the_backup_from_before_the_install_is_the_one_to_go_back_to(qtbot, world, state, made_before, said):
+    from datetime import datetime
+    backed_up(world)
+    world["state"]["changed"] = ["one"]
+    made = datetime.fromisoformat(world["state"]["backups"][0]["created"]).timestamp()
+    world["services"].progress = lambda *_a: {
+        "state": state, "done": 1, "total": 2, "skipped": 0, "problem": "the game has x", "phases": [],
+        "started": made + (60 if made_before else -60)}
+    page = page_of(qtbot, world)
+    text = page.backup_state[str(world["game"])].text()
+    assert said in text
+    assert ("make a new backup" in text) == (state == "finished" and not made_before)
+    shown = page.resume_state.text() + page.needs.text()
+    if state == "mismatch":                          # said once, and nothing else would help
+        assert shown.count("the game has x") == 1 and "no backup of" not in shown
+        assert not page.install_button.isEnabled() and "the game has x" in page.install_button.toolTip()

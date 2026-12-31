@@ -60,6 +60,13 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
+  cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
+  WeiDU's error and what to do, the same as the timeline and the diagnostic report.
+- **The installation page gives one piece of advice**: after an install, the backup made
+  before it is what to go back to, not "make a new backup"; why an install cannot
+  resume is said once; and saving the diagnostic report leaves what the install came to
+  in sight.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.

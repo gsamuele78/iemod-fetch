@@ -83,7 +83,7 @@ from .resolution import (ResolutionResult, apply_decisions, before_eet_core, kee
                          resolve_conflicts, resolve_refusals)
 from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet, check_all,
                     load_suppressions)
-from .results import UNPLANNED, known_cause, shown_errors
+from .results import UNPLANNED, known_cause, not_in, shown_errors
 from .runner import Options, Runner, changed_components_of
 from .tagscan import TagScan
 from .selection import Install as SelectionInstall
@@ -105,7 +105,7 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "backup_game", "verify_backup", "plan_restore", "restore_backup", "list_backups",
            "start_over_look", "start_over",
            "restore_choices", "plan_restores", "restore_backups", "half_restored", "forget_restore",
-           "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "shown_errors",
+           "backups_dir", "backups_note", "sandbox_data", "UNPLANNED", "known_cause", "not_in", "shown_errors",
            "selection_of_logs", "update_data", "data_status", "describe_mods",
            "load_bio_code", "bio_code_of", "check_game_folders", "languages", "language_verdict",
            "load_project", "save_project", "PROJECT_FILE", "mod_choices",
@@ -1966,16 +1966,17 @@ def install_progress(plan_dir: str, games: dict[str, str]) -> dict:
     item 23): {"state": "fresh" | "partial" | "finished" | "mismatch",
     "done", "total", "skipped": how many of "done" WeiDU left out, "problem",
     "phases": [{"log", "done", "total", "next", "in": [[mod's key, number]] the
-    game has}]} - `next` names the first component left. The games' own
+    game has}], "started": when the last run of this plan began, None when it
+    is not known} - `next` names the first component left. The games' own
     WeiDU.logs are the state; nothing is written.
     """
     if not any(os.path.isfile(os.path.join(plan_dir, name)) for name in (PRE_EET_LOG, EET_LOG)):
         return {"state": "fresh", "done": 0, "total": 0, "skipped": 0, "problem": None,
-                "phases": []}
+                "phases": [], "started": None}
     state = install_run.resume_state(plan_dir, games)
     return {"state": state.state, "done": state.done, "total": state.total,
             "skipped": sum(phase.skipped for phase in state.phases.values()),
-            "problem": state.problem,
+            "problem": state.problem, "started": install_run.last_started(plan_dir),
             "phases": [{"log": log, "done": phase.done, "total": phase.total,
                         "next": phase.next,
                         "in": [[tp2_key(path), number] for path, _lang, number in phase.installed]}

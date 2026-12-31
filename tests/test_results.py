@@ -275,3 +275,26 @@ def test_a_mods_own_fail_is_said_though_weidu_prints_it_after_the_undoing(before
     failed = r.results([("m.tp2", 0)], "", "", debug)[0]
     assert failed.errors[-1] == said and said in r.shown_errors(failed.errors)
 
+
+
+def test_a_mod_weidu_cannot_read_failed_and_was_not_unreached():
+    """Measured (WeiDU 251): it ends there with 0 and says nothing of the
+    component, and mod_installer goes on (trial of 4.6.0)."""
+    debug = ("WeiDU v 25100 Log\n\n /w/weidu ub/setup-ub.tp2 --force-install-list 0 --use-lang en_US\n"
+             "[ub/setup-ub.tp2] PARSE ERROR at line 5 column 1-17\nNear Text: REQUIRE_PREDICATE\n"
+             "\tGLR parse error\nERROR: parsing [ub/setup-ub.tp2]: Parsing.Parse_error\n\n"
+             "FATAL ERROR: Parsing.Parse_error\n"
+             "WeiDU v 25100 Log\n\n /w/weidu c/c.tp2 --force-install-list 0 --use-lang en_US\n"
+             "Installing [C]\nSUCCESSFULLY INSTALLED      C\n")
+    planned = [("setup-ub.tp2", 0), ("c.tp2", 0)]
+    ub, c = r.results(planned, "", "~C/C.TP2~ #0 #0 // C\n", debug)
+    assert ub.status == r.ERRORS and c.status == r.OK
+    assert ub.errors == ["ERROR: parsing [ub/setup-ub.tp2]: Parsing.Parse_error"]
+
+
+def test_what_is_not_in_the_games_is_counted_in_one_place():
+    found = [r.Result(("a", 0), "", r.SKIPPED), r.Result(("b", 0), "", r.OK),
+             r.Result(("c", 0), "", r.NOT_REACHED), r.Result(("d", 0), "", r.WARNINGS),
+             r.Result(("e", 0), "", r.ERRORS), r.Result(("f", 0), "", r.OK, r.UNPLANNED)]
+    failed, skipped = r.not_in(found)
+    assert [x.key[0] for x in failed] == ["c", "e"] and [x.key[0] for x in skipped] == ["a"]

@@ -6560,6 +6560,23 @@ unrecognised text - real questions of mods nothing knows would hang.
 - A `.tra` in an encoding other than UTF-8 or cp1252 does not give its words;
   the language-independent signals still find the failure.
 
+### Amendment (2026-12-31): an exit status of 0 with a component missing
+
+Found by driving 4.6.0's wizard as a player does. WeiDU cannot read a mod's tp2:
+`FATAL ERROR`, and nothing of the component. mod_installer goes on and ends with 0. The
+component read "not reached", and the page said "Installed without 1 component(s), which
+WeiDU left out", naming only one that was skipped.
+
+- `FATAL ERROR` in WeiDU's debug file is a failure of the component asked for.
+- **What is not in the games is counted in one place** (`results.not_in`), for the page,
+  `run.json` and the timeline (ADR-0086). With any of it the page never says "Installed":
+  it names the first with WeiDU's error, then the others, and apart those skipped.
+- **One piece of advice for each state.** After an install that cannot resume or is over,
+  the backup made before it is said to be what goes back to before it, not "make a new
+  backup". Why an install cannot resume is said once.
+- The diagnostic report's own messages have a line of their own: they took the place of
+  what the install came to.
+
 ### Validation
 
 `tests/test_results.py` (the Italian debug file of a real run),

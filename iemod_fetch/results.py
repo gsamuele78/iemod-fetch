@@ -48,6 +48,8 @@ _SKIPPING = re.compile(r"^SKIPPING: \[(?P<name>.*?)\]")       # REQUIRE_PREDICAT
 _SAVED = re.compile(r"^(?P<tp2>\S+\.tp2)\s+\d+\s+(?P<number>\d+)\s+Installed\s+~(?P<name>.*)~\s*$",
                     re.IGNORECASE)
 STOPPED = "Stopping installation because of error."
+# a mod it cannot read: it ends there, with 0 and no word on the component
+FATAL = "FATAL ERROR:"
 _ERROR_LINE = re.compile(r"^(?:ERROR\b|ABORT:|Resource \[|Shell command failed)")
 # WeiDU goes on with the batch and names each component it gave up on
 # (tpwork.ml; 251 and 252)
@@ -215,7 +217,7 @@ def _runs(text: str, words: Words) -> list[_Run]:
                 rulings.append((ruling["verdict"], ruling["name"]))
             elif (saved := _SAVED.match(line)) and run and tp2_name(saved["tp2"]) == run.tp2:
                 exact[saved["name"]] = int(saved["number"])
-            elif line.startswith(STOPPED):
+            elif line.startswith((STOPPED, FATAL)):
                 stopped = True
             elif line.startswith(words.failing):
                 undoing = True                   # what follows is the undoing
@@ -337,6 +339,15 @@ def results(planned: list[Key], log_before: str, log_after: str,
             out.append(Result(key, name, WARNINGS if status == WARNINGS else OK,
                               UNPLANNED))
     return out
+
+
+def not_in(found: Iterable[Result]) -> tuple[list[Result], list[Result]]:
+    """The planned components that are not in the games: those that failed or
+    were not reached, and those WeiDU skipped. mod_installer's exit status
+    does not say it: it goes on past a mod WeiDU cannot read (measured)."""
+    found = list(found)                 # one nobody planned is in, or not known of
+    return ([r for r in found if r.status in (ERRORS, NOT_REACHED)],
+            [r for r in found if r.status == SKIPPED])
 
 
 def is_error(text: str) -> bool:

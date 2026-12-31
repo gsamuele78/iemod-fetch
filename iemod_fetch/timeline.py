@@ -374,8 +374,7 @@ class Timeline:
             if not (self._count or self._heard) and all(
                     r.status == verdicts.NOT_REACHED for r in found):
                 stopped["component"] = "the start, before any component"    # no WeiDU ran
-        skipped = [r for r in planned if r.status == verdicts.SKIPPED]
-        out = [r for r in planned if r.status in (verdicts.ERRORS, verdicts.NOT_REACHED)]
+        out, skipped = verdicts.not_in(found)
         if (out or skipped) and not run.get("returncode"):
             first = (out or skipped)[0]
             why = self._why_of(first) or plain(first.note)

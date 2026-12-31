@@ -784,3 +784,16 @@ def test_one_nobody_planned_does_not_move_where_it_stopped(tmp_path):
     found = [Result(A, "", OK_), Result(B, "", NOT), Result(C, "", OK_, results.UNPLANNED)]
     end = one.line.end({"state": "ended", "returncode": 1}, found)
     assert end["stopped_at"]["component"] == "b.tp2 #1"
+
+
+def test_how_far_an_install_went_says_when_it_began(world):
+    """For the page: a backup made before it is what goes back to before it."""
+    plan, games = str(world.root / "install-plan"), {"BG2EE": str(world.root / "game")}
+    record = world.root / "install-plan" / "run.json"
+    assert api.install_progress(plan, games)["started"] is None
+    before = time.time()
+    world.install().run()
+    assert before <= api.install_progress(plan, games)["started"] <= time.time()
+    for damaged in ("{", "[]", '{"started": "x"}'):
+        record.write_text(damaged)
+        assert api.install_progress(plan, games)["started"] is None

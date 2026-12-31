@@ -26,6 +26,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
@@ -272,6 +273,7 @@ class InstallPage(QWidget):
         self.summary = _plain("")
         self.needs = _plain("")
         self.resume_state = _plain("")
+        self.report_state = _plain("")         # beside what the install came to, not over it
         self.report_busy = QProgressBar()      # the report: how long is not known
         self.report_busy.setRange(0, 0)
         self.report_busy.setAccessibleName("Writing the diagnostic report")
@@ -294,6 +296,7 @@ class InstallPage(QWidget):
         run.addWidget(self.resume_state)
         run.addWidget(self.needs)
         run.addWidget(self.summary)
+        run.addWidget(self.report_state)
         run.addWidget(self.output, 1)
         installing = QGroupBox("3. The install")
         installing.setLayout(run)
@@ -698,16 +701,33 @@ class InstallPage(QWidget):
                     f"{folder}\nbacked up {backup['created']}: {backup['path']} - before "
                     f"the install that stopped ({changed} file(s) changed since); "
                     f"\"{RESTORE}\" goes back to before that install")
+            elif changed and self._before_the_install(backup):
+                label.setText(
+                    f"{folder}\nbacked up {backup['created']}: {backup['path']} - before the "
+                    f"last install ({changed} file(s) changed since); \"{RESTORE}\" goes back "
+                    f"to before it")
             elif changed:
+                # where the install cannot resume another backup would not help
+                again = "" if self.progress.get("state") == "mismatch" else " - make a new backup"
                 label.setText(
                     f"{folder}\nthe game changed after the backup of {backup['created']} "
-                    f"({changed} file(s) differ): restoring it would lose that - make a "
-                    f"new backup")
+                    f"({changed} file(s) differ): restoring it would lose that{again}")
             else:
                 self.backed_up[folder] = backup["path"]
                 label.setText(f"{folder}\nbacked up {backup['created']}: {backup['path']} "
                               f"({backup['files']} files) - the game is as it was then")
         self._buttons()
+
+    def _before_the_install(self, backup: dict) -> bool:
+        """It was made before the last run of this plan, which is over: what
+        there was before the install."""
+        started = self.progress.get("started")
+        if started is None or self.progress.get("state") not in ("mismatch", "finished"):
+            return False
+        try:
+            return bool(datetime.fromisoformat(backup["created"]).timestamp() <= started)
+        except (ValueError, OSError, OverflowError):
+            return False
 
     # ------------------------------------------------------------ the programs
     def _choose(self, tool: str) -> None:
@@ -826,6 +846,7 @@ class InstallPage(QWidget):
         self.output.clear()
         self.outcome = None
         self.last_error = None
+        self.report_state.setText("")
         self._say("Writing the install order and reading the mods (their questions, "
                   "the room they need)...")
         games = dict(self.games)
@@ -1211,7 +1232,7 @@ class InstallPage(QWidget):
         write, folder, error = self.services.diagnostics, self.project_dir, self.last_error
         self._reporting = True
         self.report_busy.show()
-        self._say("Writing the diagnostic report... (long logs can take more than a minute)")
+        self._say_report("Writing the diagnostic report... (long logs can take more than a minute)")
         self._run(lambda: write(dest, folder, error=error), self._reported)
 
     def choose_report_path(self) -> str:
@@ -1227,8 +1248,8 @@ class InstallPage(QWidget):
             f"  {name} ({_size(size)})" for name, size in done["files"]))
         for name, why in done["excluded"]:
             self._append(f"  left out: {name}: {why}")
-        self._say(f"Diagnostic report written: {done['path']}. Check it before you attach "
-                  "it; nothing was sent." + (f" {done['note']}." if done["note"] else ""))
+        self._say_report(f"Diagnostic report written: {done['path']}. Check it before you attach "
+                         "it; nothing was sent." + (f" {done['note']}." if done["note"] else ""))
 
     def _installed(self, outcome: Any) -> None:
         if outcome == "cancelled":
@@ -1239,9 +1260,10 @@ class InstallPage(QWidget):
         self._running_batch = None
         backups = ", ".join(self.backed_up.values())
         shown = self._show_results(getattr(outcome, "results", []) or [])
-        if outcome.ok:
+        left_out = self._left_out_text(outcome)
+        missing, _skipped = api.not_in(getattr(outcome, "results", []) or [])
+        if outcome.ok and not missing:
             start = self._launch_advice(getattr(outcome, "results", []) or [])
-            left_out = self._left_out_text(outcome)
             self._say((f"Installed without {left_out}" if left_out else "Installed") + ". Each game's WeiDU.log lists what went in"
                       + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else ""))
             return
@@ -1250,17 +1272,21 @@ class InstallPage(QWidget):
         self._refresh_progress()
         state, restore = self.progress.get("state"), f"use \"{RESTORE}\" ({backups})"
         if state == "mismatch":
-            then = (f"It cannot resume - {self.progress.get('problem')}: {restore} to start "
-                    f"again.")
+            # why is said above: _progress_text
+            once, then = "It", f"cannot resume: {restore} to start again."
         elif state == "partial":
-            then = f"Install resumes from there, or {restore} to start again."
+            once, then = "Once it is fixed:", f"Install resumes from there, or {restore} to start again."
         else:
-            then = f"Install starts it again, or {restore} if the game changed."
+            once, then = "Once it is fixed:", f"Install starts it again, or {restore} if the game changed."
+        if outcome.ok:
+            self._say(self._what_is_missing(missing, f"{once} {then}")
+                      + (f"\nAlso without {left_out}." if left_out else "")
+                      + (f"\nIn all: {shown}." if shown else ""))
+            return
         if outcome.cancelled:
-            said = f"Cancelled. What was installed until then stays. {then}"
+            said = f"Cancelled. What was installed until then stays. {'It ' if once == 'It' else ''}{then}"
         else:
-            said = self._what_failed(outcome, then)
-        left_out = self._left_out_text(outcome)
+            said = self._what_failed(outcome, f"{once} {then}")
         self._say(said + (f"\nUntil then without {left_out}." if left_out else ""))
 
     def _named(self, result: Any) -> str:
@@ -1280,25 +1306,45 @@ class InstallPage(QWidget):
         return (f"{len(left_out)} component(s), which WeiDU left out: {'; '.join(names)}"
                 if names else "")
 
+    def _where_it_is_all(self) -> str:
+        plan_dir = (self._installing or {}).get("plan_dir", "")
+        return ((f" All output: {os.path.join(plan_dir, 'output.log')}." if plan_dir else "")
+                + f" Program log: {api.log_folder()} (Open the log folder).")
+
+    @staticmethod
+    def _what_weidu_said(result: Any) -> str:
+        """Its own error lines, and what they usually mean."""
+        errors = list(getattr(result, "errors", []))
+        said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
+        cause = api.known_cause(errors)
+        return ((f" WeiDU said:{said}" if said else "")
+                + (f"\nLikely cause: {cause}." if cause else ""))
+
+    def _what_is_missing(self, missing: list, then: str) -> str:
+        """mod_installer ended well, and components are not in: which, why, and
+        the next step. Never "Installed": the player would start to play."""
+        first, others = missing[0], [self._named(r) for r in missing[1:]]
+        if len(others) > MAX_SHOWN:
+            others[MAX_SHOWN:] = [f"and {len(others) - MAX_SHOWN} more"]
+        return (f"Not everything is in: {len(missing)} planned component(s) did not install. "
+                f"{self._named(first)}."
+                + (self._what_weidu_said(first) or " WeiDU did not say why.")
+                + (f"\nNor are: {'; '.join(others)}." if others else "")
+                + f"\nmod_installer went on without and ended with exit status 0. {then}"
+                  f"{self._where_it_is_all()}")
+
     def _what_failed(self, outcome: Any, then: str) -> str:
         """The component, WeiDU's own error lines, a known cause and the next
         step (ADR-0077)."""
         stopped = f"mod_installer stopped with exit status {outcome.returncode}"
-        plan_dir = (self._installing or {}).get("plan_dir", "")
-        output = (f" All output: {os.path.join(plan_dir, 'output.log')}." if plan_dir else "")
-        output += f" Program log: {api.log_folder()} (Open the log folder)."
+        output = self._where_it_is_all()
         failed = [r for r in getattr(outcome, "results", []) or []
                   if r.status == "not installed (errors)"]
         if not failed:
-            return f"{stopped}: the output above says where; once it is fixed: {then}{output}"
+            return f"{stopped}: the output above says where. {then}{output}"
         first = failed[0]
-        errors = list(getattr(first, "errors", []))
-        said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
-        cause = api.known_cause(errors)
-        return (f"Not installed: {self._named(first)}."
-                + (f" WeiDU said:{said}" if said else "")
-                + (f"\nLikely cause: {cause}." if cause else "")
-                + f"\n{stopped}. Once it is fixed: {then}{output}")
+        return (f"Not installed: {self._named(first)}." + self._what_weidu_said(first)
+                + f"\n{stopped}. {then}{output}")
 
     def _show_results(self, results: list) -> str:
         """What each component came to (item 69, ADR-0053), in the output:
@@ -1361,8 +1407,10 @@ class InstallPage(QWidget):
         self.completeChanged.emit(False)
 
     def _failed(self, message: str) -> None:
-        if not self._reporting:
-            self.last_error = message
+        if self._reporting:
+            self._say_report(message)
+            return
+        self.last_error = message
         self._say(message)
 
     def _finished(self) -> None:
@@ -1396,6 +1444,10 @@ class InstallPage(QWidget):
         _LOG.info("%s says: %s", type(self).__name__, text)
         self.summary.setText(text)
 
+    def _say_report(self, text: str) -> None:
+        _LOG.info("%s says of the report: %s", type(self).__name__, text)
+        self.report_state.setText(text)
+
     def _buttons(self) -> None:
         busy = self.running()
         missing = self.ready()
@@ -1411,12 +1463,15 @@ class InstallPage(QWidget):
                        self.over_button, self.remove_stops, self.remove_refused,
                        self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
-        self.needs.setText("" if busy or not missing else
-                           "Before installing:\n" + "\n".join(f"- {m}" for m in missing))
+        # an install that cannot resume says so above, with the only way on
+        shown = [] if busy or self.progress.get("state") == "mismatch" else missing
+        self.needs.setText("Before installing:\n" + "\n".join(f"- {m}" for m in shown)
+                           if shown else "")
 
     def is_complete(self) -> bool:
-        """The install ran to its end without an error."""
-        return bool(self.outcome is not None and getattr(self.outcome, "ok", False))
+        """The install ran to its end without an error, and nothing failed."""
+        return bool(self.outcome is not None and getattr(self.outcome, "ok", False)
+                    and not api.not_in(getattr(self.outcome, "results", []) or [])[0])
 
 
 def _offered(question: dict) -> bool:

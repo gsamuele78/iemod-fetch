@@ -204,6 +204,16 @@ class Journal:
                            json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
 
 
+def last_started(plan_dir: str) -> float | None:
+    """When the last run in `plan_dir` began, by its record; None: not known."""
+    try:
+        with open(os.path.join(plan_dir, RUN_FILE), encoding="utf-8") as fh:
+            started = json.load(fh).get("started")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return float(started) if isinstance(started, (int, float)) else None
+
+
 def save_results(path: str | None, found: list,
                  silences: Sequence[tuple[tuple, float]] = ()) -> None:
     """What each component came to (item 69), for the player and a bug
