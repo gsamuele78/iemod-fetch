@@ -461,10 +461,12 @@ with the mod's own:
 The wizard's *Next* waits while the list is read again and the names are
 checked.
 
-**Not every number can be checked.** Where BWS-NG has no name for it, a change
-of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
-of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
-the wizard says. Read the component list again after downloading such a mod.
+**Not every number can be checked.** Where BWS-NG has no name for it - about one
+component in ten (EET 770 of 8,013, BGEE 655 of 7,016, BG2EE 760 of 7,659) - it is
+kept, and marked "check it" when its name and the mod's have nothing alike. A change
+to a name that is a little alike is not seen: more than one in three. For a preset
+that gives no names nothing can be checked, which the wizard says. Read the component
+list again after downloading such a mod.
 
 **Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
 under its details, *Download it to see its components* downloads that mod alone, and its row then lists

@@ -965,7 +965,8 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
     names otherwise (ADR-0096). A name chosen that is the title of one other
     number is that component, moved - krion64's lists swap numbers. Else
     BWS-NG's names, the tp2's own, say whether the number still means what it
-    did; with none for the number, nothing is claimed. The name chosen may be
+    did; with none for the number, it is `unsure` where the two names have
+    nothing alike, and else nothing is claimed. The name chosen may be
     another language's: each of the tp2's is read before anything is said.
     """
     if not target or not labels:
@@ -1004,6 +1005,10 @@ def changed_components(chosen: Sequence[tuple[str, int]], labels: dict | None,
             witness = _bws_names(records.get(tp2_key(tp2)) or records.get(
                 tp2.split("/")[0].lower()), number)
             if not witness:
+                # no list to ask: said, never unticked, when nothing in the two
+                # names is alike (8 of 5,183 real choices, ADR-0096)
+                if _nothing_alike(label, titles[number]):
+                    out[given, number] = NameCheck(label, now[number], reworded=True, unsure=True)
                 continue
             if witness & titles[number]:
                 # BWS-NG knows the tp2's name; the list chosen from had another
@@ -1025,6 +1030,20 @@ def _alike(chosen: str, now: str) -> float:
     if a != b and re.sub(r"\d+", "#", a) == re.sub(r"\d+", "#", b):
         return 0.0
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+_NOT_ALIKE = 0.45
+
+
+def _nothing_alike(chosen: str, titles: set[str]) -> bool:
+    """No word of four letters or more, by its first five, is in any title the
+    mod gives the number, in any language, and none is much like it. A name
+    with no such word says nothing."""
+    stems = {_name_key(word)[:5] for word in re.findall(r"[^\W\d_]{4,}", chosen)}
+    key = _name_key(chosen)
+    return bool(stems) and any(titles) and not any(
+        stem in title for stem in stems for title in titles) and all(
+        difflib.SequenceMatcher(None, key, title, autojunk=False).ratio() < _NOT_ALIKE for title in titles)
 
 
 def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]

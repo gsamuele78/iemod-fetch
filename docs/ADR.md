@@ -7628,9 +7628,20 @@ mod_installer looks for the exact name.
      **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
      nearly all are true rewordings, and a warning on each would be read by
      none. A component changed in a mod with no proven move passes unseen;
-  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
-     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
-     can tell a rewording from another component.
+  4. **with no BWS-NG name for the number** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE) nothing
+     can tell a rewording from another component. It is said, "check it", and stays
+     ticked, only where the two names have nothing alike: no word of four
+     letters or more, by its first five, is in any title the mod gives the number in
+     any language, and none is 0.45 alike. Else nothing is claimed. Measured on
+     2026-12-31 on krion64's names (932d204) and the files of 586 real mods, 5,183
+     choices: 135 are of this kind, 8 are said, and all 8 name something else (`d0tweak`
+     #22, "Improved Backstabbing (Internal)", is "Slower Walking Speeds"). By
+     likeness alone it would be 18, the ten more being rewordings. **A third and
+     more goes on unseen**: of 95 components known to have moved the rule sees 60, and
+     of 1,392 names put against another of their mod 803. A name in a language the
+     mod does not have can be a false alarm. Where BWS-NG agrees with the mod and
+     krion64 does not (70 of 1,198) nothing is said, as in 3.
 - Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
   `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
   the same component, reworded beyond 0.6.
