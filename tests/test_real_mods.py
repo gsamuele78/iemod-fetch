@@ -837,6 +837,8 @@ def test_the_workflow_keeps_its_guards():
     last = re.split(r"\n  [a-z]+:\n", text.split("\n  last:\n", 1)[1])[0]
     assert re.search(r"permissions:\n      actions: read  #", last) and "contents" not in last
     assert '--all "${last[@]}"' in text
+    assert '--failed-groups "$(cat got/failed-groups.txt)"' in text   # W1: named
+    assert "The groups' last caches are missing" in text                # and said when none
     for job in ("plans", "mods", "summary"):
         block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
         assert "permissions: {}" in block, job
@@ -2152,3 +2154,29 @@ def test_a_group_whose_last_cache_failed_is_named_and_a_missing_table_said(tmp_p
                        "--failed-groups", "3,5")
     assert "Groups 3, 5: their last cache could not be taken" in text, text
     assert "The table of every group's last result is missing" in text
+
+
+def test_the_last_job_names_a_failing_group_and_goes_on(tmp_path):
+    """W1: one group failing ended the job and the table lost every group.
+    The step's own script, run with a `python` that fails for group 2."""
+    import yaml
+    with open(os.path.join(HERE, os.pardir, ".github", "workflows", "real-mods.yml"),
+              encoding="utf-8") as fh:
+        flow = yaml.safe_load(fh)
+    script = next(s["run"] for s in flow["jobs"]["last"]["steps"]
+                  if s.get("name", "").startswith("The 14 groups' last caches"))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "python"
+    fake.write_text('#!/bin/sh\n[ "$4" = 2 ] && exit 1\nmkdir -p "$6" && echo \'{"m|": {}}\' '
+                    '> "$6/cache.json"\n')
+    fake.chmod(0o755)
+    done = subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True,
+                          env={"PATH": f"{bin_dir}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path),
+                               "GROUP_COUNT": "4"})
+    assert done.returncode == 0, done.stderr
+    last = tmp_path / "last"
+    assert (last / "failed-groups.txt").read_text().strip() == "2"
+    assert json.loads((last / "cache-2.json").read_text()) == {}
+    assert all(json.loads((last / f"cache-{g}.json").read_text()) for g in (0, 1, 3))
+    assert "group 2: its last cache could not be taken" in done.stdout

@@ -256,10 +256,18 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/last"
+          failed=()
           for group in $(seq 0 $(( GROUP_COUNT - 1 ))); do
-            python tools/real_mods.py prior --group "$group" --out "$RUNNER_TEMP/one"
-            mv "$RUNNER_TEMP/one/cache.json" "$RUNNER_TEMP/last/cache-$group.json"
+            rm -rf "$RUNNER_TEMP/one"
+            if python tools/real_mods.py prior --group "$group" --out "$RUNNER_TEMP/one"; then
+              mv "$RUNNER_TEMP/one/cache.json" "$RUNNER_TEMP/last/cache-$group.json"
+            else      # one group failing is named; the others go on
+              echo "{}" > "$RUNNER_TEMP/last/cache-$group.json"
+              failed+=("$group")
+              echo "::warning::group $group: its last cache could not be taken"
+            fi
           done
+          (IFS=,; echo "${failed[*]}") > "$RUNNER_TEMP/last/failed-groups.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: real-mods-last
@@ -296,7 +304,14 @@ jobs:
           census=()
           if [ -f got/census.json ]; then census=(--census got/census.json); fi
           last=(got/cache-*.json)
-          if [ "${#last[@]}" -gt 0 ]; then census+=(--all "${last[@]}"); fi
+          if [ "${#last[@]}" -gt 0 ]; then
+            census+=(--all "${last[@]}")
+            if [ -s got/failed-groups.txt ]; then
+              census+=(--failed-groups "$(cat got/failed-groups.txt)")
+            fi
+          else
+            echo "The groups' last caches are missing: the job that takes them wrote none, so there is no table over them." >> "$GITHUB_STEP_SUMMARY"
+          fi
           python tools/real_mods.py summary "${files[@]}" "${census[@]}" > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           # and in the log, where it can be read without the page: names from mods

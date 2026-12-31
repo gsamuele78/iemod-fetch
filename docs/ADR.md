@@ -7300,7 +7300,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (142 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (143 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
