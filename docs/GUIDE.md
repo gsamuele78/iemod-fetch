@@ -509,6 +509,11 @@ when the game's WeiDU.log is still the plan's beginning. Closing is asked first;
 
 ## When an install stops by itself, or ends with less than you chose
 
+The program can be closed meanwhile. Opened again, the first page says how far it went; go
+through the pages to the installation page, and *Install* goes on from there. Not when the program
+or the computer was stopped inside a component: its files are half in the game, and the page says
+to restore the backup. *Save diagnostic report...* is in the *Game* menu too.
+
 Measured with mod_installer 16.0.0 and WeiDU 251:
 
 - **A component fails with an error**: mod_installer stops there and ends with exit status

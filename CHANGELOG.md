@@ -122,6 +122,13 @@ Python API, which is internal.
   backup that holds no mod as the one to go back to, not "make a new backup"; one made
   half-way through says it already holds mods. Why an install cannot resume is said once,
   and saving the diagnostic report leaves what the install came to in sight.
+- **An EET installation that stopped can be gone on with after closing the program**.
+  In 4.5.0 it cannot. BG2:EE is EET by then, or has mods, and the first page refused it: *Next* stayed
+  off, and the installation page, the one that resumes, restores and saves the diagnostic
+  report, was past it. What this project's own installation put there is now said, not refused;
+  one component of somebody else's in it, or no record of it, and it is refused as before, with
+  what to do. Killed inside a component, an installation still cannot be gone on with, and says so.
+- ***Save diagnostic report...* is in the *Game* menu too**, from any page.
 - **After a failure the page says which copy of the mod to correct**: the one in the game
   folder, which is what the resumed install reads. It said to download the mod again,
   which changed nothing.

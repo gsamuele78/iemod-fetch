@@ -91,6 +91,75 @@ def test_a_saved_project_opens_where_it_was_left(qtbot, tmp_path):
     assert page.language_preference() == ["fr_FR", "en_US"] and page.is_complete()
 
 
+def test_an_eet_install_that_stopped_is_reached_after_closing(qtbot, tmp_path):
+    """The first page said to go to the installation page, and kept Next off."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    api.save_project(project, "EET", one, two)
+    page = GamePage(project)
+    qtbot.addWidget(page)
+    assert page.is_complete() and "own installation: the installation page" in page.findings.text()
+    assert "Problem" not in page.findings.text() and "are what EET needs" not in page.findings.text()
+
+
+def test_the_folders_are_looked_at_again_after_a_restore(qtbot, tmp_path):
+    """The game was clean again, and the first page still said it was EET."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    api.save_project(project, "EET", one, two)
+    main = window(qtbot, tmp_path / "project")
+    assert "EET already" in main.game.findings.text()
+    os.remove(os.path.join(two, "WeiDU.log"))
+    os.remove(os.path.join(two, "override", "EET.flag"))
+    main._restore_closed(0)
+    assert "are what EET needs" in main.game.findings.text() and main.next.isEnabled()
+
+
+def test_the_report_is_saved_from_any_page(qtbot, tmp_path, monkeypatch):
+    """The page with its button is the last one, and may be out of reach."""
+    from iemod_fetch_gui import text as qtext
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    main = window(qtbot, tmp_path)
+    assert not main.report_action.isEnabled()                       # nothing was installed
+    project = begun(tmp_path, [one, two], record="{")               # and Next is off
+    api.save_project(project, "EET", one, two)
+    main = window(qtbot, tmp_path / "project")
+    assert main.report_action.isEnabled() and not main.next.isEnabled()
+    told, dest = [], tmp_path / "r.zip"
+    monkeypatch.setattr(qtext, "information", lambda *args: told.append(args[2]))
+    monkeypatch.setattr(main.install, "choose_report_path", lambda: "")
+    main.report_action.trigger()                                    # thought better of
+    monkeypatch.setattr(main.install, "choose_report_path", lambda: str(dest))
+    for _ in range(2):
+        with qtbot.waitSignal(main.install.finished, timeout=20000):
+            main.report_action.trigger()
+            assert not main.report_action.isEnabled()
+        qtbot.waitUntil(lambda: main.report_action.isEnabled(), timeout=5000)
+    assert dest.is_file() and len(told) == 2 and "Diagnostic report written" in told[0]
+
+
+def test_an_eet_half_installed_takes_no_other_plan(qtbot, tmp_path):
+    """Past the first page now: the installation page is what refuses it."""
+    from test_project import begun
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two])
+    games = {"BGEE": one, "EET": two}
+    plan = os.path.join(project, "install-plan")
+    with open(os.path.join(plan, "WeiDU-BGEE.log"), "w", encoding="utf-8"):
+        pass
+    assert api.install_progress(plan, games)["state"] == "partial"
+    with open(os.path.join(plan, "WeiDU.log"), "w", encoding="utf-8") as fh:
+        fh.write("~OTHER/OTHER.TP2~ #0 #0 // x\n~A/A.TP2~ #0 #0 // x\n")
+    assert api.install_progress(plan, games)["state"] == "mismatch"
+    for resume in (True, False):
+        with pytest.raises(api.ConfigError, match="cannot resume|already"):
+            api.start_install(plan, games, str(tmp_path), "mod_installer", "weidu",
+                              ask=lambda *_: None, resume=resume)
+
+
 def test_typing_a_path_rechecks_once_the_typing_stops(qtbot, tmp_path):
     page = GamePage(str(tmp_path))
     qtbot.addWidget(page)

@@ -238,6 +238,10 @@ def sod_state(bgee_dir: str) -> str:
     return "none"
 
 
+GO_ON = ("the installation page goes on from there, or says what came of it; for a new "
+         "installation, restore its backup first")
+
+
 @dataclass
 class GameReport:
     bgee: str
@@ -278,8 +282,12 @@ class GameReport:
         return "\n".join(lines)
 
 
-def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport:
-    """The two folders an EET plan installs onto, against EET's requirements."""
+def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str],
+               begun: bool = False, else_say: str = "") -> GameReport:
+    """The two folders an EET plan installs onto, against EET's requirements.
+    `begun`: that very plan's install was begun in them, so what it put in
+    BG2:EE is said and refuses nothing - it could never be gone on with.
+    `else_say`: added where the mods in it do refuse."""
     report = GameReport(bgee_dir, bg2ee_dir,
                         games=(identify(bgee_dir), identify(bg2ee_dir)),
                         patches=(patch_level(bgee_dir), patch_level(bg2ee_dir)))
@@ -290,19 +298,26 @@ def verify_eet(bgee_dir: str, bg2ee_dir: str, plan_mods: set[str]) -> GameReport
             report.problems.append(f"{label} {folder} does not exist")
         elif _find(folder, "chitin.key") is None:
             report.problems.append(f"{label} {folder} has no chitin.key: not a game folder")
+        elif found == "EET" and wanted == "BG2EE" and begun:
+            report.notes.append(f"{label} {folder} is EET already, by this project's own "
+                                f"installation: {GO_ON}")
         elif found == "EET":
             report.problems.append(f"{label} {folder} is already EET (override/EET.flag): "
-                                   f"EET installs onto a clean BG2:EE")
+                                   f"EET installs onto a clean BG2:EE{else_say}")
         elif found != wanted:
             report.problems.append(f"{label} {folder} is {found or 'no known game'}, "
                                    f"not {wanted}")
     if os.path.realpath(bgee_dir) == os.path.realpath(bg2ee_dir):
         report.problems.append("BGEE_DIR and BG2EE_DIR are the same folder: EET needs "
                                "two separate games")
-    if report.games[1] == "BG2EE" and installed_components(bg2ee_dir):
-        report.problems.append(f"BG2EE_DIR already has {installed_components(bg2ee_dir)} "
+    there = installed_components(bg2ee_dir) if report.games[1] == "BG2EE" else 0
+    if there and begun:
+        report.notes.append(f"BG2EE_DIR has {there} component(s) of this project's own "
+                            f"installation: {GO_ON}")
+    elif there:
+        report.problems.append(f"BG2EE_DIR already has {there} "
                                f"component(s) in its WeiDU.log: EET's core requires a "
-                               f"clean BG2:EE (EET readme)")
+                               f"clean BG2:EE (EET readme){else_say}")
     if report.games[0] == "BGEE":
         report.sod = sod_state(bgee_dir)
         if report.sod == "dlc" and "dlcmerger" not in plan_mods:
@@ -370,15 +385,16 @@ def _whole_home(folder: str) -> bool:
 
 
 def check_folders(game: str, bgee_dir: str | None,
-                  bg2ee_dir: str | None) -> GameReport:
+                  bg2ee_dir: str | None, begun: bool = False, else_say: str = "") -> GameReport:
     """
     The folders a game needs, before anything is chosen (the wizard's first
     phase): EET needs a BG:EE and a clean BG2:EE (verify_eet), BGEE and BG2EE
     one folder of that game. A Siege of Dragonspear still in its DLC archive is
     a note here - DlcMerger is then needed first, which the plan checks later.
-    A folder seen through a Flatpak's document portal is a note too.
+    A folder seen through a Flatpak's document portal is a note too. `begun`,
+    `else_say`: verify_eet's.
     """
-    report = _check_folders(game, bgee_dir, bg2ee_dir)
+    report = _check_folders(game, bgee_dir, bg2ee_dir, begun, else_say)
     for label, folder in (("BGEE_DIR", bgee_dir), ("BG2EE_DIR", bg2ee_dir)):
         note = portal_note(label, folder)
         if note:
@@ -387,7 +403,7 @@ def check_folders(game: str, bgee_dir: str | None,
 
 
 def _check_folders(game: str, bgee_dir: str | None,
-                   bg2ee_dir: str | None) -> GameReport:
+                   bg2ee_dir: str | None, begun: bool, else_say: str) -> GameReport:
     game = game.upper()
     if game == "EET" and not (bgee_dir and bg2ee_dir):
         report = GameReport(bgee_dir or "", bg2ee_dir or "")
@@ -395,7 +411,8 @@ def _check_folders(game: str, bgee_dir: str | None,
                             (("BGEE_DIR", bgee_dir), ("BG2EE_DIR", bg2ee_dir)) if not folder]
         return report
     if game == "EET":
-        report = verify_eet(bgee_dir or "", bg2ee_dir or "", plan_mods={"dlcmerger"})
+        report = verify_eet(bgee_dir or "", bg2ee_dir or "", plan_mods={"dlcmerger"}, begun=begun,
+                            else_say=else_say)
         if report.sod == "dlc":
             report.notes.insert(0, "Siege of Dragonspear is a DLC archive here (GOG/"
                                    "Steam): DlcMerger #1 will be needed first")

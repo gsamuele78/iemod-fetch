@@ -694,20 +694,47 @@ GAMES = ("EET", "BGEE", "BG2EE")
 
 
 def check_game_folders(game: str, bgee_dir: str | None = None,
-                       bg2ee_dir: str | None = None) -> dict:
+                       bg2ee_dir: str | None = None, project: str | None = None) -> dict:
     """
     Whether the folders are what `game` needs, as WeiDU's GAME_IS sees them:
     {"ok", "games": {"bgee", "bg2ee"}, "sod", "patches": {"bgee", "bg2ee"},
-    "problems", "warnings", "notes"}: a problem makes "ok" false, a warning (two
-    games at different patch levels) does not.
+    "problems", "warnings", "notes", "begun"}: a problem makes "ok" false, a warning (two
+    games at different patch levels) does not. "begun": this BG2:EE has mods, and
+    `project`'s own install put them there: no problem then, for the page that
+    goes on with it is past this check.
     """
-    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir)
+    begun, why = _begun_here(project, bg2ee_dir) if project and bg2ee_dir else (False, "")
+    report = gamedir.check_folders(game, bgee_dir, bg2ee_dir, begun, why)
     return {"game": game.upper(), "ok": not report.problems,
+            "begun": any(gamedir.GO_ON in note for note in report.notes),
             "games": {"bgee": report.games[0], "bg2ee": report.games[1]},
             "sod": report.sod, "problems": list(report.problems),
             "patches": {"bgee": report.patches[0], "bg2ee": report.patches[1]},
             "warnings": list(report.warnings),
             "notes": list(report.notes)}
+
+
+def _begun_here(project: str, folder: str) -> tuple[bool, str]:
+    """Whether what is installed in `folder` is `project`'s own installation, by
+    its records; and where it is not, what to add to the refusal: why, what to do."""
+    plan_dir = os.path.join(project, INSTALL_PLAN_DIR)
+    if not os.path.isdir(plan_dir):
+        return False, ""
+    way = (". To install in it, bring it back to a backup of before: the menu Game, "
+           "\"Restore a backup...\"")
+    ran_in = install_run.last_games(plan_dir)
+    if not ran_in:
+        return False, (f". Whether this project's own installation did it is not known: its record, "
+                       f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
+                       f"read{way}")
+    if not any(restoring.same_folder(one, folder) for one in ran_in):
+        return False, way
+    others = install_run.not_ours(plan_dir, folder)
+    if others:
+        return False, (f". This project's own installation was begun in it, but {others[0]}"
+                       + (f" and {len(others) - 1} more are" if len(others) > 1 else " is")
+                       + f" not of it{way}")
+    return True, ""
 
 
 def languages() -> list[dict]:

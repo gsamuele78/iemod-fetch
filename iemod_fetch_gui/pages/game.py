@@ -206,11 +206,12 @@ class GamePage(QWidget):
         """Check the folders now; the result decides whether Next is enabled."""
         self.timer.stop()
         game = self.game() or "EET"
-        self.result = api.check_game_folders(game, self.bgee.path(), self.bg2ee.path())
+        self.result = api.check_game_folders(game, self.bgee.path(), self.bg2ee.path(),
+                                              self.project_dir)
         e = html.escape                       # paths and the folders' own names
         lines = [f"<b>Problem:</b> {e(problem)}" for problem in self.result["problems"]]
         lines += [f"<b>Warning:</b> {e(warning)}" for warning in self.result.get("warnings", [])]
-        if self.result["ok"]:
+        if self.result["ok"] and not self.result.get("begun"):
             lines.insert(0, f"<b>The folders are what {game} needs.</b>")
         if self.load_problem:
             lines.append(f"<b>The project's {api.PROJECT_FILE} could not be read</b> "

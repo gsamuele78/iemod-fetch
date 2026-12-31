@@ -80,7 +80,7 @@ def choices(games: dict[str, str], backups_dir: Callable[[str], str]) -> dict[st
         listed: list[dict] = []
         oldest: tuple[str, dict] | None = None
         entries = backup.list_backups(backups_dir(folder)) if folder else []
-        for entry in reversed([e for e in entries if _same(e["game_dir"], folder)]):
+        for entry in reversed([e for e in entries if same_folder(e["game_dir"], folder)]):
             manifest = backup.read_manifest(entry["path"])
             seen = {**entry, "components": _components(entry["path"]),
                     "traces": _traces(manifest["inventory"]), "unlike": None}
@@ -128,7 +128,12 @@ def forget(folder: str, backups_dir: str, even_whole: bool = False) -> None:
     backup.supersede(folder, [backups_dir])
 
 
-def _same(one: str, other: str) -> bool:
+def same_folder(one: str, other: str) -> bool:
+    """By what the disk says where both are there: a link, macOS' capitals."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        pass
     return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
 
 

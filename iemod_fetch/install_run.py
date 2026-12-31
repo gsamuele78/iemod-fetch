@@ -220,6 +220,27 @@ def last_games(plan_dir: str) -> list[str]:
         return []
 
 
+def not_ours(plan_dir: str, folder: str) -> list[str]:
+    """The components in `folder`'s WeiDU.log that no record in `plan_dir` has:
+    not its plan, not its last run, not what came of it. Somebody else's."""
+    ours: set[Key] = set()
+    for name in (PRE_EET_LOG, EET_LOG):
+        ours |= {(verdicts.tp2_name(tp2), number) for (tp2, _language, number), _line
+                 in resume.components(_read(os.path.join(plan_dir, name)))}
+    for name, listed in ((RUN_FILE, "batches"), (RESULTS_FILE, "components")):
+        with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError), \
+                open(os.path.join(plan_dir, name), encoding="utf-8") as fh:
+            for entry in json.load(fh)[listed]:
+                if entry.get("note") == verdicts.UNPLANNED:
+                    continue                # found there after the run: somebody else's
+                for said in entry.get("batch") or [f"{entry['tp2']} #{entry['component']}"]:
+                    tp2, _sep, number = said.rpartition(" #")
+                    ours.add((tp2, int(number)))
+    return [f"{tp2} #{number}" for (tp2, _language, number), _line
+            in resume.components(_game_log(folder))
+            if (verdicts.tp2_name(tp2), number) not in ours]
+
+
 def save_results(path: str | None, found: list,
                  silences: Sequence[tuple[tuple, float]] = ()) -> None:
     """What each component came to (item 69), for the player and a bug
