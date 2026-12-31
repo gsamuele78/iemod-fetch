@@ -1418,7 +1418,7 @@ def _iex_issues(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[str
     return out
 
 
-def _tp2_version(folder: str) -> str | None:
+def tp2_version(folder: str) -> str | None:
     """The VERSION a mod folder's own tp2 declares (FOLDER.tp2 or
     setup-FOLDER.tp2, any case), or None."""
     name = os.path.basename(folder).lower()
@@ -1489,8 +1489,8 @@ def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[
             name, mine = present.get(folder), staged.get(folder)
             if name is None or mine is None:
                 continue
-            there = _tp2_version(os.path.join(game, name))
-            here = _tp2_version(os.path.join(mods_dir, mine))
+            there = tp2_version(os.path.join(game, name))
+            here = tp2_version(os.path.join(mods_dir, mine))
             if there and here and compare_published(here, there) != 0:
                 found.append((name, there, here))
         if found:
@@ -1564,7 +1564,7 @@ def unfit_copy(game: str, mods_dir: str, tp2: str) -> unfit.Copy | None:
                 key, dict(component_texts(texts[0])),
                 tuple(os.listdir(loader)) if loader and os.path.isdir(loader) else (),
                 () if key == unfit.EEEX else _every_script(copy),
-                _tp2_version(copy))
+                tp2_version(copy))
     return None
 
 
@@ -1607,7 +1607,7 @@ def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,
                 if key in rows:
                     texts[key] = patchbreaks.count(_sources(copy, rows[key].look))
                 else:
-                    versions[key] = _tp2_version(copy)
+                    versions[key] = tp2_version(copy)
         own = patchbreaks.Texts()
         with contextlib.suppress(OSError):
             own = patchbreaks.count(_sources(game, "override/util.lua") if patch else [])

@@ -294,3 +294,26 @@ def test_nothing_is_taken_out_while_something_runs(qtbot, tmp_path, monkeypatch)
     monkeypatch.setattr(main.download, "running", lambda: True)
     main._take_out(main.install.refusals["unfit"])
     assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()
+
+
+def test_what_a_loaded_preset_brings_back_is_taken_out_again_and_said(qtbot, tmp_path,
+                                                                      monkeypatch):
+    """A preset is ticked exactly (ADR-0095), then judged as any choice: what cannot
+    run is named with its reason and "Put back", unless the player put it back."""
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch)
+    done = lambda: main.install._judging is None and key not in main.mods.chosen()  # noqa: E731
+    qtbot.waitUntil(lambda: len(seen) == 2 and done(), timeout=5000)
+    from gui.test_m3_end_to_end import UB
+    preset = [(UB, 0), key]
+    assert main.mods.apply_preset(preset) == [] and key in main.mods.chosen()
+    assert api.notes.taken_out(api._load_notes(str(tmp_path))) == []        # judged anew
+    main.install.prepare("EET", main.mods.chosen(), main.mods.labels())
+    qtbot.waitUntil(lambda: len(seen) == 4 and done(), timeout=5000)
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert (entry.tp2, entry.component, entry.put_back) == (*key, False)
+    api.put_back(str(tmp_path), [{"tp2": key[0], "component": key[1], "game": "EET"}])
+    main.mods.apply_preset(preset)
+    main.install.prepare("EET", main.mods.chosen(), main.mods.labels())
+    qtbot.waitUntil(lambda: len(seen) == 5 and main.install._judging is None, timeout=5000)
+    qtbot.wait(100)
+    assert key in main.mods.chosen() and len(seen) == 5

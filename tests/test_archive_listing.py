@@ -59,10 +59,13 @@ def test_a_bomb_is_stopped_and_nothing_is_left(tmp_path, monkeypatch, no_7zip, m
     monkeypatch.setattr(archives, "_LOOK_EVERY", 0.001)
     bomb = packed(tmp_path, ("mod/mod.tp2", b"x"), *members)
     assert os.path.getsize(bomb) < 10_000
-    if len(members) == 1:                   # else the last one wins, whole: 1 byte
-        with pytest.raises(UnsafeArchive, match="exceeds"):
-            safe_extract(bomb, str(tmp_path / "out"))
-        assert nothing_left(tmp_path)
+    out = tmp_path / "out"
+    try:
+        safe_extract(bomb, str(out))
+    except UnsafeArchive as exc:
+        assert "exceeds" in str(exc) and nothing_left(tmp_path)
+    else:       # the second of a name takes the first's place: whole before a look, or not
+        assert len(members) == 2 and (out / "mod" / "big.bif").read_bytes() == b"x"
 
 
 @pytest.mark.skipif(not archives.find_tool("unar"), reason="no unar here")
@@ -130,6 +133,75 @@ def test_an_unpacker_is_stopped_while_it_writes(tmp_path, monkeypatch, seven, ho
         safe_extract(seven, str(tmp_path / "out"))
     assert time.monotonic() - began < 15 and started == ["bsdtar"]
     assert children[0].returncode not in (None, 0) and nothing_left(tmp_path)
+
+
+def test_many_files_do_not_buy_time_for_a_large_one(tmp_path, monkeypatch):
+    """A look at 99,000 files took 0.3 s and the next came 3 s later: 9 GiB of
+    zeros after them were stopped at 3.1 (review of #235)."""
+    waits, real = [], archives._over_the_limits
+    clock = [0.0]
+
+    def slow(folder):
+        clock[0] += 5.0                                 # a look takes that long
+        real(folder)
+
+    class Program:
+        returncode = 0
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+
+        def poll(self):
+            return 0 if len(waits) == 3 else None
+
+        def wait(self, timeout):
+            waits.append(timeout)
+
+        def kill(self):
+            pass
+    monkeypatch.setattr(archives, "_over_the_limits", slow)
+    monkeypatch.setattr(archives.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(archives.childenv, "popen", Program)
+    archives._watched(["x"], str(tmp_path))
+    assert waits == [1.0] * 3
+
+
+def test_a_link_to_a_folder_elsewhere_is_not_what_was_written(tmp_path, monkeypatch):
+    """Its files are the player's: neither counted nor weighed."""
+    away = tmp_path / "away"
+    away.mkdir()
+    for n in range(30):
+        (away / f"{n}.bif").write_bytes(bytes(100_000))
+    try:
+        (tmp_path / "may").symlink_to(away, target_is_directory=True)
+    except OSError:
+        pytest.skip("no right to make a link here")
+    monkeypatch.setattr(archives, "MAX_ENTRIES", 5)
+    monkeypatch.setattr(archives, "MAX_TOTAL_BYTES", 1_000_000)
+    work = tmp_path / "work"
+    work.mkdir()
+    script = "import os, sys; os.symlink(sys.argv[2], os.path.join(sys.argv[1], 'link'), True)"
+    status, _said = archives._watched([sys.executable, "-c", script, str(work), str(away)], str(work))
+    assert status == 0 and archives._written(str(work))[0] == 1
+    assert archives._written(str(work))[1] < 1000        # the link itself
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+def test_a_junction_to_a_folder_elsewhere_is_not_either(tmp_path):
+    import _winapi
+    away, work = tmp_path / "away", tmp_path / "work"
+    away.mkdir()
+    work.mkdir()
+    (away / "big.bif").write_bytes(bytes(100_000))
+    _winapi.CreateJunction(str(away), str(work / "link"))
+    count, total = archives._written(str(work))
+    assert count == 1 and total < 100_000
 
 
 def test_exactly_the_limits_are_no_bomb(tmp_path, monkeypatch, seven):

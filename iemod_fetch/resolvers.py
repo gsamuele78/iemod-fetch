@@ -691,8 +691,11 @@ def _same_page(link: str, page_url: str) -> bool:
 def _said_name(headers: email.message.Message) -> str:
     """Content-Disposition's file name, "" when it says none that can be read.
     filename* before filename, where a site gives both (RFC 6266, 4.3)."""
-    given = [value for name, value in headers.get_params([], "Content-Disposition")
-             if name.lower() == "filename"]
+    try:
+        params = headers.get_params([], "Content-Disposition")
+    except ValueError:              # filename*N with an N of thousands of digits
+        return ""
+    given = [value for name, value in params if name.lower() == "filename"]
     given.sort(key=lambda value: not isinstance(value, tuple))      # a tuple: RFC 2231's
     for value in given:
         with contextlib.suppress(ValueError):       # an encoding that cannot decode it

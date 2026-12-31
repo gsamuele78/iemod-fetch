@@ -33,8 +33,9 @@ MAX_ENTRIES = 100_000
 MAX_RATIO = 200                       # compression ratio bomb threshold
 _RATIO_FLOOR = 8 * 1024 * 1024        # only apply the ratio guard above 8 MiB
 _TOOL_TIMEOUT = 600
-_LIST_TIMEOUT = 120                  # names only, from the headers
+_LIST_TIMEOUT = 120                  # names only; a solid RAR is unpacked for them
 _LOOK_EVERY = 0.25                   # seconds between two looks at what is written
+_LONGEST_WAIT = 1.0                  # however long a look at a large tree takes
 _LONGEST_LINE = 64 * 1024             # of a program's list: a name, escaped, and more
 _ESCAPES = {b"a": b"\a", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r", b"t": b"\t", b"v": b"\v"}
 # libarchive reads a 7z's names only in a UTF-8 locale; "": the player's own
@@ -338,8 +339,8 @@ def _unescaped(name: bytes) -> str:
 
 
 def _names_by_bsdtar(binary: str, path: str) -> None:
-    """How many members, and their names as they are in the archive, by the
-    headers alone. Sizes are not asked here: each way bsdtar has to say them can
+    """How many members, and their names as they are in the archive. bsdtar
+    writes nothing for it, but a solid RAR is unpacked to get at them. Sizes are not asked here: each way bsdtar has to say them can
     be made to lie or to unpack it all (review of #235); _watched counts them."""
     for locale in _LOCALES:
         count = 0
@@ -365,7 +366,8 @@ def _written(folder: str) -> tuple[int, int]:
             for entry in entries:
                 count += 1
                 with contextlib.suppress(OSError):          # gone, or being made
-                    if entry.is_dir(follow_symlinks=False):
+                    # a junction is a folder elsewhere, on Windows: not what was written
+                    if entry.is_dir(follow_symlinks=False) and not entry.is_junction():
                         left.append(entry.path)
                     else:
                         # of the file, not of its folder: Windows writes there only at its close
@@ -397,9 +399,11 @@ def _watched(args: list[str], work: str) -> tuple[int, bytes]:
                     _over_the_limits(work)
                     if began > end:
                         raise subprocess.TimeoutExpired(args, _TOOL_TIMEOUT)
-                    # a large tree takes longer to look at: a tenth of the time at most
+                    # a large tree takes longer to look at: a tenth of the time, but never
+                    # left alone for long - many small files, then one without end
                     with contextlib.suppress(subprocess.TimeoutExpired):
-                        proc.wait(max(_LOOK_EVERY, 9 * (time.monotonic() - began)))
+                        proc.wait(min(_LONGEST_WAIT,
+                                      max(_LOOK_EVERY, 9 * (time.monotonic() - began))))
             except BaseException:
                 proc.kill()
                 raise

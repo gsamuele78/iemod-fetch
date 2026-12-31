@@ -1117,7 +1117,7 @@ def _order_summary(install, rule, right, left_hit, right_hit) -> str:
     first, second = (install.name(spec) for spec, _hit in ends)
     if rule.left.mod == right.mod:
         # within one mod only the components tell the two ends apart, and
-        # `_dedupe` keeps one violation per summary
+        # `_dedupe` keeps one violation per summary and severity
         first, second = (f"{name} " + ", ".join(f"#{n}" for n in sorted(hit))
                          for name, (_spec, hit) in zip((first, second), ends,
                                                         strict=True))
@@ -1131,13 +1131,16 @@ def _order_detail(install, rule, left_at, right_at, right):
 
 
 def _dedupe(violations: list[Violation]) -> list[Violation]:
+    """One violation per summary, severity and whether it counts: the first in
+    the rules' order. By summary alone, a warning on a pair of mods hid an error
+    on it, and one held back hid one that counts."""
     seen, out = set(), []
     rank = {"error": 0, "warning": 1}
     for violation in violations:
-        key = (violation.kind, violation.summary)
+        key = (violation.kind, violation.summary, violation.severity, violation.blocking)
         if key in seen:
             continue
         seen.add(key)
         out.append(violation)
-    out.sort(key=lambda v: (rank.get(v.severity, 2), v.kind, v.summary))
+    out.sort(key=lambda v: (rank.get(v.severity, 2), v.kind, v.summary, not v.blocking))
     return out
