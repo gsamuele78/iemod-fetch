@@ -19,6 +19,13 @@ Python API, which is internal.
   Next waits while this is checked.
   With the native Linux game, a chosen mod that needs or can use EEex is said
   at the choice.
+- **The pairs lcc-docs lists as not working together are now shown**: its
+  `conflicts` were read and never used. Two installed mods of a listed pair
+  are a warning in the conflict report and the wizard, naming lcc-docs - never
+  an error and never removed, since the list names whole mods and no reason. A
+  pair that BWS-NG, krion64 or a tp2 already calls incompatible is left to that
+  rule. On a 146-mod EET log it adds none.
+  Its few conflicts written as words ("ToB") are a note on the mod.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -94,6 +101,11 @@ Python API, which is internal.
   whatever its severity. A pair now shows its error beside its warning, and
   `--resolve-conflicts` sees it. Of several errors on one pair still only the
   first is shown.
+- **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
+  EET_end or BP-BGT Worldmap says "install me before it", which the planned
+  order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
+  the mod (or EET_end) as the way out; only the order rule remains, broken only
+  by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -265,6 +277,9 @@ yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **A required or forbidden file is now said to be unknown** (`REQUIRE_FILE`,
+  `FORBID_FILE`), not silently accepted, and a refusal for IWD-in-BG2 names the
+  game instead of "(none)".
 - **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
   given both games' logs and BG:EE's was not written, so it ended with
   "FileNotFoundError" and nothing was installed. It is now written with its header
