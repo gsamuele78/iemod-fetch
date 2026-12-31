@@ -22,6 +22,7 @@ from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
 from iemod_fetch_gui.pages.install import InstallPage, Services  # noqa: E402
+from test_gamedir import TLK  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 FAKE = os.path.join(DATA, "fake_mod_installer.py")
@@ -165,7 +166,7 @@ def in_languages(world, preferred, codes=("en_US", "it_IT")):
     backed_up(world)
     for code in codes:
         (world["game"] / "lang" / code).mkdir(parents=True)
-        (world["game"] / "lang" / code / "dialog.tlk").write_text("")
+        (world["game"] / "lang" / code / "dialog.tlk").write_bytes(TLK)
     api.save_project(str(world["tmp"]), "BG2EE", None, str(world["game"]), preferred)
     started, real = [], world["services"].start
 
@@ -203,6 +204,9 @@ def test_an_install_begun_by_4_5_0_goes_on_in_english_and_says_so(qtbot, world):
     world["state"]["plan_lines"].append("~UB/SETUP-UB.TP2~ #0 #1 // y")
     (world["game"] / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
     (world["game"] / "weidu.conf").write_text("lang_dir = en_us\n")
+    (world["tmp"] / "install-plan").mkdir()
+    (world["tmp"] / "install-plan" / "run.json").write_text(
+        json.dumps({"games": [{"folder": str(world["game"])}]}))
     page = page_of(qtbot, world)
     run_to_end(qtbot, page)
     assert started == ["en_US"]

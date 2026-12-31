@@ -15,6 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "packages"))
 import world  # noqa: E402
 
+from iemod_fetch import api  # noqa: E402
+
 WORKFLOWS = os.path.join(os.path.dirname(HERE), ".github", "workflows")
 LOGS = (("BGEE", "WeiDU-BGEE.log"), ("BG2EE", "WeiDU.log"))
 
@@ -60,6 +62,18 @@ def test_a_backup_that_did_not_outlive_the_program_is_missed(made):
     installed(made)
     shutil.rmtree(made / "games" / "BGEE-iemod-backups")
     assert world.verify(str(made)) == ["BGEE: no backup of it is left on this machine"]
+
+
+def test_the_names_chosen_by_open_no_window_once_the_mods_are_here(made):
+    """ADR-0096: a name nothing in the mod is like is said, in a window with an
+    OK of its own - and the driver pressed that one for the question's."""
+    records = made / "cache" / "iemod-fetch" / "data" / "krion64" / "data" / "mods"
+    labels = {(c["wp"].replace("\\", "/"), c["wc"]): c["n"]
+              for path in records.glob("*.json")
+              for c in json.loads(path.read_text(encoding="utf-8")).get("co") or () if "n" in c}
+    chosen = [tuple(pair) for pair in json.loads((made / world.CHOSEN).read_text(encoding="utf-8"))]
+    assert set(chosen) <= set(labels)
+    assert api.changed_components(chosen, labels, str(made / "staged")) == {}
 
 
 def test_the_world_holds_the_mocks_mods_and_a_selection(made):

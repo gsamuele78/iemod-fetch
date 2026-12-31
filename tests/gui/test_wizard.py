@@ -3,6 +3,7 @@ The wizard's first phase, driven like a player drives it (M3, GUI-AUDIT items
 14-15). The folders are synthetic games WeiDU itself would identify (marker
 files, as tests/test_real_weidu.py); nothing needs a real game.
 """
+import json
 import os
 
 import pytest
@@ -16,6 +17,7 @@ from iemod_fetch import api  # noqa: E402
 from iemod_fetch.config import load_config  # noqa: E402
 from iemod_fetch_gui.pages.game import GamePage  # noqa: E402
 from iemod_fetch_gui.window import PHASES, MainWindow  # noqa: E402
+from test_gamedir import TLK  # noqa: E402
 from test_project import bg2ee, bgee  # noqa: E402
 
 
@@ -456,9 +458,9 @@ def test_the_order_is_planned_again_after_what_runs(qtbot, tmp_path, monkeypatch
 # ------------------------------------------- the language of the game (ADR-0100)
 def with_texts(folder, *codes):
     for code in codes:
-        os.makedirs(os.path.join(folder, "lang", code))
-        with open(os.path.join(folder, "lang", code, "dialog.tlk"), "wb"):
-            pass
+        os.makedirs(os.path.join(folder, "lang", code), exist_ok=True)
+        with open(os.path.join(folder, "lang", code, "dialog.tlk"), "wb") as fh:
+            fh.write(TLK)
     return folder
 
 
@@ -484,6 +486,11 @@ def test_the_game_is_played_in_a_language_both_games_have(qtbot, tmp_path):
     again = GamePage(str(tmp_path))
     qtbot.addWidget(again)
     assert again.texts.currentData() == "it_IT"
+    (tmp_path / "b").mkdir()
+    other = GamePage(str(tmp_path / "b"))               # start over: what is on this page
+    qtbot.addWidget(other)
+    other.take(page)
+    assert other.texts.currentData() == "it_IT"
 
 
 def test_next_waits_while_a_game_has_not_the_chosen_language(qtbot, tmp_path):
@@ -505,6 +512,7 @@ def test_the_language_an_installation_was_begun_in_cannot_be_changed(qtbot, tmp_
     for path in (plan / "WeiDU.log", os.path.join(folder, "WeiDU.log")):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    (plan / "run.json").write_text(json.dumps({"folders": [folder]}))
     api.save_project(str(tmp_path), "BG2EE", None, folder, ["it_IT"])
     page = GamePage(str(tmp_path))
     qtbot.addWidget(page)

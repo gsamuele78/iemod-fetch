@@ -1670,8 +1670,10 @@ def texts_begun_in(plan_dir: str, games: dict[str, str]) -> list[str]:
     each game's weidu.conf says and what run.json does, [] when nothing of it is in.
     One, or it cannot go on: a text's number is another text in another language.
     4.5.0 recorded none, and knew English alone. Of the logs: the window asks."""
-    if not games:
-        return []
+    ran_in = [os.path.normcase(os.path.realpath(one)) for one in last_games(plan_dir)]
+    if not games or not any(os.path.normcase(os.path.realpath(folder)) in ran_in and _game_log(folder)
+                            for folder in games.values()):
+        return []                       # by hand: a DLC Merger put in before this plan was made
     begun = [folder for log, folder in _phases(plan_dir, games)
              if {key for key, _line in resume.components(_game_log(folder))}
              & {key for key, _line in resume.components(_read(os.path.join(plan_dir, log)))}]
@@ -1684,6 +1686,18 @@ def texts_begun_in(plan_dir: str, games: dict[str, str]) -> list[str]:
         said = []
     found = [str(code) for code in (*map(gametext.kept, begun), *said) if code]
     return list(dict.fromkeys(found)) or [gametext.ENGLISH]
+
+
+def only_imported(plan_dir: str, games: dict[str, str]) -> str | None:
+    """The folder of a BG:EE that `plan_dir`'s plan installs nothing in, before EET's
+    core reads it; None when there is none, or EET has read it."""
+    if "BGEE" not in games or "EET" not in games:
+        return None
+    if resume.components(_read(os.path.join(plan_dir, PRE_EET_LOG))) or any(
+            (verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line
+            in resume.components(_game_log(games["EET"]))):
+        return None
+    return games["BGEE"]
 
 
 def _write_rest(plan_dir: str, games: dict[str, str],
@@ -1731,7 +1745,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     `language`: the game's texts', ADR-0100; a resume goes on in its own.
     """
     texts = gametext.choose(games, asked=language, begun=texts_begun_in(plan_dir, games)
-                            if resume_install else ())
+                            if resume_install else (), imported=only_imported(plan_dir, games))
     if texts.problem:                            # WeiDU would end with status 0
         raise ConfigError(texts.problem)
     record = dict(record or {}, language=texts.code)

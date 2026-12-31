@@ -12,11 +12,13 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from .gamedir import identify
 from .langcodes import LANGUAGES, canonical
 
 ENGLISH = "en_US"
 _FOLDER = re.compile(r"([a-z]{2})_([a-z]{2})", re.IGNORECASE)
-_KEPT = re.compile(r"^\s*lang_dir\s*=\s*([a-z]{2})_([a-z]{2})\s*$", re.IGNORECASE | re.MULTILINE)
+_KEPT = re.compile(r"^\ufeff?\s*lang_dir\s*=\s*([a-z]{2})_([a-z]{2})(?!\w)",
+                   re.IGNORECASE | re.MULTILINE)
 NAMES = dict(LANGUAGES)
 _GAMES = {"BGEE": "BG:EE", "BG2EE": "BG2:EE", "EET": "BG2:EE"}
 
@@ -39,12 +41,29 @@ def _entry(folder: str, wanted: str) -> str | None:
 
 
 def languages(game: str) -> list[str] | None:
-    """Those `game` has texts of; None for a folder with no lang/, an older game."""
+    """Those `game` has texts of that WeiDU can read; None where that is no matter: no
+    lang/, and no Enhanced Edition either. One without its lang/ stops WeiDU too."""
     lang = _entry(game, "lang")
-    if lang is None or not os.path.isdir(lang):
-        return None
-    return [_code(match) for one in sorted(os.listdir(lang))
-            if (match := _FOLDER.fullmatch(one)) and _entry(os.path.join(lang, one), "dialog.tlk")]
+    if lang is None:
+        return [] if identify(game) else None
+    try:
+        names = sorted(os.listdir(lang))
+    except OSError:
+        return []
+    return [_code(match) for one in names if (match := _FOLDER.fullmatch(one))
+            and _readable(_entry(os.path.join(lang, one), "dialog.tlk"))]
+
+
+def _readable(tlk: str | None) -> bool:
+    """A TLK file by its head: an empty one, half downloaded, stops WeiDU."""
+    if tlk is None:
+        return False
+    try:
+        with open(tlk, "rb") as fh:
+            head = fh.read(18)
+    except OSError:
+        return False
+    return len(head) == 18 and head.startswith(b"TLK V1")
 
 
 def kept(game: str) -> str | None:
@@ -80,12 +99,14 @@ class Choice:
 
 
 def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str | None = None,
-           begun: Sequence[str] = (), modded: Sequence[str] = ()) -> Choice:
+           begun: Sequence[str] = (), modded: Sequence[str] = (),
+           imported: str | None = None) -> Choice:
     """
     The language of `games` ({name: folder}) the texts go to: the one an
     installation was `begun` in (more than one: it cannot go on), else the one `asked` for, else the first of
     `preferences` that all of them have, else English, else the first they have.
-    `modded`: the names of the games with mods in them already.
+    `modded`: the names of the games with mods in them already. `imported`: the folder of
+    a BG:EE that EET takes the texts of and this plan installs nothing in.
     """
     preferences = [canonical(code) or code for code in preferences]
     asked = (canonical(asked) or asked) if asked else None
@@ -94,7 +115,8 @@ def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str
     first = next((code for code in (*preferences, ENGLISH, *there) if code in there), ENGLISH)
     choice = Choice(begun[0] if begun else asked or first, offered, first, bool(begun))
     if offered is not None and choice.code not in offered:
-        has = "; ".join(f"{_GAMES.get(game, game)} has {', '.join(map(name, found)) or 'none'}"
+        has = "; ".join(f"{_GAMES.get(game, game)} has "
+                        + (", ".join(map(name, found)) or "none that can be read")
                         for game, folder in games.items()
                         if (found := languages(folder)) is not None)
         choice.problem = (f"the mods' texts cannot go to {name(choice.code)}: it is not in lang/ "
@@ -118,4 +140,24 @@ def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str
         if not asked and preferences and choice.code != preferences[0]:
             choice.notes.append(f"{'the game has' if len(games) == 1 else 'the games have'} no "
                                 f"{name(preferences[0])}: the mods' texts go to {name(choice.code)}")
+    if imported and not choice.problem:
+        _what_eet_imports(choice, imported, preferences)
     return choice
+
+
+def _what_eet_imports(choice: Choice, bgee: str, preferences: Sequence[str]) -> None:
+    """EET reads BG:EE's texts in the language of BG:EE's weidu.conf; without one in
+    that EET itself is installed in (its lib/bgee_dir.tph, 15.0). What the plan
+    installs there writes it; here it installs nothing."""
+    was = kept(bgee)
+    if was and was != choice.code:
+        choice.problem = (
+            f"EET would take BG:EE's texts in {name(was)}, and not in {name(choice.code)}: "
+            f"weidu.conf in {bgee} says so, from mods put in it before, and this plan installs "
+            f"nothing there to change it. Three ways: play in {name(was)}; bring BG:EE back to how "
+            f"it was before those mods; or, if they add no texts (DLC Merger adds none), delete "
+            f"that weidu.conf")
+    elif not was and preferences and preferences[0] != choice.code:
+        choice.notes.append(
+            f"EET takes BG:EE's texts in the language EET itself is installed in, for nothing "
+            f"else is installed in BG:EE: {name(preferences[0])}, if EET has it")

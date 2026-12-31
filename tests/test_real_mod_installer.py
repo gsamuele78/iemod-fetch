@@ -908,16 +908,10 @@ def test_the_texts_go_to_the_language_the_game_is_played_in(tmp_path, folder, as
     condition: a mod in Italian on a game in English is left out, and no error.
     """
     from test_gamedir import ARE, game
-    from test_real_weidu import make_game
-    make_game(str(tmp_path / "tlk"), "BG2EE")
-    tlk = (tmp_path / "tlk" / "dialog.tlk").read_bytes()
     games, there = {}, [one for one in ("en_US", folder) if one]
     for name, area in (("BGEE", "OH1000"), ("EET", "OH6000")):
-        root = games[name] = game(tmp_path, name, [(area, ARE)],
-                                  files=[f"lang/{one}/dialog.tlk" for one in there])
-        for one in there:
-            with open(f"{root}/lang/{one}/dialog.tlk", "wb") as fh:
-                fh.write(tlk)
+        games[name] = game(tmp_path, name, [(area, ARE)],
+                           files=[f"lang/{one}/dialog.tlk" for one in there])
     mods, plan = tmp_path / "Mods", tmp_path / api.INSTALL_PLAN_DIR
     plan.mkdir()
     for mod, log in (("one", "WeiDU-BGEE.log"), ("two", "WeiDU.log")):

@@ -400,9 +400,17 @@ def test_cli_game_language_is_one_the_given_games_have(tmp_path, capsys):
              "--plan-order", str(tmp_path / "plan"), "--emit-installer", *folders]
     code, text = _cli([*given, "--language-preference", "it"])
     assert code == 0 and "the mods' texts go to English (en_US): play the game in it" in text
+    assert "! the games have no Italian (it_IT): the mods' texts go to English (en_US)" in text
     assert 'LANGUAGE="${LANGUAGE:-en_US}"' in (tmp_path / "plan" / "install-eet.sh").read_text()
     code, _text = _cli([*given, "--game-language", "it_IT"])
     assert code == 2 and "BG2:EE has English (en_US)" in capsys.readouterr().err
+    # nothing for BG:EE in the plan: EET takes its texts as its weidu.conf says
+    with open(os.path.join(folders[1], "weidu.conf"), "w") as fh:
+        fh.write("lang_dir = it_it\n")
+    given.remove(f"{REAL_BGEE}:BGEE")
+    given.pop(given.index("-w", given.index(f"{REAL_EET}:EET")))
+    code, _text = _cli([*given, "--game-language", "en_US"])
+    assert code == 2 and "EET would take BG:EE's texts in Italian" in capsys.readouterr().err
 
 
 # Mods on D:, plan on C: - os.path.relpath raises, and the plan must still be

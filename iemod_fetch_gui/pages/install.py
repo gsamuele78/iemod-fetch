@@ -1658,7 +1658,7 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
     except Exception:
         plan["questions"] = {}
     try:                                  # what cannot be read stops WeiDU, not this
-        plan["texts"] = services.texts(folder, games) if games else {}
+        plan["texts"] = services.texts(folder, games, planned=True) if games else {}
     except Exception:
         _LOG.exception("the language of the game's texts is not known")
         plan["texts"] = {}

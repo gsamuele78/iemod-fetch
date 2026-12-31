@@ -15,11 +15,11 @@ from test_gamedir import game
 
 def bgee(tmp_path, sod=True):
     return game(tmp_path, "bgee", override=["oh1000.are"],
-                files=[os.path.join("movies", "sodcin05.wbm")] if sod else [])
+                files=["lang/en_US/dialog.tlk", *(["movies/sodcin05.wbm"] if sod else [])])
 
 
 def bg2ee(tmp_path):
-    return game(tmp_path, "bg2ee", override=["oh6000.are"])
+    return game(tmp_path, "bg2ee", override=["oh6000.are"], files=["lang/en_US/dialog.tlk"])
 
 
 # ------------------------------------------------------------ the folders

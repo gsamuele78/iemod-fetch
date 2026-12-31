@@ -4,6 +4,7 @@ it - one dialog.tlk of lang/, the fatal error with exit status 0 - is measured i
 tests/test_real_mod_installer.py.
 """
 import json
+import os
 
 import pytest
 
@@ -29,7 +30,7 @@ def planned(tmp_path, games, installed="", record=None):
         with open(f"{games['BGEE']}/WeiDU.log", "w") as fh:
             fh.write(installed)
     if record is not None:
-        (plan / "run.json").write_text(json.dumps(record))
+        (plan / "run.json").write_text(json.dumps({"folders": list(games.values()), **record}))
     return str(plan)
 
 
@@ -73,7 +74,7 @@ def test_mods_already_in_another_language_are_said(tmp_path):
 @pytest.mark.parametrize("record,conf,code", [
     ({"language": "it_IT"}, "it_it", "it_IT"), ({"language": "it_IT"}, None, "it_IT"),
     ({"resumed": False}, "en_us", "en_US"),                 # begun by 4.5.0
-    ({"resumed": False}, None, "en_US"), (None, "it_it", "it_IT")])
+    ({"resumed": False}, None, "en_US")])
 def test_an_installation_goes_on_in_the_language_it_was_begun_in(tmp_path, record, conf, code):
     games = pair(tmp_path)
     plan = planned(tmp_path, games, LOG.splitlines(True)[0], record)
@@ -85,6 +86,89 @@ def test_an_installation_goes_on_in_the_language_it_was_begun_in(tmp_path, recor
     texts = api.game_texts(str(tmp_path))
     assert (texts["code"], texts["begun"], texts["problem"]) == (code, True, None)
     assert bool(texts["notes"]) == (code == "en_US")         # said: not what was preferred
+
+
+def test_a_mod_of_the_plan_put_in_by_hand_is_no_installation_begun(tmp_path):
+    """DLC Merger, likely: in English, with no backup to send to. What is in is said."""
+    games = pair(tmp_path)
+    plan = planned(tmp_path, games, LOG.splitlines(True)[0])         # no run.json
+    with open(f"{games['BGEE']}/weidu.conf", "w") as fh:
+        fh.write("lang_dir = en_us\n")
+    assert install_run.texts_begun_in(plan, games) == []
+    texts = api.game_texts(str(tmp_path), games, ["it_IT"], "", planned=True)
+    assert (texts["code"], texts["begun"], texts["problem"]) == ("it_IT", False, None)
+    assert "among the game's English (en_US) ones" in texts["notes"][0]
+
+
+def test_a_resume_goes_on_in_its_own_language_whatever_it_is_given(tmp_path, monkeypatch):
+    games = pair(tmp_path)
+    plan = planned(tmp_path, games, LOG.splitlines(True)[0], {"language": "it_IT"})
+    monkeypatch.setattr(install_run, "preflight", lambda *_a, **_k: [])
+    monkeypatch.setattr(install_run, "prepare_eet", lambda *_a: None)
+    monkeypatch.setattr(install_run, "tell_eet", lambda *_a: None)
+    for asked in ("en_US", None):
+        install = install_run.start(plan, games, str(tmp_path), "mi", "weidu", lambda *_: None,
+                                    language=asked, resume_install=True, confirmed_closed=True)
+        assert install.argv[install.argv.index("--language") + 1] == "it_IT"
+
+
+@pytest.mark.parametrize("conf,log,core,problem", [
+    ("en_us", "", False, True),                       # mods by hand, nothing of the plan there
+    ("it_it", "", False, False), (None, "", False, False),
+    ("en_us", LOG, False, False),                     # the plan's own mods write it anew
+    ("en_us", "", True, False)])                      # EET has read it
+def test_what_eet_imports_from_a_bgee_nothing_is_installed_in(tmp_path, conf, log, core, problem):
+    """EET reads BG:EE's texts in the language of its weidu.conf (lib/bgee_dir.tph): the
+    window said Italian, and Baldur's Gate 1 came in in English (review of #253)."""
+    games = pair(tmp_path)
+    plan = planned(tmp_path, games)
+    with open(f"{plan}/WeiDU-BGEE.log", "w") as fh:
+        fh.write("// Log of Currently Installed WeiDU Mods\n" + log)
+    if conf:
+        with open(f"{games['BGEE']}/weidu.conf", "w") as fh:
+            fh.write(f"lang_dir = {conf}\n")
+    if core:
+        with open(f"{games['EET']}/WeiDU.log", "w") as fh:
+            fh.write("~EET/EET.TP2~ #0 #0 // core\n")
+    api.save_project(str(tmp_path), "EET", games["BGEE"], games["EET"], ["it_IT"])
+    assert api.game_texts(str(tmp_path))["problem"] is None          # the plan is not known yet
+    said = api.game_texts(str(tmp_path), planned=True)["problem"]
+    assert bool(said) == problem
+    if problem:
+        assert "take BG:EE's texts in English (en_US), and not in Italian" in said
+        assert "play in English" in said and "bring BG:EE back" in said and "delete" in said
+        with pytest.raises(ConfigError, match="EET would take BG:EE's texts in English"):
+            install_run.start(plan, games, str(tmp_path), "none", "none", lambda *_: None,
+                              language="it_IT", confirmed_closed=True)
+        assert api.game_texts(str(tmp_path), asked="en_US", planned=True)["problem"] is None
+
+
+def test_an_enhanced_edition_without_texts_stops_and_so_does_a_lang_not_readable(tmp_path,
+                                                                              monkeypatch):
+    bare = {"BG2EE": game(tmp_path, "bare", [("OH6000", ARE)])}
+    assert "none that can be read" in gametext.choose(bare, ["it_IT"]).problem
+    games = {"BG2EE": game(tmp_path, "shut", [("OH6000", ARE)], files=["lang/it_IT/dialog.tlk"])}
+    real = gametext.os.listdir
+
+    def refused(folder):
+        if os.path.basename(folder) == "lang":
+            raise PermissionError(13, "Permission denied")
+        return real(folder)
+    monkeypatch.setattr(gametext.os, "listdir", refused)
+    assert "none that can be read" in gametext.choose(games, ["it_IT"]).problem
+
+
+def test_a_dialog_tlk_that_is_none_is_not_offered_and_weidu_conf_is_read_as_written(tmp_path):
+    folder = game(tmp_path, "g", files=["lang/en_US/dialog.tlk", "lang/it_IT/dialog.tlk"])
+    for spoilt in (b"", b"TLK V1  ", b"<html>not found, sorry</html>"):
+        with open(f"{folder}/lang/it_IT/dialog.tlk", "wb") as fh:
+            fh.write(spoilt)
+        assert gametext.languages(folder) == ["en_US"], spoilt
+    for text, code in (("\ufefflang_dir = it_it\r\n", "it_IT"), ("lang_dir=it_IT // mine", "it_IT"),
+                       ("x = 1\nLang_Dir = de_de", "de_DE"), ("lang_dir = it_itx", None), ("", None)):
+        with open(f"{folder}/weidu.conf", "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        assert gametext.kept(folder) == code, text
 
 
 def test_texts_in_two_languages_stop_it(tmp_path):

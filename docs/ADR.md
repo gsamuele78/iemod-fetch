@@ -9329,7 +9329,7 @@ without it WeiDU sees no Enhanced Edition and `--use-lang` counts for nothing):
   "Game Text Update" has, is left out, with no error, when the two languages differ.
 
 Read in EET.tp2, not tried: its core takes `lang_dir` from the `weidu.conf` of both games, and
-imports BG:EE's texts from that language to that language. It sets the EET game's own language to it
+imports BG:EE's texts from the first to the second (`lib/bgee_dir.tph` for BG:EE's). It sets the EET game's own language to it
 in the player's `Baldur.lua`, so the game opens in it.
 
 ### Decision
@@ -9346,6 +9346,15 @@ in the player's `Baldur.lua`, so the game opens in it.
   something of it, for that is WeiDU's own, and `run.json`, which keeps it from now on. If they do not all
   agree it is refused, with the way out: the backup. 4.5.0 recorded none and wrote English alone.
   It is said as "the game's English texts": the mods' texts there may be Italian. The choice is off.
+  Begun is what `run.json` says this project ran in: a DLC Merger put in by hand before is none, and
+  there may be no backup of before it.
+- **A BG:EE that EET reads and the plan installs nothing in.** EET takes its texts as its `weidu.conf` says,
+  and nothing of the plan writes that anew: with mods put in it before in another language it is a
+  problem, said with the three ways out, and nothing starts. Known only once the plan is: before
+  installing, and on the command line. The program does not touch that file. Without one EET takes
+  the language it is itself installed in: said when it is another.
+- **An Enhanced Edition with no `lang/` that can be read has no language**, and nothing starts; so has a
+  `dialog.tlk` that is empty or no TLK file. Only a folder that is no Enhanced Edition is let through.
 - **Mods already in a game in another language** are said before installing, never refused.
 - **`EE_LANGUAGE` in a condition stays "WeiDU decides"** (ADR-0082). To work it out takes the tp2's folder
   name for the language each component is planned in, handed through the reader, the simulation

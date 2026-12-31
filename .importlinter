@@ -184,8 +184,8 @@ layers =
     iemod_fetch.childenv | iemod_fetch.gamelock
     iemod_fetch.plan | iemod_fetch.report | iemod_fetch.readln
     iemod_fetch.installer | iemod_fetch.tra
-    iemod_fetch.resolution | iemod_fetch.languages
-    iemod_fetch.simulate | iemod_fetch.constraints | iemod_fetch.gamedir | iemod_fetch.gametext | iemod_fetch.backup
+    iemod_fetch.resolution | iemod_fetch.languages | iemod_fetch.gametext
+    iemod_fetch.simulate | iemod_fetch.constraints | iemod_fetch.gamedir | iemod_fetch.backup
     iemod_fetch.conflicts | iemod_fetch.sortorder
     iemod_fetch.limits
     iemod_fetch.ordering
