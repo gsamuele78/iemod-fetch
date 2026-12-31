@@ -113,6 +113,9 @@ Python API, which is internal.
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
   the mod (or EET_end) as the way out; only the order rule remains, broken only
   by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
+- **An error of the rules did not count for the very version they were written with** (in 4.5.0
+  too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
+  looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
