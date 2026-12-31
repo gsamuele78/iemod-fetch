@@ -1324,3 +1324,19 @@ def test_a_plans_mods_had_are_not_said_not_tried_and_their_size_is_said():
     assert "not tried: eet" not in text and "not tried: tod" not in text
     assert "The plans' mods: 2 had, 264 MB unpacked" in text
     assert "1 could not be tried - 1 could not be downloaded" in text
+
+
+def test_what_the_groups_first_asks_and_we_cannot_work_out_is_weidus():
+    """After #228 a component's group's first is asked of it too: a condition
+    of the first not known here leaves the component to WeiDU, and one the
+    first cannot read makes it WeiDU's - never taken for accepted."""
+    from iemod_fetch.tp2 import parse_components
+    first, second = parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "REQUIRE_PREDICATE IS_AN_INT m_flag ~x~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")
+    assert second.leader is first
+    assert rm.our_verdict(second, "BGEE")[0] == rm.DECIDES
+    unread = Tp2Component(number=1, group="H", unread=1)
+    assert rm.our_verdict(Tp2Component(number=2, group="H", leader=unread), "BGEE")[0] \
+        == rm.DECIDES

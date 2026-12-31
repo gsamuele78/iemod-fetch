@@ -254,11 +254,13 @@ def our_verdict(component: Tp2Component, game: str,
     if refusal:
         return REFUSED, refusal[0]
     state = State(game, set(installed), labels or {}, tp2_identity)
-    if any(evaluate(condition, state) is None for condition in component.conditions):
+    # and its SUBCOMPONENT group's first, which WeiDU asks of it too
+    own = [component, *([component.leader] if component.leader is not None else [])]
+    if any(evaluate(condition, state) is None for one in own for condition in one.conditions):
         return DECIDES, "a condition whose value is not known here, which only WeiDU works out"
-    if component.unread or reads_files:
+    if any(one.unread for one in own) or reads_files:
         return DECIDES, ("a file it needs, which only WeiDU looks for" if reads_files else
-                         f"{component.unread} condition(s) only WeiDU can read")
+                         f"{sum(one.unread for one in own)} condition(s) only WeiDU can read")
     return ACCEPTED, ""
 
 
