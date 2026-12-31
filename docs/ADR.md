@@ -823,6 +823,21 @@ announced one, one of them on `EET_end`.
   the install too. Doing that would be a new decision.
 * Exit codes are unchanged: known issues never set them.
 
+**A note may be the only one to say it** (read on 2026-12-31 in the tp2 files of the
+archives BWS-NG e96985e pins, their sha256 checked; nothing run, none tried in a game):
+
+* Shadow Magic (the copy of commit 55bea94) with Infinity UI++ 1.42: neither tp2 names
+  or forbids the other.
+* SubtleD's Spell Tweaks 2.9.2 #2110 with an interface mod: it requires only that two
+  identify files are not there; neither LeUI 4.9.1 nor Infinity UI++ is named.
+* Made in Heaven Tweaks (commit 22b5ebe) #0 with IWD1-in-EET: it requires a game among
+  `bg2 bgt bgee bg2ee eet`, which an EET with it still is.
+* Caster Crafting 0.7.6 without Talents of Faerun's spells: no component of it declares
+  a requirement.
+
+The fifth looked at, Tome and Blood 1.4.1 #85, the tp2 itself covers: it is DEPRECATED
+(and its include file is missing), so it is not offered.
+
 ---
 
 ## ADR-0019 — Testing beyond TDD: properties, mutation, and static analysis
