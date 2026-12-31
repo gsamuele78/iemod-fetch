@@ -423,6 +423,10 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     area.setAccessibleName("The whole message")
     # two lines where there is room, one on the smallest screen with a large font
     area.setFixedHeight(max(metrics.lineSpacing() + 12, min(whole, space - _high(below))))
+    if not at_end and whole <= space - _high(below):
+        # shown for a moment, a bar takes its width from the text: a line that just
+        # fits goes on two, and then the bar is needed
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     inside = QWidget()
     inside.setFixedWidth(width)
     column = QVBoxLayout(inside)
@@ -445,6 +449,7 @@ def _laid_out(text: str, width: int, box: QMessageBox) -> int:
     answer is a pixel short for each line."""
     area = QPlainTextEdit(text)
     area.setFont(box.font())
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)     # as in `hold`
     area.resize(width, area.height())
     # its width and font reach the text when it is shown, or drawn: until then each
     # paragraph is one line

@@ -774,8 +774,9 @@ def test_a_question_that_is_not_the_last_thing_said_is_in_sight(qtbot, text, que
 
 @pytest.mark.parametrize("bigger", [1.0, 1.5])
 @pytest.mark.parametrize("negative", [False, True])
+@pytest.mark.parametrize("wide", [440, 478])
 def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp, bigger,
-                                                        negative):
+                                                        negative, wide):
     """The trial of 4.6.0: said over a list that was all in sight. A box Qt would
     make too high fits once its text is as wide as ours. With a font whose leading is
     negative, as Windows's was in CI, Qt's measure of a text is a pixel short for each
@@ -790,9 +791,15 @@ def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp
     qapp.setFont(font)
     seen = set()
     try:
-        line = ""                   # on two lines where Qt would put it, on one as wide as ours
-        while QFontMetrics(font).horizontalAdvance(line) < 440:
-            line += "word "
+        # on two lines where Qt would put it (410), on one as wide as ours (490); at 478
+        # only with no scroll bar beside it. In steps of an "i": by whole words the
+        # line was too long with some fonts, macOS's among them
+        measure, line = QFontMetrics(font).horizontalAdvance, "word"
+        while measure(line + " word") <= wide:
+            line += " word"
+        while measure(line) < wide:
+            line += "i"
+        assert measure(line) <= 490
         for lines in range(4, 40):
             text = f"{line}\n" * lines + "\nGo on?"
             box = room.hold(QMessageBox(QMessageBox.Icon.Question, "T", text))
@@ -805,6 +812,7 @@ def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp
             if area is not None:
                 scrolls = area.verticalScrollBar().maximum() > 0
                 assert (room.MORE in below) is scrolls, lines
+                assert area.verticalScrollBar().isVisible() is scrolls, lines
                 assert area.height() <= room._laid_out(area.toPlainText(), area.width(), box)
                 assert box.height() <= 600 - room.FRAME.height()
                 seen.add(scrolls)
@@ -812,6 +820,18 @@ def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp
     finally:
         qapp.setFont(usual)
     assert seen == {True, False}
+
+
+def test_a_question_too_long_to_stay_below_has_a_bar_to_reach_it(qtbot, monkeypatch):
+    """The text alone would fit: with the question put after it, it scrolls."""
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 1024, 600))
+    box = room.hold(QMessageBox(QMessageBox.Icon.Question, "T", "Short.\n\n" + "word " * 600 + "?"))
+    qtbot.addWidget(box)
+    box.show()
+    qtbot.wait(20)
+    bar = box.findChild(QPlainTextEdit).verticalScrollBar()
+    assert room.AT_END in [label.text() for label in box.findChildren(QLabel, "always_seen")]
+    assert bar.maximum() > 0 and bar.isVisible()
 
 
 def test_a_text_is_measured_as_the_area_shows_it(qtbot):
