@@ -1277,6 +1277,14 @@ component first. Neither simulates the install.
 never a silent yes. A group's first component is asked of them as of its other
 requirements (#228).
 
+**Amendment (2026-12-30): a FORBID of what closes the install is only an
+order.** A one-sided FORBID stays ambiguous in general - an order rule plus a
+coexistence warning - but one naming `EET_end` or `BP-BGT Worldmap` says
+"install me before it": no warning, as BWS-NG classes them
+(`util/mod_sync/order_forbids.json`). Consequence: such a pair is reported only
+when the order breaks it. BWS-NG's other order-only pairs (Ascension's, SCS's)
+are not taken over.
+
 ---
 
 ## ADR-0026 — Verified game folders, reorder before removing, and the real WeiDU as the test oracle
@@ -1683,6 +1691,14 @@ Measured: the files the tool reads are about 25 MB in total (lcc-docs
   fetched again until upstream moves. An accepted update records what changed
   (counts, mods added and removed, versions and statuses), so an update that
   changes the advice the tool gives is never silent.
+
+**Amendment (2026-12-30): lcc-docs' `conflicts` are warnings.** Context: the
+catalogue names whole mods, by record id, with no reason (98 pairs). Decision:
+a listed pair of installed mods is a warning with lcc-docs as its source, unless
+another rule already calls the two incompatible; two records sharing a tp2 are
+one mod. Never an error, so nothing resolves it on its own. Its `requires` is
+still not read: on a 146-mod EET log both of the two mods it would call missing
+were wrong (TobEx on an Enhanced Edition; a mod needing its own original).
 
 ---
 
