@@ -53,3 +53,13 @@ sopra; nessun altro cambia. I 66 che restano, in 18 tp2:
 - Tutti i 39.506 `.tra` dei cloni, letti con main e con il ramo: da 3.614.400 a **3.677.566 voci**, 63.166 in più, nessuna
   persa, nessuna con un testo diverso. Vengono da quattro mod: All-Things-Mazzy 31.137, LivingClara 30.960,
   Autumn's Twilight 1.055, Lena 14.
+
+## PR #260 (017b7be), contro main 361379d e 0725b9d
+
+Senza `%MOD_FOLDER%` né i commenti nei `.tra`: quelli restano su wip.
+
+- Componenti: main 6.112, 0725b9d 5.828, **#260 5.831**. Da 0725b9d nessuno perso, tre aggiunti e veri:
+  `SandrahPort` #10, #11 e #20, scritti `BEGIN~nome~` senza spazio. main ne vede uno solo su quattro.
+- Un nome cambia: `JL#ZULU` (Lion Warrior) perde la versione, perché il tp2 scrive `Version` e non `VERSION`.
+- Che cosa resta fuori: ogni `BEGIN` a inizio riga seguito da una stringa che #260 non prende. Sono 288, tutti in
+  `DarkHorizons`, tutti `"x_offset" = ...`: codice.
