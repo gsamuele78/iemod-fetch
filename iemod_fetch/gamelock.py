@@ -253,6 +253,12 @@ def running_in(folders: dict[str, str], running: Iterable[Running] | Unverifiabl
     return found
 
 
+# said wherever an installation at work stops something: left behind by a program that
+# was killed, mod_installer waits for hours for an answer to a mod's question
+NEVER_ENDS = ("If it does not end, it may be waiting for an answer nobody can give now: restart "
+              "the computer, then come back here.")
+
+
 def installers(running: Iterable[Running] | Unverifiable | None) -> list[str]:
     """`path (pid N)` for each mod_installer or WeiDU at work anywhere: another
     wizard's, a script's, or one left behind by a program that was killed."""
@@ -261,6 +267,38 @@ def installers(running: Iterable[Running] | Unverifiable | None) -> list[str]:
     return [f"{path} (pid {pid})" for pid, path in dict.fromkeys(running)
             if re.fullmatch(r"(mod_installer|weidu)(\.exe)?",
                             re.split(r"[\\/]", path)[-1].lower())]
+
+
+def _what_it_works_on(pid: int) -> list[str] | None:
+    """The folder a process is in and the paths it was given; None where this
+    system does not say so without more rights or tools (all but Linux)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        here = os.readlink(f"/proc/{pid}/cwd")
+        said = _read(f"/proc/{pid}/cmdline").split(b"\0")
+    except OSError:
+        return None if os.path.exists(f"/proc/{pid}") else []     # it ended meanwhile
+    return [here, *(os.path.join(here, os.fsdecode(one)) for one in said[1:] if one)]
+
+
+def at_work(folders: Iterable[str],
+            running: Iterable[Running] | Unverifiable | None,
+            works_on: Callable[[int], list[str] | None] = _what_it_works_on) -> list[str]:
+    """Those of installers() that install into one of the game `folders`. One
+    whose folders cannot be known is taken for it: a second installation
+    beside the first puts components in twice, and says all went well."""
+    folders = list(folders)
+    if running is None or isinstance(running, Unverifiable):
+        return []
+    found = []
+    for pid, path in dict.fromkeys(running):
+        if not installers([(pid, path)]):
+            continue
+        paths = works_on(pid)
+        if paths is None or any(_under(one, folder) for one in paths for folder in folders):
+            found.append(f"{path} (pid {pid})")
+    return found
 
 
 def _entries(folder: str) -> list[os.DirEntry]:

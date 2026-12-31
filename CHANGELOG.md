@@ -10,23 +10,22 @@ Python API, which is internal.
 
 ## [4.6.0] - 2026-12-31
 
-Two faults of 4.5.0 are mended: if you play in a language other than English, the mods' texts
-now go into it, and an installation that stopped can be resumed after closing the program. Many
-mods that were grey can now be chosen, and a ready list for EET on Linux comes with the program.
+Two faults of 4.5.0 are mended: the mods' texts go into the language you play in, and an
+installation that stopped can be resumed after closing the program. Many grey mods can now be
+chosen, and a ready list for EET on Linux comes with the program.
 
 ### Added
 - **A ready list for EET on Linux, *Choose a ready preset...*.** 79 components for EET with both
   games at patch 2.7.3, the native Linux ones; checked, 24 installed on a made-up game, **never
-  whole in a real one: back up both games first**. Before it is taken it says what was tried and
-  the one error it will show, Infinity UI++ against Hidden Gameplay Options. (#234, #239, #242, ADR-0095)
+  whole in a real one: back up both games first**. It says first what was tried and the one error
+  it will show. (#234, #239, #242, ADR-0095)
 - **Mods that were grey can be chosen.** BWS-NG's records give components to mods that had none:
   for EET, mods without them go from 435 to 167. One still unknown can be downloaded to see its
-  components (*Components not known* lists them). After the download the names are checked and the
-  order planned again. (#231, #240, #245, #238, ADR-0096, ADR-0097)
+  components. After the download the names are checked and the order planned again. (#231, #240, #245, #238, ADR-0096, ADR-0097)
 - **A project with choices in it asks how to go on** when a new version opens it: *Continue*, a new
   installation with the same game folders, or with others. Nothing is deleted. (#226, ADR-0098)
 - **On patch 2.7, a copy of EEex, StickLuaFunctions or StickMultiKit made for 2.6 alone is taken out
-  of the choice**, with the reason, and *Put back* is remembered. Not tried on a real game. (#220,
+  of the choice**, with the reason; *Put back* is remembered. Not tried on a real game. (#220,
   ADR-0093)
 - **The pairs lcc-docs and the official EET list name are shown**, as advice: a warning, never a
   refusal. Mods published on gitlab.com are downloaded. (#233, #199, #197, ADR-0084, ADR-0081)
@@ -37,7 +36,7 @@ mods that were grey can now be chosen, and a ready list for EET on Linux comes w
 
 ### Changed
 - **Every window fits a small screen and remembers its place**; a long message scrolls, with its
-  question in sight. The mouse wheel scrolls the page unless a list was clicked. (#219)
+  question in sight. (#219)
 - **Every rule of a pair of mods is listed**, an error no longer hidden behind a warning, and 85 of
   BWS-NG's rules with several mods are read: more conflicts may be shown. (#237, #246, #250,
   #248)
@@ -47,11 +46,10 @@ mods that were grey can now be chosen, and a ready list for EET on Linux comes w
 ### Fixed
 - **The mods' texts go to the language you play in.** Up to 4.5.0 they always went to the game's
   English: playing in Italian they were missing, and in EET Baldur's Gate 1's were too. *Play the
-  game in* on the first page shows the language and changes it. A game installed with 4.5.0 is not
+  game in* on the first page shows and changes it. A game installed with 4.5.0 is not
   mended by itself: see *Install / update*. (#253, ADR-0100)
 - **An EET installation that stopped can be resumed after closing the program**; in 4.5.0 the first
-  page refused it. Killed inside a component, it still
-  cannot be resumed, and says so. (#247, ADR-0098)
+  page refused it. Killed inside a component, it still cannot be. (#247, ADR-0098)
 - **The installation page says what did not go in**, with WeiDU's error and which copy of the mod to
   correct; it no longer says "Installed" of a mod WeiDU could not read. (#229)
 - **The plan follows WeiDU closer**: an option of a group is refused when the group's first fails its
@@ -60,16 +58,20 @@ mods that were grey can now be chosen, and a ready list for EET on Linux comes w
 - **Four faults of 4.5.0 found on a real EET project**: a mod's box ticked every option, *install
   EET_end* was greyed out, the Linux download could not open the log folder, the *Conflicts* tab
   pushed its buttons away. (#218, ADR-0058)
-- **The diagnostic report hides every folder**, the backups' included. (#254, ADR-0073)
+- **The diagnostic report hides the folders of the computer it recognises**, backups included; a
+  file you named yourself can still carry a name: read it before you attach it. (#254, ADR-0073)
 - **A .7z or .rar is held to the same limits as a .zip**, and a look-alike of dropbox.com is no
   longer a direct download. (#235, #227)
 
 Every change, with its figures: [docs/CHANGES-4.6.0.md](https://github.com/gsamuele78/iemod-fetch/blob/main/docs/CHANGES-4.6.0.md).
 
 ### For developers
-- Every night the catalogue's mods are tried with the real WeiDU in a container (#225, ADR-0094).
-- A test finds what the documents say that is no longer true; AGENTS.md (#232, ADR-0099).
-- No test reaches the network; slow mirrors are given up (#221, #243, #251, #258).
+- The catalogue's mods tried every night with the real WeiDU (#225, ADR-0094); the documents'
+  facts tested, AGENTS.md (#232, ADR-0099); no test reaches the network (#221, #243, #251, #258).
+
+**Known in 4.6.0:** Dark Horizons has a component #10 that does not exist: do not choose it.
+*Resolve for this component* on Infinity UI++ lists 24 components to deselect: use *Accept...*. A
+game folder that was renamed must get its old name back.
 
 **Tested:** on made-up games, with the real WeiDU 251 and mod_installer 16.0.0, on Linux and
 Windows; the wizard by hand on made-up projects. **Not tested:** a whole install in a real game -
@@ -77,10 +79,11 @@ none is confirmed yet, EET or not; macOS beyond its tests.
 
 ### Install / update
 - **Windows**: `iemod-fetch-gui-windows-x86_64-setup.exe`. **Linux**: the `.AppImage`, or the
-  `.flatpak` (experimental). Any system with Python 3.14: `iemod-fetch.pyz`. macOS: the
-  `-macos-arm64.zip` files, which can come some hours after the others.
-- **From 4.5.0**: install over it; your project opens and asks how to go on. **A game installed with
-  4.5.0 in a language other than English** has the mods' texts in English: play it in English, or
+  `.flatpak` (experimental). With Python 3.14: `iemod-fetch.pyz`. macOS: the `-macos-arm64.zip`
+  files, which may come hours later.
+- **From 4.5.0**: on Windows run the new installer over the old one; with the AppImage use the new
+  file and delete the old one; the Flatpak installs over the old one. Your project asks how to
+  go on. **A game installed with 4.5.0 in a language other than English** has the mods' texts in English: play it in English, or
   *Game* > *Restore a backup...*, check *Play the game in*, and install again.
 - **Work on a copy of each game**, and make the backup the program asks for.
 - **To report**: *Save diagnostic report...* in the *Game* menu, read it, attach it to an issue;

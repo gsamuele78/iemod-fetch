@@ -1672,6 +1672,30 @@ finding stays an error. The kind covers sound packs too, hence "files".
 **Consequences.** This grades down BWS-NG's judgement for these pairs. A pack
 tagged otherwise keeps the old behaviour.
 
+### Amendment (2026-12-31): two ways not to trust a rule, tried and dropped
+
+BWS-NG's rule on Infinity UI++ and Hidden Gameplay Options takes out 24 of the
+26 options in the native preset, C1 and C2, though the options' own readme says
+"fully compatible". Two criteria were tried so that such a rule would neither
+advise nor remove. Neither is in the program.
+
+- **The version**: no advice where the mod is newer than BWS-NG's record of it.
+  With 4af413f (24 December) the 24 became 0, and 17 became 2 on the
+  780-component log. With e96985e (30 December) they were 24 and 17 again: the
+  record had moved from 1.4 to 1.42, the rule had not changed. A record's version
+  says nothing of when a rule was written.
+- **The author's word**: no advice on the components a mod's own tp2 does not
+  forbid with the other mod, when it forbids some. With BWS-NG e96985e and
+  krion64 932d204 it touches 34 of the 405 error rules between two mods, 16
+  pairs, and by their text is wrong for most: "choose one of these two" rules of Tweaks
+  Anthology with Item Revisions, Tweaks and Tricks and Stratagems, and
+  krion64's `mechanism-verified` ones. An author forbids for one reason, a rule
+  is there for another: silence is not leave. Kept to rules that name a whole
+  mod and that nobody verified, it touches 2 pairs.
+
+A rule that is too wide is put right where it is kept. Until then the player
+accepts the conflict, with a reason, and the preset's notes say so.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI
@@ -8989,6 +9013,30 @@ copy of the games needs.
   a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
   the choices are changed - on the order and installation pages too - or begun again; not when the
   program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **What this project's own installation put in BG2:EE is a note, not a refusal** (added
+  2026-12-31). EET wants a clean BG2:EE, and the first page refused one that is EET already or
+  has mods: once the program was closed, an installation that had stopped could not be gone on
+  with, nor a report of one that had ended be saved, for the page that does both comes after.
+  "Its own" is by the records in `install-plan`: `run.json` names the folder (the same by a link or
+  other capitals), and every component in the game's WeiDU.log is in the plan, in the last run or
+  in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
+  readable: refused, and it says that the record is what is missing. *Start over...* moves the
+  records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
+  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
+  `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
+  mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to
+  83; killed with `kill -9` inside a component, the page is reached and sends to the backup.
+- **One installation at a time on a game.** mod_installer outlives the program that is killed, and works on
+  until a question comes. While it or WeiDU is at work on these games nothing is installed, nor is it said how
+  far it went - inside a component it looks stopped half-way, and it is not - and the page looks again
+  every 3 seconds. On Linux whose games it works on is read from its folder and arguments; elsewhere
+  that is not told without more, and any one at work counts, as for a restore. In a sandbox no other
+  program is seen, and the player is asked, as before (ADR-0063). Measured with the real two: killed while a
+  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended. Killed while a mod's
+  question is open, mod_installer waits for hours for an answer nobody can give: what stops says to
+  restart the computer if it does not end.
+- ***Save diagnostic report...* is in the *Game* menu**, for the page with its button is the last one.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no
   longer true. While a restore is half done the folders cannot be forgotten at all, for only

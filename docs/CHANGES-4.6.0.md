@@ -118,6 +118,18 @@ they were written from, kept so that nothing is lost. The ADR named in each entr
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- ***Resolve for this component* says why when it can do nothing**: pressed on a component
+  whose conflicts are all yours to decide, it did nothing in silence.
+- **An EET installation that stopped can be gone on with after closing the program**.
+  In 4.5.0 it cannot. BG2:EE is EET by then, or has mods, and the first page refused it: *Next* stayed
+  off, and the installation page, the one that resumes, restores and saves the diagnostic
+  report, was past it. What this project's own installation put there is now said, not refused;
+  one component of somebody else's in it, or no record of it, and it is refused as before, with
+  what to do. Killed inside a component, an installation still cannot be gone on with, and says so.
+- **No second installation starts beside one still at work** (in 4.5.0 too, it did). Closed by force, the program
+  leaves mod_installer going on alone: opened again, *Install* put the same components in twice and
+  said "Installed". The page now says that it is at work, waits for it to end, and then says how far it went.
+- ***Save diagnostic report...* is in the *Game* menu too**, from any page.
 - **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
   conflict report kept one rule per pair of mods, the first in the rule data,
   whatever its severity. Every rule broken is now listed, with its own

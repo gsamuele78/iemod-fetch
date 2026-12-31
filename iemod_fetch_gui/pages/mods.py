@@ -1629,7 +1629,11 @@ class ModsPage(QWidget):
         lines = [f"Choose {key} #{', #'.join(map(str, numbers))}" for key, numbers in add]
         lines += [f"Deselect {self._name((tp2, number))}" for tp2, number in remove]
         lines += [f"Left to you: {text}" for text in left]
-        if not (add or remove) or not self.confirm_resolve("\n".join(lines)):
+        if not (add or remove):         # a button that does nothing says why
+            if lines:
+                qtext.information(self, "Resolve for this component", "\n".join(lines))
+            return
+        if not self.confirm_resolve("\n".join(lines)):
             return
         for key, numbers in add:
             self._choose_in(key, numbers)
