@@ -32,6 +32,17 @@ trovano e i nomi restano "UNDEFINED STRING". Con la regola di WeiDU, provata qui
 nomi non letti da 222 a 66, 15 tp2 corretti, nessuno peggiorato. Il più grosso è `bmpp`, 120 componenti.
 `EE/LCA.tp2`, il caso della docstring, dà `LCA` con tutte e due.
 
-Dei 66 rimasti, almeno una parte viene da come sono clonati qui: il tp2 è nella radice del repository.
+## Rimisurato con la correzione (wip/nightly-tp2 070e650)
+
+Componenti sempre 5.828, nessuno perso né aggiunto. Nomi non letti: **da 222 a 66**, gli stessi 15 tp2 della prova qui
+sopra; nessun altro cambia. I 66 che restano, in 18 tp2:
+
+| Perché | tp2 | nomi |
+|---|---|---|
+| Il tp2 è nella radice del repository, o la cartella ha un altro nome: come sono clonati qui (uno, `Ombremage`, è un pezzo di un altro mod, senza LANGUAGE) | 11 | 54 |
+| **Un commento fra il numero e l'uguale** nel `.tra`: `@1 /*Begin*/ = ~...~`. Un errore nostro | `AllThingsMazzy`, `LivingClara` | 5 |
+| Due cartelle che differiscono per le maiuscole, `Language/English` e `Language/english`: si guarda solo in quella scritta nel tp2, che non ha il file | `Askaria` | 1 |
+| Il `.tra` che il tp2 chiede non c'è | `Xardas` | 1 |
+| Copie di prova o di riserva, non mod | `buffbot` (fixture), `Oozelord/Backup`, `sounds/CompassOfWomanhood` | 5 |
 
 `dump.py RADICE CLONI USCITA`, `cmp.py`, `mf.py RADICE`: si lanciano con `python -I`.
