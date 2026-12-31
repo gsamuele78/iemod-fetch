@@ -6443,11 +6443,18 @@ duration was recorded. The command line runs no install (ADR-0022).
   `D:\a`, `\\server\a`, after an option's letter or `=`, to the closing quote where there is one. Not `/usr`,
   `/etc`, `C:\Windows`, `C:\Program Files` and the like, nor a URL, nor what is relative, as the paths in a mod are;
   nor one word after a slash. In somebody else's home the rest goes too: `/home/<USER>/<ELSEWHERE>`. Its last name is told only when it is a file of a game, mod or program (`.tp2`,
-  `.log`, `.exe`...): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
+  `.exe`..., a log by the name a program gives it): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
   cannot tell where the name ends - and that is the side to be wrong on. Without quotes a last folder of two
-  words leaves its second. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
+  words leaves its second, unless it begins as a surname does: "/mnt/x/Mario Rossi: no such file" is hidden whole, at the
+  price of a word like "Stopping" after a path; a drive's letter is no surname, or the path after it could be read.
+  Still told, with no quotes: a surname in small letters ("mario rossi") or after a particle ("Anna de Rossi"), a folder
+  "Giochi di Slarti" at the end of a path, a path from the root of a Windows disk without its letter (`\Slarti\x`,
+  unless it is one of the folders above). With quotes too, what follows `\\?\UNC`. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
   absolute paths changed. A line of 100,000 slashes took minutes, before this too; each of 15 such lines takes under 5 s.
   The games a run was in are in `run.json`: they are `<GAME>` when the project has others now.
+  In a folder chosen once (`<FOLDER>`) what is in it is hidden by the same rule. A Python file is told from its package on
+  (`<ELSEWHERE>/iemod_fetch/api.py`), or a traceback, the Flatpak's `/app` with it, says nothing. A Windows folder of two
+  names or more is found with no drive letter too, whatever is before it, by both looks; Wine's `drive_c` is not one.
 - **Fail closed**: the result is looked through again by plain comparison, not
   by the patterns that removed. If anything is left, no zip is written, and the
   message names the file and the rule, never the value. Windows' own short names (`PROGRA~1`) are nobody's:
