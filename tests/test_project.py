@@ -109,6 +109,27 @@ def test_without_a_record_it_is_refused_and_what_to_do_is_said(tmp_path, eet, re
 
 
 @both
+def test_a_folder_renamed_half_way_is_told_to_be_named_back(tmp_path, eet):
+    """It sent to the backup, which is beside the old name and not found either; with
+    its name back all goes on (the trial of 4.6.0)."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two], eet=eet)
+    os.rename(two, two + " old")
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert f"was begun in {two}, which is not there now" in problem
+    assert "give it that name again" in problem
+    # with something else in it, it is another game; nor is one when the first is still there
+    begun(tmp_path, [one, two + " old"], eet=eet, more="~HAND/HAND.TP2~ #0 #7 // x\n",
+          record=json.dumps({"folders": [one, two]}))
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert "that name again" not in problem and "Restore a backup..." in problem
+    os.mkdir(two)
+    begun(tmp_path, [one, two + " old"], eet=eet, record=json.dumps({"folders": [one, two]}))
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert "that name again" not in problem
+
+
+@both
 def test_mods_of_anything_else_are_refused_as_before(tmp_path, eet):
     one, two = bgee(tmp_path), bg2ee(tmp_path)
     begun(tmp_path, [one, two], eet=eet)

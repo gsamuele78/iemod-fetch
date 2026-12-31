@@ -732,6 +732,11 @@ def _begun_here(project: str, folder: str) -> tuple[bool, str]:
                        f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
                        f"read{way}")
     if not any(restoring.same_folder(one, folder) for one in ran_in):
+        was = ran_in[-1]                        # BG2:EE's: EET's phase is the last
+        if not os.path.exists(was) and not install_run.not_ours(plan_dir, folder):
+            return False, (f". What is in it is what this project installs, and its installation was "
+                           f"begun in {was}, which is not there now: if this is that folder, give "
+                           f"it that name again, choose it here, and the installation goes on")
         return False, way
     if gamedir.identify(folder) == "EET" and not install_run.has_eet(folder):
         # a WeiDU.log deleted by hand: EET's core would go in a second time
