@@ -50,9 +50,9 @@ class Fake:
                 if self.hold:
                     cancel.wait(5)
                 if cancel.is_set():
-                    records.append(record(mod, "cancelled", "stopped during the download"))
+                    records.append(record(mod, "cancelled", "stopped while it was downloaded or unpacked"))
                     on_event(event("mod_finished", folder=mod, status="cancelled",
-                                   detail="stopped during the download"))
+                                   detail="stopped while it was downloaded or unpacked"))
                     continue
                 for n in range(1, self.progress + 1):
                     on_event(event("download_progress", folder=mod, bytes=n * 1000,

@@ -8,7 +8,7 @@ the target. The two are one step per mod in the engine, so they are one page:
 a row per mod says which it is at.
 
 Nothing starts until the player asks: it is the network and the disk. Cancel
-stops the downloads at their next chunk; what finished stays. Running again
+stops the downloads and the unpackings; what finished stays. Running again
 resumes - a mod already there and verified is skipped - and "Retry the failed"
 runs only those. A mod from somewhere else than GitHub whose GitHub release is
 newer gets a box in "Newer release" (GUI-AUDIT item 59): nothing is replaced
@@ -413,7 +413,7 @@ class DownloadPage(QWidget):
         return bool(super().eventFilter(watched, event))
 
     def stop(self) -> None:
-        """Cancel the run: the downloads stop at their next chunk."""
+        """Cancel the run: the downloads and the unpackings stop."""
         self._cancel.set()
         if self.running():
             self.summary.setText("Stopping...")

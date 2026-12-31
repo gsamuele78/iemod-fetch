@@ -9,13 +9,16 @@ import os
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+import zipfile
 
 import pytest
 
 from iemod_fetch import archives
 from iemod_fetch.archives import safe_extract
-from iemod_fetch.errors import ExtractionError, UnsafeArchive
+from iemod_fetch.errors import Cancelled, ExtractionError, UnsafeArchive
+from iemod_fetch.install import install_from_archive
 
 BSDTAR = archives.find_tool("bsdtar")
 needs_bsdtar = pytest.mark.skipif(not BSDTAR, reason="no bsdtar here")
@@ -382,3 +385,63 @@ def test_the_root_itself_is_no_bad_name(monkeypatch):
 
 def test_the_escapes_of_a_name_are_undone():
     assert archives._unescaped(rb"./My\040mod/citt\303\240\134x\nb\\c") == "./My mod/citt\u00e0\\x\nb\\c"
+
+
+# ---------------------------------------------------------------- cancelled, and links
+def test_a_file_with_many_names_is_weighed_once(tmp_path):
+    """Hard links, in a RAR or 7z: ten names of one file are not ten files on the disk."""
+    (tmp_path / "a").write_bytes(bytes(1000))
+    try:
+        for n in range(9):
+            os.link(tmp_path / "a", tmp_path / str(n))
+    except OSError:
+        pytest.skip("no hard links here")
+    (tmp_path / "other").write_bytes(bytes(1000))
+    assert archives._written(str(tmp_path)) == (11, 2000)
+
+
+def big(path, kind, size=300_000_000):
+    """An archive of one large member: between two of them is not soon enough."""
+    if kind == "zip":
+        with zipfile.ZipFile(path, "w") as zf, zf.open("m/big.bif", "w", force_zip64=True) as out:
+            for _ in range(size // 1_000_000):
+                out.write(bytes(1_000_000))
+        return
+    info = tarfile.TarInfo("m/big.bif")
+    info.size = size
+    with tarfile.open(path, "w") as tf, open(path + ".raw", "wb") as raw:
+        raw.truncate(size)
+        raw.close()
+        with open(path + ".raw", "rb") as zeros:
+            tf.addfile(info, zeros)
+
+
+@pytest.mark.parametrize("kind", ["zip", "tar"])
+def test_cancel_is_heeded_inside_one_large_member(tmp_path, monkeypatch, kind):
+    path, cancel, reads = str(tmp_path / f"m.{kind}"), threading.Event(), []
+    big(path, kind)
+    real = archives._go_on
+
+    def counted(event):
+        reads.append(1)
+        if (tmp_path / "out" / "m" / "big.bif").exists():      # it is being written
+            cancel.set()
+        real(event)
+    monkeypatch.setattr(archives, "_go_on", counted)
+    with pytest.raises(Cancelled):
+        safe_extract(path, str(tmp_path / "out"), cancel=cancel)
+    assert reads and os.path.getsize(tmp_path / "out" / "m" / "big.bif") < 100_000_000
+
+
+def test_cancel_stops_an_unpacker_and_leaves_nothing(tmp_path, monkeypatch, seven):
+    monkeypatch.setattr(archives, "_LOOK_EVERY", 0.02)
+    started = unpacker(monkeypatch, SLOW, "one file", tools=("bsdtar", "unar"))
+    cancel, children, real = threading.Event(), [], archives.childenv.popen
+    monkeypatch.setattr(archives.childenv, "popen", lambda *a, **k: children.append(real(*a, **k)) or children[-1])
+    threading.Timer(0.5, cancel.set).start()
+    began = time.monotonic()
+    with pytest.raises(Cancelled):
+        install_from_archive(seven, str(tmp_path / "Mods"), "m", cancel=cancel)
+    assert time.monotonic() - began < 10 and started == ["bsdtar"]          # and no other is tried
+    assert children[0].returncode not in (None, 0)
+    assert os.listdir(tmp_path / "Mods") == []

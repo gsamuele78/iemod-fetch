@@ -14,8 +14,6 @@ third column is true. What each version changed is in [`CHANGELOG.md`](../CHANGE
 
 | What | What changes for you | Done when |
 |---|---|---|
-| A renamed game folder is explained | It says to give the folder its old name back, not only to restore the backup | the page names the old folder, and going on works once it is back (ADR-0098) |
-| *Cancel* while an archive is unpacked | It stops at once; today a large mod is unpacked to its end first | a cancel in the middle leaves nothing half made |
 | The text's size, columns that stay | Readable on your screen, and as you left it | every action by keyboard; 200% text at 1280x720; one command puts all back (ADR-0090 D) |
 | Real mods, second round | You see nothing: a mod our reading gets wrong is found before you meet it | the nightly job runs the fixed plans in order and its summary says what differs (#236, ADR-0094) |
 

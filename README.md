@@ -452,7 +452,7 @@ Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 of the selection, checks it, unpacks it and checks it holds the tp2 it must,
 then puts it in the project's mod folder (`Mods`, or the ini's `target`). A
 row per mod says where it is: downloading (bytes of total), extracting, done,
-already there, failed, no download found. *Cancel* stops at the next chunk;
+already there, failed, no download found. *Cancel* stops the download or the unpacking;
 what finished stays, and running again skips every mod already there and
 verified. *Retry the failed* runs only those. It is the command line's own run,
 `iemod-fetch --config PROJECT/iemod-fetch.ini --selection PROJECT/selection.json`
