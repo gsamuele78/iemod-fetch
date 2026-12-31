@@ -421,6 +421,30 @@ def at_the_download(qtbot, tmp_path):
     return main, seen
 
 
+def test_the_names_that_differ_are_said_on_the_download_page_before_next(qtbot, tmp_path, monkeypatch):
+    """Not on the installation page, where the packages' player had gone past it."""
+    from gui.test_m3_end_to_end import UB
+    said = []
+    main, _seen = at_the_download(qtbot, tmp_path)
+    monkeypatch.setattr("iemod_fetch_gui.text.information",
+                        lambda _p, _title, text: said.append((main.current, text)))
+    monkeypatch.setattr(api, "changed_components", lambda rows, labels, *_: {
+        key: api.NameCheck(labels[key], "Other", reworded=True, unsure=True) for key in rows})
+    here = json.loads(json.dumps(main.mods.mods))           # the list, read again: UB is here
+    for tp2 in (t for mod in here for t in mod["tp2s"] if t["tp2"] == UB):
+        tp2["origin"] = "tp2"
+        for component in tp2["components"]:
+            component["name"] = "Other"
+    main.mods.load = lambda *_args: here
+    main.download.finished.emit()
+    for _ in range(500):                        # from the end of the download on
+        if said:
+            break
+        assert not main.next.isEnabled()
+        qtbot.wait(10)
+    assert [page for page, _text in said] == [3] and '"Other"' in said[0][1]
+
+
 def test_the_order_is_planned_again_once_the_mods_are_here(qtbot, tmp_path):
     """Their own tp2s say what goes before what: the order planned without them
     showed no rule in red, and the install then said it broke two."""

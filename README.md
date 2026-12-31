@@ -397,7 +397,8 @@ downloaded, else from krion64's records - which have 1,471 of the 1,529
 components WeiDU lists for 105 real mods (ADR-0035) - else from BWS-NG's
 (ADR-0096), and each mod says which. A number the downloaded mod uses for
 something else than what was chosen is unticked and said. Where no list can tell, it
-stays ticked, marked "check it" if the two names have nothing alike.
+stays ticked, marked "check it" if the two names have nothing alike. One message says
+it all, mod by mod, as the download ends.
 Choosing one of a SUBCOMPONENT's options clears the others, and a component
 brings the ones it needs; unticking one that chosen ones need asks first -
 untick those too, keep it, or untick it alone. *Resolve for this component*

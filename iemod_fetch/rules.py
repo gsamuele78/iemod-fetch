@@ -51,7 +51,6 @@ class ModDatabaseLike(Protocol):
     """
 
     def get(self, *names: str) -> Any: ...
-_SPEC = re.compile(r"^\s*(?P<mod>.+?)\s*\(\s*(?P<components>[^)]*)\s*\)\s*$")
 
 
 @dataclass(frozen=True)
@@ -124,21 +123,71 @@ class Violation:
                          self.left_components, self.right_components, self.detail)
 
 
+# Rule data comes from the network: no expression here may take more than one
+# pass over a text, however it is written
+def _other_mods(text: str) -> list[str]:
+    """`text` cut at each `|` between two mods, not at one between the numbers
+    of a mod's parentheses."""
+    parts, end, inside = [], len(text), False
+    for at in range(len(text) - 1, -1, -1):
+        character = text[at]
+        if character in "()":
+            inside = character == ")"
+        elif character == "|" and not inside:
+            parts.append(text[at + 1:end])
+            end = at
+    return [text[:end], *reversed(parts)]
+
+
+def _named(text: str) -> tuple[str, str] | None:
+    """`mod(numbers)` as (mod, numbers); None when it is not written so."""
+    text = text.strip()
+    if not text.endswith(")"):
+        return None
+    body = text[:-1]
+    opened = body.find("(", max(body.rfind(")") + 1, 1))
+    if opened < 0:
+        return None
+    return body[:opened].strip(), body[opened + 1:].strip()
+
+
+def _one_mod(text: str) -> bool:
+    """One mod as a rule file writes it: a name, and maybe its numbers in
+    parentheses."""
+    text = text.strip()
+    name, opened, rest = text.partition("(")
+    if opened and (not rest.endswith(")") or "(" in rest or ")" in rest[:-1]):
+        return False
+    return (bool(name.strip()) and not any(character in name for character in "):|&")
+            and not name.count('"') % 2)
+
+
+def _numbers(raw: str) -> frozenset[int] | None:
+    """The component numbers listed; None when one is too long to be a number.
+    `3183.4.1` is a choice inside component 3183: the log records 3183."""
+    found = re.findall(r"(?<![\d.])\d+", raw)
+    if any(len(number) > 9 for number in found):
+        return None
+    return frozenset(map(int, found))
+
+
 def parse_spec(text: str) -> ModSpec | None:
-    match = _SPEC.match(text)
+    match = _named(text)
     if not match:
         text = text.strip()
         return ModSpec(normalize_key(text), text) if text else None
-    mod = match.group("mod").strip()
-    raw = match.group("components").strip()
+    mod, raw = match
     if not mod:
         return None
     if raw in ("-", "*", ""):
         return ModSpec(normalize_key(mod), mod, None)
-    numbers = {int(part) for part in re.findall(r"\d+", raw)}
-    # An unparseable component list ("3183.4.1") is treated as "any", which can
-    # only make the rule broader - never silently drop it.
-    return ModSpec(normalize_key(mod), mod, frozenset(numbers) if numbers else None)
+    found = re.findall(r"\d+", raw)
+    if any(len(number) > 9 for number in found):
+        return None
+    numbers = frozenset(map(int, found))
+    # An unparseable component list is treated as "any", which can only make
+    # the rule broader - never silently drop it.
+    return ModSpec(normalize_key(mod), mod, numbers or None)
 
 
 _DIRECTIONS = (None, "", "before", "after")
@@ -170,8 +219,11 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
     if not isinstance(raw, str) or ":" not in raw:
         return None
     left_text, _, right_text = raw.partition(":")
+    others = [p for p in _other_mods(right_text) if p.strip()]
+    if not all(map(_one_mod, (left_text, *others))):
+        return None             # read as a name, it would be of a mod there is not
     left = parse_spec(left_text)
-    right = tuple(s for s in (parse_spec(p) for p in right_text.split("|")) if s)
+    right = tuple(s for s in map(parse_spec, others) if s)
     if not left or not right:
         return None
     # BWS-NG is a French project: `description` is usually French and an English
@@ -191,6 +243,30 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
                 # keep the grade: automatic resolution refuses a speculative one.
                 evidence=str(entry.get("evidenceLevel") or ""),
                 source=str(entry.get("source") or ""))
+
+
+def _listed_rules(entry: Any, kind: str, origin: str) -> list[Rule] | None:
+    """The rules one entry of a rule file states; None if it cannot be read.
+
+    BWS-NG's rule files use the notation of its mod records - several sides,
+    `&`, `|` on either side, quoted names - so what the plain form does not
+    read is read as a record's entry is, graded and named as a rule file's."""
+    plain = parse_rule(entry, kind, origin)
+    if plain:
+        return [plain]
+    if not isinstance(entry, dict):
+        return None
+    rules = _bws_entry(kind, {**entry, "severity": _severity(entry, "warning")}, origin)
+    if rules is None:
+        return None
+    translations = _translations(entry)
+    message = (translations.get("en_US") or translations.get("en")
+               or str(entry.get("description") or "") or next(iter(translations.values()), ""))
+    # the id stays the records' "BWS-NG mod records": what 4.5.0 showed for these
+    # pairs came from there, and a saved decision names it
+    return [replace(rule, message=message,
+                    evidence=str(entry.get("evidenceLevel") or ""),
+                    source=str(entry.get("source") or "")) for rule in rules]
 
 
 @dataclass(frozen=True)
@@ -238,13 +314,14 @@ class RuleSet:
         if not isinstance(entries, list):
             raise ConfigError(f"{origin}: expected a list of rules")
         out = cls()
-        for entry in entries:
-            rule = parse_rule(entry, kind, origin)
-            if rule:
-                out.rules.append(rule)
+        for place, entry in enumerate(entries, 1):
+            rules = _listed_rules(entry, kind, origin)
+            if rules is not None:
+                out.rules.extend(rules)
                 out.warnings.extend(_severity_warning(entry, "warning", origin))
             else:
-                out.warnings.append(f"{origin}: skipped unparseable rule {entry!r:.80}")
+                out.warnings.append(
+                    f"{origin}: skipped unparseable rule {place}: {entry!r:.120}")
         return out
 
     @classmethod
@@ -584,14 +661,14 @@ def _bws_records_beside(path: str) -> tuple[list[tuple[str, dict]], list[str]]:
 
 def _split_unquoted(text: str, delimiter: str) -> list[str]:
     """`text` cut at each `delimiter` outside a quoted mod name."""
-    parts, quoted = [""], False
-    for character in text:
+    parts, start, quoted = [], 0, False
+    for at, character in enumerate(text):
         if character == '"':
             quoted = not quoted
         if character == delimiter and not quoted:
-            parts.append("")
-        else:
-            parts[-1] += character
+            parts.append(text[start:at])    # a slice: adding to a text copies it
+            start = at + 1
+    parts.append(text[start:])
     return parts
 
 
@@ -604,13 +681,14 @@ def _bws_spec(text: str) -> ModSpec | None:
             return None
         raw = rest[1:-1].strip()
     else:
-        match = _SPEC.match(text)
+        match = _named(text)
         if not match:
             return None
-        mod, raw = match.group("mod").strip(), match.group("components").strip()
-    # `3183.4.1` is a choice inside component 3183; the log records 3183.
-    numbers = frozenset(int(n) for n in re.findall(r"(?<![\d.])\d+", raw))
-    if not mod or (raw not in ("-", "*", "") and not numbers):
+        mod, raw = match
+        if any(character in mod for character in '()"'):
+            return None         # `y(1),z(2)`: two mods run together, not a name
+    numbers = _numbers(raw)
+    if numbers is None or not mod or (raw not in ("-", "*", "") and not numbers):
         return None
     return ModSpec(normalize_key(mod), mod, numbers or None)
 
@@ -717,6 +795,28 @@ def _side_key(spec: ModSpec) -> tuple[str, list[int]]:
     return spec.mod, sorted(spec.components or ())
 
 
+def _sides_as_stated(files: list[Rule]) -> dict:
+    """{two mods: the one a rule file names first}, of the plain statements."""
+    out: dict = {}
+    for rule in files:
+        if rule.kind == INCOMPATIBLE and len(rule.right) == 1 and not rule.id_origin:
+            out.setdefault(frozenset({rule.left.mod, rule.right[0].mod}), rule.left.mod)
+    return out
+
+
+def _keep_who_says(kept: list[Rule], at: int, dropped: Rule) -> None:
+    """That the mod's own tp2 states it stays with the statement kept."""
+    if dropped.tp2_says:
+        kept[at] = replace(kept[at], tp2_says=True)
+
+
+def _keep_words(kept: list[Rule], at: int, dropped: Rule) -> None:
+    """A file's statement in the records' notation takes the words of the first
+    record that repeats it: what was shown for the pair before it was read."""
+    if kept[at].id_origin:
+        kept[at] = replace(kept[at], message=dropped.message)
+
+
 def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
     """
     Both mods' records may state one conflict, from either end, and a rule file
@@ -728,26 +828,31 @@ def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
       same two mods), never by which record was read first, and an equal
       statement is dropped.
     """
-    seen: set = set()
-    curated_left: dict = {}
-    kept = []
+    seen: dict = {}                 # the two sides: where the one kept stands
+    curated_left = _sides_as_stated(rules[:curated])
+    kept: list[Rule] = []
+    worded: set = set()
     for index, stated in enumerate(rules):
         rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
             left, right = rule.left, rule.right[0]
             mods = frozenset({left.mod, right.mod})
             key = frozenset({(left.mod, left.components), (right.mod, right.components)})
-            if index < curated:
-                curated_left.setdefault(mods, left.mod)
-            else:
-                if key in seen:
-                    continue
+            if index >= curated and key in seen:
+                _keep_who_says(kept, seen[key], stated)
+                if seen[key] < curated and stated.id_origin and key not in worded:
+                    worded.add(key)
+                    _keep_words(kept, seen[key], stated)
+                continue
+            # a file's statement in the records' notation is turned as a
+            # record's is, and kept
+            if index >= curated or stated.id_origin:
                 first = curated_left.get(mods)
                 turn = (left.mod != first if first and left.mod != right.mod
                         else _side_key(right) < _side_key(left))
                 if turn:
                     rule = replace(stated, left=right, right=(left,))
-            seen.add(key)
+            seen.setdefault(key, len(kept))
         kept.append(rule)
     return kept
 
@@ -890,7 +995,7 @@ class Context:
             installed = self.installed_versions.get(key)
             recorded = self.baseline_version(key)
             if installed and recorded and is_newer(installed, recorded):
-                notes.append(f"{key} {installed} installed, rules written against "
+                notes.append(f"{key} {installed} installed, the rules' source knows "
                              f"{recorded}")
         if not notes:
             return ""

@@ -748,3 +748,11 @@ def test_a_choose_one_is_listed_last_and_left_to_the_player(qtbot, tmp_path):
     add, remove, left = widget.resolution((UB, 0))
     assert add == [] and remove == []
     assert left == ["needed - choose one: a later one replaces the earlier"]
+
+
+def test_the_box_of_a_pair_of_portrait_mods_says_choose_one(qtbot):
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    findings = [f | {"choose_one": True, "remedy": "choose one: either"} for f in many(5)]
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    assert panel.body.findChildren(QGroupBox)[0].title() == "Error: choose one - 5 rules"

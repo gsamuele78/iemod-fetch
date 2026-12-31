@@ -44,6 +44,7 @@ from .catalogues import CatalogueSet
 # around a program the wizard itself starts (a browser): ADR-0058
 from .childenv import spawning as starting_program  # noqa: F401
 from .childenv import start_apart  # noqa: F401
+from .childenv import xdg_home
 from . import casing
 from . import datasync
 from . import diagnostics
@@ -1072,6 +1073,7 @@ def _alike(chosen: str, now: str) -> float:
 
 
 _NOT_ALIKE = 0.45
+_NUMBER_ONLY = re.compile(r"(?:^|-> )\s*@-?\d+\s*(?:$|->)")     # a .tra's string, not its text
 
 
 def _nothing_alike(chosen: str, titles: set[str]) -> bool:
@@ -1099,9 +1101,9 @@ def _titles_of(target: str, text: str, wanted: Sequence[tuple[int, str]]
         for found in tra.component_names(text, index, lambda p: _text_under(target, p),
                                          weidu_os=_WEIDU_OS):
             known = titles.setdefault(found.number, set())
-            if not found.resolved:
-                continue
             both = f"{found.subgroup} -> {found.title}" if found.subgroup else found.title
+            if not found.resolved or _NUMBER_ONLY.search(both):
+                continue                    # no name was read: nothing to compare
             now.setdefault(found.number, both)
             known |= {_name_key(found.title), _name_key(both)}
         if all(label in titles.get(number, ()) for number, label in wanted):
@@ -2483,8 +2485,8 @@ def sandbox_data() -> str:
     """The folder a sandboxed app's own files last in: `$XDG_DATA_HOME`, in a
     Flatpak ~/.var/app/<id>/data. The rest of its home is not kept."""
     app = os.environ.get("FLATPAK_ID")
-    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser(
-        os.path.join("~", ".var", "app", app, "data") if app else "~/.local/share")
+    return xdg_home("XDG_DATA_HOME", os.path.join("~", ".var", "app", app, "data") if app
+                    else "~/.local/share")
 
 
 def games_unseen() -> str | None:
