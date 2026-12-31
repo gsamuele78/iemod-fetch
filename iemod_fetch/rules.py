@@ -746,7 +746,7 @@ def _drop_repeated(rules: list[Rule], curated: int) -> list[Rule]:
     """
     seen: dict = {}                 # the two sides: where the one kept stands
     curated_left: dict = {}
-    kept = []
+    kept: list[Rule] = []
     for index, stated in enumerate(rules):
         rule = stated
         if rule.kind == INCOMPATIBLE and len(rule.right) == 1:
