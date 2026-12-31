@@ -32,7 +32,7 @@ import time
 import urllib.error
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Collection, Callable, Iterable, Mapping, Sequence
 
 from .atomic import write_text
 from .auth import resolve_credential
@@ -79,12 +79,13 @@ from .pinning import build_pinned_manifest, write_pinned_manifest
 from .plan import build_plan, load_aliases
 from .report import RunReport, render_summary
 from . import (bio, choices, install_run, launch, limits, notes, patchbreaks, pi, premeta, prompts, readiness,
+               readypresets,
                readln, restoring, startover, sortorder, toolchain)
 from .decisions import Decisions, IgnoredOrder, decisions_to_json, parse_decisions
 from .resolution import (ResolutionResult, apply_decisions, before_eet_core, keep_both_rules,
                          resolve_conflicts, resolve_refusals)
-from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, RuleSet, check_all,
-                    load_suppressions)
+from .rules import (DEPENDS, INCOMPATIBLE, ORDER, Context, Install, ModSpec, Rule, RuleSet,
+                    check_all, load_suppressions)
 from .results import UNPLANNED, known_cause, shown_errors
 from .runner import Options, Runner, changed_components_of, title_key
 from .tagscan import TagScan
@@ -126,7 +127,9 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
            "INSTALL_ORDER_FILE", "project_settings", "download_selection",
-           "import_selection", "export_selection"]
+           "import_selection", "export_selection", "keep_awaited", "mod_is_staged", "folder_key", "gone_told", "rename_chosen", "ConfigError", "note_gone_told",
+           "ready_presets", "import_ready", "note_preset", "noted_preset", "preset_said",
+            "install_preset_notes"]
 
 
 _LOG = logging.getLogger("iemod_fetch.plan")
@@ -1151,6 +1154,11 @@ def _realigned(target: str | None, chosen: Sequence[tuple[str, int]], labels: di
     return out, named, problems
 
 
+def folder_key(tp2: str) -> str:
+    """The mod folder a tp2 names, however it is spelled."""
+    return choices.folder_key(tp2)
+
+
 def same_mod_file(tp2: str) -> tuple[str, str]:
     """What two spellings of one tp2 share: its folder and its name without
     `setup-` - a choice saved before the download finds the file that came."""
@@ -1333,6 +1341,23 @@ def save_selection(folder: str, game: str, chosen: Sequence[tuple[str, int]],
     return _write_whole(folder, SELECTION_FILE, text)
 
 
+def rename_chosen(folder: str, names: Mapping[tuple[str, int], str]) -> None:
+    """The components of `folder`/selection.json that are `names`' - their tp2
+    under either of its names - by the name each has now, and nothing else of
+    the file. Where it cannot be written they keep the old one."""
+    path = os.path.join(folder, SELECTION_FILE)
+    now = {(same_mod_file(tp2), number): one_line_label(name)
+           for (tp2, number), name in names.items()}
+    with contextlib.suppress(ConfigError, OSError):
+        selection = load_selection(path)
+        renamed = replace(selection, installs=type(selection.installs)(
+            replace(install, components=type(install.components)(
+                replace(c, label=now.get((same_mod_file(c.tp2), c.component), c.label))
+                for c in install.components)) for install in selection.installs))
+        if renamed != selection:
+            _write_whole(folder, SELECTION_FILE, selection_to_json(renamed))
+
+
 def export_selection(path: str, game: str, chosen: Sequence[tuple[str, int]],
                      labels: dict | None = None, data_dir: str | None = None,
                      order_catalogue: str | None = None) -> str:
@@ -1362,8 +1387,10 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
 
     Returns {"kind": "selection" | "weidu-log" | "bio-code" | "pi-list",
     "games": [install games, in order], "chosen": [[tp2, number]] in the
-    preset's order, "labels": [[tp2, number, name]] where it names them, "unmatched": ["tp2 #n" the list does not have],
-    "notes": [...]}.
+    preset's order, "unmatched": ["tp2 #n" the list does not have], "unknown":
+    the same as [[tp2, number]], "labels": {(tp2, number): its name there} where it
+    names them (the Fixpack's copy on BG2:EE by its tp2, unmarked),
+    "notes": [...], "other_game": whether it is for a game that `game` is not}.
     """
     try:
         with open(path, "rb") as fh:
@@ -1411,23 +1438,198 @@ def import_selection(path: str, game: str, known_tp2s: Sequence[str] = (),
     by_name: dict = {}
     for tp2 in known_tp2s:
         by_name.setdefault(tp2_key(tp2), tp2)
-    chosen, unmatched, labels = [], [], []
+    chosen, unmatched, unknown = [], [], []
+    labels: dict[tuple[str, int], str] = {}
     # two installs: what the EET one has of the Fixpack is BG2:EE's own copy
     two = game.upper() == "EET" and "BGEE" in games
     for install in selection.installs:
         for choice in install.components:
             known = by_path.get(choice.tp2.lower()) or by_name.get(tp2_key(choice.tp2))
+            if choice.label:
+                labels[known or choice.tp2, choice.component] = choice.label
             if known or not known_tp2s:
                 tp2 = known or choice.tp2
                 if two and install.game.upper() == "EET" and tp2_key(tp2) == choices.FIXPACK:
                     tp2 = choices.on_bg2ee(tp2)
                 chosen.append([tp2, choice.component])
-                if choice.label:
-                    labels.append([tp2, choice.component, choice.label])
             else:
                 unmatched.append(f"{choice.tp2} #{choice.component}")
+                unknown.append([choice.tp2, choice.component])
     return {"kind": kind, "games": games, "chosen": chosen, "unmatched": unmatched,
-            "notes": notes, "labels": labels}
+            "unknown": unknown, "labels": labels, "notes": notes,
+            "other_game": bool(set(games) - expected)}
+
+
+def _copies_of(presets: Sequence[dict], target: str) -> dict[str, readypresets.Copy]:
+    """{tp2 key: the copy} of the mods of `presets` that are in `target`."""
+    try:
+        there = {choices.folder_key(name): name for name in os.listdir(target)}
+    except OSError:
+        return {}
+    keys = {choices.folder_key(tp2): tp2_key(tp2) for preset in presets
+            for _game, tp2, _number in readypresets.selected(preset)}
+    fetched = _fetched_copies(target)
+    return {keys[key]: readypresets.Copy(
+                install_run.tp2_version(os.path.join(target, there[key])),
+                " ".join(str((fetched.get(normalize_key(there[key])) or {}).get(what) or "")
+                         for what in ("version", "url")).strip())
+            for key in keys.keys() & there.keys()}
+
+
+_PLATFORM = sys.platform
+
+
+def _game_kind(folder: str | None, platform: str | None = None) -> str | None:
+    """"linux" or "windows": which system's game is in `folder`; on a Windows
+    computer it can be no other."""
+    if (platform or _PLATFORM).startswith("win"):
+        return "windows"
+    try:
+        names = os.listdir(folder) if folder else []
+    except OSError:
+        return None
+    return launch.game_kind(names)
+
+
+def _games_seen(bgee_dir: str | None, bg2ee_dir: str | None,
+                platform: str | None = None) -> dict[str, readypresets.Game]:
+    return {name: readypresets.Game(_game_kind(folder, platform), gamedir.patch_level(folder))
+            for name, folder in (("BG:EE", bgee_dir), ("BG2:EE", bg2ee_dir)) if folder}
+
+
+def ready_presets(game: str, bg2ee_dir: str | None = None, target: str | None = None,
+                  bgee_dir: str | None = None, platform: str | None = None) -> list[dict]:
+    """
+    The presets in the package that a player of `game` is offered (ADR-0095),
+    ready to be shown: {"id", "revision", "name", "kind", "summary", "for", "game":
+    [what is not known of the games, or not as it asks], "said": how far it was
+    tried, "proven": whether that is enough not to be asked about first,
+    "sections": [(heading, [lines])]}. Only those tried enough
+    (readypresets.OFFERED_FROM), and for the kind of game in `bg2ee_dir`: a
+    Linux or a Windows one, told by its program, both when it is not known.
+    """
+    kind = _game_kind(bg2ee_dir, platform)
+    offered = readypresets.offered(readypresets.ready(), game, kind)
+    have = _copies_of(offered, target) if target else {}
+    games = _games_seen(bgee_dir, bg2ee_dir, platform)
+    return [{"id": each["id"], "revision": each["revision"], "name": each["name"],
+             "kind": readypresets.KINDS[each["kind"]],
+             "summary": each["summary"], "for": each["for"],
+             "game": readypresets.game_notes(each, games),
+             "said": readypresets.said(each, have), "proven": readypresets.proven(each, have),
+             "sections": readypresets.sections(each)}
+            for each in offered]
+
+
+def gone_told(folder: str) -> set[tuple[str, int]]:
+    """The choices of `folder` the player was told the downloaded mod has no more."""
+    return notes.gone_told(_noted_or_none(folder))
+
+
+def note_gone_told(folder: str, keys: Sequence[tuple[str, int]]) -> None:
+    """Those of `keys` have been said: not said again at each start. Where it
+    cannot be written they are."""
+    with contextlib.suppress(ConfigError, OSError):
+        data = _load_notes(folder)
+        _write_whole(folder, NOTES_FILE, notes.render(notes.with_gone_told(data, keys)))
+
+
+def _noted_or_none(folder: str | None) -> dict:
+    with contextlib.suppress(ConfigError, OSError):
+        return _load_notes(folder) if folder else {}
+    return {}
+
+
+def note_preset(folder: str, preset: dict | None) -> None:
+    """Write beside the selection the ready preset it was begun from, one of
+    ready_presets', or that it was from none. Where it cannot be, it is not
+    remembered, and nothing else is lost."""
+    begun = None if preset is None else notes.FromPreset(preset["id"], preset["revision"],
+                                                         preset["name"])
+    with contextlib.suppress(ConfigError, OSError):
+        data = _load_notes(folder)
+        if notes.from_preset(data) != begun:
+            _write_whole(folder, NOTES_FILE, notes.render(notes.with_preset(data, begun)))
+
+
+def noted_preset(folder: str, game: str) -> dict | None:
+    """The ready preset `folder`'s selection for `game` was begun from: {"id",
+    "revision", "name"}, or None, as for one that is for another game."""
+    with contextlib.suppress(ConfigError, OSError):
+        begun = notes.from_preset(_load_notes(folder))
+        if begun is not None and game.upper() == next(
+                (each["game"] for each in _ready_all() if each["id"] == begun.id), "EET"):
+            return {"id": begun.id, "revision": begun.revision, "name": begun.name}
+    return None
+
+
+def preset_misfits(preset: dict, folder: str) -> str:
+    """What of the games in `folder`'s project the preset is not for, "" when
+    nothing: the folders may have changed since it was chosen."""
+    project = load_project(folder)
+    games = _games_seen(project.get("bgee_dir"), project.get("bg2ee_dir"))
+    return " ".join(line for each in _ready_all() if each["id"] == preset["id"]
+                    for line in readypresets.misfits(each, games))
+
+
+def preset_said(preset: dict, chosen: Sequence[tuple[str, int]],
+                listed: Collection[tuple[str, int]]) -> str:
+    """Whether `chosen` is still the ready preset it was begun from, in words;
+    `listed` are the components today's list of mods has."""
+    chosen_parts = {(tp2_key(tp2), number, copy) for given, number in chosen
+                    for tp2, copy in [choices.split_bg2ee(given)]}
+    keys = {(tp2_key(tp2), number) for tp2, number in listed}
+    return readypresets.compared(
+        notes.FromPreset(preset["id"], preset["revision"], preset["name"]), _ready_all(),
+        chosen_parts, {(*key, copy) for key in keys for copy in (False, True)})
+
+
+@functools.lru_cache(maxsize=1)         # the package's own: asked at every tick
+def _ready_all() -> list[dict]:
+    return readypresets.ready()
+
+
+def import_ready(preset_id: str, game: str, known_tp2s: Sequence[str] = ()) -> dict:
+    """A ready preset's components, as import_selection gives a file's."""
+    preset = next(each for each in readypresets.ready() if each["id"] == preset_id)
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, SELECTION_FILE)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(readypresets.selection_text(preset))
+        return import_selection(path, game, known_tp2s)
+
+
+def install_preset_notes(plan_dir: str, mods_dir: str, folder: str | None = None) -> list[str]:
+    """What the ready presets say before `plan_dir`'s plan is installed: that
+    it is one of them, or was begun from one (`folder` is the project's), another
+    order, and settings by hand not made yet."""
+    logs = {}
+    for name, game in ((PRE_EET_LOG, "BGEE"), (EET_LOG, "EET")):
+        with contextlib.suppress(OSError), \
+                open(os.path.join(plan_dir, name), encoding="utf-8", errors="replace") as fh:
+            logs[game] = fh.read()
+    presets = readypresets.offered(readypresets.ready(), "EET", None)
+    if not presets or len(logs) < 2:
+        return []
+    project = load_project(folder) if folder else {}
+    return readypresets.before_installing(
+        presets, readypresets.planned(logs), lambda name: _text_under(mods_dir, name),
+        _copies_of(presets, mods_dir),
+        _games_seen(project.get("bgee_dir"), project.get("bg2ee_dir")),
+        notes.from_preset(_noted_or_none(folder)))
+
+
+def mod_is_staged(target: str, tp2: str) -> bool:
+    """Whether `tp2`, a path as the lists have it, is a file under `target`."""
+    return _text_under(target, tp2) is not None
+
+
+def keep_awaited(mods: Sequence[dict], wanted: Sequence[tuple[str, int]],
+                 labels: Mapping[tuple[str, int], str] | None = None) -> dict:
+    """What a saved choice or a preset asks for and mod_choices does not know
+    yet, added to its entries (choices.keep_awaited says which, and which not)."""
+    return choices.keep_awaited(mods, [(choices.split_bg2ee(tp2)[0], number)
+                                       for tp2, number in wanted], labels or {}, tp2_key)
 
 
 def _order_index(data_dir: str | None, order_catalogue: str | None = None):
@@ -4069,7 +4271,8 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
         _fetch_metadata(settings, installed, stream)
     authors = _authors_order(settings, installed)
     sorting = _sorting_rules(settings, installed)
-    if not settings.rules and not constraints.by_mod and not authors and not sorting:
+    listed = _catalogue_conflicts(settings, installed)
+    if not (settings.rules or constraints.by_mod or authors or sorting or listed):
         return RuleAnalysis(constraints=constraints)
     ruleset = RuleSet.load(settings.rules) if settings.rules else RuleSet()
     # The author's own Before/After, fetched before download (ADR-0037); a staged
@@ -4087,6 +4290,7 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
         if not settings.quiet:
             print(f"  own tp2s    : {constraints.summary()}", file=stream)
     context = _rule_context(settings, installed, ruleset, stream)
+    _add_listed_conflicts(ruleset, listed)
     installs = []
     for spec in settings.weidu_log:
         path, game = split_log_spec(spec)
@@ -4591,6 +4795,34 @@ def _rule_context(settings, installed, ruleset, stream):
                 ruleset.rules.extend(own.rules)
                 ruleset.notes.extend(own.notes)
     return context
+
+
+def _catalogue_conflicts(settings, installed) -> list[tuple]:
+    """The pairs of installed mods a catalogue lists as not working together."""
+    if not settings.catalogue:
+        return []
+    # tp2_key, as the catalogue's records are keyed: "foo/setup-bar.tp2" is bar
+    present = {normalize_key(name) for mod in installed.mods.values()
+               for name in (mod.folder, *(tp2_key(c.tp2_file) for c in mod.components))}
+    return CatalogueSet.load(settings.catalogue).conflicting_pairs(present)
+
+
+def _add_listed_conflicts(ruleset: RuleSet, listed: list[tuple]) -> None:
+    """
+    Each listed pair as a warning, never more: the catalogue names whole mods
+    and no reason. A pair another source already calls incompatible is left to
+    it - that rule names the components, and may clear the ones installed.
+    """
+    known = {frozenset((rule.left.mod, spec.mod)) for rule in ruleset.rules
+             if rule.kind == INCOMPATIBLE for spec in rule.right}
+    for source, (left, left_name), (right, right_name) in listed:
+        if frozenset((left, right)) in known:
+            continue
+        ruleset.rules.append(Rule(
+            INCOMPATIBLE, ModSpec(left, left_name), (ModSpec(right, right_name),),
+            severity="warning", origin=source,
+            message=(f"{source} lists {left_name} and {right_name} as not working "
+                     f"together; it names no component and gives no reason")))
 
 
 def _game_language(settings) -> str:

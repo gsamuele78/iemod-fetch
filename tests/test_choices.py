@@ -9,7 +9,15 @@ import os
 import pytest
 
 from iemod_fetch import api
-from iemod_fetch.choices import KRION, TP2, folder_key, from_described, from_krion, merged
+from iemod_fetch.choices import (
+    AWAITED,
+    KRION,
+    TP2,
+    folder_key,
+    from_described,
+    from_krion,
+    merged,
+)
 from iemod_fetch.errors import ConfigError
 
 HERE = os.path.dirname(__file__)
@@ -478,3 +486,73 @@ def test_every_link_is_asked_of_the_list_and_unsure_says_nothing(tmp_path):
     by = {m["key"]: m["eet_list"] for m in mods}
     assert by["second"]["listed"] and by["second"]["said"] == 'v1 or above "both games"'
     assert by["unsure"] is None
+
+
+def _listed(origin, *numbers):
+    return {"key": "bg1ub", "tp2": "bg1ub/setup-bg1ub.tp2", "tp2s": [
+        {"tp2": "bg1ub/setup-bg1ub.tp2", "origin": origin, "key": "bg1ub", "refused": None,
+         "components": [{"number": n, "name": "x"} for n in numbers]}]}
+
+
+def test_what_a_record_does_not_have_yet_is_kept_with_the_lists_name():
+    mods = [_listed(KRION, 0)]
+    new = ("BG1UB/setup-bg1ub.tp2", 40)
+    found = api.keep_awaited(mods, [("bg1ub/setup-bg1ub.tp2", 0), new, new], {new: "New one"})
+    assert found == {"kept": [("bg1ub/setup-bg1ub.tp2", 40)], "gone": [], "unlisted": [],
+                     "moved": {new: ("bg1ub/setup-bg1ub.tp2", 40)}}
+    known, awaited = mods[0]["tp2s"][0]["components"]
+    assert known == {"number": 0, "name": "x"}                    # as it was
+    assert awaited["awaited"] and awaited["label"] == "New one" and AWAITED in awaited["name"]
+    assert not any(api.keep_awaited(mods, [new], {})[what] for what in ("kept", "gone", "unlisted"))
+
+
+def test_a_mod_without_a_record_is_kept_and_one_in_no_source_is_not():
+    mods = [{"key": "hps", "tp2": "hps/hps.tp2", "tp2s": []}]
+    found = api.keep_awaited(mods, [("HPS/HPS.tp2", 0), ("HPS/HPS.tp2", 9), ("ghost/ghost.tp2", 1)])
+    assert found["kept"] == [("HPS/HPS.tp2", 0), ("HPS/HPS.tp2", 9)]
+    assert found["unlisted"] == [("ghost/ghost.tp2", 1)]
+    (entry,) = mods[0]["tp2s"]
+    assert entry["key"] == "hps" and entry["refused"] is None      # as mod_choices' own
+    assert [c["name"] for c in entry["components"]] == [AWAITED, AWAITED]
+
+
+def test_the_files_of_a_mod_that_is_here_are_not_added_to():
+    mods = [_listed(TP2, 0)]
+    found = api.keep_awaited(mods, [("bg1ub/setup-bg1ub.tp2", 40)])
+    assert found["gone"] == [("bg1ub/setup-bg1ub.tp2", 40)] and not found["kept"]
+    assert len(mods[0]["tp2s"][0]["components"]) == 1
+
+
+def test_the_fixpacks_copy_on_bg2ee_is_the_same_mod():
+    copy = api.on_bg2ee("bg1ub/setup-bg1ub.tp2")
+    found = api.keep_awaited([_listed(KRION, 0)], [(copy, 0), (copy, 40)])
+    assert found["kept"] == [("bg1ub/setup-bg1ub.tp2", 40)]
+    assert not found["gone"] and not found["unlisted"]
+
+
+def test_a_tp2_is_found_by_its_folder_and_name_too():
+    """`x/x.tp2` asked for, `x/setup-x.tp2` here; another tp2 of the folder is not it."""
+    asked, other = ("bg1ub/bg1ub.tp2", 0), ("bg1ub/tools.tp2", 0)
+    found = api.keep_awaited([_listed(TP2, 0)], [asked, other])
+    assert found["moved"] == {asked: ("bg1ub/setup-bg1ub.tp2", 0)} and found["gone"] == [other]
+
+
+def test_nothing_is_added_to_a_tp2_that_cannot_be_chosen_from():
+    mods = [_listed(KRION, 0)]
+    mods[0]["tp2s"][0]["refused"] = "why"
+    found = api.keep_awaited(mods, [("bg1ub/setup-bg1ub.tp2", 40)])
+    assert found["gone"] and not found["kept"]
+
+
+def test_eets_core_not_known_yet_still_asks_for_its_end():
+    mods = [{"key": "eet", "tp2": "eet/eet.tp2", "tp2s": []}]
+    api.keep_awaited(mods, [("EET/EET.tp2", 0)])
+    assert mods[0]["tp2s"][0]["components"][0]["finished_by"] == "eetend"
+
+
+def test_the_second_tp2_of_a_mod_is_found_by_its_own_folder():
+    """EET's entry has EET_end's tp2 too, in a folder of its own."""
+    mods = [{"key": "eet", "tp2": "eet/eet.tp2", "tp2s": [
+        {"tp2": "EET_end/EET_end.tp2", "origin": KRION, "key": "eetend", "refused": None,
+         "components": []}]}]
+    assert api.keep_awaited(mods, [("EET_end/EET_end.tp2", 1)])["kept"] == [("EET_end/EET_end.tp2", 1)]
