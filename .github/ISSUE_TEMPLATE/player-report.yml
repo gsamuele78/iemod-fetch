@@ -71,7 +71,7 @@ body:
     id: version
     attributes:
       label: Version of iemod-fetch
-      description: In the window's title, for example 4.6.0. | Nel titolo della finestra, per esempio 4.6.0.
+      description: In the window's title, for example 4.6.1. | Nel titolo della finestra, per esempio 4.6.0.
 
   - type: dropdown
     id: packaging

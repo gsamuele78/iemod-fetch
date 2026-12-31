@@ -35,7 +35,10 @@ The standard library at runtime, plus two libraries that earn their place
 of the community data at a time; ADR-0043), carried inside the one file -
 nothing to install but Python 3.14.
 
-**Current release: 4.6.0**
+**Current release: 4.6.1** - corrections after 4.6.0: fewer names read "UNDEFINED
+STRING", a rule that needs several components is met only by all of them, a game
+folder renamed half-way can be named back, and the diagnostic report tells less of
+you. 4.6.0 brought:
 
 - The mods' texts go to the language you play in; with 4.5.0 they always went to
   the game's English (ADR-0100).
@@ -44,13 +47,13 @@ nothing to install but Python 3.14.
   game (ADR-0095).
 - Mods that were grey can be chosen, or downloaded to see their components
   (ADR-0096, ADR-0097); every rule of a pair of mods is listed.
-- **No complete install on a real game has been confirmed with 4.6.0 yet**: see
-  "Trying 4.6.0" below.
+- **No complete install on a real game has been confirmed yet, the ready list's
+  included**: see "Trying 4.6.1" below.
 
 Earlier releases, and every change: [`CHANGELOG.md`](CHANGELOG.md). What comes
 next: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-### Trying 4.6.0
+### Trying 4.6.1
 
 On a real EET (BG:EE with SoD, BG2:EE, both at patch 2.7), copies of the games
 rather than the originals: *Play the game in* on the first page is the language

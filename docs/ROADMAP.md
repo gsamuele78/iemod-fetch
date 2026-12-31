@@ -7,7 +7,7 @@ third column is true. What each version changed is in [`CHANGELOG.md`](../CHANGE
 
 | What | What changes for you | Done when |
 |---|---|---|
-| 4.6.0 on real games | You know whether a whole EET installs and plays. Today **nobody has seen it**: made-up games only | BG2:EE alone, EET alone and the ready list are installed on real 2.7.3 games, with the texts in the player's language, and the reports are read (ADR-0069, ADR-0100) |
+| 4.6.1 on real games | You know whether a whole EET installs and plays. Today **nobody has seen it**, the ready list's included: made-up games only | BG2:EE alone, EET alone and the ready list are installed on real 2.7.3 games, with the texts in the player's language, and the reports are read (ADR-0069, ADR-0100) |
 | What the first trials find | What stops a real install comes before anything new | each fault reported has a correction, or an answer that says why not (ADR-0089) |
 
 ## Next
