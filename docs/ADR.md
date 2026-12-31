@@ -804,6 +804,25 @@ is clean or the rule set matched nothing.
   `error`. Blocking an install on an ungraded claim is not a decision this tool
   gets to make.
 
+**Amendment (2026-12-31): a known issue with a `pattern` is advice.** krion64's `ki`
+entries carry a `pattern`, what the installer's output would show: all 58 of them, 18
+with components too (counted in its data, commit 932d204). Nothing read it, so each was
+a conflict to decide as soon as the mod was chosen, critical ones as errors, with a
+button that dropped the whole mod. Seen with the ready preset: three errors beside the
+announced one, one of them on `EET_end`.
+
+* Such a note is *advice* (`"advice": true` in the report): severity at most warning,
+  text and workaround whole, not counted among the conflicts to decide (it is read: a note
+  may be the only one to say two chosen mods do not go together; graded critical it says so
+  and comes first), no whole-mod
+  option and none that drops EET or EET_end. Components it names may be dropped.
+* A note without a `pattern` (a mod's own `mod-forge.json`) is as before.
+* Ids are unchanged, so a saved decision still finds its note. A saved "drop the whole
+  mod" is followed; for EET and EET_end it is listed as left to the operator.
+* Nothing matches the pattern against an installation's output: it stays advice after
+  the install too. Doing that would be a new decision.
+* Exit codes are unchanged: known issues never set them.
+
 ---
 
 ## ADR-0019 — Testing beyond TDD: properties, mutation, and static analysis
