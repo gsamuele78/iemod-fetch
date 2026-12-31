@@ -64,12 +64,20 @@ def mods_folder(tmp_path, *files):
     (["lantern/lantern.tp2"], "lantern/lantern.tp2", None),
     ([], GUESS, "download it first"),
     (["lantern/lantern.tp2", "lantern/setup-lantern.tp2"], GUESS, None),
-    (["lantern/setup-lantern.tp2", "lantern/Setup-Lantern.tp2"], GUESS, "two tp2 files"),
 ])
 def test_a_presumed_name_is_the_file_that_came_or_is_said(tmp_path, files, found, said):
     real, problem = api._real_tp2(mods_folder(tmp_path, *files), GUESS, {GUESS})
     assert real == found
     assert (problem is None) if said is None else (said in problem)
+
+
+def test_two_files_that_could_be_it_are_said(tmp_path, monkeypatch):
+    """Two names apart by their capitals are two files on Linux, one on
+    Windows: the listing is given, so that the case is tried on both."""
+    monkeypatch.setattr(api, "_tp2_on_disk", lambda *_: ["lantern/Setup-Lantern.tp2",
+                                                        "lantern/setup-lantern.tp2"])
+    real, said = api._real_tp2(str(tmp_path), GUESS, {GUESS})
+    assert real == GUESS and "two tp2 files" in said
 
 
 def test_a_name_that_was_read_is_left_alone_when_the_mod_is_not_there(tmp_path):

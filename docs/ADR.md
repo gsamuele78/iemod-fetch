@@ -7327,7 +7327,9 @@ mod_installer looks for the exact name.
   the same component, reworded beyond 0.6.
 - While the list is read again after a download, and while the names are
   checked, the wizard keeps the names chosen by and Next waits; what was
-  saved and looked at meanwhile is made again with the answer.
+  saved and looked at meanwhile is made again with the answer. Answered on the
+  mods page, what the check unticks is saved by the player's own Next, after
+  they have seen it.
 - Presets and imported logs carry their names along for this check; a preset
   with no names is said to be unchecked.
 - In the wizard the check reads each tp2 once, off the window's thread (a row at
