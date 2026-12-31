@@ -106,6 +106,12 @@ Python API, which is internal.
   it was closed, maximized too; on a screen of another width it keeps its size, not its
   place. The first time it takes a part of the screen. Its size is kept beside the log
   (`window.ini`), not in the project.
+- **Before the download, a component's name is BWS-NG's where krion64 and it
+  speak of different things** (ADR-0096): krion64 had another component's name
+  at 51 numbers of 74 mods. The mod's details say the lists disagree, the
+  component's tooltip gives krion64's name, and what is ticked stays ticked.
+  About 275 components on EET. BWS-NG was right in this measure on the very
+  versions it read, so read the names again once the mod is downloaded.
 - **No window of the wizard opens larger than the screen.** A message too long for it
   scrolls, with what must not be missed and the question in sight below; a question of
   many lines is read in the text, which opens at its end. *Start over* and *Restore a

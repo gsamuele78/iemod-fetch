@@ -814,8 +814,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
     staged_languages = _staged_languages(on_disk)
     records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
     preferred = parse_preferences(preferences) if preferences else []
-    tp2s = choices.merged(staged, _krion_tp2s(krion),
-                          choices.from_bws(records, preferred, game))
+    bws = choices.from_bws(records, preferred, game)
+    tp2s = choices.merged(staged, _krion_tp2s(krion), bws)
+    second = _SecondOpinion(records, bws, game, preferred)
     in_bws = set(choices.from_bws(records))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
@@ -841,7 +842,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         entry["eet_list"] = None if mod.key in matched and matched[mod.key] is None else \
             _in_eet_list(listed, matched.get(mod.key), own_versions.get(
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
-        entry["tp2s"] = []
+        entry["tp2s"], entry["names_disputed"] = [], []
         if (choices.folder_key(mod.tp2) not in tp2s
                 and choices.folder_key(mod.tp2) in in_bws):
             entry["none_for_game"] = True      # listed, but nothing for this game
@@ -853,6 +854,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
             for component in described["components"]:         # EET's core: EET_end
                 component["finished_by"] = choices.finishes(described["key"],
                                                             component["number"])
+            if tp2.origin == choices.KRION:
+                entry["names_disputed"] += second.settle(described)
             entry["tp2s"].append(described)
         if ((game or "").upper() == "EET" and entry["tp2s"]
                 and choices.folder_key(mod.tp2) == choices.FIXPACK):
@@ -866,6 +869,59 @@ def mod_choice(game: str | None, key: str, **given) -> dict | None:
     downloaded (ADR-0097); `given` as mod_choices takes it. None when the
     list has no such mod."""
     return next(iter(mod_choices(game, only=key, **given)), None)
+
+
+class _SecondOpinion:
+    """
+    BWS-NG's names beside krion64's, for a mod not downloaded (ADR-0096):
+    measured on the mods' own tp2s, where the two differ BWS-NG alone was right
+    83 times, both 15, krion64 alone once. Nothing is ticked or unticked by it,
+    and the mod's tp2 decides once it is here.
+    """
+
+    def __init__(self, records: list, shown: dict, game: str | None, preferred: Sequence[str]):
+        self.records = {choices.folder_key(str(r.get("tp2"))): r
+                        for r in records if isinstance(r, dict) and r.get("tp2")}
+        self.shown = shown          # in the player's language
+        # what is judged: English, read again only when another language is shown
+        self.english = choices.from_bws(records, (), game) if preferred else shown
+
+    def settle(self, described: dict) -> list[int]:
+        """Give `described`, krion64's, BWS-NG's name where the two are not of
+        one component; the numbers to warn about."""
+        key = choices.folder_key(described["tp2"])
+        english, shown = ({c.number: c for tp2 in source.get(key, ()) for c in tp2.components}
+                          for source in (self.english, self.shown))
+        disputed = []
+        for component in described["components"]:
+            number = component["number"]
+            judged = english.get(number)
+            if judged is None or judged.name.endswith(_NO_NAME):
+                continue
+            mine = _forms(component["name"], component["subgroup"])
+            if _of_one_component(mine, _forms(judged.name, judged.subgroup)):
+                continue
+            other = component["name"]
+            component.update(name=shown[number].name, subgroup=shown[number].subgroup)
+            # BWS-NG's own name in another language is no disagreement
+            if not _bws_names(self.records.get(key), number) & {_name_key(f) for f in mine}:
+                component["other_name"] = other
+                disputed.append(number)
+        return disputed
+
+
+def _forms(name: str, subgroup: str) -> list[str]:
+    return [name, f"{subgroup} -> {name}"] if subgroup else [name]
+
+
+def _of_one_component(mine: list[str], theirs: list[str]) -> bool:
+    """Whether two lists' names can be of one component: the same, one within
+    the other word by word, or as alike as a reworded title is."""
+    if not {_name_key(a) for a in mine}.isdisjoint(_name_key(b) for b in theirs):
+        return True             # most are: decided before anything dearer
+    words = [[set(re.findall(r"\w+", name.lower())) for name in names] for names in (mine, theirs)]
+    return (any(a and b and (a <= b or b <= a) for a in words[0] for b in words[1])
+            or max(_alike(a, b) for a in mine for b in theirs) >= _REWORDED)
 
 
 def _krion_tp2s(krion: str | None) -> dict:

@@ -7781,6 +7781,35 @@ mod_installer looks for the exact name.
 `tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
 download.
 
+### Amendment (2026-12-31): where krion64 and BWS-NG name a number differently
+
+For a mod not downloaded krion64's records come first, and its names with them.
+Read against the tp2s of 74 mods, krion64 (932d204) named **another component's
+number** 51 times in 1,495, in 13 mods (25 in `expandedclasses`); BWS-NG
+(e96985e) 0 in 1,547. Where the two differ beyond the measure below, BWS-NG alone
+was right 83 times, both 15, krion64 alone once, one not judged.
+
+**The limit of that measure.** The mods were downloaded from BWS-NG's own pinned
+addresses: the versions it took its names from. Its result is nearly circular and
+says nothing of how it does against a newer version of a mod.
+
+**Decision.** Two names are of different components when they are not the same in
+letters and figures, neither's words are all in the other's, and their likeness
+is under 0.6 (this ADR's own measure), judged on BWS-NG's English. Then BWS-NG's
+name is shown, the component's tooltip gives krion64's, and the mod's details say
+once that the lists disagree and to read the name again after the download. No
+box is ticked or unticked. A krion64 name that is BWS-NG's own in another
+language is taken for BWS-NG's and not warned about. A downloaded mod is named by
+its tp2 alone.
+
+On the EET catalogue of those commits this is 275 components in 74 mods (most:
+`zstweaks` 53, `amaureasbg2portraits` 31, `expandedclasses` 31). Reading the
+catalogue takes 0.35 s more (0.75 s before), off the window's thread.
+
+**Known limits.** A name krion64 has in a language BWS-NG does not have it in is
+warned about. Some warnings are of one component reworded. Where the two are
+wrong the same way, or BWS-NG has no name, nothing is said.
+
 ---
 
 ## ADR-0097 — A mod whose components are not known is downloaded to see them

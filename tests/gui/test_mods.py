@@ -1821,3 +1821,16 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     page(qtbot, tmp_path, mods)
     qtbot.waitUntil(lambda: bool(said), timeout=5000)
     assert said[0].startswith('#0 was "Classic Icon Fix"') and "check it" in said[0]
+
+
+def test_a_disagreement_of_the_lists_is_said_in_the_details_and_on_the_name(qtbot, tmp_path):
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["tp2s"][0]["components"][0]["other_name"] = "Sells <b>arrows</b>"
+    mods[0]["names_disputed"] = [0]
+    widget = page(qtbot, tmp_path, mods)
+    tip = widget.items[(TP2, 0)].toolTip(0)
+    assert "disagree" in tip and "arrows" in tip and "<b>arrows" not in tip
+    widget._show(widget.tree.topLevelItem(0))
+    text = widget.details.toPlainText()
+    assert "the lists disagree on 1 component name: read it again after the download" in text
+    assert "#0 Restoration - krion64: Sells <b>arrows</b>" in text

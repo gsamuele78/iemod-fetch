@@ -579,3 +579,61 @@ def test_an_optional_use_of_eeex_written_the_same_way_is_read(tmp_path, name):
     rewritten(tmp_path / "bws" / "mods", name, {"tp2": "other", "rules": {"dependencies": [
         {"rule": "other(0):eeex(0)", "optional": True}]}})
     assert api._optional_eeex(given["mod_db"]) == {("other", 0)}
+
+
+def both_lists(tmp_path, names):
+    """The project with a krion64 record of the same mod, naming `names`."""
+    given = project(tmp_path)
+    record = {"t": "lantern", "co": [{"cn": number, "n": name, "wp": "lantern/setup-lantern.tp2"}
+                                     for number, name in names.items()]}
+    (tmp_path / "krion" / "mods" / "lantern.json").write_text(json.dumps(record))
+    return given
+
+
+def listed(given, **more):
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"], **more)
+    [lantern] = [m for m in mods if m["key"] == "lantern"]
+    [tp2] = lantern["tp2s"]
+    return lantern, {c["number"]: (c["name"], c.get("other_name")) for c in tp2["components"]}
+
+
+def test_where_the_lists_disagree_bws_ng_names_it_and_the_other_name_is_kept(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {
+        0: "Plain lamp!",                        # the same, in other letters
+        4: "Merchants sell more arrows",         # another component altogether
+        11: "Sells potions"}))                   # BWS-NG has no name: nothing to say
+    assert names == {0: ("Plain lamp!", None),
+                     4: ("Bright lamp", "Merchants sell more arrows"),
+                     11: ("Sells potions", None)}
+    assert lantern["names_disputed"] == [4]
+
+
+def test_a_name_that_is_bws_ngs_own_in_another_language_is_no_disagreement(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {10: "Accampamento"}))
+    assert names == {10: ("Camp", None)}
+    assert lantern["names_disputed"] == []
+
+
+@pytest.mark.parametrize("krion, warned", [
+    ("Camp", False), ("The camp of the lantern bearers", False), ("Party 2", True)])
+def test_a_name_within_the_other_is_no_disagreement(tmp_path, krion, warned):
+    lantern, _names = listed(both_lists(tmp_path, {10: krion}))
+    assert bool(lantern["names_disputed"]) is warned
+
+
+def test_the_players_language_is_shown_and_english_is_judged(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {10: "Camp"}), preferences=["it_IT"])
+    assert names == {10: ("Camp", None)} and lantern["names_disputed"] == []
+    lantern, names = listed(both_lists(tmp_path / "b", {10: "Sells arrows"}),
+                            preferences=["it_IT"])
+    assert names == {10: ("Accampamento", "Sells arrows")}
+
+
+def test_a_downloaded_mod_has_no_disagreement(tmp_path):
+    given = both_lists(tmp_path, {4: "Merchants sell more arrows"})
+    path = tmp_path / "Mods" / "lantern" / "setup-lantern.tp2"
+    path.parent.mkdir(parents=True)
+    path.write_text('BACKUP ~lantern/backup~\nBEGIN ~Bright~ DESIGNATED 4\n')
+    lantern, names = listed(given, target=given["target"])
+    assert names == {4: ("Bright", None)} and not lantern["names_disputed"]
