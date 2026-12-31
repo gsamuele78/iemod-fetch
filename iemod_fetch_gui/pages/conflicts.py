@@ -83,10 +83,16 @@ def side_text(side: dict | None) -> str:
     return f"{side['mod']} {shown}" + (f", +{more} more" if more > 0 else "")
 
 
+def _decided(finding: dict) -> bool:
+    """Whether a saved decision answers it: one that is no longer done does not."""
+    decision = finding.get("decision")
+    return bool(decision and not decision.get("not_done"))
+
+
 def open_findings(result: dict) -> list[dict]:
     """The findings that are still the player's: not settled by the plan, not decided."""
     return [f for f in result.get("findings") or []
-            if not f.get("fixed_by_plan") and not f.get("decision") and not only_said(f)
+            if not f.get("fixed_by_plan") and not _decided(f) and not only_said(f)
             and not f.get("advice")]
 
 
@@ -486,7 +492,10 @@ class ConflictsPanel(QWidget):
             layout.addWidget(plain("Speculative: nobody has verified this. Judge it yourself."))
         buttons: list[QPushButton] = []         # on as many rows as the panel's width asks
         decision = finding.get("decision")
-        if decision:
+        if decision and decision.get("not_done") and not advice:
+            layout.addWidget(plain(f"Your saved choice ({decision['said']}) is no longer "
+                                   "offered, and is not done. Choose again."))
+        if decision and (advice or not decision.get("not_done")):
             chosen = decision.get("choose")
             text = (decision.get("said") or
                     next((o["description"] for o in finding["options"]
@@ -503,6 +512,9 @@ class ConflictsPanel(QWidget):
             left = SHORT
             for option in finding["options"]:
                 button = self._option(option, finding["id"])
+                if decision and option["action"] == "deselect":
+                    # answered another way: the choice not done does not stay
+                    button.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
                 said = button.text()
                 if len(said) <= left:
                     left -= len(said)

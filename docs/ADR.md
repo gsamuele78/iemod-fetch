@@ -1988,6 +1988,12 @@ dragged in between, or the row above moved away, shows it again too - on the
 side of showing a broken rule rather than hiding one. Nodes carry the part
 number of a split mod, so splitting or joining it shows the row again.
 
+**Amended 2026-12-31: a "keep both" whose warning is now an error.** The id of a
+finding does not carry its severity, so a saved "keep both" met an error with no
+such option and the run ended on a configuration error. It is now listed as left
+to the operator ("no longer offered: not done"), makes no order rule, and in the
+wizard the conflict is shown and counted again, with its options.
+
 ---
 
 ## ADR-0034 — Engine limits are checked against primary sources, and warned on, never blocked

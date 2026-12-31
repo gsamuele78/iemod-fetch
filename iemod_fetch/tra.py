@@ -95,7 +95,7 @@ _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
 # a string, to be left as it is, or the glued word
-_GLUED_VERSION = re.compile(r'''(~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%)|VERSION@''')
+_GLUED_VERSION = re.compile(r'''(~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%)|((?i:VERSION))@''')
 
 
 def _preamble(body: str) -> str:
@@ -103,7 +103,7 @@ def _preamble(body: str) -> str:
     inlined files. `VERSION@7` is two words to WeiDU."""
     first = _COMPONENT_START.search(body)
     head = body[:first.start()] if first else body
-    return _GLUED_VERSION.sub(lambda m: m[1] or "VERSION @", head)
+    return _GLUED_VERSION.sub(lambda m: m[1] or f"{m[2]} @", head)
 
 
 def _version(body: str) -> str | None:
@@ -123,16 +123,33 @@ def _version(body: str) -> str | None:
     return None
 
 
+# a value WeiDU might have taken for a version, unquoted: `v1`, `3.01`, `@7`
+_UNQUOTED_VERSION = re.compile(r"@-?\d+|[vV]?\d[\w.]*")
+
+
+def _miswritten(head: str, end: int) -> str | None:
+    """The word ending at `end` when it is `version` not in capitals, opening
+    its line, with a version after it."""
+    word = head[end - len("VERSION"):end]
+    line = head[head.rfind("\n", 0, end) + 1:end - len("VERSION")]
+    if word == "VERSION" or line.strip():
+        return None
+    at = _skip(head, end)
+    return word if (_string(head, at)[0] is not None
+                    or _UNQUOTED_VERSION.match(head, at)) else None
+
+
 def _refusal(body: str) -> str | None:
     """Why WeiDU would reject this tp2 whole, where that is known."""
     head = _preamble(body)
-    # Only the directive is judged: before the first ALWAYS, opening its line.
-    # Elsewhere the word is another's: `OUTER_SPRINT version ~3~` is accepted.
+    # Judged where it can only be the directive: before the first ALWAYS, and
+    # right after an ALWAYS or an END. Elsewhere the word may be another's:
+    # `OUTER_SPRINT version ~3~` is accepted, on two lines too.
     code = next(iter(keyword_ends(head, "ALWAYS")), len(head))
-    for end in keyword_ends(head[:code], "VERSION"):
-        word = head[end - len("VERSION"):end]
-        line = head[head.rfind("\n", 0, end) + 1:end - len("VERSION")]
-        if word != "VERSION" and not line.strip() and _string(head, _skip(head, end))[0] is not None:
+    for end in keyword_ends(head, "VERSION"):
+        word = _miswritten(head, end)
+        before = head[:end - len("VERSION")].split()
+        if word and (end <= code or before[-1:] in (["ALWAYS"], ["END"])):
             return (f"WeiDU rejects this mod's tp2: it writes `{word}` where WeiDU knows "
                     "only `VERSION`, so none of it installs")
     return None

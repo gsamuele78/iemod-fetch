@@ -18,6 +18,13 @@ Python API, which is internal.
   downloaded.
 
 ### Fixed
+- **A saved "keep both" stopped the program** where the warning it answered had become an
+  error in the rule data. It is now said as no longer offered, not done, and the conflict
+  is yours to decide again.
+- **The remedy of a missing need says which components**: "install bg1npc: #10, #200".
+- `"optional": true` in a plain dependency rule file is read (none of BWS-NG's has it today).
+- A downloaded tp2 with `Version @7`, `Version v1`, or `version` right after `ALWAYS` or
+  `END` is warned about too: WeiDU rejects all of it.
 - **A long message that just fits is shown whole**: a scroll bar took its room from the text, and was then needed.
 
 ## [4.6.1] - 2026-12-31

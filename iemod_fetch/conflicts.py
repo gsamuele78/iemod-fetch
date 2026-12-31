@@ -151,9 +151,14 @@ class Finding:
         return finding_options(self)
 
     def withdrawn(self) -> list[Option]:
-        """What advice offered when it was taken for an error: a decision saved
-        then names one of these."""
-        return [_deselect(self.left, False)] if self.advice else []
+        """What this finding offered once and offers no more - advice taken for
+        an error, "keep both" of a warning that is now one - which a decision
+        saved then names."""
+        if self.advice:
+            return [_deselect(self.left, False)]
+        if self.severity != "error":
+            return []
+        return _keep_both(replace(self, severity="warning", last_blocked=()))
 
     def as_dict(self) -> dict:
         return {
@@ -226,6 +231,12 @@ def _pinned_cost(side: Side) -> int:
 NEVER_DROPPED = frozenset({"eet", "eetend"})     # the conversion and its last step
 
 
+def not_followed(option: Option) -> bool:
+    """A withdrawn option a saved decision no longer takes effect by: it would
+    drop EET, or keep both sides of an error."""
+    return option.action == KEEP_BOTH or option.key in NEVER_DROPPED
+
+
 def _deselect(side: Side, recommended: bool, verb: str = "deselect") -> Option:
     what = f"drop {side.mod} (whole mod)" if side.whole_mod else f"{verb} {side.describe(3)}"
     return Option(DESELECT, side.mod, side.key, side.numbers, side.whole_mod,
@@ -248,7 +259,8 @@ def finding_options(finding: Finding) -> list[Option]:
         wanted = finding.alternatives or ([right] if right is not None else [])
         numbered = len({side.key for side in wanted}) < len(wanted)
         return [Option(INSTALL, side.mod, side.key, side.numbers, side.whole_mod, 0, False,
-                       False, f"install {side.describe() if numbered else side.mod}")
+                       False, "install "
+                       + (side.describe() if numbered or not side.whole_mod else side.mod))
                 for side in wanted] + [_deselect(left, False)]
     if right is None:
         return [_deselect(left, False)]

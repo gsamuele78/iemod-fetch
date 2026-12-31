@@ -30,7 +30,7 @@ from collections.abc import Callable, Sequence, Set
 from typing import Any
 
 from .contract import SCHEMA_VERSION
-from .conflicts import (RULES_SHOWN, DESELECT, INSTALL, KEEP_BOTH, NEVER_DROPPED,
+from .conflicts import (RULES_SHOWN, DESELECT, INSTALL, KEEP_BOTH, not_followed,
                         SUBCOMPONENT_ORIGIN,
                         ConflictReport, Finding, Option, Side, finding_options)
 from .decisions import Decisions
@@ -201,15 +201,16 @@ def _present(plan, log: str, side: Side) -> set[int]:
 
 
 def _withdrawn(finding: Finding, option_id: str, result: ResolutionResult) -> Option | None:
-    """The option a saved choice names that is offered no more: followed, but
-    for EET's, said and left (None). One that never was an option is an error."""
+    """The option a saved choice names that is offered no more: followed, or
+    (not_followed) said and left (None). One that never was an option is an
+    error."""
     finding_id = finding.id
     option = next((o for o in finding.withdrawn() if o.id(finding_id) == option_id), None)
     if option is None:
         raise ConfigError(f"decisions: {option_id} is not an option of {finding_id}; "
                           f"its options are "
                           f"{[o.id(finding_id) for o in finding.options]}")
-    if option.key not in NEVER_DROPPED:
+    if not not_followed(option):
         return option
     result.left_for_operator.append(Unresolved(
         finding.log, _describe(finding),
