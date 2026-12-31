@@ -123,6 +123,9 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **A conflict the plan had ended was still shown as to decide**: where the side
+  had been moved to the other game's install and removed there, or the rule
+  named the folder and the mod was refused under its tp2's name.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
@@ -197,7 +200,8 @@ Python API, which is internal.
 - **The diagnostic report no longer tells where the game is by its backup** (in 4.5.0 too): the
   game's folder was replaced by a placeholder and its backups', beside it, was not. Nor were
   the folders of WeiDU and mod_installer, chosen by hand or in a cache out of the home, nor,
-  in the program's log, the game's when a project was opened again. A test looks for
+  in the program's log, the game's when a project was opened again. Now **any other folder is hidden
+  too**, as `<ELSEWHERE>`: one nobody thought of is not told. A test looks for
   every folder of a whole install in every file of the zip.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.

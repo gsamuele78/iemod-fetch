@@ -62,7 +62,7 @@ def test_other_accounts_and_passing_folders_are_removed():
     redactor = Redactor(NIX)
     assert redactor.text("/home/giulia/x") == "/home/<USER>/x"
     assert redactor.text(r"C:\Users\Anna Verdi\x") == r"C:\Users\<USER>\x"
-    assert redactor.text("/run/user/1000/doc/ab12/BG") == "/run/user/<UID>/doc/ab12/BG"
+    assert redactor.text("/run/user/1000/doc/ab12/BG") == "<ELSEWHERE>"
     assert redactor.text("/tmp/.mount_iemodAb3/usr/bin") == "<APP>/usr/bin"
 
 
@@ -87,7 +87,7 @@ def test_a_name_that_is_a_placeholders_word_does_not_eat_it():
 def test_a_folder_whose_name_only_starts_like_a_known_one_is_not_a_leftover():
     redactor = Redactor(Identity(roots=(("D:\\BG2", "GAME_BG2EE"),)))
     for text in ("D:\\BG2_backup", "D:\\BG2-old\\x", "D:\\BG2.bak"):
-        assert redactor.text(text) == text and redactor.residue(text) == []
+        assert redactor.text(text) == "<ELSEWHERE>" and redactor.residue(text) == []
 
 
 def test_credentials_and_url_queries_are_removed():
@@ -170,7 +170,7 @@ def test_a_mixed_separator_is_cleaned_not_only_refused():
 def test_a_path_inside_another_folder_is_not_taken_for_the_home():
     redactor = Redactor(Identity(roots=(("/Users/jerome", "HOME"),), users=("jerome",)))
     out = redactor.text("/x/wine/drive_c/users/jerome/a")
-    assert out == "/x/wine/drive_c/users/<USER>/a" and redactor.residue(out) == []
+    assert out == "<ELSEWHERE>" and redactor.residue(out) == []
 
 
 def test_a_sentence_after_a_home_is_not_eaten():
@@ -361,6 +361,62 @@ def test_a_short_folder_under_the_players_name_is_not_taken_for_one_at_the_root(
     goes, and what is left is not `/x`. The whole report was refused for it."""
     who = Identity(roots=(("/x", "FOLDER"),), users=("Rossi",))
     red = Redactor(who)
-    text = red.text("Copying /games/Anna Rossi/x and /x/y")
-    assert text == "Copying /games/Anna <USER>/x and <FOLDER>/y" and red.residue(text) == []
+    text = red.text("Copying games/Anna Rossi/x and /x/y")
+    assert text == "Copying games/Anna <USER>/x and <FOLDER>/y" and red.residue(text) == []
     assert red.residue("at /x/y") == ["path:FOLDER"]
+    deeper = Redactor(Identity(roots=(("/x", "FOLDER"), ("/mnt/bg", "GAME"))))
+    assert deeper.text("/mnt/bg/x/y log>/x/y") == "<GAME>/x/y log><FOLDER>/y"
+
+
+@pytest.mark.parametrize("text,out", [
+    ("7z x '-o/mnt/disk/Anna Rossi/mods/.staging/a' -y", "7z x '-o<ELSEWHERE>' -y"),
+    ("7z x -o/mnt/disk/x -y", "7z x -o<ELSEWHERE> -y"),
+    ("--manifest=/mnt/anna/m.json, '--log=/mnt/anna b/c d'", "--manifest=<ELSEWHERE>, '--log=<ELSEWHERE>'"),
+    ("cannot read \"/media/disk/D'Angelo old/WeiDU log\"", 'cannot read "<ELSEWHERE>"'),
+    ("open /mnt/D'Angelo/x failed", "open <ELSEWHERE> failed"),
+    ("['/mnt/a b/c d', '/srv/anna/mod_installer', 'x']", "['<ELSEWHERE>', '<ELSEWHERE>', 'x']"),
+    (r"run D:\Anna Rossi\WeiDU\weidu.exe --game", "run <ELSEWHERE>/weidu.exe --game"),
+    (r'"D:\\Anna\\b c"', '"<ELSEWHERE>"'), (r"at \\\\nas-anna\\games\\x now", "at <ELSEWHERE> now"),
+    ("file:///mnt/anna%20rossi/x", "file:<ELSEWHERE>"),
+    ("COPY ~/mnt/anna/x.itm~ ~override~", "COPY ~<ELSEWHERE>~ ~override~"),
+    ("Copying 1 file from /mnt/anna/a/x.itm to override/x.itm", "Copying 1 file from <ELSEWHERE> to override/x.itm"),
+    ("/mnt/anna b/weidu ub/setup-ub.tp2 --game .", "<ELSEWHERE> ub/setup-ub.tp2 --game ."),
+    ("(/srv/anna/x).", "(<ELSEWHERE>)."), ("weidu >/mnt/anna/x 2>/dev/null", "weidu ><ELSEWHERE> 2>/dev/null"),
+])
+def test_a_folder_nobody_thought_of_is_hidden(text, out):
+    """The known ones are never all of them: a temporary folder, a disk, the game's
+    old place (review of #254)."""
+    red = Redactor(NIX)
+    assert red.text(text) == out and red.text(out) == out and red.residue(out) == []
+
+
+@pytest.mark.parametrize("text", [
+    "override/x.itm and mods/ub/setup-ub.tp2, data\\25areas.bif", "and/or, 3/4, 31/12/2026, n/a, /help, a / b",
+    "https://example.org/anna/x and http://127.0.0.1:8791/a/b.zip", "/usr/lib/x.so /etc/os-release /proc/1/exe",
+    r"C:\Windows\System32\cmd.exe C:\Program Files (x86)\7-Zip\7z.exe", "[./override/x.itm] ../a/b",
+    "<GAME>/override/x.itm <HOME>/a b/c", "ub.tp2 #0: 12:30 C: x", "~eet/eet.tp2~ #0 #0 // a: b/c",
+    "/home/<USER>/x"])
+def test_what_is_no_folder_of_the_players_stays(text):
+    assert Redactor(NIX).text(text) == text
+
+
+def test_an_options_letter_does_not_hide_a_known_folder_from_the_second_look():
+    red = Redactor(Identity(roots=(("/home/anna rossi", "HOME"),)))
+    assert red.text("7z -o/home/anna rossi/x") == "7z -o<HOME>/x"
+    assert red.residue("7z -o/home/anna rossi/x") == ["path:HOME"]
+
+
+def test_windows_own_short_names_refuse_no_report():
+    red = Redactor(Identity(roots=((r"C:\Program Files\WeiDU", "PROGRAMS"),)))
+    assert red.residue(red.text(r"C:\PROGRA~1\7-Zip\7z.exe and C:\PROGRA~2\x")) == []
+    assert red.residue(r"C:\PROGRA~1\WeiDU\x, C:\Program Files\WeiDU\x") == ["path:PROGRAMS"]
+
+
+@pytest.mark.parametrize("piece", ["/", "/a", "a ", "/a b", "/a b c d e f g h", "'/a", "'/a '", "\\", "\\\\a\\",
+                                   "C:\\", "~/a", "-o/", "<USER>/", "' ", "/a.b "])
+def test_a_long_line_takes_no_time(piece):
+    import time
+    text = piece * (100_000 // len(piece))
+    began = time.monotonic()
+    Redactor(NIX).text(text)
+    assert time.monotonic() - began < 5

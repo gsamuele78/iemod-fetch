@@ -52,10 +52,10 @@ PLAN_FILES = (install_run.PRE_EET_LOG, install_run.EET_LOG,
 OUTPUT_FILES = (install_run.OUTPUT_FILE, install_run.PREVIOUS_OUTPUT_FILE)
 
 CHECK_FIRST = """**Check the zip before you attach it.** Your home folder, user name,
-computer name and the folders of this install were replaced by placeholders.
-What this program cannot know may remain: a person's name in another folder's
-name or in a mod's own text, and very short names (one or two Latin letters)
-outside paths."""
+computer name and the folders of this install were replaced by placeholders, and
+any other folder by `<ELSEWHERE>`. What this program cannot know may remain: a
+person's name in a folder inside those of this install or in a mod's own text,
+and very short names (one or two Latin letters) outside paths."""
 
 
 class LeftOver(ConfigError):
@@ -382,7 +382,11 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     for name, folder in games.items():
         folders.setdefault(LABELS.get(name, "GAME"), folder or "")
     programs = run.get("programs")
-    who = who or identity(folders, [*also, *(
+    # the games it ran in may be others than the project's now
+    whole = run.get("folders")
+    ran_in = [*(whole if isinstance(whole, list) else ()), *(
+        g.get("folder") for g in run.get("games") or () if isinstance(g, dict))]
+    who = who or identity(folders, [*also, *(("GAME", str(p)) for p in ran_in if p), *(
         ("PROGRAMS", str(p)) for p in (programs if isinstance(programs, list) else ()))])
     redactor = redact.Redactor(who, _fallback())
     version_redactor = redact.Redactor(_for_versions(who), _fallback())
