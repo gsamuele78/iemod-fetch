@@ -1,9 +1,9 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Scritto per il contenuto chiuso della 4.6.0. `main` è a be237b3; le frasi di PR non ancora unite hanno il
+Scritto per il contenuto chiuso della 4.6.0. `main` è a a0f8519; le frasi di PR non ancora unite hanno il
 numero in un commento `<!-- #N -->` subito prima: se una PR resta fuori, si toglie la sua frase, in italiano e in inglese.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248 e #252 cambiano il programma; #221, #225, #230, #232, #239, #243 e #251 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248, #252, #235 e #257 cambiano il programma; #221, #225, #230, #232, #239, #243 e #251 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -120,7 +120,7 @@ il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
 **L'ordine si ricontrolla dopo il download.** Quando le mod sono arrivate, il programma rilegge le loro regole
 e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso, e se sono più d'uno si vedono tutti.
 
-**Meno intoppi.** <!-- #256 -->La pagina dello scaricamento dice che cosa manca prima di andare avanti. <!-- #235 -->Un archivio 7z o RAR troppo
+**Meno intoppi.** <!-- #256 -->La pagina dello scaricamento dice che cosa manca prima di andare avanti. Un archivio 7z o RAR troppo
 grande viene fermato mentre si apre. La pagina dell'installazione non si ferma più mentre legge le copie di sicurezza. L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
 con la 2.7.
@@ -246,7 +246,7 @@ names the component, WeiDU's error, the likely cause and what to do.
 **The order is checked again after the download.** Once the mods are here, the program reads their own rules
 and makes the order again if it has to. An error between two mods no longer hides behind a warning, and if there are several you see them all.
 
-**Fewer snags.** <!-- #256 -->The download page says what is missing before you can go on. <!-- #235 -->A 7z or RAR archive that is too large is
+**Fewer snags.** <!-- #256 -->The download page says what is missing before you can go on. A 7z or RAR archive that is too large is
 stopped while it unpacks. The installation page no longer freezes while it reads the backups. EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
 
