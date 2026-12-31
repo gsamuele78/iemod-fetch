@@ -54,12 +54,15 @@ strade sbagliate:
 **Che cosa fare:** premere *Accept...* e scrivere un motivo, per esempio «il tp2 di HGO
 non le vieta con Infinity UI++». Restano entrambi, e la risposta è tenuta in `decisions.json`.
 
-**Perché:** la regola è di BWS-NG, che non ne dà il motivo. Il tp2 di Hidden Gameplay
-Options 5.3 dice altro:
+**Perché:** la regola è di BWS-NG, che non ne dà il motivo. L'autore di Hidden Gameplay
+Options dice altro (v5.3, commit 199e52d). È la sua dichiarazione, non una prova in gioco:
 
-- con Infinity UI++ vieta solo le voci 29, 30, da 300 a 304 e 306: nessuna è qui;
+- il readme: «fully compatible with Pecca's "Dragonspear UI++", "Infinity UI++" and
+  IWDEE-UI-BGEE», con Infinity UI++ dalla 4.5;
+- il tp2: con Infinity UI++ vieta solo le voci 29, 30, da 300 a 304 e 306: nessuna è qui;
 - in 23 delle 24 voci della regola il divieto c'è, ma l'autore l'ha trasformato in un
-  commento, che WeiDU non legge (per esempio nella 10 e nella 11). Sulla 101 non dice niente.
+  commento, che WeiDU non legge (per esempio nella 10 e nella 11). Sulla 101 il tp2 non dice
+  niente; il readme elenca Infinity UI++ fra le interfacce che il suo gruppo supporta.
 
 E 22 delle 26 si sono installate sopra Infinity UI++ con WeiDU 251 su un gioco finto.
 **Non è una prova in gioco:** se le opzioni mancano o i menu sono rotti, questo è

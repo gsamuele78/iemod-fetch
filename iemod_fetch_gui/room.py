@@ -277,11 +277,14 @@ def bar_width(widget: QWidget) -> int:
 
 # --------------------------------------------------------------------- dialogs
 class Buttons(QWidget):
-    """A dialog's buttons, on as many rows as its width asks."""
+    """A dialog's buttons, on as many rows as its width asks. With `shrink`
+    one wider than that has the middle of its text cut, and the whole of it in
+    its tooltip and for a screen reader."""
 
-    def __init__(self, buttons: Sequence[QPushButton], last: int = 1) -> None:
+    def __init__(self, buttons: Sequence[QPushButton], last: int = 1, shrink: bool = False) -> None:
         super().__init__()
         self._all, self._last = list(buttons), last     # the last ones go to the right
+        self._whole = [b.text() for b in self._all] if shrink else []
         for button in self._all:
             button.setParent(self)
             button.installEventFilter(self)
@@ -294,16 +297,32 @@ class Buttons(QWidget):
         return False
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(max(b.sizeHint().width() for b in self._all), self.minimumHeight())
+        return QSize(0 if self._whole else max(b.sizeHint().width() for b in self._all),
+                     self.minimumHeight())
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self._place()
 
+    def _cut(self) -> None:
+        """Each text whole where there is room for it, else its two ends."""
+        from . import text as qtext         # which imports this module
+        for button, whole in zip(self._all, self._whole, strict=False):
+            button.setText(whole)
+            over = button.sizeHint().width() - self.width()
+            if over > 0 and self.width() > 0:
+                text = button.fontMetrics()
+                button.setText(text.elidedText(whole, Qt.TextElideMode.ElideMiddle,
+                                               max(0, text.horizontalAdvance(whole) - over)))
+                if not button.toolTip():
+                    button.setToolTip(qtext.plain_tip(whole))
+                button.setAccessibleName(button.accessibleName() or whole)
+
     def _place(self) -> None:
+        self._cut()
         gap, x, y, high = 6, 0, 0, 0
         shown = [b for b in self._all if not b.isHidden()]
-        right = [b for b in shown if b in self._all[-self._last:]]
+        right = [b for b in shown if b in self._all[len(self._all) - self._last:]]
         need = sum(b.sizeHint().width() + gap for b in right) - gap
         for button in shown:
             size = button.sizeHint()

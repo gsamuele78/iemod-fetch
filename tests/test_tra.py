@@ -412,3 +412,39 @@ def test_a_comment_between_a_number_and_its_text_loses_nothing():
             '@5 = ~five /* kept */ // kept~\n')
     assert parse_tra(text) == {1: "one", 2: "two", 3: "three", 4: "four",
                                5: "five /* kept */ // kept"}
+
+
+HEAD = "BACKUP ~m/backup~\nAUTHOR ~x~\n"
+TWELVE = "LANGUAGE ~en~ ~en~ ~m/s.tra~\n"
+
+
+@pytest.mark.parametrize("tp2, shown", [
+    # "version" in code, in a text or in a name is not the mod's VERSION
+    (HEAD + "BEGIN ~A~\nCOPY ~m/f~ ~override/f~\n  PATCH_IF 1 = 1 BEGIN\n    version = 3\n  END\n",
+     "A"),
+    (HEAD + "BEGIN ~A~\nPRINT ~History\nVersion 2 is out~\n", "A"),
+    (HEAD + "BEGIN ~A\nVersion for BGEE~\n", "A Version for BGEE"),
+    # and the preamble's is read however it is laid out
+    (HEAD + "VERSION~v1~\nBEGIN ~A~\n", "A: v1"),
+    ("BACKUP ~m/backup~ AUTHOR ~x~\nREADME ~r~ VERSION ~v3~\nBEGIN ~A~\n", "A: v3"),
+    (HEAD + "VERSION // a note\n  v4\nBEGIN ~A~\n", "A: v4")])
+def test_only_the_preambles_version_is_the_mods(tp2, shown):
+    assert names(tp2) == [(0, shown)]
+
+
+@pytest.mark.parametrize("tp2, expected", [
+    (HEAD + TWELVE + "BEGIN ~A~\nBEGIN\n\n@12\nDESIGNATED 40\nBEGIN ~Z~\n",
+     [(0, "A"), (40, "twelve"), (41, "Z")]),
+    (HEAD + TWELVE + "BEGIN ~A~\nBEGIN\n// a note\n@12\nDESIGNATED 40\nBEGIN ~Z~\n",
+     [(0, "A"), (40, "twelve"), (41, "Z")]),
+    (HEAD + TWELVE + 'BEGIN~B~\nBEGIN"C"\nBEGIN@12\n', [(0, "B"), (1, "C"), (2, "twelve")]),
+    (HEAD + 'BEGIN ~A~\nACTION_DEFINE_ASSOCIATIVE_ARRAY t\nBEGIN\n  "a" , "b" => 1\nEND\n'
+     "BEGIN ~Z~\n", [(0, "A"), (1, "Z")])])
+def test_no_component_is_lost_and_none_is_made_of_code(tp2, expected):
+    files = reader({"m/s.tra": "@12 = ~twelve~\n"})
+    assert [(c.number, c.name) for c in component_names(tp2, 0, files)] == expected
+
+
+def test_a_name_of_any_length_is_a_component():
+    tp2 = HEAD + "BEGIN ~" + "long " * 500 + "end~\nBEGIN ~Z~\n"
+    assert [number for number, _name in names(tp2)] == [0, 1]

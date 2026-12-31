@@ -57,11 +57,19 @@ EET_FLAG_BODY = ("<<<<<<<< .../blank.txt\n>>>>>>>>\n"
                  "COPY ~.../blank.txt~ ~override/EET.flag~\n")
 
 
+def write_key(root, names):
+    """chitin.key with the areas among `names`: without its own WeiDU takes a game for
+    no Enhanced Edition, and --use-lang, lang/ and weidu.conf count for nothing (ADR-0100)."""
+    areas = [name.split(".")[0].upper().encode() for name in names if name.endswith(".are")]
+    with open(os.path.join(root, "chitin.key"), "wb") as fh:
+        fh.write(b"KEY V1  " + struct.pack("<IIII", 0, len(areas), 24, 24)
+                 + b"".join(struct.pack("<8sHI", area, 0x3F2, 0) for area in areas))
+
+
 def make_game(root, game):
     os.makedirs(os.path.join(root, "override"))
     os.makedirs(os.path.join(root, "lang", "en_US"))
-    with open(os.path.join(root, "chitin.key"), "wb") as fh:
-        fh.write(b"KEY V1  " + struct.pack("<IIII", 0, 0, 24, 24))
+    write_key(root, [MARKER[game]])
     tlk = b"TLK V1  " + struct.pack("<HII", 0, 0, 18)
     for path in ("dialog.tlk", os.path.join("lang", "en_US", "dialog.tlk")):
         with open(os.path.join(root, path), "wb") as fh:
@@ -127,7 +135,8 @@ def log_steps(path):
 
 def run_weidu(game_dir, tp2, component):
     proc = subprocess.run(
-        [WEIDU, "--game", ".", "--no-exit-pause", "--noautoupdate", "--language", "0",
+        [WEIDU, "--game", ".", "--no-exit-pause", "--noautoupdate", "--use-lang", "en_US",
+         "--language", "0",
          "--skip-at-view", "--force-install", str(component), tp2],
         cwd=game_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=60, check=False)
@@ -282,7 +291,8 @@ def test_the_diagnostic_zip_of_real_weidu_logs_names_no_one(tmp_path, monkeypatc
     tp2, component = log_steps(os.path.join(MOCK, "WeiDU.log"))[0]
     shutil.copy(os.path.join(MOCK, "WeiDU.log"), project / "install-plan")
     subprocess.run(
-        [WEIDU, "--game", str(game), "--no-exit-pause", "--noautoupdate", "--language", "0",
+        [WEIDU, "--game", str(game), "--no-exit-pause", "--noautoupdate", "--use-lang",
+         "en_US", "--language", "0",
          "--skip-at-view", "--log", str(game / "WSETUP.DEBUG"), "--force-install",
          str(component), tp2],
         cwd=str(game), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -326,7 +336,8 @@ def test_a_group_and_a_game_are_skipped_as_the_simulator_says(tmp_path, number):
     (tmp_path / "asks").mkdir()
     (tmp_path / "asks" / "asks.tp2").write_text(ASKS)
     subprocess.run(
-        [WEIDU, "--game", ".", "--no-exit-pause", "--noautoupdate", "--language", "0",
+        [WEIDU, "--game", ".", "--no-exit-pause", "--noautoupdate", "--use-lang", "en_US",
+         "--language", "0",
          "--skip-at-view", "--force-install", str(number), "asks/asks.tp2"],
         cwd=tmp_path, capture_output=True, timeout=120, check=False)
     log = tmp_path / "WeiDU.log"

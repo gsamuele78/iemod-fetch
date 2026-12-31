@@ -24,7 +24,7 @@ from .languages import choose_language
 from .tp2 import (_COMPONENT_START, _INLINED_FILE, _SUBCOMPONENT, _flags, component_number,
                   is_deprecated)
 from .weidu_lex import (Language, _skip, _string, _strings_after, _strip, _token,  # noqa: F401
-                        languages)
+                        keyword_ends, languages)
 
 Reader = Callable[[str], str | None]
 
@@ -91,21 +91,26 @@ class ComponentName:
     deprecated: bool = False     # WeiDU hides it from every list
 
 
-_VERSION = re.compile(r"^[ \t]*VERSION\s+", re.IGNORECASE | re.MULTILINE)
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
 def _version(clean: str) -> str | None:
-    """VERSION's argument as written - a string, a @reference or a bare word -
-    or None without one. An empty string is one: WeiDU prints its ": " too."""
-    match = _VERSION.search(clean)
-    if not match:
-        return None
-    value, j = _string(clean, match.end())
-    if value is not None:
-        return clean[match.end():j]
-    bare = re.compile(r"[^\s~\"]+").match(clean, match.end())
-    return bare.group(0) if bare else None
+    """The preamble's VERSION as written - a string, a @reference or a bare
+    word - or None without one. An empty string is one: WeiDU prints its ": "
+    too. Only before the first component: the same word later is code or text."""
+    body = _INLINED_FILE.sub("", clean)
+    first = _COMPONENT_START.search(body)
+    head = body[:first.start()] if first else body
+    for end in keyword_ends(head, "VERSION"):
+        if head[end - len("VERSION"):end] != "VERSION":
+            continue                    # WeiDU's words are in capitals
+        at = _skip(head, end)
+        value, j = _string(head, at)
+        if value is not None:
+            return head[at:j]
+        bare = re.compile(r"[^\s~\"%]+").match(head, at)
+        return bare.group(0) if bare else None
+    return None
 
 
 def _strings(langs: Sequence, index: int, read: Reader, folder: str,
