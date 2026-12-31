@@ -5,13 +5,15 @@ the tests need no network and no community data.
 """
 import json
 import os
+import threading
 
 import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QThread, Qt  # noqa: E402
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
@@ -1413,6 +1415,86 @@ def test_with_no_list_there_is_no_filter_and_no_word_of_it(qtbot, tmp_path):
     assert "EET list" not in widget.details.toPlainText()
 
 
+def test_a_choice_made_before_the_download_ticks_the_file_that_came(qtbot, tmp_path):
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [{"tp2": "eefixpack/eefixpack.tp2", "component": 2}]}]}))
+    widget = page(qtbot, tmp_path, both_mods())        # the list has setup-eefixpack.tp2
+    assert widget.chosen() == [(FIXPACK, 2)]
+
+
+def downloaded(tmp_path, *components):
+    (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
+        {"game": "EET", "components": [
+            {"tp2": FIXPACK, "component": n, "label": label} for n, label in components]}]}))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"          # it has been downloaded
+    return mods
+
+
+@pytest.mark.parametrize("to, answer, chosen", [
+    (None, None, []),
+    (2, QMessageBox.StandardButton.Yes, [(FIXPACK, 2)]),
+    (2, QMessageBox.StandardButton.No, [])])
+def test_a_number_that_changed_meaning_is_unticked_or_moved_and_said(
+        qtbot, tmp_path, monkeypatch, to, answer, chosen):
+    """Chosen from a list before the download: the mod now has something else
+    at that number (ADR-0096)."""
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(qtext, "question", lambda *args: answer)
+    threads = []
+
+    def found(rows, labels, target, *_):
+        threads.append(QThread.currentThread())     # cdtweaks' 451 took 10.7 s
+        return {key: api.NameCheck(labels[key], "Missing icon frames", to) for key in rows}
+
+    monkeypatch.setattr(api, "changed_components", found)
+    mods = downloaded(tmp_path, (0, "Classic Icon Fix"), (9, "Gone"))
+    widget = page(qtbot, tmp_path, mods)
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert widget.chosen() == chosen
+    assert "Missing icon frames" in said[0] and "Gone (#9) is not in" in said[0]
+    assert threads and widget.thread() not in threads
+
+
+def test_a_preset_names_are_kept_for_what_the_list_only_guesses(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    named = {(FIXPACK, 0): "The preset's word for it"}
+    widget.apply_preset([(FIXPACK, 0)], named)
+    assert widget.labels()[FIXPACK, 0] == "The preset's word for it"
+    with qtbot.waitSignal(widget.loaded, timeout=5000):     # carried over a reload
+        widget.reload()
+    assert widget._carry_labels[FIXPACK, 0] == "The preset's word for it"
+    check(widget, (FIXPACK, 0), False)
+    check(widget, (FIXPACK, 0))                             # chosen from the list now
+    assert widget.labels()[FIXPACK, 0] == "Core"
+
+
+def test_the_window_reloads_the_list_after_a_download(qtbot, tmp_path, monkeypatch):
+    called = []
+    monkeypatch.setattr(ModsPage, "reload", lambda self: called.append(1))
+    window = MainWindow(str(tmp_path))
+    qtbot.addWidget(window)
+    window.download.finished.emit()
+    assert called == [1]
+
+
+def test_a_download_reloads_a_list_that_something_was_chosen_from(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    checks = widget._generation
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    assert widget._generation > checks and widget.chosen() == [(FIXPACK, 0)]
+
+
+def test_eeex_on_the_native_linux_game_is_said_at_the_choice(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "loader_note", lambda *_: "needs EEex: native Linux game")
+    widget = page(qtbot, tmp_path, both_mods())
+    check(widget, (FIXPACK, 0))
+    assert widget.loader.isVisibleTo(widget) and "native Linux" in widget.loader.text()
+
+
 def test_one_that_cannot_be_chosen_is_not_put_back(qtbot, tmp_path, monkeypatch):
     said = []
     monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, _t, text: said.append(text))
@@ -1421,3 +1503,239 @@ def test_one_that_cannot_be_chosen_is_not_put_back(qtbot, tmp_path, monkeypatch)
     item.setDisabled(True)
     assert not widget.put_back([{"tp2": TP2, "component": 0, "game": "BG2EE", "mod": "x"}])
     assert said and item.checkState(0) == Qt.CheckState.Unchecked
+
+
+def later(widget_or_window):
+    """The mods page's lists and the check of the names, held till `go` is set."""
+    go, asked = threading.Event(), []
+
+    def found(rows, labels, target, *_):
+        asked.append(dict(labels))
+        assert go.wait(10)
+        return {key: api.NameCheck(labels[key], "Missing icon frames", 2) for key in rows
+                if key == (FIXPACK, 0)}
+
+    return go, asked, found
+
+
+def test_next_waits_while_the_names_are_checked(qtbot, tmp_path, monkeypatch):
+    """Pressed meanwhile, the install kept #0 while the dialog said #2."""
+    go, asked, found = later(None)
+    monkeypatch.setattr(api, "changed_components", found)
+    monkeypatch.setattr(qtext, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    mods = downloaded(tmp_path, (0, "Classic Icon Fix"))
+    window = MainWindow(str(tmp_path), load=lambda game, project: json.loads(json.dumps(mods)),
+                        check=no_check, plan=no_plan)
+    qtbot.addWidget(window)
+    window.stack.setCurrentIndex(1)
+    window.mods.start("EET")
+    qtbot.waitUntil(lambda: bool(asked), timeout=5000)
+    assert window.mods.labels()[FIXPACK, 0] == "Classic Icon Fix"
+    window.go_next()                        # at once, before the answer
+    assert window.current == 1 and not window.next.isEnabled()
+    assert window.status.text().startswith("Waiting")
+    window.mods.save()                      # does not wipe what it was chosen by
+    assert '"Classic Icon Fix"' in (tmp_path / api.SELECTION_FILE).read_text()
+    go.set()
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert window.mods.chosen() == [(FIXPACK, 2)] and window.next.isEnabled()
+    assert window.status.text() == ""
+
+
+def test_an_answer_about_ticks_since_changed_is_not_acted_on(qtbot, tmp_path, monkeypatch):
+    go, asked, found = later(None)
+    monkeypatch.setattr(api, "changed_components", found)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    widget = page(qtbot, tmp_path, downloaded(tmp_path, (0, "Classic Icon Fix")))
+    qtbot.waitUntil(lambda: bool(asked), timeout=5000)
+    widget.apply_preset([(FIXPACK, 0)])             # chosen anew, by no name
+    assert widget.is_complete() and widget.labels()[FIXPACK, 0] == "Core"
+    go.set()
+    qtbot.wait(300)
+    assert widget.chosen() == [(FIXPACK, 0)] and said == []
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_loaded_preset_is_checked_by_its_names_or_said_not_to_be(
+        qtbot, tmp_path, monkeypatch, named):
+    checked_rows, said = [], []
+    monkeypatch.setattr(api, "changed_components",
+                        lambda rows, labels, *_: checked_rows.append(dict(labels)) or {})
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path, mods)
+    monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / "p.json"))
+    monkeypatch.setattr(api, "import_selection", lambda *_args, **_kw: {
+        "chosen": [[FIXPACK, 0]], "notes": [], "unmatched": [],
+        "labels": [[FIXPACK, 0, "Classic Icon Fix"]] if named else []})
+    widget._load_preset()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert checked_rows == ([{(FIXPACK, 0): "Classic Icon Fix"}] if named else [])
+    assert any("could not be checked" in text for text in said) is not named
+
+
+def test_an_answer_that_comes_while_the_list_loads_again_is_not_acted_on(
+        qtbot, tmp_path, monkeypatch):
+    go, asked, found = later(None)
+    monkeypatch.setattr(api, "changed_components", found)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    loading = threading.Event()
+    loading.set()
+    mods = downloaded(tmp_path, (0, "Classic Icon Fix"))
+
+    def load(game, project):
+        assert loading.wait(10)
+        return json.loads(json.dumps(mods))
+
+    widget = ModsPage(str(tmp_path), load=load, check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    qtbot.waitUntil(lambda: bool(asked), timeout=5000)
+    monkeypatch.setattr(qtext, "question", lambda *_: pytest.fail("acted on"))
+    loading.clear()
+    widget._stale = True
+    widget.start("EET")
+    go.set()
+    qtbot.wait(300)
+    assert said == [] and widget.chosen() == [(FIXPACK, 0)]
+    assert widget.labels()[FIXPACK, 0] == "Classic Icon Fix"
+    # the new list asks again, by the same name, and that answer counts
+    monkeypatch.setattr(qtext, "question", lambda *_: QMessageBox.StandardButton.No)
+    loading.set()
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert widget.chosen() == [] and asked[-1] == {(FIXPACK, 0): "Classic Icon Fix"}
+
+
+def wizard(qtbot, tmp_path, load):
+    window = MainWindow(str(tmp_path), load=load, check=no_check, plan=no_plan)
+    qtbot.addWidget(window)
+    window.stack.setCurrentIndex(1)
+    with qtbot.waitSignal(window.mods.loaded, timeout=5000):
+        window.mods.start("EET")
+    return window
+
+
+def held_load(mods):
+    """A loader that waits for `loading` to be set."""
+    loading = threading.Event()
+    loading.set()
+
+    def load(game, project):
+        assert loading.wait(10)
+        return json.loads(json.dumps(mods))
+
+    return loading, load
+
+
+def test_next_waits_while_the_list_is_read_again(qtbot, tmp_path):
+    loading, load = held_load(both_mods())
+    window = wizard(qtbot, tmp_path, load)
+    check(window.mods, (FIXPACK, 0))
+    loading.clear()
+    window.mods.reload()
+    window.go_next()
+    assert window.current == 1 and not window.next.isEnabled()
+    with qtbot.waitSignal(window.mods.loaded, timeout=5000):
+        loading.set()
+    assert window.next.isEnabled()
+
+
+def test_a_download_that_ends_while_the_list_loads_is_not_lost(qtbot, tmp_path):
+    loading, load = held_load(both_mods())
+    window = wizard(qtbot, tmp_path, load)
+    check(window.mods, (FIXPACK, 0))
+    loading.clear()
+    window.mods.reload()
+    before = window.mods._generation
+    window.mods.reload()                        # a second download ends
+    loading.set()
+    qtbot.waitUntil(lambda: window.mods._generation >= before + 3
+                    and not window.mods.settling(), timeout=5000)
+
+
+@pytest.mark.parametrize("downloading", [False, True])
+def test_the_answer_saves_and_prepares_the_install_again(
+        qtbot, tmp_path, monkeypatch, downloading):
+    window = wizard(qtbot, tmp_path, lambda game, project: both_mods())
+    check(window.mods, (FIXPACK, 0))
+    planned, prepared, running = [], [], [downloading]
+    monkeypatch.setattr(window.order, "start", lambda *args: planned.append(args[1]))
+    monkeypatch.setattr(window.install, "prepare", lambda *args: prepared.append(args[1]))
+    monkeypatch.setattr(window.download, "running", lambda: running[0])
+    window.stack.setCurrentIndex(4)
+    window.mods.namesSettled.emit()
+    if downloading:                             # said when it has ended
+        assert planned == [] and prepared == []
+        running[0] = False
+        window.download.finished.emit()
+        qtbot.waitUntil(lambda: bool(prepared), timeout=5000)
+    assert planned[-1] == [(FIXPACK, 0)] and prepared[-1] == [(FIXPACK, 0)]
+    assert FIXPACK in (tmp_path / api.SELECTION_FILE).read_text()
+
+
+def test_a_list_that_fails_after_a_download_opens_no_empty_install(qtbot, tmp_path):
+    fail = []
+
+    def load(game, project):
+        if fail:
+            raise OSError("no list")
+        return both_mods()
+
+    window = wizard(qtbot, tmp_path, load)
+    check(window.mods, (FIXPACK, 0))
+    window.stack.setCurrentIndex(3)
+    fail.append(True)
+    with qtbot.waitSignal(window.mods.loaded, timeout=5000):
+        window.mods.reload()
+    window.go_next()
+    assert window.current == 3 and not window.next.isEnabled()
+    assert window.status.text().startswith("The mod list could not be loaded")
+
+
+def test_a_check_that_fails_frees_next_and_keeps_the_names(qtbot, tmp_path, monkeypatch):
+    def broken(*_args):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(api, "changed_components", broken)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    widget = page(qtbot, tmp_path, downloaded(tmp_path, (0, "Classic Icon Fix")))
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert widget.is_complete() and widget.labels()[FIXPACK, 0] == "Classic Icon Fix"
+    assert "could not be checked" in said[0]
+
+
+def test_a_tick_by_hand_gives_up_on_a_check_that_does_not_answer(
+        qtbot, tmp_path, monkeypatch):
+    go, asked, found = later(None)
+    monkeypatch.setattr(api, "changed_components", found)
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(qtext, "question", lambda *_: pytest.fail("acted on"))
+    widget = page(qtbot, tmp_path, downloaded(tmp_path, (0, "Classic Icon Fix")))
+    qtbot.waitUntil(lambda: bool(asked), timeout=5000)
+    assert not widget.is_complete()
+    check(widget, (FIXPACK, 2))
+    assert widget.is_complete()
+    assert widget.labels()[FIXPACK, 0] == "Classic Icon Fix"
+    go.set()
+    qtbot.wait(300)
+    assert said == [] and (FIXPACK, 0) in widget.chosen()
+
+
+def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda rows, labels, *_: {
+        key: api.NameCheck(labels[key], "Other", reworded=True, unsure=True)
+        for key in rows})
+    mods = downloaded(tmp_path, (0, "Classic Icon Fix"), *((n, "x") for n in range(100, 116)))
+    page(qtbot, tmp_path, mods)
+    qtbot.waitUntil(lambda: bool(said), timeout=5000)
+    assert said[0].startswith('#0 was "Classic Icon Fix"') and "check it" in said[0]

@@ -2104,8 +2104,11 @@ def prior(group: int, out_dir: str, repo: str, token: str, client=None,
             try:
                 client.download(artifact["archive_download_url"], zipped, require_archive=True)
             except Exception as exc:        # gone (410), refused, cut: the next older one
-                said.append(f"run {run_id}: its cache could not be had "
-                            f"({(str(exc).splitlines() or [type(exc).__name__])[0][:160]})")
+                # its status or its kind, never its text: nothing of the ask in the log
+                status = getattr(exc, "status", None) or getattr(exc, "code", None)
+                said.append(f"run {run_id}: its cache could not be had ("
+                            + (f"HTTP {int(status)}" if isinstance(status, int)
+                               else type(exc).__name__) + ")")
                 continue
             with zipfile.ZipFile(zipped) as zf:
                 info = zf.getinfo("cache.json")
@@ -2123,6 +2126,9 @@ def prior(group: int, out_dir: str, repo: str, token: str, client=None,
         finally:
             with contextlib.suppress(OSError):
                 os.remove(zipped)
+        if not isinstance(value, dict):
+            said.append(f"run {run_id}: its cache is not an object")
+            continue
         path = os.path.join(out_dir, "cache.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(valid_cache(value), fh)

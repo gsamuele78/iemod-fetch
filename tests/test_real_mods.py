@@ -1824,17 +1824,29 @@ def test_an_earlier_cache_gone_or_too_deep_or_too_big_gives_the_next_older(tmp_p
     the next older trusted one is tried."""
     from iemod_fetch.errors import HttpStatusError
     monkeypatch.setattr(rm, "PRIOR_MAX_BYTES", 300000)
+    # how deep json.loads goes before RecursionError is the Python's own: 3.14
+    # on GitHub's runner read 100,000 levels. The error is made here, as deep
+    # JSON gives it where it does.
+    loads = json.loads
+
+    def deep(text, *a, **k):
+        if text.startswith("[[[["):
+            raise RecursionError("maximum recursion depth exceeded")
+        return loads(text, *a, **k)
+    monkeypatch.setattr(rm.json, "loads", deep)
     good = json.dumps({"eet|g/eet": {"mod": "EET", "status": "tried", "key": "k"}})
     client = _PriorClient({
         1: HttpStatusError("https://api/1", 410, "Gone"),
         2: _cache_zip("[" * 100000 + "]" * 100000),
         3: _cache_zip(json.dumps({"x": "y" * 400000})),
-        4: _cache_zip(good)})
+        4: _cache_zip("[1, 2]"),                                   # not an object
+        5: _cache_zip(good)})
     said: list[str] = []
     path = rm.prior(0, str(tmp_path / "out"), "o/r", "t", client=client, said=said)
     assert path and "eet|g/eet" in json.loads(Path(path).read_text())
     text = " ".join(said)
-    assert "410" in text and "too deep" in text and "too big" in text, said
+    assert "HTTP 410" in text and "too deep" in text and "too big" in text, said
+    assert "not an object" in text and "https://api/1" not in text        # no ask's text
     said.clear()
     none = _PriorClient({1: HttpStatusError("https://api/1", 410, "Gone")})
     assert rm.prior(0, str(tmp_path / "none"), "o/r", "t", client=none, said=said) is None
