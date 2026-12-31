@@ -713,3 +713,12 @@ def test_the_rules_of_one_pair_are_one_box_the_first_three_then_all(qtbot):
     assert len(panel.body.findChildren(QGroupBox)) == 1 + 120
     assert "Choose a portrait 119" in [x.text() for x in panel.body.findChildren(QLabel)]
     assert panel.summary.text().startswith("120 conflict(s) to decide")
+
+
+def test_a_pair_within_one_mod_has_no_button_for_a_side(qtbot):
+    """Two buttons with one name would not say which of the two they take out."""
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    findings = [f | {"right": f["right"] | {"mod": "bg1ub"}} for f in many(2)]
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    assert not [key for key in panel.buttons if key.startswith("side:")]

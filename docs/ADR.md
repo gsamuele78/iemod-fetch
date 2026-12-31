@@ -1613,8 +1613,8 @@ mods are one entry holding them all, the first three and then the rest on
 request. The id shown before for a pair is mostly still a finding's id, and an
 answer to it is about that rule alone. Not where the same components are said
 from both ends, which the first statement's id names; nor where 4.5.0 showed a
-warning over an error of the same components: the error takes an id of its own,
-and the old answer is said to be stale.
+warning over an error of the same components under one id: the error takes an id
+of its own, and the old answer is said to be stale.
 
 **Components `--resolve-conflicts` takes out**, on real plans (simulated), with
 BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
@@ -1628,7 +1628,8 @@ BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
 | five portrait packs, every component | 8 | 55 | 70 | 77 |
 
 The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
-`thepicturestandard`.
+`thepicturestandard`; the two, the first two. "Every component" is every one the
+mods page lists for them (169 and 383 chosen), not only those a rule names.
 
 **Rejected.** One finding holding the union of a pair's components: its removal
 takes out more than any rule asks (15 more on the five packs), and one decision

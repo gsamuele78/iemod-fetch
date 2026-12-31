@@ -22,7 +22,7 @@ report:
   fix is at component granularity, and the smaller side is the cheaper fix.
 """
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Sequence
 
 from .atomic import write_text
@@ -531,10 +531,13 @@ def _merge(kept: Finding, other: Finding, other_first: bool) -> None:
     """`other` says of the same components what `kept` does: nothing it says is
     lost. The stronger proof stands, and a lighter grade said first in the
     rules - what 4.5.0 showed, under this id - leaves the id to nobody."""
-    if kept.evidence == "speculative" and other.evidence != "speculative":
-        kept.evidence, kept.source = other.evidence, other.source
     lighter = other.severity != kept.severity
-    if lighter and other_first and kept.severity == "error":
+    if not lighter and kept.evidence == "speculative" and other.evidence != "speculative":
+        kept.evidence, kept.source = other.evidence, other.source
+    # one id for both: what 4.5.0 showed under it was the lighter one. With an id
+    # of its own, an answer to this finding can only have been about it
+    if lighter and other_first and kept.severity == "error" and (
+            replace(kept, hidden_before=False).id == other.id):
         kept.hidden_before = True
     for name in ("reason", "workaround"):
         said, now = getattr(other, name), getattr(kept, name)
