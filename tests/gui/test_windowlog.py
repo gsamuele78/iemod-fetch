@@ -31,7 +31,7 @@ def test_a_window_its_text_and_its_answer_are_logged(qtbot, tmp_path, monkeypatc
         dialog.accept()
     QTimer.singleShot(100, answer)
     try:
-        assert qtext.get_text(parent, "Where is WeiDU?", "Give its folder") == ("42", True)
+        assert QInputDialog.getText(parent, "Where is WeiDU?", "Give its folder") == ("42", True)
     finally:
         app.removeEventFilter(watcher)
     from PySide6.QtCore import QtMsgType
@@ -44,17 +44,26 @@ def test_a_window_its_text_and_its_answer_are_logged(qtbot, tmp_path, monkeypatc
 
 
 def test_the_log_folder_is_opened_or_said(qtbot, tmp_path, monkeypatch):
-    from iemod_fetch_gui import window
-    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(tmp_path / "logs"))
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QLabel
+
+    from iemod_fetch_gui import opening, window
+    logs = tmp_path / "logs"
+    monkeypatch.setenv("IEMOD_FETCH_LOG_DIR", str(logs))
     opened, said = [], []
-    monkeypatch.setattr(window.QDesktopServices, "openUrl",
-                        lambda url: opened.append(os.path.normpath(url.toLocalFile())) or not said)
+    monkeypatch.setattr(opening.QDesktopServices, "openUrl",
+                        lambda url: opened.append(os.path.normpath(url.toLocalFile())) or True)
     monkeypatch.setattr(window.qtext, "information", lambda _p, _t, text: said.append(text))
-    window.MainWindow.open_log_folder(None)
-    assert opened == [str(tmp_path / "logs")] and said == [] and (tmp_path / "logs").is_dir()
-    monkeypatch.setattr(window.QDesktopServices, "openUrl", lambda _url: False)
-    window.MainWindow.open_log_folder(None)
-    assert said == [str(tmp_path / "logs")]
+    status = QLabel()
+    qtbot.addWidget(status)
+    page = SimpleNamespace(status=status)
+    window.MainWindow.open_log_folder(page)
+    assert opened == [str(logs)] and said == [] and logs.is_dir()
+    assert status.text() == f"Log folder: {logs}"       # said even when Qt claims it opened
+    monkeypatch.setattr(opening.QDesktopServices, "openUrl", lambda _url: False)
+    window.MainWindow.open_log_folder(page)
+    assert len(said) == 1 and str(logs) in said[0]
 
 
 # ------------------------------------------------------- review of #191

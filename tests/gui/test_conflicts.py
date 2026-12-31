@@ -266,6 +266,88 @@ def test_an_option_naming_eet_acts_on_eet_tp2_not_on_eet_end(qtbot, tmp_path):
     assert widget._can_choose("eetend", [0])
 
 
+def whole(mod, key):
+    """The finding of 4.5.0's trial: a mod asked for, no component named."""
+    return {"id": "conflict-0000000000000009", "kind": "depends", "severity": "error",
+            "left": side("eet", [], [(EET, 0)]), "right": None, "reason": "in 2 parts",
+            "options": [dict(option("o-in", "install", key, [], text=f"install {mod}"), mod=mod),
+                        option("o-out", "deselect", "eet", [], [(EET, 0)], "drop eet")]}
+
+
+def asks_for(mod, key, **more):
+    return lambda *_a: {"findings": [whole(mod, key)], "rules_checked": True,
+                        "planned": True, "stale": [], "problem": None, **more}
+
+
+def test_eet_end_asked_for_whole_is_chosen_by_the_button(qtbot, tmp_path, monkeypatch):
+    """A choice saved by 4.4.0 has EET and no EET_end: "install EET_end" was
+    greyed out, and nothing else said what to do."""
+    end = [dict(m, tp2s=[dict(t, components=[dict(c, finished_by="eetend") if t["tp2"] == EET
+                                             else c for c in t["components"]])
+                         for t in m["tp2s"]]) for m in MODS]
+    end[-1]["tp2s"][1]["components"].append(component(1, "with the saves"))
+    monkeypatch.setitem(globals(), "MODS", end)
+    widget, _checker = page(qtbot, tmp_path, checker=asks_for("EET_end", "eetend"))
+    button = widget.panel.buttons["o-in"]
+    assert button.isEnabled() and button.text() == "Choose EET_end: EET_end 0"
+    button.click()
+    assert (EET_END, 0) in widget.chosen() and (EET_END, 1) not in widget.chosen()
+
+
+def test_a_mod_of_several_components_asked_for_whole_is_shown(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, checker=asks_for("cdtweaks", "cdtweaks"))
+    widget.search.setText("bystander")
+    button = widget.panel.buttons["o-in"]
+    assert button.isEnabled() and button.text() == "Show cdtweaks in the list"
+    button.click()
+    row = widget.tree.currentItem()
+    assert row.text(0) == "cdtweaks" and not row.isHidden() and row.isExpanded()
+    assert widget.chosen() == [] and widget.search.text() == ""
+
+
+def test_a_mod_not_in_the_list_cannot_be_asked_for(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, checker=asks_for("elsewhere", "elsewhere"))
+    assert not widget.panel.buttons["o-in"].isEnabled()
+
+
+def test_a_long_option_wraps_beside_its_button(qtbot, tmp_path):
+    """4.5.0: one button per component's name, 1389 pixels wide, pushed every
+    Deselect out of the panel."""
+    from PySide6.QtWidgets import QApplication
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+    said = "deselect cdtweaks: " + "#1340 Make the planar sphere available to all, " * 5
+    finding = whole("cdtweaks", "cdtweaks")
+    finding["options"] = [option("o-long", "deselect", "cdtweaks", [100], [(TW, 100)], said)]
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(500, 400)
+    panel.show()
+    panel.show_result({"findings": [finding], "rules_checked": True, "planned": True})
+    QApplication.processEvents()
+    button = panel.buttons["o-long"]
+    assert button.text() == "Deselect" and button.accessibleName() == said
+    assert panel.body.width() <= panel.width()
+    assert any(label.text() == "D" + said[1:] for label in panel.findChildren(QLabel))
+    asked = []
+    panel.deselect.connect(asked.append)
+    button.click()
+    assert asked == [[[TW, 100]]]
+
+
+def test_all_the_refused_are_deselected_at_once(qtbot, tmp_path):
+    items = [{"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": f"c{n}",
+              "reason": "needs game BG", "chosen": [[TW, n]]} for n in (100, 200)]
+    widget, _checker = page(qtbot, tmp_path, checker=lambda *_a: {
+        "findings": [], "rules_checked": True, "planned": True, "stale": [], "problem": None,
+        "refusals": {"refused": items}})
+    items.append(dict(items[0], component=300, name="c300", chosen=[]))     # nothing to untick
+    choose(qtbot, widget, (UB, 10), (TW, 100), (TW, 200))
+    button = widget.panel.buttons["every:refused"]
+    assert button.text() == "Deselect all 2"
+    button.click()
+    assert widget.chosen() == [(UB, 10)]
+
+
 def test_a_check_of_the_previous_game_never_lands_on_the_next(qtbot, tmp_path):
     widget, _checker = page(qtbot, tmp_path)
     choose(qtbot, widget, (UB, 10), (TW, 200))
@@ -542,3 +624,58 @@ def test_the_conflicts_filter_shows_the_mods_the_tab_counts(qtbot, tmp_path):
     widget, _checker = page(qtbot, tmp_path, Refusing())
     choose(qtbot, widget, (TW, 200))
     assert widget.tabs.tabText(1) == "Conflicts (1)" and widget._in_conflict() == {"cdtweaks"}
+
+
+# ------------------------------------------- what cannot run on patch 2.7 (ADR-0093)
+class Unfit(Checker):
+    def __call__(self, game, chosen, labels, project_dir):
+        result = super().__call__(game, chosen, labels, project_dir)
+
+        def item(n, kept):
+            return {"mod": "cdtweaks", "key": "cdtweaks", "component": n, "name": "", "log": "WeiDU.log",
+                    "chosen": [[TW, n]], "reason": "will not work on patch 2.7. v2 or later works",
+                    "kept": kept, "source": "its page"}
+        result["refusals"] = {
+            "patch": "2.7", "unfit": [item(n, n == 200) for tp2_, n in chosen if tp2_ == TW],
+            "taken_out": [{"tp2": TW, "component": 100, "game": "EET", "mod": "cdtweaks", "patch": "2.7",
+                           "version": "v1", "why": "no loader", "source": "its page",
+                           "works_from": "v2", "fits_now": False}] if (TW, 100) not in chosen else []}
+        return result
+
+
+def test_what_cannot_run_is_said_with_the_update_first(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Unfit())
+    choose(qtbot, widget, (TW, 100), (TW, 200))
+    titles = [box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    assert "Warning: 1 component(s) will not work on patch 2.7" in titles
+    assert "Warning: 1 component(s) will not work on patch 2.7, and you keep them" in titles
+    text = said(widget)
+    assert "Take a newer version first" in text and "v2 or later works" in text
+    assert "whether the other mods run on it is mostly not declared" in text
+    assert set(widget.chosen()) == {(TW, 100), (TW, 200)}          # nothing by itself, here
+
+
+def test_what_was_taken_out_is_put_back_from_the_tab(qtbot, tmp_path, monkeypatch):
+    back = []
+    monkeypatch.setattr(api, "put_back", lambda folder, items: back.append((folder, items)))
+    widget, _checker = page(qtbot, tmp_path, Unfit())
+    choose(qtbot, widget, (TW, 200))
+    assert "Taken out by the program: 1 component(s)" in [
+        box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    click(qtbot, widget, "back:cdtweaks/setup-cdtweaks.tp2#100" if "back:cdtweaks/setup-cdtweaks.tp2#100"
+          in widget.panel.buttons else next(k for k in widget.panel.buttons if k.startswith("back:")))
+    assert (TW, 100) in widget.chosen() and back[0][0] == str(tmp_path)
+
+
+def test_no_newer_version_is_proposed_where_none_works(qtbot, tmp_path):
+    """The native Linux game: EEex cannot start there."""
+    class Native(Unfit):
+        def __call__(self, *args):
+            result = super().__call__(*args)
+            for item in result["refusals"]["unfit"]:
+                item["note"] = "the native Linux game cannot start it."
+            return result
+    widget, _checker = page(qtbot, tmp_path, Native())
+    choose(qtbot, widget, (TW, 100))
+    assert "taken out there by the program" in said(widget)
+    assert "Take a newer version first" not in said(widget)

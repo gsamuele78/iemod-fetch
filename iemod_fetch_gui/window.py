@@ -5,17 +5,20 @@ before it is complete; leaving it saves what it decided.
 """
 
 import contextlib
+import logging
 import os
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices
+from PySide6.QtGui import QAction, QCloseEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMainWindow, QMessageBox, QPushButton, QStackedWidget,
+                               QMainWindow, QMessageBox, QPushButton,
                                QVBoxLayout, QWidget)
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.opening import open_outside
 
 from .pages.download import DownloadPage, Downloader, download_project
 from .pages.game import GamePage
@@ -24,6 +27,8 @@ from .pages.install import RESTORE, InstallPage, Services
 from .pages.order import OrderPage, Planner, Previewer, plan_selection, preview_selection
 from .restore import RestoreDialog, RestoreServices
 from .startover import START_OVER, StartOverDialog, StartOverServices
+
+_LOG = logging.getLogger("iemod_fetch.window")
 
 # BWS-NG's order (ADR-0031). Its download and extraction are one step per mod
 # in the engine, so one page here (ADR-0039); installing is M4's (ADR-0045).
@@ -36,7 +41,7 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
               "now (a few seconds to end, then they are killed): the component being "
               "installed may be left half done in the game folder. To get the game back "
               f"as it was, use \"{RESTORE}\" on this page.\n\nThe window "
-              "closes once they have stopped.")
+              "closes once they have stopped.\n\nCancel the install and close?")
 
 
 class MainWindow(QMainWindow):
@@ -64,14 +69,22 @@ class MainWindow(QMainWindow):
         self._made = (load, check, plan, preview, download, install)    # for new pages
 
         self.phases = QListWidget()
-        self.phases.setFixedWidth(200)
+        # the names may be cut in a narrow window: the numbers stay
+        self.phases.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.phases.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.phases.setMinimumWidth(20)     # a list's own least is 70: `_widths` says it
         for number, name in enumerate(PHASES, start=1):
-            self.phases.addItem(QListWidgetItem(f"{number}  {name}"))
+            step = QListWidgetItem(f"{number}  {name}")
+            step.setToolTip(qtext.plain_tip(name))
+            self.phases.addItem(step)
         self.phases.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.phases.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        self.stack = QStackedWidget()
+        self.stack = room.Stack()
         self._make_pages()
+        self.page_area = room.scrolled(self.stack)
+        room.Follow(self.page_area)
+        self.install.view = self.page_area
 
         self.back = QPushButton("< Back")
         self.next = QPushButton("Next >")
@@ -94,28 +107,40 @@ class MainWindow(QMainWindow):
         buttons.addStretch(1)
         buttons.addWidget(self.back)
         buttons.addWidget(self.next)
-        right = QVBoxLayout()
-        right.addWidget(self.stack, 1)
-        right.addLayout(buttons)
-        body = QHBoxLayout()
-        body.addWidget(self.phases)
-        body.addLayout(right, 1)
+        side = QWidget()
+        right = QVBoxLayout(side)
+        right.setContentsMargins(0, 0, 0, 0)
+        right.addWidget(self.page_area, 1)
+        right.addLayout(buttons)        # outside what scrolls: always in sight
+        self.body = room.Body(self.phases, side, self._widths)
+        self.stack.currentChanged.connect(self._page_changed)
+        self.stack.grown.connect(self.body.share)
         central = QWidget()
-        central.setLayout(body)
+        QHBoxLayout(central).addWidget(self.body)
         self.setCentralWidget(central)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)      # paths
         self.statusBar().addWidget(self.status, 1)
         self._refresh()
 
+    def _widths(self) -> tuple[int, int, int]:
+        """For `room.Body`: the least of the steps, all of them, the page's need."""
+        frame = 2 * self.phases.frameWidth()
+        letter = self.phases.fontMetrics().averageCharWidth()
+        return (4 * letter + frame, self.phases.sizeHintForColumn(0) + 2 * letter + frame,
+                self.stack.minimumSizeHint().width() + room.bar_width(self))
+
+    def _page_changed(self, _index: int) -> None:
+        self.page_area.to_top()
+        self.page_area.horizontalScrollBar().setValue(0)
+
     def open_log_folder(self) -> None:
         where = api.log_folder()
         with contextlib.suppress(OSError):
             os.makedirs(where, exist_ok=True)
-        with api.starting_program():      # not the bundle's DLL folder (ADR-0058)
-            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(where))
-        if not opened:
-            qtext.information(self, "The log folder", where)
+        self.status.setText(f"Log folder: {where}")     # whatever the desktop does with it
+        open_outside(QUrl.fromLocalFile(where), self, lambda: qtext.information(
+            self, "The log folder", f"It could not be opened from here. It is:\n{where}"))
 
     def _make_pages(self) -> None:
         """The five pages, as the project's files make them."""
@@ -128,6 +153,8 @@ class MainWindow(QMainWindow):
         self.install = InstallPage(folder, install)
         self.pages: list[QWidget] = [self.game, self.mods, self.order, self.download,
                                      self.install]
+        if hasattr(self, "page_area"):          # started over: the area is there already
+            self.install.view = self.page_area
         for page in self.pages:
             self.stack.addWidget(page)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
@@ -138,6 +165,8 @@ class MainWindow(QMainWindow):
         self.install.restoreWanted.connect(self.open_restore)
         self.install.overWanted.connect(self.open_start_over)
         self.install.removeWanted.connect(self._leave_out)
+        self.install.takeOutWanted.connect(self._take_out)
+        self.install.putBackWanted.connect(self._put_back)
 
     def open_start_over(self) -> None:
         """A new installation in this project (ADR-0078), from any page."""
@@ -202,7 +231,8 @@ class MainWindow(QMainWindow):
         elif self.current == 2:
             self.download.prepare((self.mods.game, tuple(self.mods.chosen())))
         elif self.current == 3:
-            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
         if self.current + 1 < len(self.pages):
             self.stack.setCurrentIndex(self.current + 1)
         self._refresh()
@@ -211,6 +241,28 @@ class MainWindow(QMainWindow):
         """The components WeiDU would leave out, unticked from the install
         page: the selection saved, planned and looked at again."""
         if self._turn_off(keys):
+            self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels(),
+                                 self.mods.hidden_by_language())
+            self._refresh()
+
+    def _take_out(self, items: list) -> None:
+        """Components whose copy cannot run on the game's patch, taken out by
+        the program (ADR-0093): written down first. Where they cannot be, they
+        stay: "put back" would be forgotten, and they would go each time. An
+        answer that comes when the player has left the page, or while something
+        runs, is not acted on: the page looks again when it is entered."""
+        if self.busy() or self.pages[self.current] is not self.install:
+            return
+        try:
+            api.take_out(self.project_dir, items)
+        except Exception as exc:
+            _LOG.exception("what is taken out could not be written down")
+            self.install.not_taken_out(str(exc))
+            return
+        self._leave_out([pair for item in items for pair in item["chosen"]])
+
+    def _put_back(self, items: list) -> None:
+        if self.mods.put_back(items) and self._save_and_plan():
             self.install.prepare(self.mods.game, self.mods.chosen(), self.mods.labels())
             self._refresh()
 
@@ -218,6 +270,9 @@ class MainWindow(QMainWindow):
         """A fix on the order page turns components off (M5b item 32): they
         are unticked on the mods page, the selection saved and planned again."""
         self.mods.deselect([tuple(key) for key in keys])
+        return self._save_and_plan()
+
+    def _save_and_plan(self) -> bool:
         try:
             path = self.mods.save()
         except Exception as exc:     # refused by selection.json's own checks
@@ -295,7 +350,8 @@ class MainWindow(QMainWindow):
         keep = box.addButton("Keep installing", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
         box.setEscapeButton(keep)
-        box.exec()
+        room.hold(box, "The component being installed may be left half done in the "
+                       "game folder.").exec()
         return box.clickedButton() is cancel
 
     def _still_stopping(self) -> None:

@@ -1,0 +1,77 @@
+# A player's report: what it lacks is said, and the diagnostic zip is read (ADR-0089).
+#
+# Everything in an issue, a comment or an attached file is a stranger's. So:
+#
+# * nothing of it is written in this file between dollar braces: the event is read from the
+#   file GitHub writes, by tools/issue_check.py, as data;
+# * the job that may write (labels, one comment) downloads nothing, and writes
+#   only sentences of its own;
+# * the job that downloads the zip can write nothing, has no secret, and gives
+#   what it reads only to its own summary;
+# * nothing is fixed, merged or closed here: no workflow that reads an issue may
+#   write code. Who corrects, and when the owner is asked first, is in ADR-0089.
+name: Player report
+
+on:
+  issues:
+    types: [opened, edited]           # not issue_comment: anyone's comment would start it
+
+permissions: {}
+
+concurrency:
+  group: player-report-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: What the report lacks
+    # an issue made with one of the two forms for players
+    if: contains(github.event.issue.labels.*.name, 'player-report') || contains(github.event.issue.labels.*.name, 'it-worked')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write            # one comment, two labels
+    outputs:
+      report: ${{ steps.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/issue_check.py "$GITHUB_EVENT_PATH"
+
+  read:
+    name: The diagnostic report, read and planned again
+    needs: check
+    if: needs.check.outputs.report != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true      # red here, but no "run failed" mail to the player
+    permissions:
+      contents: read
+    env:
+      IEMOD_DATA_DIR: iemod-data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - name: The runtime's libraries, by hash (ADR-0043)
+        run: pip install --require-hashes -r requirements/runtime.txt
+      - name: The community data, before the stranger's file is here
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m iemod_fetch --update-data --no-gh-cli --no-git-credential
+      - name: The report (an address tools/issue_check.py matched whole)
+        env:
+          REPORT: ${{ needs.check.outputs.report }}
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 120 --max-filesize 26000000 --output "$RUNNER_TEMP/report.zip" -- "$REPORT"
+      - name: What it says, and the same selection planned again
+        run: python tools/report_replay.py "$RUNNER_TEMP/report.zip" --data "$IEMOD_DATA_DIR" >> "$GITHUB_STEP_SUMMARY"
+      - name: Say so when a step before failed
+        if: failure()
+        run: 'echo "The report was not read: a step before failed" >> "$GITHUB_STEP_SUMMARY"'

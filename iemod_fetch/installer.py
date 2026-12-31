@@ -140,7 +140,7 @@ def build_installer(plan, mods_relpath: str, mods_dir: str | None = None,
                 f"{mods_dir} yet - fetch them first: {', '.join(missing[:12])}"
                 + (" ..." if len(missing) > 12 else ""))
 
-    unresolved = bool(plan.blockers or plan.residual)
+    unresolved = bool(plan.blockers or plan.residual or plan.early)
     if installer.mode == "eet":
         installer.scripts["install-eet.sh"] = _sh_eet(mods_relpath, language,
                                                       unresolved)

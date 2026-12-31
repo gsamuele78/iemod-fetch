@@ -9,6 +9,127 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **The official EET compatibility list on the mods page** (ADR-0084), for an
+  EET project: each mod says whether K4thos's list names it and from which
+  version, a copy older than that is warned about, and the filter *In the EET
+  list* shows only those. Advice only: a mod not in the list is not
+  incompatible, and nothing is hidden or refused. The list is older than EET
+  v15; it is fetched with the other community data, never bundled.
+- **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
+  release, else the newest tag, else the default branch, by GitLab's public
+  API with no account, pinned to the commit. An uploaded package is chosen for
+  the system as on GitHub. 7 mods of lcc-docs that had no download now have one.
+  Over gitlab.com's request limit a mod is left to be tried again, with the time,
+  and the others go on.
+- **Decided: snapshots of the game, installations side by side, a mod taken out by
+  rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
+  at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
+  be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
+  taken out is listed with the reason, and *Put back* is remembered, in `selection-notes.json`
+  beside the selection. `--plan-order` only warns. Not tried on a real game.
+- **Reporting made for players** (ADR-0089): a form for what went wrong and one for
+  what worked, with the diagnostic report as the main thing to attach, and
+  docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
+  of a problem lacks; the zip attached to either is read and its list planned again. When
+  a problem is ours, it is corrected and the reporter is told which version has it.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, each mod no rule placed and why it is where it is, the rules not
+  used, your choices, the mods your languages hide.
+
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question in sight below; a question of
+  many lines is read in the text, which opens at its end. *Start over* and *Restore a
+  backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
+
+### Fixed
+- **A mod the catalogue does not know stays in "verify by hand" when the plan
+  moves it**, with the reason it has no place; "left where you put them" names
+  only those that did not move.
+- **A mod nobody places no longer lands before the EET core** (ADR-0085). The
+  HPS Portraits Project, whose readme says to install it after EET_end, was
+  planned first of all. A mod krion64 does not place now goes by its readme (a
+  short list, with the source), by its own ini (`Type`, and category names in
+  `After`), by its kind; else, if your list had it before the core, after the
+  content mods and before the tweaks, said as *position not known*. Measured: of
+  2016 catalogue mods krion64 places 784; chosen first of all, 684 of the others
+  would have preceded the core, now 4. On a real 146-mod EET log only HPS moved.
+- **The plan says when something would install before the EET core** and may
+  not, instead of "verified"; a mod your order or its ini puts above EET no
+  longer drags the core late with other mods ahead of it.
+- **Four things found by trying 4.5.0 on a real EET project:**
+  - **A mod with groups of options can be unticked by its box.** The first click chose it
+    well; the second ticked every option of every group (440 of the 441 components of
+    Tweaks Anthology, 279 before), and no click after it unticked the mod.
+  - **"EET needs EET_end" has a button that works.** A choice saved by 4.4.0 has EET
+    without EET_end, and *install EET_end* was greyed out. For another mod asked for
+    without saying which component, the button shows it in the list.
+  - **The Linux download opens the log folder and the mods' pages** in your own programs:
+    it handed them its own libraries, and they closed without a word (ADR-0058). The
+    folder's path is written at the bottom of the window too.
+  - **The Conflicts tab fits its width**: a button as long as its components' names pushed
+    every *Deselect* out of sight. What WeiDU will leave out has *Deselect all*.
+- **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
+- **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
+  before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **Why a component failed is no longer lost to another mod's translation**: with Item
+  Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
+  results gave the last thing WeiDU printed while undoing it, not the error.
+- **EET's archive is downloaded once** for EET and EET_end, and so is any
+  archive several mods of a run come from.
+- **A link made for another system waits for the others** (`Mod_WIN.zip`, an
+  `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **A pinned manifest names the release's tag, not the mod's VERSION** (from
+  GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
+  resolve again.
+- **The `.pyz` carries its own `LICENSE` and `NOTICE`**, as the other downloads already did; of
+  the libraries inside it the licences were there.
+- **docs/TRY-IT.md said the program offers a backup; it does not**: *Back up now* is pressed,
+  once for each game, and *Install* stays off until then. It also says now how to get past
+  SmartScreen and macOS's refusal, how to start the AppImage, what RAR and 7z mods need on
+  Linux, the five pages, and that writing to us takes a GitHub account.
+- A manifest or catalogue link to one file of a GitHub release still takes the
+  latest release, and now says so when that is not the file named.
+- **The order page no longer takes you back to the selected row after each move** when
+  you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
+  for an instant and then lost.
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- On macOS two confirmations - closing during an install, stopping a restore - did not
+  show their question: it was only in the title, which macOS does not show.
+- When an install starts, the page scrolls all the way to mod_installer's output.
+
+## [4.5.0] - 2026-12-30
+
+A single game other than BG:EE installs from the wizard again (4.4.0 stopped at
+once), and an EET install with nothing for BG:EE runs. What a mod needs is read in
+full, "A or B" included; before installing, the wizard says what would stop the
+whole install, which components WeiDU would leave out and why, and what the games'
+patch 2.7 breaks in the interface mods of your plan; at the end, which were left
+out. The EE Fixpack can go on BG2:EE as well. The wizard no longer closes by itself
+with a screen reader running, and a crash leaves a trace for the diagnostic report.
+Mods that krion64's scan does not cover are checked by their repository's tags, and
+a file downloaded off GitHub that changed on its site is said. IEX is recognised.
+No complete EET install on a real game at patch 2.7 has been done with this release
+yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
+
+### Added
 - **Newer tags, for mods krion64's scan does not cover** (ADR-0083): 793 of
   the mods on GitHub have no repository in it. For a copy downloaded from one
   of those, a run reads the repository's tags from git itself
@@ -77,6 +198,9 @@ Python API, which is internal.
   and a component number the mod's files do not have, or offer no more. The simulation
   called the first a refusal of the EET core and of all that needs it. Taking components
   out also names what needs them.
+- **A crash of the wizard leaves a trace** (ADR-0080, amendment): a window that vanished
+  left nothing in the log. The next start puts the trace in it, names removed, and the
+  diagnostic report has it.
 - **An install that left components out says so** at the end, by name, with each and why.
 - **"A or B" orders the plan**: with one of the two chosen, that one goes first.
 
@@ -88,6 +212,9 @@ Python API, which is internal.
   real 2.7 games only by their files' names.
 
 ### Fixed
+- **The wizard no longer closes by itself with a screen reader** or another accessibility
+  tool running: with recent systems it could, when a scroll bar or a page went away while
+  the tool was reading it. A defect of Qt 6.12.1, in 4.4.0's *Conflicts* and order pages too.
 - **BG2:EE alone can be installed from the wizard**: the plan was written in one
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not

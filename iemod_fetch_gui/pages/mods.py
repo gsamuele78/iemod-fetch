@@ -31,7 +31,8 @@ one alternative of an "any one of", never every one - then keeps it against
 the error incompatibilities that name it, deselecting their other side; a
 warning stays the player's. What it would do is shown first.
 
-A mod ticked whole takes one option of each SUBCOMPONENT group - the one
+A mod ticked whole by its box is unticked by the next click on it (_Ticks). It
+takes one option of each SUBCOMPONENT group - the one
 already chosen, else the group's first - rather than Qt's last (M5b item 35);
 unticking the only option of a FORCED_SUBCOMPONENT group while the mod keeps
 other components puts it back, as WeiDU would ask for one. A check is not run
@@ -44,18 +45,21 @@ import time
 from typing import Any
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
+                            Slot)
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QPushButton,
-                               QSplitter, QTabWidget, QTextBrowser, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
+                               QPushButton, QSplitter, QStyledItemDelegate, QTabWidget,
+                               QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from iemod_fetch import api
 
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
-from .conflicts import ConflictsPanel, open_findings, refused_everywhere
+from .conflicts import ConflictsPanel, back_number, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
 Key = tuple[str, int]                     # (tp2, component number)
@@ -64,12 +68,15 @@ ROLE = Qt.ItemDataRole.UserRole
 ALL = "All kinds"
 FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
            "Maybe updated", "Kinds disagree"]
+# offered only while K4thos's EET list is here (ADR-0084)
+EET_FILTER = "In the EET list"
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
 MAYBE = "maybe updated"
 KIND_COLUMN = 3
 # the least of a name and of the details shown, in average letters
 NAME_LETTERS, DETAILS_LETTERS = 24, 26
 # as wide as a kind gets: a longer one may be cut, and does not hold the window wide
+LEAST_ROWS = 6              # of the list, in the smallest window: the page scrolls instead
 WIDEST_KIND = "portraits and sound (1000)"
 LANGUAGES_COLUMN = 4
 KEPT_NAMED = 5               # chosen mods named in the languages note; the rest counted
@@ -152,6 +159,32 @@ def _language_name(code: str) -> str:
     return _NAMES.get(code, code)
 
 
+def _eet_lines(mod: dict) -> list[str]:
+    """What the official EET list says of a mod (ADR-0084): advice, never a ban."""
+    said = mod.get("eet_list")
+    if said is None:
+        return []
+    if not said.get("listed"):
+        return [("<b>Not found in the official EET list</b> (it may be there under "
+                 "another name): that does not mean incompatible - it names fewer than a "
+                 "third of the mods made for EET.")]
+    e = html.escape
+    minimum = said.get("minimum")
+    where = (", installed on BG:EE before EET" if said.get("section") == "bgee" else "")
+    lines = ["<b>In the official EET list</b>"
+             + (f", from v{e(str(minimum))} up" if minimum else "") + where
+             + ". The list is older than EET v15 and the 2.7 patch."]
+    if said.get("said"):
+        lines.append(f"The list says: \u201c{e(str(said['said']))}\u201d")
+    if said.get("copy") == "older":
+        lines.append(f"<b>Warning:</b> your copy is older than v{e(str(minimum))}, the "
+                     "oldest the EET list gives for it.")
+    elif said.get("copy") == "unknown":
+        lines.append(f"<b>Note:</b> your copy's version cannot be compared with v"
+                     f"{e(str(minimum))}, the oldest the EET list gives for it.")
+    return lines
+
+
 def _languages_text(mod: dict) -> str:
     """The row's Languages column: the names, or why there are none."""
     codes = mod.get("languages") or []
@@ -188,6 +221,29 @@ def _under(item: QTreeWidgetItem, row: QTreeWidgetItem) -> bool:
             return True
         current = current.parent()
     return False
+
+
+class _Ticks(QStyledItemDelegate):
+    """
+    Says when the player ticks a row that has rows under it, by mouse or key.
+    Qt's own signals do not: a row it has already ticked once gives none the
+    second time, so a mod's components came ticked one by one, every option of
+    each group with them, and the mod could not be unticked again.
+    """
+    started = Signal(QModelIndex)
+    ended = Signal(QModelIndex, bool)       # whether its box was ticked or unticked
+
+    def editorEvent(self, event, model, option, index):  # noqa: N802 (Qt's name)
+        if (event.type() not in (QEvent.Type.MouseButtonRelease, QEvent.Type.KeyPress)
+                or index.column() != 0 or not model.hasChildren(index)):
+            return super().editorEvent(event, model, option, index)
+        self.started.emit(index)
+        done = False
+        try:
+            done = super().editorEvent(event, model, option, index)
+        finally:
+            self.ended.emit(index, done)
+        return done
 
 
 def selection_digest(game: str, chosen: list[Key], labels: dict, project_dir: str) -> str:
@@ -336,7 +392,7 @@ def _in_thread(call: Callable[[], Any], done: Callable, failed: Callable,
 
 # The project's own files: a preset saved under one of these names would
 # replace it (decisions.json holds the player's answers).
-PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.DECISIONS_FILE,
+PROJECT_FILES = {name.lower() for name in (api.SELECTION_FILE, api.NOTES_FILE, api.DECISIONS_FILE,
                                            api.INSTALL_ORDER_FILE, api.PROJECT_FILE)}
 
 
@@ -395,7 +451,7 @@ class ModsPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search mods and components")
         self.search.textChanged.connect(lambda _text: self.apply_filter())
-        self.filter = QComboBox()
+        self.filter = room.Choice()
         self.filter.addItems(FILTERS)
         self.filter.currentIndexChanged.connect(lambda _index: self.apply_filter())
 
@@ -403,6 +459,13 @@ class ModsPage(QWidget):
         self.tree.setHeaderLabels(["Mod / component", "Version", "Components from", "Kind",
                                    "Languages"])
         self.tree.itemChanged.connect(self._changed)
+        ticks = _Ticks(self.tree)
+        ticks.started.connect(self._row_started)
+        ticks.ended.connect(self._row_ended)
+        self.tree.setItemDelegate(ticks)
+        # what was ticked, and the Fixpack's copy, before the row being ticked
+        self._row_before: tuple[set[Key], set[Key] | None] | None = None
+        self._counting = True
         self.tree.currentItemChanged.connect(lambda item, _old: self._show(item))
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
         self.details = QTextBrowser()
@@ -412,7 +475,10 @@ class ModsPage(QWidget):
         self.panel.name_of = self._component_name
         self.panel.mod_name = self._mod_name
         self.panel.deselect.connect(self.deselect)
+        self.panel.put_back.connect(self.put_back)
         self.panel.choose.connect(self._choose_in)
+        self.panel.whole = self._whole
+        self.panel.find.connect(self._find)
         self.panel.decide.connect(self._decide)
         self.panel.undo.connect(self._undo)
         self.panel.forget.connect(self._forget)
@@ -489,6 +555,7 @@ class ModsPage(QWidget):
         self.both.setVisible(False)
         self.both.toggled.connect(self._both_toggled)
         middle_layout.addWidget(self.both)
+        room.least_rows(self.tree, LEAST_ROWS)
         split = _Split(self._share_room)
         split.addWidget(self.categories)
         split.addWidget(middle)
@@ -505,8 +572,25 @@ class ModsPage(QWidget):
         self.tree.header().sectionResized.connect(self._column_sized)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>2. Mod selection</h2>"))
+        # over the empty list, where the player looks: the line at the bottom
+        # alone left the program looking stuck
+        self.waiting = QLabel()
+        self.waiting.setTextFormat(Qt.TextFormat.PlainText)
+        self.waiting.setWordWrap(True)
+        self.busy = QProgressBar()              # how long is not known
+        self.busy.setRange(0, 0)
+        self.busy.setAccessibleName("Loading the mod list")
+        self._wait("")
+        layout.addWidget(self.waiting)
+        layout.addWidget(self.busy)
         layout.addWidget(split, 1)
         layout.addWidget(self.status)
+
+    def _wait(self, what: str) -> None:
+        """Say that a list is on its way, with a bar that moves; "" when it is not."""
+        self.waiting.setText(what)
+        self.waiting.setVisible(bool(what))
+        self.busy.setVisible(bool(what))
 
     # --------------------------------------------------------------- room
     def _column_sized(self, column: int, _old: int, _new: int) -> None:
@@ -548,6 +632,7 @@ class ModsPage(QWidget):
         self.categories.setMinimumWidth(min(
             kinds, self.categories.fontMetrics().horizontalAdvance(WIDEST_KIND)
             + 2 * letter + beside))
+        room.least_rows(self.tree, LEAST_ROWS)
         self._shown = (kinds, others)
 
     def _share_room(self) -> None:
@@ -615,6 +700,9 @@ class ModsPage(QWidget):
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
+        self._wait(f"Loading the mods for {game}. The program is working: it looks for news "
+                   "in the community's lists, then reads the mods you already have. The "
+                   "first time, when it downloads the lists, takes longest.")
         self.preference = preference
         load = self.load
         self._thread = _in_thread(lambda: load(game, project), self._fill, self._failed,
@@ -634,6 +722,7 @@ class ModsPage(QWidget):
 
     def _failed(self, message: str) -> None:
         self._loading = False
+        self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
         # loads its list instead of finding one already there (review of #41).
@@ -655,8 +744,17 @@ class ModsPage(QWidget):
         self.show_all_languages.setEnabled(False)
         self.status.setText(f"The mod list could not be loaded: {message}")
 
+    def _offer_eet_filter(self, there: bool) -> None:
+        """The filter exists only while the list does (ADR-0084)."""
+        at = self.filter.findText(EET_FILTER)
+        if there and at < 0:
+            self.filter.addItem(EET_FILTER)
+        elif not there and at >= 0:
+            self.filter.removeItem(at)
+
     def _fill(self, mods: list) -> None:
         self._loading = False
+        self._wait("")
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
         self._updating = True
@@ -667,6 +765,7 @@ class ModsPage(QWidget):
             self._carry = set(self.chosen())
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
+        self._offer_eet_filter(any(m.get("eet_list") for m in mods))
         self._kept_once = set()
         self.tree.clear()
         self.items.clear()
@@ -805,8 +904,8 @@ class ModsPage(QWidget):
 
     # ---------------------------------------------------------- choosing
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if self._updating or column != 0:
-            return
+        if self._updating or column != 0 or self._row_before is not None:
+            return                      # a row's components: settled when it is done
         data = item.data(0, ROLE)
         if not data or data[0] != "component":
             # A mod's (or an EET tp2's) row: Qt ticks its components first and
@@ -840,6 +939,48 @@ class ModsPage(QWidget):
                 QTimer.singleShot(0, self._guard_untick)
             self._unticked.add(data[1])
         self._count()
+
+    def _row_started(self, _index: QModelIndex) -> None:
+        self._row_before = (self._checked(), self._copy)
+
+    def _row_ended(self, index: QModelIndex, done: bool) -> None:
+        """The player ticked a mod's row: all of it is chosen, one option per
+        group (item 35); when it already was, all of it is unticked."""
+        if self._row_before is None:
+            return
+        (before, copy), self._row_before = self._row_before, None
+        row = self.tree.itemFromIndex(index)
+        if not done or row is None:
+            return
+        mine = {key for key, item in self.items.items()
+                if _under(item, row) and not item.isDisabled()}
+        brought = self.brought
+        self._tick_only(self._checked() | mine)
+        self._settle(row, before)
+        if self._checked() & mine != before & mine:
+            if any(key[0] in self._fixpack for key in mine):
+                self._copy = self._dropped = None       # it follows what is ticked now
+                self._count()
+            return
+        self._tick_only(before)
+        self._copy, self.brought = copy, brought
+        self._counting = False          # each count reads the whole list: 8 s for 279 of them
+        try:
+            for key in self._checked_in_order():
+                if key in mine:         # as the player would, one by one: asked about once
+                    self.items[key].setCheckState(0, Qt.CheckState.Unchecked)
+        finally:
+            self._counting = True
+        self._count()
+
+    def _tick_only(self, wanted: set[Key]) -> None:
+        self._updating = True
+        try:
+            for key in self._checked() ^ wanted:
+                self.items[key].setCheckState(0, Qt.CheckState.Checked if key in wanted
+                                              else Qt.CheckState.Unchecked)
+        finally:
+            self._updating = False
 
     def _choose(self, item: QTreeWidgetItem, seen: set[Key]) -> None:
         """Choose `item`: clear the rest of its SUBCOMPONENT, then choose - the
@@ -1011,7 +1152,7 @@ class ModsPage(QWidget):
         everything = box.addButton("Untick those too", QMessageBox.ButtonRole.AcceptRole)
         keep = box.addButton("Keep it", QMessageBox.ButtonRole.RejectRole)
         box.addButton("Untick it alone", QMessageBox.ButtonRole.DestructiveRole)
-        box.exec()
+        room.hold(box).exec()
         clicked = box.clickedButton()
         return "all" if clicked is everything else "keep" if clicked is keep else "only"
 
@@ -1140,6 +1281,8 @@ class ModsPage(QWidget):
         """Choose exactly `chosen` (each as a click would: its SUBCOMPONENT
         cleared, what it needs chosen too); returns what the list cannot."""
         skipped = []
+        api.note_chosen_again(self.project_dir, self.chosen())   # the player's word, before it goes
+        api.forget_taken_out(self.project_dir, chosen)           # a list's choice is not
         self._updating = True
         try:
             for item in self.items.values():
@@ -1227,6 +1370,8 @@ class ModsPage(QWidget):
         self._count()
 
     def _count(self) -> None:
+        if not self._counting:
+            return
         # a copy unlike the ticks is shown: nothing else in the tree says it
         theirs = ", ".join(f"#{number}" for _tp2, number in sorted(self._copy or ()))
         self.both.setText(FIXPACK_BOX + (f" (there: {theirs})" if theirs else ""))
@@ -1249,6 +1394,7 @@ class ModsPage(QWidget):
         return {key: item.data(0, ROLE)[2]["name"] for key, item in self.items.items()}
 
     def save(self) -> str:
+        api.note_chosen_again(self.project_dir, self.chosen())
         return api.save_selection(self.project_dir, self.game, self.chosen(), self.labels())
 
     # ---------------------------------------------------------- conflicts
@@ -1340,10 +1486,36 @@ class ModsPage(QWidget):
             self._updating = False
         self._count()
 
-    def _mod_items(self, key: str, numbers: list[int]) -> dict[int, QTreeWidgetItem]:
+    def put_back(self, items: list) -> bool:
+        """Choose again what the program took out (ADR-0093), and have it
+        remembered; if that cannot be written, being chosen says the same.
+        False, said and nothing written, when a component is not on this page:
+        its mod's files may have changed since. The case of a path is not
+        looked at: the mods folder may have been lower-cased."""
+        here: dict[tuple[str, int | None], QTreeWidgetItem] = {
+            (tp2.lower(), number): item for (tp2, number), item in self.items.items()
+            if not item.isDisabled()}
+        found = [here.get((entry["tp2"].lower(), back_number(entry))) for entry in items]
+        missing = [f"{entry['mod']} #{entry['component']}"
+                   for entry, item in zip(items, found, strict=True) if item is None]
+        if missing:
+            qtext.critical(self, "Cannot put it back", (
+                f"{', '.join(missing)}: not among the components that can be chosen now. "
+                "Choose what you want of the mod on the mods page."))
+            return False
+        try:
+            api.put_back(self.project_dir, items)
+        except Exception:
+            _LOG.exception("what was put back could not be written down")
+        for item in filter(None, found):
+            item.setCheckState(0, Qt.CheckState.Checked)
+        self._count()
+        return True
+
+    def _mod_items(self, key: str, numbers: list[int] | None) -> dict[int, QTreeWidgetItem]:
         """
-        The choosable components `numbers` of the tp2 an option's key names,
-        as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
+        The choosable components `numbers` (None: all) of the tp2 an option's key
+        names, as the plan names it: `eet` is EET.tp2, not EET_end.tp2 in the same
         folder; a mod's own key only when no tp2 has that key.
         """
         tp2s = [t for m in self.mods for t in m.get("tp2s") or [] if t.get("key") == key]
@@ -1354,7 +1526,8 @@ class ModsPage(QWidget):
                 return {}               # which of its tp2s is meant is not known
         found: dict[int, QTreeWidgetItem] = {}
         for tp2 in tp2s:
-            for number in numbers:
+            for number in (sorted(n for name, n in self.items if name == tp2["tp2"])
+                           if numbers is None else numbers):
                 item = self.items.get((tp2["tp2"], number))
                 if item is not None and not item.isDisabled():
                     found.setdefault(number, item)
@@ -1362,6 +1535,37 @@ class ModsPage(QWidget):
 
     def _can_choose(self, key: str, numbers: list[int]) -> bool:
         return bool(numbers) and set(numbers) <= set(self._mod_items(key, numbers))
+
+    def _whole(self, key: str) -> list[int] | None:
+        """What to choose where a rule asks for a mod and names no component:
+        its only one, or the first of the mod that finishes another (EET_end,
+        ADR-0075); [] when which is the player's to say, None when the list
+        does not have it."""
+        numbers = sorted(self._mod_items(key, None))
+        if not numbers:
+            return None
+        finishes = any(item.data(0, ROLE)[2].get("finished_by") == key
+                       for item in self.items.values())
+        return numbers[:1] if finishes or len(numbers) == 1 else []
+
+    def _find(self, key: str) -> None:
+        """Show the mod a rule names in the list, whatever hides it now."""
+        item = next(iter(self._mod_items(key, None).values()), None)
+        if item is None:
+            return
+        self.search.clear()
+        self.filter.setCurrentIndex(0)
+        self.categories.setCurrentRow(0)
+        self.apply_filter()
+        row = item.parent()
+        while row.parent() is not None:
+            row = row.parent()
+        self._kept_once.add(str(row.data(0, ROLE)[1]))      # its language does not hide it
+        row.setHidden(False)
+        item.parent().setExpanded(True)
+        self.tree.setCurrentItem(item.parent())
+        self.tree.scrollToItem(item.parent(), QTreeWidget.ScrollHint.PositionAtTop)
+        self.tree.setFocus()
 
     def _component_name(self, key: str, number: int) -> str:
         item = self._mod_items(key, [number]).get(number)
@@ -1475,6 +1679,8 @@ class ModsPage(QWidget):
                 visible = visible and bool(mod.get("maybe_updated"))
             elif mode == "Kinds disagree":
                 visible = visible and bool(mod.get("kind_disagreement"))
+            elif mode == EET_FILTER:
+                visible = visible and bool((mod.get("eet_list") or {}).get("listed"))
             verdict = verdicts.get(str(mod.get("key")))
             if (verdict == "hidden" and str(mod.get("key")) not in self._kept_once
                     and not self.show_all_languages.isChecked()):
@@ -1497,6 +1703,13 @@ class ModsPage(QWidget):
                     any_language=bool(mod.get("any_language")),
                     chosen=mod["key"] in chosen, key=mod["key"])
                 for mod in self.mods}
+
+    def hidden_by_language(self) -> list[str]:
+        """The mods the project's languages hide from the list, by name."""
+        verdicts = self._language_verdicts()
+        return sorted(str(mod.get("name") or mod["key"]) for mod in self.mods
+                      if verdicts.get(mod["key"]) == "hidden"
+                      and mod["key"] not in self._kept_once)
 
     def _top_items(self) -> dict[str, QTreeWidgetItem]:
         out = {}
@@ -1585,6 +1798,7 @@ class ModsPage(QWidget):
                          f"{e(str(mod.get('last_update')))}, after your copy was fetched "
                          f"on {e(str(mod.get('fetched')))}. A date, not a version: the "
                          f"page may only have been edited{link}")
+        lines += _eet_lines(mod)
         lines += _krion_lines(mod)
         lines += [f"<b>Warning:</b> {e(str(text))}" for text in mod.get("advisories") or []]
         lines += [f"<b>Cannot be chosen:</b> {e(t['refused'])}"

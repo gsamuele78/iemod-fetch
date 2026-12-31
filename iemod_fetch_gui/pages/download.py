@@ -29,12 +29,14 @@ import logging
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QThread, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeyEvent
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.opening import open_outside
 
 
 from .mods import _in_thread
@@ -70,12 +72,12 @@ def _choose_file(parent: QWidget, mod: str) -> str:
         "*.exe);;All files (*)", known=f"{mod} could not be downloaded")
 
 
-def _open_url(url: str) -> bool:
-    # the browser Windows starts must not inherit the bundle's DLL folder
-    with api.starting_program():
-        return bool(QDesktopServices.openUrl(QUrl(url)))
+def _open_url(url: str, parent: QWidget) -> None:
+    open_outside(QUrl(url), parent, lambda: qtext.information(
+        parent, "The mod's page", f"It could not be opened from here. It is:\n{url}"))
 
 
+LEAST_ROWS = 6      # of the table, in the smallest window: the page scrolls instead
 SHOWN = 10          # mods named in the question itself; all of them in its details
 
 
@@ -108,7 +110,7 @@ class DownloadPage(QWidget):
 
     def __init__(self, project_dir: str, download: Downloader = download_project,
                  choose_file: Callable[[QWidget, str], str] = _choose_file,
-                 open_url: Callable[[str], bool] = _open_url,
+                 open_url: Callable[[str, QWidget], object] = _open_url,
                  confirm: Callable[[QWidget, str, str, str], bool] = _confirm) -> None:
         super().__init__()
         self.project_dir = project_dir
@@ -173,6 +175,7 @@ class DownloadPage(QWidget):
         # Space on a row with an offer ticks it
         self.table.installEventFilter(self)
         self.table.setAccessibleName("Mods of the selection")
+        room.least_rows(self.table, LEAST_ROWS)
         self.newer_button.setAccessibleName("Install the ticked newer releases")
         self.newer_button.setToolTip(
             "Replace each ticked mod with its newer GitHub release or tag; the copy there "
@@ -204,6 +207,11 @@ class DownloadPage(QWidget):
         layout.addLayout(newer)
         layout.addWidget(self.summary)
         layout.addWidget(self.table, 1)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            room.least_rows(self.table, LEAST_ROWS)
 
     # ------------------------------------------------------------ running
     def prepare(self, selection: object) -> None:
@@ -333,7 +341,7 @@ class DownloadPage(QWidget):
         mod = self._selected()
         url = self.rows[mod].data(0, PAGE) if mod else None
         if url and str(url).startswith(("https://", "http://")):
-            self.open_url(str(url))
+            self.open_url(str(url), self)
 
     def supply(self) -> None:
         """Install the selected mod from the file the player saved (item 68)."""
