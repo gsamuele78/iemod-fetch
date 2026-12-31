@@ -174,8 +174,12 @@ def test_folders_changed_since_are_said_beside_as_it_is(qtbot, tmp_path, monkeyp
     assert widget.ready_preset.isHidden()
 
 
-def test_another_game_is_not_begun_from_it(qtbot, tmp_path, monkeypatch):
+@pytest.mark.parametrize("saved", [True, False])
+def test_another_game_is_not_begun_from_it(qtbot, tmp_path, monkeypatch, saved):
     widget = begun(qtbot, tmp_path, monkeypatch)
+    if not saved:                       # taken, and the game changed before Next
+        (tmp_path / api.SELECTION_FILE).unlink()
+        (tmp_path / api.NOTES_FILE).unlink()
     with qtbot.waitSignal(widget.loaded, timeout=5000):
         widget.start("BGEE")
     assert "ready preset" not in widget.status.text() and widget._ready is None
