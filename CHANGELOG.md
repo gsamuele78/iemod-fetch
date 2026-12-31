@@ -150,6 +150,11 @@ Python API, which is internal.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **An error could be shown as a warning, or not at all** (in 4.5.0 too): the
+  conflict report kept one rule per pair of mods, the first in the rule data,
+  whatever its severity. A pair now shows its error beside its warning, and
+  `--resolve-conflicts` sees it. Of several errors on one pair still only the
+  first is shown.
 - **Why a component failed is no longer lost to another mod's translation**: with Item
   Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
   results gave the last thing WeiDU printed while undoing it, not the error.

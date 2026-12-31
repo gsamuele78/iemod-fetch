@@ -3140,7 +3140,7 @@ def write_install_plan(game: str, chosen: Sequence[tuple[str, int]],
         # its own is the header alone, as installer.py writes it
         if game.upper() == "EET" and EET_LOG in plan.logs and PRE_EET_LOG not in plan.logs:
             logs.insert(0, _write_whole(plan_dir, PRE_EET_LOG, HEADER))
-        violations = [v.summary for v in plan.residual] + plan.early
+        violations = _sentences(plan.residual) + plan.early
         cycles = [list(c) for c in plan.cycles]
         names = [[unit.key, number, unit.mod_display, comment.rsplit(" : ", 1)[0].strip()]
                  for units in plan.logs.values() for unit in units
@@ -3265,8 +3265,14 @@ def _selection_plan(game, chosen, labels, folder, order_file, target, data_dir, 
                     else None)
                 above = entry["node"]
         return {"phases": phases, "cycles": [list(c) for c in plan.cycles],
-                "violations": [v.summary for v in plan.residual] + plan.early,
+                "violations": _sentences(plan.residual) + plan.early,
                 "planned": True, "custom": custom}, analysis.findings
+
+
+def _sentences(violations) -> list[str]:
+    """What the plan breaks, each sentence once: an error and a warning on one
+    pair of mods are two findings, worded alike."""
+    return list(dict.fromkeys(v.summary for v in violations))
 
 
 def _broken(unit, violations) -> list[str]:

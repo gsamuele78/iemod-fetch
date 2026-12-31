@@ -435,6 +435,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     if plan is not None:
         unresolved_by_plan = {(v.kind, tuple(sorted(v.mods))) for v in plan.residual}
 
+    said: set[str] = set()      # the same sides stated twice: one finding, the graver
     for violation in check_all(installs, ruleset, context):
         rule = violation.rule
         if rule is None:
@@ -486,7 +487,7 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
         if rule.kind == ORDER and plan is not None:
             fixed = (ORDER, tuple(sorted(violation.mods))) not in unresolved_by_plan
 
-        report.findings.append(Finding(
+        finding = Finding(
             kind=rule.kind, severity=violation.severity, log=violation.log,
             left=left, right=right, scope=scope,
             reason=rule.message, evidence=rule.evidence, source=rule.source,
@@ -496,7 +497,10 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             order_fixable=order_fixable, fixed_by_plan=fixed, alternatives=several,
             stale_risk=violation.stale_risk, suppressed=violation.suppressed,
             first=(right.key if right is not None and direction != "before"
-                   else left.key) if rule.kind == ORDER else ""))
+                   else left.key) if rule.kind == ORDER else "")
+        if finding.id not in said:
+            said.add(finding.id)
+            report.findings.append(finding)
 
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
