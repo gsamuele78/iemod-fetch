@@ -187,8 +187,8 @@ def test_the_command_line_realigns_what_was_downloaded(tmp_path, capsys):
 def test_no_installer_is_written_while_a_name_is_presumed(tmp_path):
     given = project(tmp_path)
     mods_folder(tmp_path)
-    command_line(tmp_path, given, emit_installer=str(tmp_path / "installer"))
-    assert not (tmp_path / "installer" / "install.sh").exists()
+    command_line(tmp_path, given, emit_installer=True)
+    assert not list((tmp_path / "plan").glob("install*.sh"))
 
 
 @pytest.mark.parametrize("bad", [
@@ -444,6 +444,7 @@ def test_a_different_name_bws_agrees_with_is_said_where_a_number_moved(
     ("Party of 6 members", "Party of 6 member", True),
     # 0.6 alike and not 0.9: the same component, said otherwise
     ("A camp with a fire", "The camp and its fire", True),
+    ("Camp with a fire", "Camp of the merchant", False),            # about half alike
 ])
 def test_names_apart_by_their_figures_are_two_components(label, now, reworded):
     assert (api._alike(label, now) >= api._REWORDED) is reworded
@@ -493,8 +494,8 @@ def test_the_new_name_replaces_the_comment_never_the_path(tmp_path, capsys):
 
 def test_no_installer_is_written_when_a_number_changed(tmp_path):
     given = tp2_of(tmp_path, "Missing icon frames")
-    command_line(tmp_path, given, emit_installer=str(tmp_path / "installer"))
-    assert not (tmp_path / "installer" / "install.sh").exists()
+    command_line(tmp_path, given, emit_installer=True)
+    assert not list((tmp_path / "plan").glob("install*.sh"))
 
 
 def test_a_component_for_sod_is_offered_for_bgee():
@@ -510,3 +511,10 @@ def test_the_rules_are_checked_on_the_logs_as_rewritten(tmp_path, monkeypatch):
                         seen.append(installed) or real(settings, installed, stream))
     command_line(tmp_path, given)
     assert seen and "lantern" not in str(seen[-1]).lower()
+
+
+def test_an_installer_is_written_when_nothing_changed(tmp_path):
+    """The control of the two refusals: without it they could pass for nothing."""
+    given = tp2_of(tmp_path, "Camp")
+    command_line(tmp_path, given, emit_installer=True)
+    assert list((tmp_path / "plan").glob("install*.sh"))

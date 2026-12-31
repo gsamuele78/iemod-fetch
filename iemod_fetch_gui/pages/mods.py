@@ -449,6 +449,7 @@ class ModsPage(QWidget):
         self._pending: dict[Key, str] = {}
         self._naming = False
         self._name_round = 0
+        self.failed = False         # the last list could not be loaded
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
         self.tp2_keys: dict[str, str] = {}      # tp2 -> the key rules name it by
@@ -716,7 +717,7 @@ class ModsPage(QWidget):
         self.timer.stop()
         self._filter_timer.stop()
         self._generation += 1
-        self._loading = True
+        self._loading, self.failed = True, False
         self.completeChanged.emit(False)     # Next waits for this list
         self._presets(False)            # the tree shown is not the new game's yet
         self._set_conflicts({})
@@ -732,8 +733,8 @@ class ModsPage(QWidget):
 
     def _finished(self) -> None:
         self._thread = None
-        if self.wanted and self.wanted != self.game:
-            self.start(self.wanted)     # the game changed while this list loaded
+        if self.wanted and (self.wanted != self.game or self._stale):
+            self.start(self.wanted)     # the game, or a download, changed meanwhile
             return
         if self.mods and self.wanted and list(
                 api.load_project(self.project_dir).get("language_preference") or []) \
@@ -743,7 +744,7 @@ class ModsPage(QWidget):
         self.loaded.emit()              # the thread has ended: safe to close the page
 
     def _failed(self, message: str) -> None:
-        self._loading = False
+        self._loading, self.failed = False, True
         self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
@@ -922,6 +923,9 @@ class ModsPage(QWidget):
     def reload(self) -> None:
         """The list again after a download, when something chosen came from a
         list: the mods' own files decide now (ADR-0096)."""
+        if self._thread is not None:            # loading: _finished loads again
+            self._stale = True
+            return
         if not self.mods or not self.game:
             return
         listed = {t["tp2"] for mod in self.mods for t in mod.get("tp2s") or ()
@@ -993,6 +997,7 @@ class ModsPage(QWidget):
             self._say_changed([*lines, unchecked])
             return
         off, on = [], []
+        unsure: list[str] = []          # said first: the list shown is cut short
         for key, check in changed.items():
             item = self.items.get(key)
             if key not in self._pending or item is None \
@@ -1000,7 +1005,7 @@ class ModsPage(QWidget):
                 continue                    # chosen again since it was asked
             said = f'#{key[1]} was "{check.chosen}", and the downloaded mod has "{check.now}" there'
             if check.unsure:
-                lines.append(f"{said}: kept - check it, it may be another component.")
+                unsure.append(f"{said}: kept - check it, it may be another component.")
                 continue
             if check.reworded:
                 lines.append(f"{said}: kept, it reads as the same component.")
@@ -1022,7 +1027,7 @@ class ModsPage(QWidget):
             self.items[there].setCheckState(0, Qt.CheckState.Checked)
         self.completeChanged.emit(self.is_complete())
         self.namesSettled.emit()            # saved and looked at again before it is used
-        self._say_changed(lines)
+        self._say_changed(unsure + lines)
 
     def _say_changed(self, lines: list[str]) -> None:
         if lines:
@@ -1068,6 +1073,9 @@ class ModsPage(QWidget):
             return
         self._given.pop(data[1], None)  # chosen from this list, by its name
         self._pending.pop(data[1], None)
+        if self._naming:                # the player goes on: the answer is not awaited
+            self._naming = False
+            self._name_round += 1       # the other names stay as chosen, for the plan
         if data[1][0] in self._fixpack:
             if item.checkState(0) != Qt.CheckState.Unchecked:
                 self._dropped = None

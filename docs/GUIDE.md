@@ -454,8 +454,9 @@ with the mod's own:
   left out of the plan and said (the command line);
 - a number that now means something else is unticked and said; one only
   reworded is kept and said;
-- in a mod where one number moved, a component whose name differs is kept and
-  marked "check it".
+- where one of your chosen numbers of a mod turns out to have moved, another of
+  that mod whose name differs is kept and marked "check it". Only what you chose
+  is compared: chosen alone, such a component is not marked.
 
 The wizard's *Next* waits while the list is read again and the names are
 checked.

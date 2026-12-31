@@ -46,6 +46,7 @@ CLOSE_TEXT = ("An installation is running.\n\nCancelling it stops mod_installer 
 
 WAITING = ("Waiting: the mods list and the names chosen are being read again, with what "
            "was downloaded.")
+NOTHING = "The mod list could not be loaded: nothing is chosen. Go back to the mods page."
 
 class MainWindow(QMainWindow):
     def __init__(self, project_dir: str, load: Loader = load_choices,
@@ -162,6 +163,9 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(page)
         self.download.finished.connect(self.mods.reload)     # ADR-0096
         self.mods.namesSettled.connect(self._names_settled)
+        self._resave = False            # the names were checked while a download ran
+        self.download.finished.connect(self._resave_if_due)     # after the reload
+        self.mods.loaded.connect(self._resave_if_due)
         for signal in (self.game.completeChanged, self.mods.completeChanged,
                        self.order.completeChanged, self.download.completeChanged,
                        self.install.completeChanged):
@@ -214,7 +218,7 @@ class MainWindow(QMainWindow):
         return int(self.stack.currentIndex())
 
     def go_next(self) -> None:
-        if self._waiting():
+        if self._waiting() or self._list_lost():
             self._refresh()
             return
         if self.current == 0:
@@ -249,11 +253,23 @@ class MainWindow(QMainWindow):
         """Past the mods page, nothing goes on while it reads what was chosen."""
         return self.current >= 1 and self.mods.settling()
 
+    def _list_lost(self) -> bool:
+        """Past the mods page, the list could not be loaded again: nothing is
+        chosen, and an install of nothing is not opened."""
+        return self.current >= 2 and self.mods.failed
+
+    def _resave_if_due(self) -> None:
+        if self._resave and not self.mods.settling():
+            self._names_settled()
+
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:
         what was saved, planned and looked at is made again."""
-        if self.current < 2 or self.busy():
+        if self.current < 2:
             return                              # saved when the page is left
+        self._resave = self.busy()
+        if self._resave:
+            return                              # saved when what runs has ended
         if not self.mods.chosen():
             self.stack.setCurrentIndex(1)
         elif self._save_and_plan() and self.pages[self.current] is self.install:
@@ -394,7 +410,10 @@ class MainWindow(QMainWindow):
         if self._waiting():
             complete = False
             self.status.setText(WAITING)
-        elif self.status.text() == WAITING:
+        elif self._list_lost():
+            complete = False
+            self.status.setText(NOTHING)
+        elif self.status.text() in (WAITING, NOTHING):
             self.status.setText("")
         self.next.setEnabled(complete and self.current + 1 < len(self.pages))
         for row in range(self.phases.count()):

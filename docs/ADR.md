@@ -7312,8 +7312,10 @@ mod_installer looks for the exact name.
      install plan refuses and the command line does not plan it. Names that
      differ only by their figures ("Party 1", "Party 2") are not rewordings;
   3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
-     list had something else at that number): where one number of the same mod
-     is proven moved, it stays ticked and is said, "check it". Elsewhere it is
+     list had something else at that number): where another **chosen** number of
+     the same mod is proven moved, it stays ticked and is said, "check it". Only
+     the chosen ones are looked at: such a component chosen alone is not said,
+     though the mod may have moved others (`mih_ip` #5). Elsewhere it is
      **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
      nearly all are true rewordings, and a warning on each would be read by
      none. A component changed in a mod with no proven move passes unseen;
