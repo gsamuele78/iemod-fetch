@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a 1f91529. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a cd2a87d. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226 e #228 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228 e #231 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -17,6 +17,12 @@ di sicurezza, con il pulsante per farlo.
 **Con la patch 2.7, niente EEex sbagliato.** Se la copia di EEex, StickLuaFunctions o StickMultiKit è
 fatta solo per la 2.6, il programma la toglie dalle tue scelte e ti dice quale versione funziona. Puoi
 sempre rimetterla: la tua parola resta. Le altre mod non le tocca.
+
+**Molte mod grigie ora si possono scegliere.** Prima, di tante mod non si conoscevano i componenti finché
+non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano circa 160. I nomi vengono
+dalle liste di BWS-NG o di krion64, che possono essere più vecchie della mod: quando la mod è scaricata
+il programma li ricontrolla. Se un numero ora indica un'altra cosa, toglie la spunta e te lo dice; se il
+componente ha cambiato numero, te lo propone. Non tutti i cambi si possono riconoscere.
 
 **Più mod si scaricano da sole.** Il programma ora prende anche le mod pubblicate su gitlab.com,
 senza bisogno di un account: sette mod che prima non avevano un download adesso ce l'hanno. Se
@@ -73,6 +79,12 @@ project. If a game already has mods, it tells you to restore its backup first, w
 **On patch 2.7, no wrong EEex.** If your copy of EEex, StickLuaFunctions or StickMultiKit is made for
 2.6 alone, the program takes it out of your choice and says which release works. You can always put it
 back, and it stays. It touches no other mod.
+
+**Many greyed-out mods can now be chosen.** The components of many mods were not known until they were
+downloaded, so they could not be chosen: 435 for EET, and about 160 are left. The names come from
+BWS-NG's or krion64's lists, which can be older than the mod: once it is downloaded, the program checks them
+again. If a number now means something else, it is unticked and you are told; if the component has
+another number, that one is offered. Not every change can be recognised.
 
 **More mods download by themselves.** Mods published on gitlab.com are now fetched too, with no
 account: seven mods that had no download now have one. If GitLab asks to wait, that mod is left to
