@@ -9,6 +9,17 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Fixed
+- **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
+  written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
+  downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU
+  rejects all of it. A tp2 with many comments never closed is read at once.
+- **Texts of a mod were lost where its .tra had a comment before the `=`**
+  (`@1 /*Begin*/ = ~…~`): some component names read "UNDEFINED STRING".
+- **Component names of a mod that backs up outside its folder** (HPS
+  Portraits, and others with `BACKUP ~weidu_external/backup/…~`): the tp2's
+  `.tra` files were looked for under the BACKUP path and every name read
+  "UNDEFINED STRING: @0". `%MOD_FOLDER%` is now worked out as WeiDU does: the
+  tp2's own folder when it is named like the tp2, else BACKUP's first folder.
 - **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
   It said to restore a backup.
 
