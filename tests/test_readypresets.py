@@ -241,6 +241,8 @@ def test_the_error_a_player_will_see_is_said_with_the_button_not_to_press():
     for each in both:
         said = next(line for line in each["warnings"] if "infinity_ui and HiddenGameplayOptions" in line)
         assert "press Accept..." in said and "Do NOT press Deselect" in said
+        # what is known is what the mod's own installer says, not when the rule was written
+        assert "own installer" in said and "older" not in said
 
 
 def test_the_presets_of_the_documents_are_read_and_name_each_component_once():

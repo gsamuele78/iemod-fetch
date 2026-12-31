@@ -11,11 +11,11 @@ Two things make this worth reading:
 
 * **Integrity data the download manifest does not have** — a direct URL *and* a
   sha256, for 391 of its 430 mods.
-* **The version each rule was written against.** The rule files carry no version
-  qualifier, so a rule cannot say "fixed in v5.1". But this database records the
-  version the rule set was built against, and the installed mod declares its own
-  version in its .tp2 — so when the installed one is newer, a rule about that
-  mod is provably written against an older release and may no longer hold.
+* **The version of each mod that BWS-NG knows.** The rule files carry no version
+  qualifier, so a rule cannot say "fixed in v5.1". The installed mod declares its
+  own version in its .tp2: when it is newer than the record's, nobody there has
+  seen it, and a rule about it may no longer hold. The other way round proves
+  nothing: a record moves on by itself while its rules stay (ADR-0016).
 """
 import glob
 import json

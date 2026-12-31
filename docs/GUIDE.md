@@ -372,8 +372,9 @@ python3 -m iemod_fetch --check-only -w WeiDU.log \
 ```
 
 That works because the mod declares its version in its own `.tp2` and the
-database records the version the rules were built against. Findings withheld
-this way never set a non-zero exit.
+database records the version it knows. That is not the version a rule was
+written for: the record moves on by itself while the rule stays as it was, and
+then nothing is said. Findings withheld this way never set a non-zero exit.
 
 Three other defences: a mod's own ini overrides community **ordering** rules for
 that mod (it ships with the version you downloaded, so it cannot be stale about
@@ -479,7 +480,8 @@ games first.** The window says what was tried and when, what was not, and what i
   to be changed by hand after the download. The question before installing says which, until it is.
 - **The *Conflicts* tab will show an error: infinity_ui against HiddenGameplayOptions.** Press *Accept...*
   and write why. Not *Deselect*, though it says "(recommended)": it takes out 24 of the 26 Hidden Gameplay
-  Options. The rule was written for an older Infinity UI++.
+  Options. Their own installer forbids with Infinity UI++ only 29, 30, 300 to 304 and 306, which are not
+  in this preset. Nobody has tried the two together in a real game.
 - *Load preset...* takes a list of yours, a `WeiDU.log` too. If it has EET's core and not EET_end,
   it asks whether to add it.
 
