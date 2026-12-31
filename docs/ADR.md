@@ -7213,15 +7213,20 @@ job gets only what it needs:
   WeiDU takes, we passed what WeiDU skips. The box tries every tp2 of an
   archive and one repository carries several names (16 carry 93): each
   (repository, tp2) - its components on its games - is counted from one
-  result only, a complete one before a partial one, then the newest (each
-  result keeps its date), the tp2's name in any case. A box's answer whose
+  result only: our current code's first, then a complete one before a partial
+  one, then the newest (each result keeps its date and its code's version),
+  the tp2's name in any case. Known limits: two tp2s whose names are the same
+  once cleaned, or in their first 300 characters, are one; a mod without a
+  repository is placed by its address, and can change side - seen or held
+  out - when its address changes. A box's answer whose
   counts cannot be - a negative one, answered pairs that are not the
   components compared, pairs that are not WeiDU's verdicts class by class,
   pairs without their tp2s - is refused, and a cached result so refused is
   named beside the table. A mod's
   components are not independent (SCS alone has hundreds): beside the pooled
-  numbers, the repositories with an error of those compared, and the spread
-  of the precision over the groups. The last result of every group can come
+  numbers, the repositories with an error of those compared ("not read by
+  us" is a miss, not an error: its count is said beside), and the spread of
+  the precision over the groups. The last result of every group can come
   from several versions of our code: each cached result keeps its commit, and
   the summary says how many versions there are; a group whose last cache
   could not be taken is named, and a table that could not be made is said.
@@ -7233,8 +7238,9 @@ job gets only what it needs:
   measured for this ADR and those the code or the ADRs name (thepicturestandard
   in tra.py, Randomizer in results.py, soa, LCA, ctb, SadoEE...) - and every
   tp2 of the tests' data and of the plans, taken from the files themselves (a
-  test holds it); a repository the census shows carrying a seen mod is seen
-  whole. When a held-out mod's error is then fixed, the mod
+  test holds it); a repository the census or the results show carrying a
+  seen mod is seen whole - both, since the census has the addresses of
+  tonight's groups only. When a held-out mod's error is then fixed, the mod
   moves to SEEN with that day's date, and its numbers count as seen from then
   on. No threshold and no red night from these
   numbers yet: first some real nights.
@@ -7309,7 +7315,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (153 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (157 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

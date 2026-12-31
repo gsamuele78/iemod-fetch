@@ -2324,3 +2324,64 @@ def test_the_commit_is_escaped_and_a_ratio_never_rounds_up_to_one():
     assert rm._ratio(999, 1000) == "0.99" and rm._ratio(1000, 1000) == "1.00"
     assert rm._ratio(1, 3) == "0.33" and rm._ratio(2, 3) == "0.67"
     assert rm._ratio(1, 1000) == "0.01" and rm._ratio(0, 1000) == "0.00"
+
+
+# ------------------------------------------- the table's review, its third reading
+def test_a_seen_mod_with_no_repository_outside_tonights_groups_stays_seen(tmp_path):
+    """F4: a mod with no repository is placed by its address, which the
+    census has for tonight's groups only: six SEEN mods became held out in
+    the 14 groups' table. The census and the results, both."""
+    url = next(f"https://www.example.org/q{n}.zip" for n in range(100)
+               if rm.held_out(f"https://www.example.org/q{n}.zip"))
+    quayle = dict(_rec("quayle", {"refused|refused": 1}), url=url, group=3)
+    text = "\n".join(rm.summary_tables([quayle], groups=1, census=[{"mod": "other",
+                                                                   "repo": "o/r"}]))
+    assert "#### Seen: 1 mods" in text and "#### Held out: 0 mods" in text
+    # the table of every group's last result is given the census too: a seen
+    # mod of the census, its repository's other mod seen with it
+    (tmp_path / "cache-0.json").write_text(json.dumps({
+        "x|o/one": {"mod": "x", "status": "tried", "group": 0, "repo": "o/one",
+                    **_counts({"refused|refused": 1})}}))
+    (tmp_path / "census.json").write_text(json.dumps({"mods": [
+        {"mod": "stratagems", "repo": "o/one"}, {"mod": "x", "repo": "o/one"}]}))
+    (tmp_path / "r.json").write_text("[]")
+    last = _summary_of(str(tmp_path / "r.json"), "--census", str(tmp_path / "census.json"),
+                       "--all", str(tmp_path / "cache-0.json"))
+    if rm.held_out("o/one"):
+        assert "#### Held out: 0 mods" in last, last
+    one = next(p for p in (f"o/r{n}" for n in range(100)) if rm.held_out(p))
+    (tmp_path / "cache-0.json").write_text(json.dumps({
+        "x|": {"mod": "x", "status": "tried", "group": 0, "repo": one,
+               **_counts({"refused|refused": 1})}}))
+    (tmp_path / "census.json").write_text(json.dumps({"mods": [
+        {"mod": "stratagems", "repo": one}, {"mod": "x", "repo": one}]}))
+    last = _summary_of(str(tmp_path / "r.json"), "--census", str(tmp_path / "census.json"),
+                       "--all", str(tmp_path / "cache-0.json"))
+    assert last.count("#### Held out: 0 mods") == 1, last
+
+
+def test_a_result_of_our_current_code_comes_first(tmp_path):
+    """An old complete result (9 right) hid a new partial one (4 wrong):
+    our current code's result first, then complete, then the newest."""
+    judge = rm.judge_version()
+    old = dict(_rec("a", {"refused|refused": 9}, repo="o/r", judge="old"),
+               date="2026-12-31T01:00:00Z")
+    new = dict(_rec("b", {"accepted|refused": 4}, repo="o/r", judge=judge),
+               status="tried in part", date="2026-12-30T01:00:00Z")
+    for order in ([old, new], [new, old]):
+        assert rm.verdict_table(order)["passed_skipped"] == 4, order
+
+
+def test_the_spread_by_group_never_rounds_up_to_one():
+    """(3): 999 of 1000 showed 1.00 in the precision by group."""
+    records = [_rec("a", {"refused|refused": 999, "refused|accepted": 1}, group=0),
+               _rec("b", {"refused|refused": 1, "refused|accepted": 1}, group=1)]
+    text = "\n".join(rm.table_lines(records, "x"))
+    assert "precision of refused by group: 0.50 to 0.99" in text, text
+
+
+def test_the_mods_with_an_error_say_what_we_do_not_read_is_not_in_them():
+    """(4): "not read by us" is a miss, not an error: said beside, with its count."""
+    text = "\n".join(rm.table_lines([_rec("a", {"refused|refused": 1, "unread|refused": 5})],
+                                    "x"))
+    assert "5 components not read by us are not in it" in text, text

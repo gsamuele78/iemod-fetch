@@ -1794,9 +1794,12 @@ def _units(records: list[dict]) -> list[tuple[dict, Counter]]:
     tries every tp2 of an archive, and one repository carries several names."""
     seen: set[tuple[str, str]] = set()
     out = []
-    # a complete result before a partial one, then the newest: never the groups' order
+    # our current code's result first, then a complete one before a partial
+    # one, then the newest: never the groups' order
+    judge = judge_version()
     newest = sorted(records, key=lambda r: str(r.get("date") or ""), reverse=True)
-    for r in sorted(newest, key=lambda r: r.get("status") not in ("tried", "tp2 only")):
+    for r in sorted(newest, key=lambda r: (r.get("judge") != judge,
+                                           r.get("status") not in ("tried", "tp2 only"))):
         place, cells = place_of(r), Counter()
         parts = (r.get("by_tp2") or {}).items() if r.get("by_tp2") else [("*", r.get("pairs") or {})]
         for tp2, part in parts:
@@ -1872,15 +1875,18 @@ def table_lines(records: list[dict], label: str) -> list[str]:
             (f"- we refused what WeiDU takes: {t['refused_taken']}; we passed what WeiDU "
              f"skips: {t['passed_skipped']}"),
             (f"- mods with an error: {errors} of {compared} compared (a mod's components are "
-             f"not independent; one repository counts once)")]
+             f"not independent; one repository counts once)"
+             + (f"; {unread} components not read by us are not in it, a miss and not an "
+                f"error" if (unread := sum(n for k, n in cells.items()
+                                           if k.startswith("unread|"))) else ""))]
     groups = sorted({_n(r.get("group")) for r in records if "group" in r})
     if len(groups) > 1:
         measured = []
         for g in groups:
             hits, of = verdict_table([r for r in records if _n(r.get("group")) == g])["precision"]
             if of:
-                measured.append(hits / of)
-        spread = (f"{min(measured):.2f} to {max(measured):.2f}" if measured
+                measured.append((hits / of, hits, of))
+        spread = (f"{_ratio(*min(measured)[1:])} to {_ratio(*max(measured)[1:])}" if measured
                   else "not measurable")
         out.append(f"- precision of refused by group: {spread} ({len(measured)} groups "
                    f"measurable of {len(groups)})")
@@ -1909,7 +1915,7 @@ def summary_tables(records: list[dict], groups: int, label: str = "",
     names = seen_names()
     # a repository with a seen mod is seen whole: by the census, which says
     # what it carries, else by the results given
-    seen_places = {place_of(r) for r in (census if census is not None else usable)
+    seen_places = {place_of(r) for r in [*(census or []), *usable]
                    if tp2_identity(str(r.get("mod", ""))) in names}
     kept = [r for r in usable if place_of(r) not in seen_places and held_out(place_of(r))]
     seen = [r for r in usable if r not in kept]
