@@ -221,6 +221,15 @@ def identify(game_dir: str) -> str | None:
     return None
 
 
+def same_folder(one: str, other: str) -> bool:
+    """By what the disk says where both are there: a link, macOS' capitals."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        pass
+    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(os.path.realpath(other))
+
+
 def installed_components(game_dir: str) -> int:
     path = _find(game_dir, "WeiDU.log")
     if path is None:

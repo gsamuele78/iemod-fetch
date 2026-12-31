@@ -2180,3 +2180,22 @@ def test_a_list_read_badly_once_is_said_on_the_page_of_the_install(qtbot, world,
     main.install.forget_absent.click()
     assert main.install.absent_box.isHidden() and main.mods.absent() == []
     assert "ToD" not in (world["tmp"] / api.SELECTION_FILE).read_text()
+
+
+def test_an_installation_left_at_work_is_waited_for_and_then_gone_on_with(qtbot, world, monkeypatch):
+    """The program was killed, mod_installer goes on alone: not "stopped half-way,
+    restore", and no second one beside it (review of #247)."""
+    from iemod_fetch_gui.pages import install as module
+    monkeypatch.setattr(module, "AGAIN_MS", 20)
+    backed_up(world)
+    done = {"state": "partial", "done": 1, "total": 2, "phases": [], "problem": None}
+    said = [{"state": "working", "at_work": ["/x/mod_installer (pid 7)"], "phases": []}] * 3
+    world["services"].progress = lambda _plan, _games: said.pop() if said else done
+    page = page_of(qtbot, world)
+    assert "still at work on these games: /x/mod_installer (pid 7)" in page.resume_state.text()
+    assert "Restore" not in page.resume_state.text()
+    assert not page.install_button.isEnabled() and "wait for it to end" in page.needs.text()
+    qtbot.waitUntil(lambda: "An install stopped here: 1 of 2" in page.resume_state.text(),
+                    timeout=5000)
+    settled(qtbot, page)
+    assert page.install_button.isEnabled() and not page._again.isActive()

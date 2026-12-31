@@ -1599,6 +1599,79 @@ contract it can depend on.
 - Front ends in any language can drive the tool through the CLI alone.
 - Schemas become something to maintain and to version with care.
 
+### Amendment (2026-12-31): every rule of a pair
+
+The report kept one rule for each pair of mods ("A and B are incompatible"), the
+first in the rule data, of any severity: a warning hid errors, from the player
+and from `--resolve-conflicts`, in 4.5.0 too. With BWS-NG e96985e and every
+component of five portrait packs, 516 distinct incompatibilities became 13 lines.
+
+**Decision.** A finding for each rule broken, with its own components, options
+and id: decisions and resolution stay about one rule. On screen and in the text
+report, the incompatibilities (and the order rules) of one severity between two
+mods are one entry holding them all, the first three and then the rest on
+request. The id shown before for a pair is mostly still a finding's id, and an
+answer to it is about that rule alone. Not where the same components are said
+from both ends, which the first statement's id names; nor where 4.5.0 showed a
+warning over an error of the same components under one id: the error takes an id
+of its own, and the old answer is said to be stale.
+
+**Components `--resolve-conflicts` takes out**, on real plans (simulated), with
+BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
+("before": one rule for each pair, on the same code and data):
+
+| selection | before | rule by rule (taken) | one union for each pair | fewest that end every clash |
+|---|---|---|---|---|
+| the 780-component log | 16 | 17 | 17 | 19 |
+| native preset, C1, C2 | 24 | 24 | 24 | 24 |
+| two portrait packs, every component | 0 | 10 | 14 | 20 |
+| five portrait packs, every component | 8 | 55 | 70 | 77 |
+
+The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
+`thepicturestandard`; the two, the first two. "Every component" is every one the
+mods page lists for them (169 and 383 chosen), not only those a rule names.
+
+**Rejected.** One finding holding the union of a pair's components: its removal
+takes out more than any rule asks (15 more on the five packs), and one decision
+would accept every rule. The fewest components that end every clash: it settles
+what the rules leave as a tie, which is the player's to settle.
+
+**Consequences.** The JSON report lists more findings for the same selection.
+What the resolution cannot settle stays listed as an error. A tie that a
+later removal ended is not listed.
+
+**Known limits** (the review's, on random plans): the order of the rules can
+still change what is removed (63 cases in 1,500); a removal that nothing needed
+happens (435 plans in 6,000); a whole mod and a component said with one message
+read alike.
+
+### Amendment (2026-12-31): portraits are "choose one"
+
+BWS-NG states "choose a portrait for X" as an error. With its data of e96985e the
+error rules about portraits went from 42 to 577: five packs gave 11 pairs of
+errors where there were 2, the one real clash of the trial was 14th of 22, and
+`--resolve-conflicts` took components out of four mods for one character.
+
+**Read, not run**: the tp2s of three pairs (`da_portraits` v8 #31, PaintBG v2.0
+#26, `bmpp` 0.14.2 #117, all one character) have no `FORBID`, `ABORT` or `FAIL`,
+and write portrait files into `override`. A later one replaces the earlier only
+**where they write the same file**: PaintBG writes `nimoen*` alone on BG2, so the
+result can be one pack's picture in BG1 and another's in BG2.
+
+**Decision.** An error incompatibility whose two sides are both mods of the kind
+"portraits and sound" (`kinds.py`, from lcc-docs and BWS-NG), and which no mod's
+own tp2 states, is shown as "choose one: a later one replaces the earlier where
+they write the same files": after the other errors, with no recommended
+removal, left to the player by `--resolve-conflicts`, which says how many. With a
+kind not known on either side it is an error as before. The rule's words are not
+read. "The tp2 states" is read from the tp2 on disk or from a record's entry with
+`"origin": "tp2"` (`hps_portraits_project` #501-621 against #6-9); where it says
+so of components a community rule also names, no order installs both and the
+finding stays an error. The kind covers sound packs too, hence "files".
+
+**Consequences.** This grades down BWS-NG's judgement for these pairs. A pack
+tagged otherwise keeps the old behaviour.
+
 ---
 
 ## ADR-0031 — The UI is a PySide6 desktop app, packaged apart from the CLI
@@ -7663,9 +7736,20 @@ mod_installer looks for the exact name.
      **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
      nearly all are true rewordings, and a warning on each would be read by
      none. A component changed in a mod with no proven move passes unseen;
-  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
-     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
-     can tell a rewording from another component.
+  4. **with no BWS-NG name for the number** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE) nothing
+     can tell a rewording from another component. It is said, "check it", and stays
+     ticked, only where the two names have nothing alike: no word of four
+     letters or more, by its first five, is in any title the mod gives the number in
+     any language, and none is 0.45 alike. Else nothing is claimed. Measured on
+     2026-12-31 on krion64's names (932d204) and the files of 586 real mods, 5,183
+     choices: 135 are of this kind, 8 are said, and all 8 name something else (`d0tweak`
+     #22, "Improved Backstabbing (Internal)", is "Slower Walking Speeds"). By
+     likeness alone it would be 18, the ten more being rewordings. **A third and
+     more goes on unseen**: of 95 components known to have moved the rule sees 60, and
+     of 1,392 names put against another of their mod 803. A name in a language the
+     mod does not have can be a false alarm. Where BWS-NG agrees with the mod and
+     krion64 does not (70 of 1,198) nothing is said, as in 3.
 - Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
   `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
   the same component, reworded beyond 0.6.
@@ -8872,9 +8956,18 @@ copy of the games needs.
   in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
   readable: refused, and it says that the record is what is missing. *Start over...* moves the
   records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
-  refused by the installation page, as before; so is a component stopped half-way. Measured with
+  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
+  `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
   mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to
   83; killed with `kill -9` inside a component, the page is reached and sends to the backup.
+- **One installation at a time on a game.** mod_installer outlives the program that is killed, and works on
+  until a question comes. While it or WeiDU is at work on these games nothing is installed, nor is it said how
+  far it went - inside a component it looks stopped half-way, and it is not - and the page looks again
+  every 3 seconds. On Linux whose games it works on is read from its folder and arguments; elsewhere
+  that is not told without more, and any one at work counts, as for a restore. In a sandbox no other
+  program is seen, and the player is asked, as before (ADR-0063). Measured with the real two: killed while a
+  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended.
 - ***Save diagnostic report...* is in the *Game* menu**, for the page with its button is the last one.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no

@@ -76,6 +76,10 @@
           "remedy": {
             "type": "string"
           },
+          "choose_one": {
+            "type": "boolean",
+            "description": "portrait mods on both sides: nothing is taken out by itself"
+          },
           "order_fixable": {
             "type": "boolean"
           },

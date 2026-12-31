@@ -394,7 +394,8 @@ last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
 components WeiDU lists for 105 real mods (ADR-0035) - else from BWS-NG's
 (ADR-0096), and each mod says which. A number the downloaded mod uses for
-something else than what was chosen is unticked and said.
+something else than what was chosen is unticked and said. Where no list can tell, it
+stays ticked, marked "check it" if the two names have nothing alike.
 Choosing one of a SUBCOMPONENT's options clears the others, and a component
 brings the ones it needs; unticking one that chosen ones need asks first -
 untick those too, keep it, or untick it alone. *Resolve for this component*
@@ -1219,6 +1220,13 @@ spells per level - not Infinity Mod Forge's 320 kits, which no source
 supports. They are warnings, for every game patch. Spell states are shown but
 not warned on, because the community counts include states a mod only reads
 (ADR-0034).
+
+Every rule broken is a finding of its own, with its own components, options and
+id; a warning on a pair of mods does not hide an error on it. The text report
+and the wizard put the rules of one severity between two mods together, the
+first three and then the rest on request (ADR-0030). Between two portrait or
+sound mods an error reads *choose one* and nothing is taken out by itself, unless
+a mod's own tp2 refuses the pair.
 
 Every outstanding finding is printed with its id and the options that clear
 it, the one the rules recommend marked `*` (none on a tie):
