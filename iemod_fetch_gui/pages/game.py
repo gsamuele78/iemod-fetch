@@ -89,12 +89,22 @@ class GamePage(QWidget):
             label = f"{language['name']} ({language['code']})"
             self.preferred.addItem(label, language["code"])
             self.fallback.addItem(label, language["code"])
+        for combo in (self.preferred, self.fallback):       # the game's follows them
+            combo.activated.connect(lambda _index: self.check())
         languages = QGroupBox("Languages")
         languages_form = QFormLayout(languages)
         languages_form.addRow("Install in", self.preferred)
         languages_form.addRow("else in", self.fallback)
-        hint = QLabel("A mod that offers neither keeps the language its list names, "
-                      "and is reported.")
+        # which dialog.tlk of the game they go to: the one it is then played in (ADR-0100)
+        self.texts = room.Choice()
+        self.texts.activated.connect(self._texts_chosen)
+        self._speechless = False                    # not every game has the one asked for
+        self._asked: str | None = None              # None: as the mods, where the game has it
+        languages_form.addRow("Play the game in", self.texts)
+        hint = QLabel("The first two choose which translation of each mod is installed; a mod that "
+                      "offers neither keeps the language its list names, and is reported. The last "
+                      "is the game's own language: the mods' texts are added to that one alone, and "
+                      "are missing when the game is played in another.")
         hint.setWordWrap(True)
         languages_form.addRow(hint)
 
@@ -144,7 +154,7 @@ class GamePage(QWidget):
         return out
 
     def is_complete(self) -> bool:
-        return bool(self.game()) and bool(self.result.get("ok"))
+        return bool(self.game()) and bool(self.result.get("ok")) and not self._speechless
 
     def _load(self) -> None:
         project = api.load_project(self.project_dir)
@@ -156,6 +166,7 @@ class GamePage(QWidget):
         self._select(self.preferred, wanted[0])
         self._select(self.fallback, wanted[1] if len(wanted) > 1 else
                      ("en_US" if wanted[0] != "en_US" else None))
+        self._asked = project["game_language"]
         self.check()
 
     def say_before(self, text: str) -> None:
@@ -175,6 +186,7 @@ class GamePage(QWidget):
             mine.edit.setText(theirs.edit.text())
         for combo, their in ((self.preferred, other.preferred), (self.fallback, other.fallback)):
             combo.setCurrentIndex(their.currentIndex())
+        self._asked = other._asked
         self.check()
 
     @staticmethod
@@ -185,7 +197,7 @@ class GamePage(QWidget):
     def save(self) -> str:
         game = self.game() or "EET"
         return api.save_project(self.project_dir, game, self.bgee.path(),
-                                self.bg2ee.path(), self.language_preference())
+                                self.bg2ee.path(), self.language_preference(), self._asked)
 
     # ----------------------------------------------------------- checks
     def _game_changed(self, checked: bool) -> None:
@@ -196,6 +208,38 @@ class GamePage(QWidget):
         self.folder_form.setRowVisible(self.bg2ee, "bg2ee" in needs)
         self._schedule_check()
 
+    def _texts_chosen(self) -> None:
+        self._asked = self.texts.currentData()
+        self.check()
+
+    def _look_at_texts(self) -> dict:
+        """The language of the game the mods' texts go to, by what is on the page."""
+        game = self.game() or "EET"
+        folders = {"bgee": self.bgee.path() or "", "bg2ee": self.bg2ee.path() or ""}
+        texts = api.game_texts(
+            self.project_dir, {{"bgee": "BGEE"}.get(need, game): folders[need]
+                               for need in NEEDS[game]}, self.language_preference(),
+            self._asked or "")
+        self._show_texts(texts)
+        self._speechless = bool(texts["problem"])
+        return texts
+
+    def _show_texts(self, found: dict) -> None:
+        """The languages every game has; the one an installation goes on in alone."""
+        self.texts.clear()
+        if found["begun"]:
+            self.texts.addItem(found["name"], self._asked)
+        else:
+            known = found["offered"] is not None
+            self.texts.addItem("Automatic" + (f": {found['first']}" if known else ""), None)
+            for one in found["offered"] or ():
+                self.texts.addItem(one["name"], one["code"])
+            if self._asked and self.texts.findData(self._asked) < 0:
+                self.texts.addItem(found["name"] + (" - not in the game" if known else ""),
+                                   self._asked)
+            self._select(self.texts, self._asked)
+        self.texts.setEnabled(not found["begun"])
+
     def _schedule_check(self) -> None:
         # What was checked no longer holds: Next waits for the new check.
         self.result = {"ok": False, "problems": [], "notes": []}
@@ -205,6 +249,7 @@ class GamePage(QWidget):
     def check(self) -> dict:
         """Check the folders now; the result decides whether Next is enabled."""
         self.timer.stop()
+        texts = self._look_at_texts()
         game = self.game() or "EET"
         self.result = api.check_game_folders(game, self.bgee.path(), self.bg2ee.path())
         e = html.escape                       # paths and the folders' own names
@@ -218,6 +263,12 @@ class GamePage(QWidget):
                          f"fix it there.")
         lines += [f"Not checked: {e(note)}" if note.startswith(("the patch", "whether"))
                   else f"Note: {e(note)}" for note in self.result["notes"]]
+        if self.result["ok"]:                       # the folders first
+            lines += [f"Note: {e(note)}" for note in texts["notes"]]
+            if texts["problem"]:
+                lines.append(f"<b>Problem:</b> {e(texts['problem'])}." + (
+                    "" if texts["begun"] else " Choose another in \"Play the game in\", or add it "
+                    "to the game."))
         self.findings.setText("<br>".join(lines))
         self.completeChanged.emit(self.is_complete())
         return self.result

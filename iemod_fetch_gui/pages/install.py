@@ -88,6 +88,7 @@ class Services:
     lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
+    texts: Callable[..., dict] = api.game_texts           # ADR-0100
     preset_notes: Callable[..., list] = api.install_preset_notes     # ADR-0095
     start: Callable[..., Any] = api.start_install
     # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
@@ -995,6 +996,12 @@ class InstallPage(QWidget):
             self._say("Nothing to install. " + _progress_text(progress))
             return
         resuming = state == "partial"
+        texts = plan.get("texts") or {}
+        if texts.get("problem"):
+            self._say(f"Not installed: {texts['problem']}." + (
+                "" if texts.get("begun") else " \"Play the game in\", on the first page, has the "
+                "languages it can be."))
+            return
         # asked of the plan just written, whatever the page showed before
         refusals = plan.get("refusals") or {}
         refused, stops = refusals.get("refused") or [], refusals.get("stops") or []
@@ -1072,7 +1079,8 @@ class InstallPage(QWidget):
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
         details = "\n\n".join([*issues, *filter(None, [self.absent_details()])])
         room = [*([_absent_text(self.absent, 5)] if self.absent else []),
-                *filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
+                *filter(None, [_not_checked_text(refusals)]), *(texts.get("notes") or []),
+                *(plan.get("readiness") or []),
                 *patch.get("notes", [])]             # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
@@ -1093,7 +1101,7 @@ class InstallPage(QWidget):
                    f"The last run was cancelled while it installed {self.cancelled_in}: "
                    f"if that left files in the game, \"{RESTORE}\" is the safe "
                    f"way.\n\n")
-        question = (f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
+        question = (f"{what}\n{folders}\n\n{_texts_text(texts, "EET" in self.games)}{closed}{stopped}{known}{warning}{asking}"
                     f"mod_installer and WeiDU change these folders. Nothing is undone by "
                     f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")
         self._despite = _despite(issues, refusals.get("unfit") or [])
@@ -1143,6 +1151,7 @@ class InstallPage(QWidget):
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
                                      tools["mod_installer"], tools["weidu"],
                                      ask=self._from_install, on_event=on_event,
+                                     language=texts.get("code"),
                                      resume=resuming, answers=self._kept,
                                      questions=coverage or None,
                                      confirmed_closed=bool(unseen),
@@ -1394,7 +1403,8 @@ class InstallPage(QWidget):
         if outcome.ok and not missing:
             start = self._launch_advice(getattr(outcome, "results", []) or [])
             self._say((f"Installed without {left_out}" if left_out else "Installed") + ". Each game's WeiDU.log lists what went in"
-                      + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else ""))
+                      + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else "")
+                      + self._play_in())
             return
         # where it stopped decides what is said: a component stopped inside
         # cannot be resumed (resume.half_way), only restored
@@ -1504,6 +1514,11 @@ class InstallPage(QWidget):
         order = ("installed", "installed with warnings", "skipped", "not installed (errors)",
                  "not reached", "not planned")
         return ", ".join(f"{counts[status]} {status}" for status in order if counts.get(status))
+
+    def _play_in(self) -> str:
+        texts = (self._installing or {}).get("texts") or {}
+        return (f" Play the game in {texts['name']}: the mods' texts are in that language of it "
+                f"alone." if texts.get("offered") else "")
 
     def _launch_advice(self, results: list | None = None) -> str:
         """How to start the game now (item 71, ADR-0054): for the game that
@@ -1615,6 +1630,13 @@ def _absent_text(names: list[str], most: int) -> str:
             + (f" and {len(names) - most} more" if len(names) > most else ""))
 
 
+def _texts_text(texts: dict, eet: bool) -> str:
+    return ("" if not texts.get("offered") else
+            f"The game's texts go to: {texts['name']}. Play it in this language: in another the "
+            f"mods' texts are missing." + (" EET sets the game to it by itself." if eet else "")
+            + "\n\n")
+
+
 def _offered(question: dict) -> bool:
     """A question the window offers: answerable by its place in the log, or
     recognisable by its text during the install (ADR-0049)."""
@@ -1635,6 +1657,11 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
         plan["questions"] = services.questions(plan["plan_dir"], mods)
     except Exception:
         plan["questions"] = {}
+    try:                                  # what cannot be read stops WeiDU, not this
+        plan["texts"] = services.texts(folder, games) if games else {}
+    except Exception:
+        _LOG.exception("the language of the game's texts is not known")
+        plan["texts"] = {}
     try:                                  # three walks of an EET mods folder (review of #144)
         plan["not_lowercase"] = services.not_lowercase(services.mods_dir(folder))
     except Exception:                     # cannot tell: the install's own check says it

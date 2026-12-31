@@ -9297,3 +9297,82 @@ What was found reading and running today's code:
 **Alternatives**: the versions pinned, so the level never lapses - the program would install
 old mods, and a pinned manifest is there for who wants it; the settings written by the
 program - point 6; every preset shown with its level - an experimental one looks offered.
+
+---
+
+## ADR-0100 — The mods' texts go to the language the game is played in
+
+**Status:** accepted
+**Date:** 2026-12-31
+
+### Context
+
+An Enhanced Edition has all its texts once for each language, in `lang/<code>/dialog.tlk`. WeiDU adds
+a mod's texts to one of them. Which one is `--use-lang`, that mod_installer passes from its
+`--language`. It is not the language a mod is installed in (ADR-0024): that says which translation
+of its texts is added, this says where.
+
+The wizard never passed it, and the default was `en_US`: with the game played in Italian and the mods
+installed in Italian, the Italian texts were in the English dialog.tlk, and missing in the game. The
+command line used the first language preferred, without looking whether the game has it.
+
+Measured with WeiDU 251 on made-up games it takes for BG:EE and BG2:EE (their area in `chitin.key`;
+without it WeiDU sees no Enhanced Edition and `--use-lang` counts for nothing):
+
+- `--use-lang it_IT`: the new texts are in `lang/it_IT` alone, `lang/en_US` is untouched; the same with
+  a folder in lower case. The option goes before what `weidu.conf` keeps, and is then kept there (`lang_dir`).
+- A language with no folder: "None of the dialog paths were a match", a fatal error, **exit status 0**.
+- No `--use-lang` and no `weidu.conf`: WeiDU asks, and goes round for ever with nobody to answer.
+- The same text's number is another text in another language, once mods went to one of them: half an installation
+  in each leaves no language with all of them.
+- A component with `REQUIRE_PREDICATE (~%EE_LANGUAGE%~ STRING_EQUAL_CASE ~%LANGUAGE%~)`, which EEFixpack's
+  "Game Text Update" has, is left out, with no error, when the two languages differ.
+
+Read in EET.tp2, not tried: its core takes `lang_dir` from the `weidu.conf` of both games, and
+imports BG:EE's texts from that language to that language. It sets the EET game's own language to it
+in the player's `Baldur.lua`, so the game opens in it.
+
+### Decision
+
+- **The first language preferred that every game of the plan has**, by `lang/*/dialog.tlk`; else the next;
+  else English; else the first they have. One for both games of an EET, for its core reads both.
+- **It is said and can be changed**: *Play the game in*, on the first page, offers only the languages all the
+  games have. The question before installing and the line after it name it. If it is not the first
+  preferred, that is said too.
+- **Never started in one that is missing.** Chosen and no longer there: *Next* waits, and the installation is refused
+  before mod_installer runs. The command line ends with status 2, where the game folders are given to it;
+  where they are not it cannot know, as before.
+- **An installation goes on in the language it was begun in**: what `weidu.conf` says of each game that has
+  something of it, for that is WeiDU's own, and `run.json`, which keeps it from now on. If they do not all
+  agree it is refused, with the way out: the backup. 4.5.0 recorded none and wrote English alone.
+  It is said as "the game's English texts": the mods' texts there may be Italian. The choice is off.
+- **Mods already in a game in another language** are said before installing, never refused.
+- **`EE_LANGUAGE` in a condition stays "WeiDU decides"** (ADR-0082). To work it out takes the tp2's folder
+  name for the language each component is planned in, handed through the reader, the simulation
+  and the rules, for one component known today. When the languages agree there is nothing to say.
+
+**Alternatives**: the texts in every language - WeiDU writes one a run; the game's own setting
+(`Baldur.lua`, in the player's documents) - it is another folder for each system and store, and says
+how it was played last, not how it will be; a question at each installation - it has an answer already.
+
+### Existing solutions looked at
+
+mod_installer (GPL-3.0) takes `--language` and chooses nothing. The READMEs of Project Infinity
+(ALIENQuake) and BiG World Setup say nothing of it; how they behave was not tried. No code is taken.
+
+### How it was verified
+
+- `tests/test_real_mod_installer.py`, `test_the_texts_go_to_the_language_the_game_is_played_in`: the real
+  mod_installer 16.0.0 and WeiDU 251, BG:EE and EET made up; Italian, a folder in lower case,
+  English chosen, no Italian in the game; each `dialog.tlk` read after, and EEFixpack's condition.
+- `tests/gui/test_install.py`: the wizard's own command line. Red before: `en_US` where `it_IT` is due.
+- The backup has every `lang/*/dialog*.tlk` already (`tests/test_backup.py`), so a restore takes the texts away.
+- The made-up games of `tests/test_real_weidu.py` were not Enhanced Editions for WeiDU: their area is in
+  `chitin.key` now. The other tests with the real programs give what they gave, once the three that call
+  WeiDU themselves pass `--use-lang`: without it it asked for ever.
+- **Not tried**: a real game, EET's import of BG:EE's texts, and which languages have a `dialogF.tlk`.
+
+### Consequences
+
+- An EET begun with 4.5.0 is finished in English. Italian texts in it need the backup and a new installation.
+- A game downloaded with fewer languages than the other narrows the choice of an EET to those they share.

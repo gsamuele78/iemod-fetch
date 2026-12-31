@@ -101,6 +101,7 @@ Seven contracts are enforced, and CI fails on a violation:
 | `predicates.py` | a tp2's REQUIRE_PREDICATE: WeiDU's expressions in three values (ADR-0082) | pure; what is not known is never a refusal; checked against WeiDU 251 |
 | `simulate.py` | walks a plan the way WeiDU runs it and lists what it would refuse (ADR-0025) | pure; no I/O |
 | `languages.py` | maps a preferred-language list onto each mod's tp2 LANGUAGE index (ADR-0024) | reads a tp2, rewrites `#lang` in the plan |
+| `gametext.py` | which language of the game the mods' texts go to (ADR-0100) | reads the names in `lang/` and `weidu.conf`; never writes |
 | `installer.py` | writes the sh/cmd scripts that hand a plan to mod_installer (ADR-0022) | text generation; never executes anything |
 | `plan.py` | which manifest entry serves which WeiDU folder | matching, not fetching |
 | `report.py` | the run report and its renderers | formatting is not I/O |

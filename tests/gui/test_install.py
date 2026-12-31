@@ -159,6 +159,66 @@ def test_a_program_chosen_by_hand_is_the_one_looked_at(qtbot, world):
     assert world["state"]["find"][-1] == (None, "/my/weidu")
 
 
+# ------------------------------------------- the language of the game (ADR-0100)
+def in_languages(world, preferred, codes=("en_US", "it_IT")):
+    """The world's game with those texts; what each install was started with."""
+    backed_up(world)
+    for code in codes:
+        (world["game"] / "lang" / code).mkdir(parents=True)
+        (world["game"] / "lang" / code / "dialog.tlk").write_text("")
+    api.save_project(str(world["tmp"]), "BG2EE", None, str(world["game"]), preferred)
+    started, real = [], world["services"].start
+
+    def start(*args, **kwargs):
+        install = real(*args, **kwargs)
+        started.append(install.argv[install.argv.index("--language") + 1])
+        return install
+    world["services"].start = start
+    return started
+
+
+def test_the_games_texts_go_to_the_players_language_and_it_is_said(qtbot, world):
+    """Until 4.5.0 the window always installed them in English: a player with the
+    game in Italian saw none of the mods' texts."""
+    started = in_languages(world, ["it_IT", "en_US"])
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["it_IT"]
+    assert "The game's texts go to: Italian (it_IT). Play it in this language" in page.confirmed[0][1]
+    assert "Play the game in Italian (it_IT)" in page.summary.text()
+    with open(world["tmp"] / "install-plan" / "run.json", encoding="utf-8") as fh:
+        assert json.load(fh)["language"] == "it_IT"
+
+
+def test_a_language_the_game_has_not_is_said_before_installing(qtbot, world):
+    started = in_languages(world, ["it_IT"], ("en_US",))
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["en_US"]
+    assert "no Italian (it_IT): the mods' texts go to English (en_US)" in page.confirmed[0][1]
+
+
+def test_an_install_begun_by_4_5_0_goes_on_in_english_and_says_so(qtbot, world):
+    started = in_languages(world, ["it_IT"])
+    world["state"]["plan_lines"].append("~UB/SETUP-UB.TP2~ #0 #1 // y")
+    (world["game"] / "WeiDU.log").write_text("~UB/SETUP-UB.TP2~ #0 #0 // x\n")
+    (world["game"] / "weidu.conf").write_text("lang_dir = en_us\n")
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == ["en_US"]
+    assert "begun in the game's English (en_US) texts, and goes on in them" \
+        in page.confirmed[0][1]
+
+
+def test_nothing_is_installed_in_a_chosen_language_the_game_lost(qtbot, world):
+    started = in_languages(world, ["it_IT"], ("en_US",))
+    api.save_project(str(world["tmp"]), "BG2EE", None, str(world["game"]), ["it_IT"], "it_IT")
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert started == [] and page.confirmed == []
+    assert "Not installed: the mods' texts cannot go to Italian (it_IT)" in page.summary.text()
+
+
 # ------------------------------------------------------------ the backups
 def test_no_backup_no_install_and_one_made_here_counts(qtbot, world):
     page = page_of(qtbot, world)
