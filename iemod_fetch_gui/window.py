@@ -446,8 +446,8 @@ class MainWindow(QMainWindow):
     def _save_and_plan(self, chosen: bool = True) -> bool:
         if not self._save_selection(chosen):
             return False
-        self._arrived = False
-        self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
+        came, self._arrived = self._arrived, False
+        self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names(), came)
         return True
 
     def busy(self) -> bool:

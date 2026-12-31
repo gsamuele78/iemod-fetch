@@ -17,6 +17,11 @@ Python API, which is internal.
 
 ### Fixed
 - **"There is more above" is said of a message only where it scrolls.**
+- **In *Conflicts***: with large text the buttons stay inside the panel; one cut short has all of its
+  name in its tooltip; after *Undo* the keyboard goes on from there; and *List them all* stays open
+  after an answer, for up to 500 rules on two mods.
+- **The download page no longer says "nothing to download" while a mod is missing**, and the order
+  page says that the downloaded mods brought a rule also when their components' names differ.
 - **Fewer items of an `ACTION_DEFINE_ARRAY` are read as components** (a list
   written `~k~ l`, `~k~ 5` or `~k~ %l%` still is), and `VERSION@7` is read. A
   downloaded mod whose tp2 writes `Version` for `VERSION` is warned about: WeiDU

@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
+from iemod_fetch_gui import room  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
 from iemod_fetch_gui.pages.conflicts import ConflictsPanel  # noqa: E402
 from iemod_fetch_gui.pages.mods import CHECK_DELAY_MS, ModsPage  # noqa: E402
@@ -694,8 +695,7 @@ def in_sight(qtbot, panel, names):
         assert button.sizeHint().width() <= button.width() + 1, (name, button.text())
 
 
-# not 210 with large text: a box's title alone is wider than that
-@pytest.mark.parametrize("width, points", [(210, 0), (320, 0), (700, 0), (320, 18), (700, 18)])
+@pytest.mark.parametrize("width, points", [(210, 0), (320, 0), (700, 0), (210, 18), (320, 18), (700, 18)])
 def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width, points):
     """The trial of 4.6.0, on 1280x720: "Accept...", which the ready preset says
     to press, was past the panel's right edge; "Deselect" was not."""
@@ -725,6 +725,105 @@ def test_every_button_of_a_conflict_is_in_sight_however_narrow(qtbot, width, poi
     findings = many(2)                                  # one box for all of a pair's rules
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     in_sight(qtbot, panel, [name + findings[0]["id"] for name in ("side:bg1ub:", "side:cdtweaks:", "accept:")])
+    findings = many(120)                                # a longer title, and one more button
+    panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
+    in_sight(qtbot, panel, [name + findings[0]["id"]
+                            for name in ("side:bg1ub:", "side:cdtweaks:", "accept:", "all:")])
+    assert panel.body.width() <= panel.scroll.viewport().width()        # nothing to scroll sideways
+    box = panel.body.findChildren(QGroupBox)[0]
+    title = "Error: incompatible - 120 rules"
+    assert box.accessibleName() == title
+    if width == 700:
+        assert box.title() == title and not box.toolTip()
+    elif points:
+        assert box.title().endswith("\u2026") and title in box.toolTip()
+
+
+def test_a_button_cut_short_says_all_of_itself_before_its_own_tooltip(qtbot):
+    """"Deselect <mod> (n)" has a tooltip already: the name cut was nowhere."""
+    from PySide6.QtWidgets import QPushButton
+    button = QPushButton("Deselect a mod of a very long name & more (12)")
+    button.setToolTip("Every component of it.")
+    row = room.Buttons([button], last=0, shrink=True)
+    qtbot.addWidget(row)
+    row.resize(120, 40)
+    row.show()
+    assert button.text() != "Deselect a mod of a very long name & more (12)"
+    assert button.toolTip() == qtext.plain_tip(
+        "Deselect a mod of a very long name & more (12)\n\nEvery component of it.")
+    row.resize(110, 40)                                 # said once, however often it is cut
+    assert button.toolTip().count("very long") == 1
+    row.resize(900, 40)
+    assert button.toolTip() == qtext.plain_tip("Every component of it.")
+
+
+def undoing(qtbot):
+    """Thirty conflicts, those from the 20th answered."""
+    panel, bar, show = rows_of_conflicts(qtbot)
+    show(answered=range(20, 30))
+    return panel, bar, show
+
+
+def test_the_focus_stays_near_after_undo(qtbot):
+    """"Undo" pressed with the keyboard: the focus was lost."""
+    panel, _bar, show = undoing(qtbot)
+    names = {n: f"conflict-{n:016x}" for n in range(30)}
+    panel.buttons["undo:" + names[24]].setFocus()
+    panel.scroll.ensureWidgetVisible(panel.buttons["undo:" + names[24]])
+    qtbot.wait(50)
+    show(answered=[n for n in range(20, 30) if n != 24])
+    there = panel.buttons["undo:" + names[25]]
+    assert there.hasFocus() and not there.visibleRegion().isEmpty()
+    panel.buttons["undo:" + names[29]].setFocus()
+    show(answered=range(20, 29))
+    assert panel.buttons["undo:" + names[28]].hasFocus()        # the last: the one before
+    show(answered=[28])
+    assert panel.buttons["undo:" + names[28]].hasFocus()
+    show()                                                      # none left: what was undone
+    assert panel.buttons["accept:" + names[28]].hasFocus()
+
+
+def test_after_the_last_answer_the_focus_is_not_on_an_undo(qtbot):
+    """A second press would have undone another answer."""
+    panel, _bar, show = undoing(qtbot)
+    panel.buttons[f"accept:conflict-{19:016x}"].setFocus()
+    show(answered=range(19, 30))
+    assert panel.buttons[f"accept:conflict-{18:016x}"].hasFocus()
+    show(answered=range(30))
+    assert panel.again.hasFocus()
+
+
+def test_a_list_asked_for_whole_stays_whole_after_an_answer(qtbot):
+    """"List them all", one answered, and it was three again."""
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    findings = many(20)
+
+    def show(some):
+        panel.show_result({"findings": some, "rules_checked": True, "planned": True})
+        return len(panel.rows.itemAt(0).widget().findChildren(QGroupBox))
+    assert show(findings) == 3
+    panel.buttons["all:" + findings[0]["id"]].click()
+    qtbot.wait(20)
+    assert show(findings[1:]) == 19             # the first answered: the same pair
+    qtbot.wait(20)
+    panel.failed("no network")
+    assert show(findings[1:]) == 19             # a check that failed is not another list
+    qtbot.wait(20)
+    panel.clear()
+    assert show(findings) == 3                  # another list of mods
+
+
+def test_a_list_too_long_to_be_made_again_at_each_answer_folds(qtbot, monkeypatch):
+    """3000 rules held the window for 5 seconds after each answer."""
+    monkeypatch.setattr("iemod_fetch_gui.pages.conflicts.KEPT_WHOLE", 10)
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    for count, rows in ((12, 3), (10, 10)):
+        panel.show_result({"findings": many(12), "rules_checked": True, "planned": True})
+        panel.buttons[f"all:conflict-{0:016x}"].click()
+        panel.show_result({"findings": many(count), "rules_checked": True, "planned": True})
+        assert len(panel.rows.itemAt(0).widget().findChildren(QGroupBox)) == rows
 
 
 def test_after_an_answer_the_place_and_the_focus_are_kept(qtbot):

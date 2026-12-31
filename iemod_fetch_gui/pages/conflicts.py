@@ -26,7 +26,8 @@ plain text, never as markup.
 import re
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (QApplication, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
@@ -39,6 +40,9 @@ from iemod_fetch_gui.scroll import SteadyScrollArea
 SEVERITY = {"error": "Error", "warning": "Warning", "note": "Note"}
 VERBS = {"deselect": "Deselect", "install": "Choose", "reorder": "Reorder",
          "keep-both": "Keep both"}
+KEPT_WHOLE = 500    # rules of a pair made again at each answer: 300 take 0.3 s, 3000 take 5
+TITLE_SIDES = 20    # of a group's title: what Qt leaves around it
+UNDO = "undo:"      # before a finding's id, the name of its button
 SHORT = 40          # letters a row's buttons may have; more goes beside one, where it wraps
 
 
@@ -47,6 +51,26 @@ def plain(text: str) -> QLabel:
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     return label
+
+
+class Box(QGroupBox):
+    """A group no wider than what is in it: Qt gives it the width of its title,
+    and with large text every button inside was laid out past the panel's edge."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__(title)
+        self._whole = title
+        self.setAccessibleName(title)
+
+    def minimumSizeHint(self) -> QSize:
+        layout, size = self.layout(), super().minimumSizeHint()
+        return size if layout is None else QSize(layout.totalMinimumSize().width(), size.height())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.setTitle(self.fontMetrics().elidedText(
+            self._whole, Qt.TextElideMode.ElideRight, self.width() - TITLE_SIDES))
+        self.setToolTip(qtext.plain_tip("" if self.title() == self._whole else self._whole))
 
 
 def side_text(side: dict | None) -> str:
@@ -151,15 +175,21 @@ class ConflictsPanel(QWidget):
         layout.addLayout(top)
         layout.addWidget(self.scroll, 1)
         self.buttons: dict[str, QPushButton] = {}     # option id (or "accept:" id) -> button
+        self._listed: set[tuple] = set()        # the pairs whose every rule was asked for
 
     def busy(self) -> None:
         self.summary.setText("Checking the selection against the rules...")
 
     def failed(self, message: str) -> None:
-        self.clear()                    # no button may act on a result that no longer holds
+        self._empty()                   # no button may act on a result that no longer holds
         self.summary.setText(f"The conflicts could not be checked: {message}")
 
     def clear(self) -> None:
+        """Another list of mods, or none: nothing asked of the old one stays."""
+        self._listed.clear()
+        self._empty()
+
+    def _empty(self) -> None:
         self.result = {}
         self.buttons.clear()
         while self.rows.count() > 1:
@@ -182,14 +212,21 @@ class ConflictsPanel(QWidget):
                 row.show()                  # Qt would later, and give them no room until then
         if at is None:
             return
-        there = next((button for name in [*names[at:], *reversed(names[:at])]
+        # Undo to the next Undo, an answer to the next question: a key pressed
+        # twice does not do the opposite. The last undone is a question again
+        undone = names[at].startswith(UNDO)
+        near = [name for name in [*names[at:], *reversed(names[:at])]
+                if name.startswith(UNDO) is undone]
+        if undone:
+            near.append("accept:" + names[at].removeprefix(UNDO))
+        there = next((button for name in near
                       if (button := self.buttons.get(name)) and button.isEnabled()), None)
         (there or self.again).setFocus()
         if there and in_sight:
             self.scroll.ensure_laid_out(there)
 
     def _show(self, result: dict) -> None:
-        self.clear()
+        self._empty()
         self.result = result
         findings = result.get("findings") or []
         settled = sum(1 for f in findings if f.get("fixed_by_plan"))
@@ -277,7 +314,7 @@ class ConflictsPanel(QWidget):
     def _left_out(self, which: str, items: list[dict], title: str, what: str) -> QGroupBox:
         """Components the mods' own files are against, above the conflicts:
         nothing to decide, but to untick."""
-        box = QGroupBox(title)
+        box = Box(title)
         layout = QVBoxLayout(box)
         layout.addWidget(plain(what))
         for item in items:
@@ -308,7 +345,7 @@ class ConflictsPanel(QWidget):
 
     def _taken_out(self, items: list[dict]) -> QGroupBox:
         """What the program took out by itself, each with a way back."""
-        box = QGroupBox(f"Taken out by the program: {len(items)} component(s)")
+        box = Box(f"Taken out by the program: {len(items)} component(s)")
         layout = QVBoxLayout(box)
         for item in items:
             row = QHBoxLayout()
@@ -352,7 +389,7 @@ class ConflictsPanel(QWidget):
         first = findings[0]
         title = SEVERITY.get(first["severity"], first["severity"].title())
         what = "choose one" if first.get("choose_one") else first["kind"]
-        box = QGroupBox(f"{title}: {what} - {len(findings)} rules")
+        box = Box(f"{title}: {what} - {len(findings)} rules")
         layout = QVBoxLayout(box)
         sides = []
         for name in ("left", "right"):
@@ -375,26 +412,30 @@ class ConflictsPanel(QWidget):
                 self.buttons[f"side:{side['mod']}:{first['id']}"] = button
                 line.append(button)
             layout.addWidget(room.Buttons(line, last=0, shrink=True))
-        for finding in findings[:api.RULES_SHOWN]:
+        which = (first["kind"], first["severity"], first["left"]["mod"], first["right"]["mod"])
+        whole = which in self._listed and len(findings) <= KEPT_WHOLE
+        shown = len(findings) if whole else api.RULES_SHOWN
+        for finding in findings[:shown]:
             layout.addWidget(self._row(finding))
-        rest = findings[api.RULES_SHOWN:]
+        rest = findings[shown:]
         if rest:
             more = QPushButton(f"List them all ({len(findings)})...")
 
             def every(_checked: bool = False) -> None:
+                self._listed.add(which)         # until the list of mods is another
                 more.hide()
                 for finding in rest:            # built when asked for: there are hundreds
                     layout.addWidget(self._row(finding))
 
             more.clicked.connect(every)
             self.buttons["all:" + first["id"]] = more
-            layout.addWidget(more)
+            layout.addWidget(room.Buttons([more], last=0, shrink=True))
         return box
 
     def _row(self, finding: dict) -> QGroupBox:
         title = SEVERITY.get(finding["severity"], finding["severity"].title())
         choose_one = bool(finding.get("choose_one"))
-        box = QGroupBox(f"{title}: {'choose one' if choose_one else finding['kind']}")
+        box = Box(f"{title}: {'choose one' if choose_one else finding['kind']}")
         layout = QVBoxLayout(box)
         what = side_text(finding["left"])
         if finding["kind"] == "depends" and finding.get("alternatives"):
@@ -421,6 +462,7 @@ class ConflictsPanel(QWidget):
             layout.addWidget(plain(f"Your decision: {text}"))
             undo = QPushButton("Undo")
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
+            self.buttons[UNDO + finding["id"]] = undo
             buttons.append(undo)
         else:
             left = SHORT

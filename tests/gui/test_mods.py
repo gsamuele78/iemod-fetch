@@ -2006,6 +2006,22 @@ def test_the_answer_saves_and_prepares_the_install_again(
     assert FIXPACK in (tmp_path / api.SELECTION_FILE).read_text()
 
 
+def test_the_order_is_told_the_mods_came_when_their_names_differ_too(qtbot, tmp_path, monkeypatch):
+    """The names' answer planned the order first, and what the mods brought was
+    then never said."""
+    window = wizard(qtbot, tmp_path, lambda game, project: both_mods())
+    check(window.mods, (FIXPACK, 0))
+    came = []
+    monkeypatch.setattr(window.order, "start",
+                        lambda _game, _chosen, _labels, brought=False: came.append(brought))
+    monkeypatch.setattr(window.install, "prepare", lambda *_args: None)
+    window.stack.setCurrentIndex(3)
+    window._arrived = True                      # the download ended, the names being checked
+    window.mods.namesSettled.emit()
+    window.mods.namesSettled.emit()
+    assert came == [True, False]                # said once
+
+
 def test_a_list_that_fails_after_a_download_opens_no_empty_install(qtbot, tmp_path):
     fail = []
 
