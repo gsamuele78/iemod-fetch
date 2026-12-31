@@ -1141,6 +1141,12 @@ def _game_kind(folder: str | None, platform: str | None = None) -> str | None:
     return launch.game_kind(names)
 
 
+def _games_seen(bgee_dir: str | None, bg2ee_dir: str | None,
+                platform: str | None = None) -> dict[str, readypresets.Game]:
+    return {name: readypresets.Game(_game_kind(folder, platform), gamedir.patch_level(folder))
+            for name, folder in (("BG:EE", bgee_dir), ("BG2:EE", bg2ee_dir)) if folder}
+
+
 def ready_presets(game: str, bg2ee_dir: str | None = None, target: str | None = None,
                   bgee_dir: str | None = None, platform: str | None = None) -> list[dict]:
     """
@@ -1155,12 +1161,11 @@ def ready_presets(game: str, bg2ee_dir: str | None = None, target: str | None = 
     kind = _game_kind(bg2ee_dir, platform)
     offered = readypresets.offered(readypresets.ready(), game, kind)
     have = _copies_of(offered, target) if target else {}
-    patches = {name: gamedir.patch_level(folder)
-               for name, folder in (("BG:EE", bgee_dir), ("BG2:EE", bg2ee_dir)) if folder}
+    games = _games_seen(bgee_dir, bg2ee_dir, platform)
     return [{"id": each["id"], "revision": each["revision"], "name": each["name"],
              "kind": readypresets.KINDS[each["kind"]],
              "summary": each["summary"], "for": each["for"],
-             "game": readypresets.game_notes(each, kind, patches),
+             "game": readypresets.game_notes(each, games),
              "said": readypresets.said(each, have), "proven": readypresets.proven(each, have),
              "sections": readypresets.sections(each)}
             for each in offered]
@@ -1184,14 +1189,24 @@ def note_preset(folder: str, preset: dict | None) -> None:
             _write_whole(folder, NOTES_FILE, notes.render(notes.with_preset(data, begun)))
 
 
-def noted_preset(folder: str) -> dict | None:
-    """The ready preset `folder`'s selection was begun from: {"id", "revision",
-    "name"}, or None."""
+def noted_preset(folder: str, game: str) -> dict | None:
+    """The ready preset `folder`'s selection for `game` was begun from: {"id",
+    "revision", "name"}, or None, as for one that is for another game."""
     with contextlib.suppress(ConfigError, OSError):
         begun = notes.from_preset(_load_notes(folder))
-        return None if begun is None else {"id": begun.id, "revision": begun.revision,
-                                           "name": begun.name}
+        if begun is not None and game.upper() == next(
+                (each["game"] for each in _ready_all() if each["id"] == begun.id), "EET"):
+            return {"id": begun.id, "revision": begun.revision, "name": begun.name}
     return None
+
+
+def preset_misfits(preset: dict, folder: str) -> str:
+    """What of the games in `folder`'s project the preset is not for, "" when
+    nothing: the folders may have changed since it was chosen."""
+    project = load_project(folder)
+    games = _games_seen(project.get("bgee_dir"), project.get("bg2ee_dir"))
+    return " ".join(line for each in _ready_all() if each["id"] == preset["id"]
+                    for line in readypresets.misfits(each, games))
 
 
 def preset_said(preset: dict, chosen: Sequence[tuple[str, int]],
@@ -1230,14 +1245,14 @@ def install_preset_notes(plan_dir: str, mods_dir: str, folder: str | None = None
         with contextlib.suppress(OSError), \
                 open(os.path.join(plan_dir, name), encoding="utf-8", errors="replace") as fh:
             logs[game] = fh.read()
-    project = load_project(folder) if folder else {}
-    offered = readypresets.offered(readypresets.ready(), "EET",
-                                   _game_kind(project.get("bg2ee_dir")))
-    if not offered or len(logs) < 2:
+    presets = readypresets.offered(readypresets.ready(), "EET", None)
+    if not presets or len(logs) < 2:
         return []
+    project = load_project(folder) if folder else {}
     return readypresets.before_installing(
-        offered, readypresets.planned(logs), lambda name: _text_under(mods_dir, name),
-        _copies_of(offered, mods_dir),
+        presets, readypresets.planned(logs), lambda name: _text_under(mods_dir, name),
+        _copies_of(presets, mods_dir),
+        _games_seen(project.get("bgee_dir"), project.get("bg2ee_dir")),
         notes.from_preset(_noted_or_none(folder)))
 
 

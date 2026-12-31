@@ -113,21 +113,33 @@ def offered(presets: Iterable[dict], game: str, kind: str | None) -> list[dict]:
     return sorted(out, key=lambda preset: (-level(preset), preset["name"]))
 
 
-def game_notes(preset: Mapping, kind: str | None, patches: Mapping[str, str | None]) -> list[str]:
-    """What is not as the preset asks, or not known, of the games in the
-    project's folders: their `kind`, and {name: the patch read}."""
-    out = []
-    if kind is None:
+@dataclass(frozen=True)
+class Game:
+    """What a game's folder is seen to be: "linux" or "windows", and "2.7";
+    None for what is not known."""
+    kind: str | None
+    patch: str | None
+
+
+def misfits(preset: Mapping, games: Mapping[str, Game]) -> list[str]:
+    """What of the games in the project's folders, by name, the preset is not for."""
+    return [line for name, game in games.items() for line in (
+        f"{name} in your folder is one of the {KINDS[game.kind]}: this preset is not for it."
+        if game.kind not in (None, preset["kind"]) else "",
+        f"{name} is at patch {game.patch} in your folder: this preset is not for it."
+        if game.patch not in (None, preset["patch"]) else "") if line]
+
+
+def game_notes(preset: Mapping, games: Mapping[str, Game]) -> list[str]:
+    """What is not as the preset asks, or not known, of those games."""
+    out = misfits(preset, games)
+    if not games or any(game.kind is None for game in games.values()):
         out.append("This program cannot tell from your folders whether the games are the native "
                    "Linux ones or the Windows ones: check it yourself.")
-    wrong = {name: patch for name, patch in patches.items()
-             if patch is not None and patch != preset["patch"]}
-    out += [f"{name} is at patch {patch} in your folder: this preset is not for it."
-            for name, patch in wrong.items()]
-    unknown = [name for name, patch in patches.items() if patch is None]
+    unknown = [name for name, game in games.items() if game.patch is None]
     if unknown:
         out.append(f"The patch of {' and '.join(unknown)} is not known.")
-    if len(unknown) + len(wrong) < len(patches):
+    if any(game.patch == preset["patch"] for game in games.values()):
         out.append(f"This program sees patch {preset['patch']}, not which one of them: that it "
                    "is the one named here is for you to check.")
     return out
@@ -152,9 +164,10 @@ def other_versions(preset: Mapping, have: Mapping[str, Copy]) -> list[str]:
             return "yours does not say its version"
         if plain(copy.version) != plain(mod.get("tp2_version", mod["version"])):
             return f"you have {copy.version}"
-        if mod.get("commit") and mod["commit"] not in copy.source:
-            return ("yours is another commit" if copy.source
-                    else "which commit yours is, is not known")
+        if mod.get("commit"):
+            named = re.findall(r"\b[0-9a-f]{7,40}\b", copy.source)      # not "master"
+            if not any(commit.startswith(mod["commit"]) for commit in named):
+                return "yours is another commit" if named else "which commit yours is, is not known"
         return None
     return [f"{mod['name']} {mod['version']} ({why})" for mod in preset["mods"]
             if mod["tp2"] in have and (why := yours(mod, have[mod["tp2"]]))]
@@ -198,8 +211,9 @@ def _setting(hand: Mapping) -> str:
 def undone(hand: Mapping, text: str | None) -> str | None:
     """
     What to say of a setting made by hand, from its file's text (None: not
-    there); None when it is made. Read as Sword Coast Stratagems 35.21 does,
-    measured with WeiDU 251: the name at the very start of a line, all that
+    there); None when it is made. Read as Sword Coast Stratagems 35.21 does
+    (`ini_read` and `ini_check` of its sfo2e/lib_ini.tph, called on one file
+    for each case with WeiDU 251): the name at the very start of a line, all that
     follows "=" as the value, the last such line; a file with a mark before
     the name, in UTF-16 or with old Mac line ends is not read, and a /* is
     nothing to it.
@@ -255,25 +269,35 @@ def compared(preset: FromPreset, presets: Iterable[Mapping], chosen: Collection[
 
 def before_installing(presets: Sequence[Mapping], what: Sequence[Line],
                       read: Callable[[str], str | None], have: Mapping[str, Copy],
-                      begun: FromPreset | None = None) -> list[str]:
+                      games: Mapping[str, Game], begun: FromPreset | None = None) -> list[str]:
     """
-    What the ready presets offered have to say of a plan: that it is one of
-    them and how far that one was tried, that its order is another, and the
-    settings by hand not made yet - these for any plan with the mods they are
-    for, a preset changed after among them. `read(file)` is a mod's file; `begun`
-    the preset the selection was begun from, said when the plan is it no more.
+    What the ready presets, those for any kind of game, have to say of a plan:
+    that it is one of them, and how far that one was tried or that it is not
+    for these `games`; that its order is another; and the settings by hand not
+    made yet - these for any plan with the mods they are for. `read(file)` is a
+    mod's file; `begun` the preset the selection was begun from.
     """
     out: list[str] = []
     mods = {tp2_key(tp2) for _game, tp2, _number in what}
-    if begun is not None and list_print(what) not in {preset["list"] for preset in presets}:
+    same = [preset for preset in presets if preset["list"] == list_print(what)]
+    for preset in [each for each in same if not misfits(each, games)] or same[:1]:
+        wrong = misfits(preset, games)
+        out.append(f"this is the ready preset \"{preset['name']}\". "
+                   + (_not_for(preset, wrong) if wrong else said(preset, have)))
+        orders = {each["order"] for each in _own(preset) if each.get("order")}
+        if orders and order_print(what) not in orders:
+            out.append("the order is not the one that preset was tried in.")
+    if begun is not None and not same:
         out.append(compared(begun, presets, None))
-    for preset in presets:
-        if preset["list"] == list_print(what):
-            out.append(f"this is the ready preset \"{preset['name']}\". {said(preset, have)}")
-            orders = {each["order"] for each in _own(preset) if each.get("order")}
-            if orders and order_print(what) not in orders:
-                out.append("the order is not the one that preset was tried in.")
-        for hand in preset["by_hand"]:
-            if set(hand["mods"]) <= mods:
-                out.append(undone(hand, read(hand["file"])) or "")
+        wrong = [line for each in presets if each["id"] == begun.id
+                 for line in misfits(each, games)]
+        if wrong:
+            out[-1] += " " + " ".join(wrong)
+    out += [undone(hand, read(hand["file"])) or "" for preset in presets
+            for hand in preset["by_hand"] if set(hand["mods"]) <= mods]
     return [line for line in dict.fromkeys(out) if line]    # two kinds of game can say the same
+
+
+def _not_for(preset: Mapping, wrong: Sequence[str]) -> str:
+    return (f"It is for {preset['for']}. {' '.join(wrong)} What it was tried with does not hold "
+            "for your games.")

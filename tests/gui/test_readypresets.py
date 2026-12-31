@@ -147,7 +147,57 @@ def test_the_project_remembers_the_preset_it_was_begun_from(qtbot, tmp_path, mon
     again.load_preset.click()
     assert "ready preset" not in again.status.text()
     again.save()
-    assert api.noted_preset(str(tmp_path)) is None
+    assert api.noted_preset(str(tmp_path), "EET") is None
+
+
+def begun(qtbot, tmp_path, monkeypatch):
+    """The page with the ready preset taken and saved."""
+    yes = qtext.QMessageBox.StandardButton.Yes
+    monkeypatch.setattr(ReadyPresets, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(qtext, "question_with_details", lambda *a: yes)
+    widget = page(qtbot, tmp_path, ready_mods())
+    widget.ready_preset.click()
+    widget.save()
+    return widget
+
+
+def test_folders_changed_since_are_said_beside_as_it_is(qtbot, tmp_path, monkeypatch):
+    widget = begun(qtbot, tmp_path, monkeypatch)
+    assert "not for it" not in widget.status.text()
+    game = tmp_path / "windows game"
+    game.mkdir()
+    (game / "Baldur.exe").write_bytes(b"")
+    api.save_project(str(tmp_path), "EET", bg2ee_dir=str(game))
+    widget.start("EET")                                     # Next on the first page, again
+    assert "BG2:EE in your folder is one of the Windows games: this preset is not for it" in \
+        widget.status.text()
+    assert widget.ready_preset.isHidden()
+
+
+def test_another_game_is_not_begun_from_it(qtbot, tmp_path, monkeypatch):
+    widget = begun(qtbot, tmp_path, monkeypatch)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("BGEE")
+    assert "ready preset" not in widget.status.text() and widget._ready is None
+    check(widget, (TP2, 0))
+    widget.save()
+    assert api.noted_preset(str(tmp_path), "EET") is None
+
+
+def test_a_broken_file_of_the_package_leaves_the_page_as_it_was(qtbot, tmp_path, monkeypatch):
+    begun(qtbot, tmp_path, monkeypatch)
+    mods = ready_mods()
+
+    def broken():
+        raise ValueError("not JSON")
+    monkeypatch.setattr(api, "_ready_all", broken)
+    monkeypatch.setattr(readypresets, "ready", broken)
+    again = page(qtbot, tmp_path, mods)
+    assert len(again.chosen()) == 79 and "79 component(s) chosen" in again.status.text()
+    again._ready = {"id": "a", "revision": 1, "name": "A"}
+    again._look_at_games()
+    again._count()
+    assert "79 component(s) chosen" in again.status.text()
 
 
 @pytest.mark.parametrize("away,said", [("stratagems/", "65 of its 79"), ("EET_end/", "78 of its 79")])

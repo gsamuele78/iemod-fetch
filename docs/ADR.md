@@ -8372,7 +8372,10 @@ What was found reading and running today's code:
    done and does not write it: the file is the mod's, a download again
    replaces it, and an install changed unseen could not be explained afterwards.
    It is said for any plan with the mods it is for, so also when the preset was changed, and
-   only while a preset that asks for it is offered.
+   whatever kind of game the preset that asks for it is for.
+   **The folders can change after the choice**: a preset that is not for the kind or the
+   patch of the games there now is said not to be, in place of its level, before installing
+   and on the mods page.
 
    **Proposed, not decided nor written: a button, "Do it for me".** This is the step where a
    player goes wrong, and it can end in a game that shows an error at the start. Beside the

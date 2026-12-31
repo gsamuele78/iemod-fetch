@@ -528,6 +528,7 @@ class ModsPage(QWidget):
         self.ready_preset.setVisible(False)     # until there is one for this game
         self.ready_preset.clicked.connect(self._choose_ready)
         self._ready: dict | None = None         # the one this choice was begun from
+        self._ready_wrong = ""                  # what of the games it is not for
         self.load_preset = QPushButton("Load preset...")
         self.load_preset.setToolTip("Choose what a saved selection, a WeiDU.log, a BIO "
                                     "share code or a Project Infinity list chooses")
@@ -720,6 +721,9 @@ class ModsPage(QWidget):
         # the same game's list, unless the languages changed since (review of
         # #183): they decide what is hidden, and the components' names
         if game == self.game and self.mods and preference == self.preference:
+            self.ready_preset.setVisible(bool(self._ready_presets()))
+            self._look_at_games()       # their folders may be others now
+            self._count()
             return
         # The same game's list again, for other languages: what is ticked now,
         # saved or not, is what the new list ticks (second review of #183);
@@ -805,7 +809,6 @@ class ModsPage(QWidget):
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
-        self.ready_preset.setVisible(bool(self._ready_presets()))
         self._kept_once = set()
         self.tree.clear()
         self.items.clear()
@@ -813,6 +816,8 @@ class ModsPage(QWidget):
         chosen = self._carry if self._carry is not None else self._saved_selection()
         self._carry = None
         # what no source knows yet is kept, to be known once downloaded (ADR-0095)
+        self.ready_preset.setVisible(bool(self._ready_presets()))
+        self._look_at_games()
         chosen = {(self._saved_paths.get(tp2, tp2), number) for tp2, number in chosen}
         moved = api.keep_awaited(mods, sorted(chosen), self._names)["moved"]
         chosen = {self._moved(key, moved) for key in chosen}
@@ -963,7 +968,7 @@ class ModsPage(QWidget):
                  else {self.game.upper()})
         out: set[Key] = set()
         self._names, self._saved_paths = {}, {}
-        self._ready = api.noted_preset(self.project_dir)
+        self._ready = self._noted_preset()
         for install in selection.installs:
             for c in install.components if install.game.upper() in games else ():
                 tp2 = c.tp2.lower()
@@ -1339,6 +1344,31 @@ class ModsPage(QWidget):
             _LOG.exception("the ready presets cannot be read")
             return []
 
+    def _noted_preset(self) -> dict | None:
+        try:
+            return api.noted_preset(self.project_dir, self.game)
+        except Exception:               # a file of the package: the page does without
+            _LOG.exception("the ready preset noted cannot be read")
+            return None
+
+    def _look_at_games(self) -> None:
+        """Once for each time the page is entered: it reads the game folders."""
+        self._ready_wrong = ""
+        if self._ready is not None:
+            try:
+                self._ready_wrong = api.preset_misfits(self._ready, self.project_dir)
+            except Exception:
+                _LOG.exception("the games were not compared with the ready preset's")
+
+    def _ready_said(self, chosen: list[Key]) -> str:
+        assert self._ready is not None
+        try:
+            said: str = api.preset_said(self._ready, chosen, self.items)
+        except Exception:
+            _LOG.exception("the ready presets cannot be read")
+            return ""
+        return f"{said} {self._ready_wrong}".rstrip()
+
     def _choose_ready(self) -> None:
         presets = self._ready_presets()     # again: mods may have come since
         if not presets:
@@ -1353,6 +1383,7 @@ class ModsPage(QWidget):
         if self._replace(preset):
             self._take(preset)
             self._ready = shown
+            self._look_at_games()
             self._count()
 
     def confirm_unproven(self, shown: dict) -> bool:
@@ -1553,7 +1584,7 @@ class ModsPage(QWidget):
         chosen = self.chosen()
         mods = {api.split_bg2ee(tp2)[0].split("/")[0].lower() for tp2, _number in chosen}
         ready = "" if self._ready is None or not chosen else \
-            " " + api.preset_said(self._ready, chosen, self.items)
+            " " + self._ready_said(chosen)
         missing = self._end_missing() is not None
         absent = [_left_out(*key) for key in sorted(self._absent)]
         self.status.setText(f"{len(chosen)} component(s) chosen in {len(mods)} mod(s), "
