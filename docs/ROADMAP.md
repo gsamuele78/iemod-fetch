@@ -33,6 +33,7 @@ third column is true. What each version changed is in [`CHANGELOG.md`](../CHANGE
 | The wizard in other languages | Its own words in Italian, German and others | someone keeps each language, and a missing word shows in English (item 53d) |
 | Large downloads that go on | A 1.5 GB mod cut at 95% does not start again | it goes on from there, and is refused if the file changed meanwhile (F2) |
 | Your settings of a mod | `stratagems.ini` as you wrote it survives a new download of the mod | the file is carried over, and you are told if the mod's own has changed (F4) |
+| Community corrections for known faults of mods | A mod's known fault is corrected as it is installed, if you say so | last of these: with a decision of its own, and only for the mods whose authors agree (ADR-0071, item 52) |
 
 ## Waiting for someone else
 
@@ -54,7 +55,6 @@ third column is true. What each version changed is in [`CHANGELOG.md`](../CHANGE
 | A switch that turns a mod on and off | WeiDU writes into the game's files, and each mod starts from what those before it left (ADR-0090) |
 | Rules and lists kept in this repository | nobody could correct them; they are read from who keeps them, each time |
 | Getting round a site that stops programs, or wants a login | the site decides; you open its page and give the saved file to the program, which checks it (ADR-0052) |
-| Community corrections put into mods | they change what an author wrote; only if authors agree, and with a decision of its own (item 52) |
 | Choosing between two mods for you | where no rule settles it, the choice is yours (ADR-0021) |
 | Its panels moved and floated | it costs more than it gives, and a layout can be lost (ADR-0090) |
 
