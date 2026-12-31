@@ -30,38 +30,49 @@ ROUNDS = 3                      # an escape of an escape: read until nothing cha
 _SEP = r"(?:(?:\\|/|%2F|%5C)+)"            # JSON's \/ and doubled ones too
 _FIRST = r"(?<![\\/])"         # tried once in a row of them: at each it took minutes
 # only the ones written here: "<ZAPHODX>" in a log is a name, not one of them
-_PLACEHOLDER = re.compile(r"<(?:HOME|PROJECT|MODS|GAME|GAME_BGEE|GAME_BG2EE|BACKUPS|BACKUPS_BGEE|BACKUPS_BG2EE|"
-                          r"CACHE|STATE|DATA|PROGRAMS|APP|USER|HOST|"
-                          r"FOLDER|ELSEWHERE|UID|TOKEN|removed)>")
+_LABELS = ("HOME", "PROJECT", "MODS", "GAME", "GAME_BGEE", "GAME_BG2EE", "BACKUPS", "BACKUPS_BGEE",
+           "BACKUPS_BG2EE", "CACHE", "STATE", "DATA", "PROGRAMS", "APP", "USER", "HOST", "FOLDER",
+           "ELSEWHERE", "UID", "TOKEN", "removed")
+_PLACEHOLDER = re.compile(f"<(?:{'|'.join(_LABELS)})>")
 _END = r"(?![\w-])(?!\.\w)"      # a path ends here: /home/anna is not in /home/anna-b
 
-# not further down one that is hidden already: "<GAME>/x" is not /x; "log>/x" is
-_INSIDE = r"(?<!(?-i:[A-Z]>))"
+# not further down one that is hidden already: "<GAME>/x" is not /x; "ECHO>/x" is
+_INSIDE = "(?:(?<!>)|" + "".join(f"(?<!(?-i:<{label}>))" for label in _LABELS) + ")"
 # a path right after an option's letter: 7-Zip's -o/home/anna
-_OPTION = r"(?:(?<=[\s'\"=(\[,]-[A-Za-z])|(?<=^-[A-Za-z]))"
+_OPTION = r"(?:(?<=[^\w./\\-]-[A-Za-z])|(?<=^-[A-Za-z]))"
 
+# a word that begins as a person's name does, not one all in capitals; a letter with no case too;
+# nor the letter of another path's disk
+_CAPITAL = r"(?-i:(?![A-Za-z]:)[^\W\d_a-z\u00df-\u00ff\u03ac-\u03ce\u0430-\u045f](?![A-Z]))"
 # ---- any absolute path. A name in it: no more than six words when it goes on; an
 # apostrophe inside, a ~ only of a short name (~ closes WeiDU's strings), a placeholder
-_CHAR = r"(?:[^\\/\s\"'<>|:*?~%]|%(?![01][0-9A-Fa-f])|'(?=\w)|~(?=\d)|<(?:USER|HOST|UID)>)"
+_CHAR = r"(?:[^\\/\s\"'<>|:*?~%]|%(?!0[9AaDd])|'(?=\w)|~(?=\d)|<(?:USER|HOST|UID)>)"
 _NAMED = rf"{_CHAR}{{1,255}}"
+# with no quotes the last name goes on to a word that begins as a person's name does: "/mnt/disk/Mario Rossi:"
+# (not after a bracket or a full stop: "[/mnt/x] WeiDU version 25100")
+_SURNAME = rf"(?<![\]),;.])(?: {_CAPITAL}[\w'\u2019.-]{{0,40}}+){{0,2}}"
 # a file's name ends it: "from /mnt/x/a.itm to override/a.itm", "/mnt/x/weidu ub/ub.tp2"
 _ENDED = r"(?<!\.\w{2})(?<!\.\w{3})(?<!\.\w{4})(?<![\\/]weidu)(?<![\\/]mod_installer)"
 _FURTHER = rf"(?:{_NAMED}(?:{_ENDED} {_NAMED}){{0,6}}[\\/]+)"
 _STARTS = (rf"(?:(?:(?<![\w.%/\\-]){_INSIDE}|{_OPTION})(?=/)(?!/+[A-Za-z]:[\\/])"   # /mnt/anna, not file:///D:/
            rf"|(?:(?<![A-Za-z])|{_OPTION})[A-Za-z]:(?=[\\/])"                    # D:\anna
            rf"|(?<![\w.:/\\-]){_INSIDE}(?=\\{{2,}}[\w.$-]+\\))")                          # \\server\anna
-_ABSOLUTE = re.compile(rf"{_STARTS}[\\/]+{_FURTHER}*(?:{_NAMED})?")
+_ABSOLUTE = re.compile(rf"(?:{_STARTS}|(?<=<FOLDER>))[\\/]+{_FURTHER}*(?:{_CHAR}{{1,255}}+(?:{_ENDED}{_SURNAME})?)?")
 # between quotes it goes on to the closing one, its last name's spaces too
 # (++: a row of slashes is taken once, or one with no closing quote took 19 s)
-_QUOTED = re.compile(r"""(?<=(['"]))(?:-[A-Za-z]|--[\w-]{1,40}=)?((?:[A-Za-z]:)?[\\/]++"""
+_QUOTED = re.compile(r"""(?<=(['"]))(?:-[A-Za-z]|--[\w-]{1,40}=|<FOLDER>)?((?:[A-Za-z]:)?[\\/]++"""
                      r"""(?:(?!\1)[^\n<>|:*?]|<(?:USER|HOST|UID)>){1,4000})(?=\1)""")
 _SYSTEM = re.compile(
-    r"(?i)(?:/+(?:usr|etc|lib|lib32|lib64|bin|sbin|proc|sys|dev|System|Library)(?=[\\/]|$)"
+    r"(?i)(?:/+(?:usr|etc|lib|lib32|lib64|bin|sbin|proc|sys|dev|System(?![\\/]+Volumes)|Library)(?=[\\/]|$)"
     r"|[A-Z]:[\\/]+(?:Windows|Program Files(?: \(x86\))?|PROGRA~\d|ProgramData)(?=[\\/]|$))")
 # somebody's home, the name gone already: whose it is not, and nothing of what is in it
 _SOMEBODYS = re.compile(r"(?i)(?:[A-Z]:)?[\\/]+(?:var[\\/]+)?(?:home|Users)[\\/]+<USER>(?:[\\/]+|$)")
 # a file's own name is told where it is of a game, a mod or a program
-_TOLD = re.compile(r"(?i)[^\\/]+\.(?:tp2|tpa|tph|tra|exe|dll|so|log|debug|key|tlk|bif|2da|ids)$")
+# (a log only by a name programs give), and one of Python's from its package on, for a traceback
+_TOLD = re.compile(r"(?i)[^\\/]+\.(?:tp2|tpa|tph|tra|exe|dll|so|key|tlk|bif|2da|ids)$"
+                   r"|(?<=[\\/])(?:(?:weidu(?:-(?:bgee|bg2ee|eet))?|wsetup|output|output\.previous|timeline|iemod-fetch|mod_installer)\.log"
+                   r"|(?:wsetup|setup-[\w-]+)\.debug|weidu|mod_installer|iemod-fetch-report[\d-]*\.zip)$"
+                   r"|(?<=[\\/])(?:iemod_fetch|site-packages|python3\.\d+)(?:[\\/]+[\w.-]+){1,12}\.py$")
 # the short names every Windows has, which tell nobody's folder
 _STANDARD = {"program files", "program files (x86)", "programdata", "documents and settings",
              "documents", "my documents", "downloads", "local settings", "application data"}
@@ -86,7 +97,7 @@ _USERS_HOME = re.compile(
     rf"(?i)((?:\b[A-Z]:|{_FIRST}){_SEP}Users{_SEP})(?!<){_NAME}(?: {_NAME}){{0,2}}(?={_SEP})")
 _ANY_HOME = re.compile(
     rf"(?i)((?:\b[A-Z]:|{_FIRST})(?:(?:{_SEP}var)?{_SEP}home|{_SEP}run{_SEP}media|{_SEP}media|"
-    rf"{_SEP}Users){_SEP})(?!<){_NAME}")
+    rf"{_SEP}Users){_SEP})(?!<){_NAME}(?: {_CAPITAL}(?:{_NAME})?){{0,2}}")
 _UID = re.compile(r"(?i)({f}{s}run{s}user{s})\d+".replace("{f}", _FIRST).replace("{s}", _SEP))
 _MOUNT = re.compile(r"(?i){f}{s}tmp{s}\.mount_[^\\/\s\"']+".replace("{f}", _FIRST).replace("{s}", _SEP))
 # the code pages a program here may write a name in: Windows' ANSI and OEM
@@ -166,8 +177,11 @@ def _root_pattern(path: str, reader: str) -> re.Pattern | None:
     for part in parts:
         short = [rf"{stem}~\d+" for stem in _short_names(part)]
         named.append("(?:" + "|".join([_alternatives(part, reader), *short]) + ")")
+    # two of its folders in a row are its own with no letter too, whatever is before them
+    # but Wine's drive_c, whose users\x is another home than C:\Users\x
+    alone = _FIRST + "(?<!drive_[a-z])" if len(parts) > 1 else r"(?<![\w.\\/-])"
     # C:\x also as /c/x and /mnt/c/x; /home/x also as Wine's Z:\home\x
-    start = (rf"(?:\b{drive}(?::|%3A)|{_INSIDE}(?:/mnt)?/{drive}(?=/)|(?<![\w.\\/-]){_INSIDE})" if drive
+    start = (rf"(?:\b{drive}(?::|%3A)|{_INSIDE}(?:/mnt)?/{drive}(?=/)|{alone}{_INSIDE}|{_OPTION})" if drive
              # not inside another folder: .../drive_c/users/x is not /Users/x
              else rf"(?:(?<![\w.\\/-]){_INSIDE}|{_OPTION})(?:\b[A-Z]:)?")
     return re.compile(start + _SEP + _SEP.join(named) + _END, re.IGNORECASE)
@@ -268,12 +282,21 @@ class Redactor:
             self.counts["path:ELSEWHERE"] += 1
             return (home[0] if home else "") + "<ELSEWHERE>" + (f"/{told[0]}" if told else "") + end
 
+        def chosen(match: re.Match[str], group: int) -> str:
+            """The slash after a folder chosen once: what is in it anybody may have named."""
+            inside = match.string.endswith("<FOLDER>", 0, match.start(group))
+            return "/" if inside and match[group].strip("\\/ ") else ""
+
         def quoted(match: re.Match[str]) -> str:
             whole, path = match[0], match[2]
-            return whole[:len(whole) - len(path)] + hidden(path)
+            shown = hidden(path)
+            return whole[:len(whole) - len(path)] + (chosen(match, 2) if shown != path else "") + shown
 
         def bare(match: re.Match[str]) -> str:
             path = match[0]
+            if slash := chosen(match, 0):
+                shown = hidden(path)
+                return slash + shown if shown != path else path
             names = [part for part in re.split(r"[\\/]+", path) if part]
             # "/i", "/help": an option, a lone word after a slash
             return path if len(names) < 2 and path[:1] == "/" else hidden(path)
@@ -307,7 +330,8 @@ class Redactor:
             written = {needle, needle.replace(" ", "+")}
             if not needle.isascii():
                 written |= _misread(needle, self.reader)
-            if any(_holds(flat, _flat(form), path=True) for form in written):
+            deep = bool(drive) and len(parts) > 1
+            if any(_holds(flat, _flat(form), path=True, deep=deep) for form in written):
                 found.add(f"path:{label}")
             if any(re.search(rf"{re.escape(stem.casefold())}~\d", flat)
                    for part in parts if part.casefold() not in _STANDARD
@@ -355,7 +379,7 @@ def _flat(text: str) -> str:
     return re.sub(r"[\\/]+", "/", text)
 
 
-def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
+def _holds(text: str, needle: str, path: bool, bounded: bool = True, deep: bool = False) -> bool:
     """`needle` in `text`, not continued by an ASCII letter or digit; a path
     also not inside a longer folder name (BG2 is not in BG2_backup)."""
     def plain(char: str) -> bool:
@@ -370,9 +394,11 @@ def _holds(text: str, needle: str, path: bool, bounded: bool = True) -> bool:
             # not one folder further down: drive_c/users/x is not /users/x,
             # nor is <USER>/x (a placeholder is \0 here); -o/home/x is
             option = at > 1 and text[at - 2] == "-" and before.isalpha() and (
-                at == 2 or not plain(text[at - 3]))
-            inside = inside or (needle.startswith("/") and not option and (
-                plain(before) or before in "._-\0"))
+                at == 2 or not (text[at - 3].isalnum() or text[at - 3] in "_./-\0"))
+            # (two of a Windows disk's, `deep`, are those wherever they are)
+            own = deep and not re.fullmatch("drive_[a-z]", text[max(at - 7, 0):at])
+            inside = inside or before == "\0" or (not option and not own and (
+                plain(before) or before in "._-"))
         else:
             paired = at > 1 and not text[at - 2].isascii()
             inside = plain(after[0]) or (plain(before) and not paired)
