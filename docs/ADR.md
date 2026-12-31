@@ -1272,6 +1272,11 @@ component first. Neither simulates the install.
 - EET's M flag (merge anyway) is not modelled as an option: the plan never
   depends on overriding the author's check.
 
+**Amendment (2026-12-30): `REQUIRE_FILE` is read.** `REQUIRE_FILE` and
+`FORBID_FILE` are a test of a file, which a plan cannot answer: "not known",
+never a silent yes. A group's first component is asked of them as of its other
+requirements (#228).
+
 ---
 
 ## ADR-0026 — Verified game folders, reorder before removing, and the real WeiDU as the test oracle
@@ -8149,7 +8154,7 @@ component. Community rules alone - they restate these by hand, for some mods.
   with `--force-install-list`, which is how mod_installer starts it (measured). 2 of the 107
   mods have one, on 11 components. ADR-0092 reads it for a warning.
   One after `GROUP` does refuse, and is not read either: none of the 107 has it.
-  `REQUIRE_FILE` is still not read.
+  `REQUIRE_FILE` is read since the amendment of ADR-0025, as not known.
 - `GAME_INCLUDES ~sod~` is said in the simulation's report as not known, with where WeiDU
   reads it, `campaign.2da` - for `sod` alone, the others are known by the game: a component that asks it may be refused in the game and not here.
 - A value WeiDU cannot compute (a variable not set) stops WeiDU; here it is not known.

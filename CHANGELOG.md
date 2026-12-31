@@ -247,6 +247,9 @@ yet: docs/GUIDA-TEST-REALE.md says what to check, and what to send.
   file and mod_installer was told to open another, so it stopped at once with "No
   such file or directory". The same for any single game but BG:EE. EET was not
   touched by this.
+- **A required or forbidden file is now said to be unknown** (`REQUIRE_FILE`,
+  `FORBID_FILE`), not silently accepted, and a refusal for IWD-in-BG2 names the
+  game instead of "(none)".
 - **An EET install with nothing for BG:EE runs** in the wizard: mod_installer is
   given both games' logs and BG:EE's was not written, so it ended with
   "FileNotFoundError" and nothing was installed. It is now written with its header

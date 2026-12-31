@@ -195,6 +195,8 @@ _FORBID_COMPONENT = re.compile(rf"\bFORBID_COMPONENT\s+{_STR}\s+{_STR}", re.IGNO
 _REQUIRE_PREDICATE = re.compile(r"\bREQUIRE_PREDICATE\b", re.IGNORECASE)
 _NEG = r"(?:NOT\s+|!\s*)"
 # A component that refuses in its body rather than its header: DlcMerger's
+_REQUIRE_FILE = re.compile(rf"\b(?P<kind>REQUIRE|FORBID)_FILE\s+{_QUOTED}", re.IGNORECASE)
+
 # `ACTION_IF (NOT GAME_IS ~bgee~) BEGIN ABORT @50`.
 _BODY_ABORT = re.compile(
     rf"\bACTION_IF\s*\(?\s*(?P<neg>{_NEG})?GAME_IS\s+(?P<game>{_ARG})\s*\)?\s*"
@@ -219,8 +221,8 @@ class Tp2Component:
     group: str = ""                     # SUBCOMPONENT group, as WeiDU compares it
     unread: int = 0                                      # predicates not understood
     # what else its REQUIRE_PREDICATEs ask, as predicates.reduce gives it: "A
-    # or B", and what depends on a file or a variable (ADR-0082). A
-    # REQUIRE_FILE is not read
+    # or B", and what depends on a file or a variable (ADR-0082); REQUIRE_FILE
+    # and FORBID_FILE among them
     conditions: list[Node] = field(default_factory=list)
     # what its author offers it for, after SUBCOMPONENT: WeiDU looks at it in its
     # own menu alone, never in an install by mod_installer (ADR-0092)
@@ -261,6 +263,12 @@ def _unquote(text: str) -> str:
     return text[1:-1] if text[:1] in "~\"%" and len(text) > 1 else text
 
 
+# Games GAME_IS knows and no plan is for: named, so that a refusal says which
+# (cdtweaks #1310 asks for iwd-in-bg2 and was said to need game "(none)").
+_OTHER_GAMES = {"iwd-in-bg2": "IWD-in-BG2", "iwd_in_bg2": "IWD-in-BG2",
+                "iwdinbg2": "IWD-in-BG2", "ca": "CA", "iwd1": "IWD", "tutu+totsc": "Tutu"}
+
+
 def _games(text: str, keyword: str = "GAME_IS") -> list[str]:
     table = {"GAME_IS": None, "ENGINE_IS": _ENGINE, "GAME_INCLUDES": _INCLUDES}[
         keyword.upper()]
@@ -268,8 +276,8 @@ def _games(text: str, keyword: str = "GAME_IS") -> list[str]:
     for token in re.split(r"[\s,]+", _unquote(text).lower()):
         if not token:
             continue
-        names = (table.get(token, []) if table is not None
-                 else [_GAME_ALIASES[token]] if token in _GAME_ALIASES else [])
+        known = _GAME_ALIASES.get(token) or _OTHER_GAMES.get(token)
+        names = table.get(token, []) if table is not None else [known] if known else []
         out.extend(n for n in names if n not in out)
     return out
 
@@ -419,6 +427,13 @@ def parse_components(content: str) -> list[Tp2Component]:
                 component.unread += 1
                 continue
             _add_condition(component, condition)
+        # a file in the game or beside the mod: a plan does not know it
+        for match in _REQUIRE_FILE.finditer(chunk):
+            test = "FILE_EXISTS_IN_GAME" if match["kind"].upper() == "REQUIRE" \
+                else "NOT FILE_EXISTS_IN_GAME"
+            condition, _end = parse(f"{test} ~{_first(match.groups()[1:])}~ ~~", 0)   # its message
+            if condition is not None:
+                _add_condition(component, condition)
         component.flag_games = list(component.games)
         component.flag_not_games = list(component.not_games)
         for abort in _BODY_ABORT.finditer(chunk):
