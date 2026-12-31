@@ -870,7 +870,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
     preferred = parse_preferences(preferences) if preferences else []
     bws = choices.from_bws(records, preferred, game)
     tp2s = choices.merged(staged, _krion_tp2s(krion), bws)
-    second = _SecondOpinion(records, bws, game, preferred)
+    second = _SecondOpinion(records, bws)
     in_bws = set(choices.from_bws(records))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
@@ -940,12 +940,13 @@ class _SecondOpinion:
     and the mod's tp2 decides once it is here.
     """
 
-    def __init__(self, records: list, shown: dict, game: str | None, preferred: Sequence[str]):
+    def __init__(self, records: list, shown: dict):
         self.records = {choices.folder_key(str(r.get("tp2"))): r
                         for r in records if isinstance(r, dict) and r.get("tp2")}
         self.shown = shown          # in the player's language
-        # what is judged: English, read again only when another language is shown
-        self.english = choices.from_bws(records, (), game) if preferred else shown
+        # what is judged: English, of every game - a number may carry, in the
+        # other game, the name krion64 gives this one
+        self.english = choices.from_bws(records)
 
     def settle(self, described: dict) -> list[int]:
         """Give `described`, krion64's, BWS-NG's name where the two are not of
@@ -953,6 +954,9 @@ class _SecondOpinion:
         key = choices.folder_key(described["tp2"])
         english, shown = ({c.number: c for tp2 in source.get(key, ()) for c in tp2.components}
                           for source in (self.english, self.shown))
+        numbered: dict[str, set[int]] = {}
+        for number, judged in english.items():
+            numbered.setdefault(_name_key(judged.name), set()).add(number)
         disputed = []
         for component in described["components"]:
             number = component["number"]
@@ -960,12 +964,23 @@ class _SecondOpinion:
             if judged is None or judged.name.endswith(_NO_NAME):
                 continue
             mine = _forms(component["name"], component["subgroup"])
-            if _of_one_component(mine, _forms(judged.name, judged.subgroup)):
+            keys = {_name_key(f) for f in mine}
+            theirs = _forms(judged.name, judged.subgroup)
+            # exactly the name of another number, and not of this one: swapped,
+            # however much alike the two are
+            swapped = (bool(numbered.get(_name_key(component["name"]), set()) - {number})
+                       and keys.isdisjoint(_name_key(f) for f in theirs))
+            if not swapped and _of_one_component(mine, theirs):
                 continue
             other = component["name"]
-            component.update(name=shown[number].name, subgroup=shown[number].subgroup)
-            # BWS-NG's own name in another language is no disagreement
-            if not _bws_names(self.records.get(key), number) & {_name_key(f) for f in mine}:
+            said = shown.get(number, judged)
+            component.update(name=said.name, krion64_name=other)
+            if not (component["exclusive"] and component["subgroup"]):     # else krion64's
+                component["subgroup"] = said.subgroup
+            # a placeholder is no name, and BWS-NG's own name in another
+            # language is no disagreement
+            if not (_PLACEHOLDER.match(other)
+                    or _bws_names(self.records.get(key), number) & keys):
                 component["other_name"] = other
                 disputed.append(number)
         return disputed
@@ -1052,6 +1067,10 @@ def _tp2s_in(target: str, folder: str) -> list[str]:
 
 
 _NO_NAME = "(BWS-NG has no name for it)"
+# what krion64 has where it has no name: a .tra's string, a number, a portrait's
+_PLACEHOLDER = re.compile(r"(?:@-?\d+|#\d+|(?:BG\S*\s+)?Portrait \d+)$")
+# English left untranslated in one of these is not that language's name
+_NOT_LATIN = frozenset({"ru", "uk", "zh", "ko", "ja"})
 _REWORDED = 0.6         # at least this alike: the same component, said otherwise
 
 
@@ -1194,10 +1213,11 @@ def _titles_of(target: str, path: str, text: str, wanted: Sequence[tuple[int, st
 def _bws_names(record: dict | None, number: int) -> set[str]:
     found = record.get("translations") if isinstance(record, dict) else None
     out = set()
-    for entry in (found.values() if isinstance(found, dict) else ()):
+    for language, entry in (found.items() if isinstance(found, dict) else ()):
         listed = entry.get("components") if isinstance(entry, dict) else None
         said = listed.get(str(number)) if isinstance(listed, dict) else None
-        if isinstance(said, str) and said:
+        if (isinstance(said, str) and said
+                and not (str(language)[:2] in _NOT_LATIN and said.isascii())):
             out.add(_name_key(said))
     return out
 

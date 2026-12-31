@@ -449,8 +449,9 @@ Until a mod is in `Mods`, its components come from krion64's records, else from
 BWS-NG's (ADR-0096), and the list says which. They can be older than the mod.
 Where the two lists give one number names of different things, BWS-NG's is shown:
 the mod's details say *the lists disagree*, and the component's tooltip gives
-krion64's name. Nothing is ticked or unticked; read the name again once the mod is
-downloaded.
+krion64's name. Nothing is ticked or unticked, and a choice saved under krion64's
+name keeps it; read the name again once the mod is downloaded.
+
 After the download the wizard and the command line compare the names you chose
 with the mod's own:
 

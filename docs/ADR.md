@@ -7915,24 +7915,41 @@ was right 83 times, both 15, krion64 alone once, one not judged.
 
 **The limit of that measure.** The mods were downloaded from BWS-NG's own pinned
 addresses: the versions it took its names from. Its result is nearly circular and
-says nothing of how it does against a newer version of a mod.
+says nothing of how it does against a newer version of a mod. An independent review
+then judged the changed names on the mods' current tp2s (not repeated here): of 238
+readable, BWS-NG alone was right 211 times, both 12, krion64 alone 11, neither 3, and
+one number was not in the mod.
 
 **Decision.** Two names are of different components when they are not the same in
 letters and figures, neither's words are all in the other's, and their likeness
 is under 0.6 (this ADR's own measure), judged on BWS-NG's English. Then BWS-NG's
 name is shown, the component's tooltip gives krion64's, and the mod's details say
 once that the lists disagree and to read the name again after the download. No
-box is ticked or unticked. A krion64 name that is BWS-NG's own in another
-language is taken for BWS-NG's and not warned about. A downloaded mod is named by
-its tp2 alone.
+box is ticked or unticked. A downloaded mod is named by its tp2 alone.
 
-On the EET catalogue of those commits this is 275 components in 74 mods (most:
-`zstweaks` 53, `amaureasbg2portraits` 31, `expandedclasses` 31). Reading the
-catalogue takes 0.35 s more (0.75 s before), off the window's thread.
+* A krion64 name that is exactly the name BWS-NG gives **another** number (of either
+  game), and not this one, is a disagreement however alike the two are: two
+  components swapped.
+* No warning where krion64 has a placeholder for a name (`@50000`, `#7`,
+  `BG2 Portrait 7`), nor where its name is BWS-NG's own in another language. English
+  text left in a Russian, Ukrainian, Chinese, Korean or Japanese translation is not
+  that language's name.
+* Which options exclude each other stays krion64's, and so does the group's heading
+  where it has one.
+* **A name already chosen stays the choice's.** A selection saved with krion64's name
+  keeps it until the mod is downloaded: it is what finds a component that moved.
+
+On the EET catalogue of those commits this is 299 warnings in 78 mods. Against
+krion64 alone, 9 pairs of numbers of a mod come to share a name (`d2mira`, `mih_ip`,
+`mih_eq`, the IWD item pack, the restoration project) and 24 stop sharing one.
+Reading the catalogue took 0.35 s more (0.75 s before), measured before these last
+rules, off the window's thread.
 
 **Known limits.** A name krion64 has in a language BWS-NG does not have it in is
-warned about. Some warnings are of one component reworded. Where the two are
-wrong the same way, or BWS-NG has no name, nothing is said.
+warned about. Many warnings are of one component reworded. Exclusive options are
+krion64's even where BWS-NG groups them otherwise (28 pairs, counted by the review).
+Where BWS-NG has no number or no name, nothing is said, though the mod may lack the
+component. Where the two are wrong the same way, nothing is said.
 
 ---
 

@@ -10,11 +10,12 @@ Python API, which is internal.
 
 ### Changed
 - **Before the download, a component's name is BWS-NG's where krion64 and it
-  speak of different things** (ADR-0096): krion64 had another component's name
-  at 51 numbers of 74 mods. The mod's details say the lists disagree, the
-  component's tooltip gives krion64's name, and what is ticked stays ticked.
-  About 275 components on EET. BWS-NG was right in this measure on the very
-  versions it read, so read the names again once the mod is downloaded.
+  speak of different things** (ADR-0096): on 74 mods read, krion64 had another
+  component's name at 51 numbers, in 13 of them. The mod's details say the lists
+  disagree, the component's tooltip gives krion64's name, what is ticked stays
+  ticked, and a name you had chosen stays with your choice. About 300 components
+  on EET. BWS-NG can be wrong too: read the names again once the mod is
+  downloaded.
 - ***Resolve for this component* asks in one sentence**: "To keep Infinity UI++ #0, 24 components of
   Hidden Gameplay Options are deselected. Go on?", with the list in the details and *No* already
   chosen. It was one line for each component, and *Yes* chosen.

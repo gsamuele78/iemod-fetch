@@ -132,7 +132,12 @@ def _left_out(tp2: str, number: int, name: str = "") -> str:
 
 def _disputed(other: str) -> str:
     return ("The lists disagree on its name: read it again after the download. "
-            f"krion64 calls it: {other}")
+            f"krion64 calls it: {_cut(other)}")
+
+
+def _cut(name: str) -> str:
+    """One of krion64's names, some of them a whole story (2,323 characters)."""
+    return name if len(name) <= 200 else name[:200].rstrip() + "..."
 
 
 def _disputed_lines(mod: dict) -> list[str]:
@@ -145,7 +150,7 @@ def _disputed_lines(mod: dict) -> list[str]:
     lines = [(f"<b>Warning:</b> the lists disagree on {named} again after the download. "
               "BWS-NG's name is shown:")]
     for tp2 in mod.get("tp2s") or []:
-        lines += [f"#{c['number']} {_text(c['name'])} - krion64: {_text(c['other_name'])}"
+        lines += [f"#{c['number']} {_text(c['name'])} - krion64: {_text(_cut(c['other_name']))}"
                   for c in tp2["components"] if c.get("other_name")]
     return lines
 
@@ -969,6 +974,11 @@ class ModsPage(QWidget):
         self._measure()                 # before a filter hides rows
         self._share_room()
         self._updating = False
+        # chosen under krion64's name, where BWS-NG's is shown: that name stays
+        # the choice's, or a moved component is not found after the download
+        self._given |= {key: label for key, label in self._names.items()
+                        if key in self.items
+                        and label == self.items[key].data(0, ROLE)[2].get("krion64_name")}
         held = {(tp2.lower(), number) for tp2, number in self.chosen()}
         self._absent = {(tp2, number) for tp2, number in chosen
                         if (tp2.lower(), number) not in held}
@@ -1088,7 +1098,9 @@ class ModsPage(QWidget):
                 if other:
                     child.setToolTip(0, qtext.plain_tip(_disputed(other)))
                 if component.get("may_need"):
-                    names = {c["number"]: c["name"] for c in tp2["components"]}
+                    # krion64 says it: by its own names
+                    names = {c["number"]: _cut(c.get("krion64_name") or c["name"])
+                             for c in tp2["components"]}
                     needed = ", ".join(f"#{n} {names.get(n, '')}".strip()
                                        for n in component["may_need"])
                     child.setToolTip(0, qtext.plain_tip(
