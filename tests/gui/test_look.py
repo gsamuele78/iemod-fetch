@@ -279,47 +279,141 @@ def test_a_mod_listed_for_another_game_can_be_looked_at_too(qtbot, tmp_path):
     assert widget.tree.topLevelItem(1).childCount() == 2
 
 
-def test_a_list_read_from_before_it_came_is_read_again(qtbot, tmp_path):
-    """The list is loading again - after a download, for other languages - when
-    the mod comes: what was read before it was there does not stay."""
-    looker, gate, there, reads = Looker(), threading.Event(), [], []
+def holds(widget):
+    """Every component the page has can be asked: none is of a row that went."""
+    assert all(item.text(0) for item in widget.items.values())
+    assert all(item.text(0) for items in widget.exclusive.values() for item in items)
+    return widget.chosen()
 
-    def load(*_a):
-        came = bool(there)
-        reads.append(came)
-        if len(reads) == 2:
-            gate.wait(10)
-        return json.loads(json.dumps([MODS[0], KNOWN if came else {**MODS[1], "tp2": "unknown"}]))
+
+def test_no_mod_is_downloaded_while_the_list_is_read(qtbot, tmp_path):
+    """The list was filled between the download and the reading of its row: the
+    row was then made twice, and the page held items Qt had deleted."""
+    looker, gate = Looker(), threading.Event()
     widget = page(qtbot, tmp_path, looker)
-    reads.append(False)                                     # the first list, page()'s own
-    widget.load = load
     widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
     select(widget)
+    load = widget.load
+    widget.load = lambda *a: gate.wait(10) and load(*a)
     widget._stale = True
     widget.start("EET")
-    qtbot.waitUntil(lambda: len(reads) == 2, timeout=5000)
-    looked(qtbot, widget)
-    there.append(True)
-    assert not widget.save_preset.isEnabled() and not widget.is_complete()      # still loading
+    assert not widget.look.download_button.isEnabled() and "being read" in widget.look.said.text()
+    assert not widget.look.supply_button.isEnabled() and widget.look.page_button.isEnabled()
+    widget.look.start()
+    assert looker.asked == [] and not widget.look.running()
     with qtbot.waitSignal(widget.loaded, timeout=10000):
         gate.set()
-    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
-    assert reads == [False, False, True] and (NEW, 0) in widget.items
-    assert widget.chosen() == [(TP2, 10)]
+    select(widget)
+    assert widget.look.download_button.isEnabled()
+    looked(qtbot, widget)
+    assert holds(widget) == [(TP2, 10)] and (NEW, 0) in widget.items
 
 
-def test_a_list_that_comes_during_a_look_leaves_the_presets_off(qtbot, tmp_path):
+def test_a_list_asked_for_during_a_look_is_read_after_it(qtbot, tmp_path):
+    """Read before the mod was there and shown after, it lost a tick just put."""
+    looker, reads = Looker(gate=threading.Event()), []
+    widget = page(qtbot, tmp_path, looker)
+    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
+
+    def load(*_a):
+        reads.append(widget.look.running())
+        return json.loads(json.dumps([MODS[0], KNOWN]))
+    widget.load = load
+    select(widget)
+    widget.look.download_button.click()
+    widget._stale = True
+    widget.start("EET")
+    assert reads == [] and not widget.settling() and not widget.save_preset.isEnabled()
+    widget.look.read.connect(lambda *_a: widget.items[(NEW, 5)].setCheckState(0, Qt.CheckState.Checked))
+    with qtbot.waitSignal(widget.loaded, timeout=10000):
+        looker.gate.set()
+    assert reads == [False] and holds(widget) == [(TP2, 10), (NEW, 5)]
+    assert widget.save_preset.isEnabled()
+
+
+def test_a_row_that_had_components_keeps_its_ticks(qtbot, tmp_path):
+    """Whatever the row had - a preset's, a list's - goes from the page's maps
+    with it; a tick finds the same number, in the file under its real name."""
+    widget = page(qtbot, tmp_path, Looker())
+    guess = {**component(5, "Second"), "exclusive": "g"}
+    widget._replace(MODS[1]["key"], {**KNOWN, "tp2s": [{
+        "tp2": "unknown/setup-unknown.tp2", "origin": "bws-ng",
+        "components": [{**component(0, "First"), "exclusive": "g"}, guess]}]})
+    widget.items[("unknown/setup-unknown.tp2", 5)].setCheckState(0, Qt.CheckState.Checked)
+    widget._replace(MODS[1]["key"], KNOWN)
+    assert holds(widget) == [(NEW, 5)] and widget.exclusive.keys() == {
+        key for key in widget.exclusive if key[0] != "unknown/setup-unknown.tp2"}
+    assert sorted(k for k in widget.items if k[0].startswith("unknown")) == [(NEW, 0), (NEW, 5)]
+
+
+def test_a_tick_the_mod_no_longer_has_is_said(qtbot, tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information", lambda _p, _t, text: said.append(text))
+    widget = page(qtbot, tmp_path, Looker())
+    widget._replace(MODS[1]["key"], {**KNOWN, "tp2s": [{**KNOWN["tp2s"][0], "origin": "bws-ng",
+                                                       "components": [component(9, "Ninth")]}]})
+    widget.items[(NEW, 9)].setCheckState(0, Qt.CheckState.Checked)
+    widget._replace(MODS[1]["key"], KNOWN)
+    assert holds(widget) == [] and "Ninth (#9) is not in the downloaded mod" in said[0]
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_what_was_said_of_a_mod_goes_with_its_list(qtbot, tmp_path, lost):
+    """"Downloaded: its components are in the list" stayed when the mod's folder
+    had been taken away, or the list could not be loaded."""
+    widget = page(qtbot, tmp_path, Looker())
+    load = widget.load
+    select(widget)
+    looked(qtbot, widget)
+    assert "in the list" in widget.look.said.text()
+
+    def again(*a):
+        if lost:
+            raise RuntimeError("no list")
+        return load(*a)
+    widget.load, widget._stale = again, True
+    with qtbot.waitSignal(widget.loaded, timeout=10000):
+        widget.start("EET")
+    assert not widget.look.isVisibleTo(widget)
+    if not lost:
+        select(widget)
+        assert "in the list" not in widget.look.said.text()
+        assert widget.look.download_button.isEnabled()
+
+
+def test_a_name_that_is_no_folder_is_said_and_has_no_button(qtbot, tmp_path):
+    looker = Looker()
+    widget = page(qtbot, tmp_path, looker)
+    widget.look.show_mod({**MODS[1], "tp2": "Charmed, I'm Sure", "page": "https://example.org/mod"})
+    assert "cannot be downloaded from here" in widget.look.said.text()
+    assert not widget.look.download_button.isVisibleTo(widget)
+    assert not widget.look.supply_button.isVisibleTo(widget)
+    assert widget.look.page_button.isVisibleTo(widget)
+    widget.look.start()
+    assert not widget.look.running() and looker.asked == []
+
+
+def test_cancelled_it_can_be_tried_again(qtbot, tmp_path):
     looker = Looker(gate=threading.Event())
     widget = page(qtbot, tmp_path, looker)
     select(widget)
     widget.look.download_button.click()
-    widget._stale = True
-    with qtbot.waitSignal(widget.loaded, timeout=10000):
-        widget.start("EET")
-    assert widget.look.running() and not widget.save_preset.isEnabled()
+    widget.look.cancel_button.click()
     with qtbot.waitSignal(widget.look.ended, timeout=10000):
         looker.gate.set()
-    assert widget.save_preset.isEnabled() and (NEW, 0) in widget.items
+    assert "Stopped" in widget.look.said.text() and (NEW, 0) not in widget.items
+    looked(qtbot, widget)
+    assert (NEW, 0) in widget.items
+
+
+def test_the_row_is_read_for_the_game_shown_and_made_at_rest(qtbot, tmp_path):
+    looker, games, running = Looker(), [], []
+    widget = page(qtbot, tmp_path, looker)
+    widget.look.reader = lambda game, key, project: games.append(game) or looker.read(game, key, project)
+    widget.look.read.connect(lambda *_a: running.append(widget.look.running()))
+    select(widget)
+    looked(qtbot, widget)
+    assert games == ["EET"] and running == [False]
 
 
 def test_the_names_being_checked_and_a_look_both_hold_next(qtbot, tmp_path):

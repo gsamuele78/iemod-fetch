@@ -192,12 +192,13 @@ def test_a_download_of_the_selection_is_still_checked_after(project, monkeypatch
     assert seen == [1]
 
 
-def test_with_a_manifest_the_other_mods_in_it_are_not_downloaded(project):
+@pytest.mark.parametrize("line", ["", "all_manifest_entries = true\n"])
+def test_with_a_manifest_the_other_mods_in_it_are_not_downloaded(project, line):
     folder, stub, _lcc = project
     (folder / "mods.json").write_text(json.dumps({"mods": [
         {"name": n, "tp2": n, "github": "o/new", "url": "https://github.com/o/new"}
         for n in ("new", "another")]}))
     with open(folder / api.PROJECT_FILE, "a", encoding="utf-8") as fh:
-        fh.write("manifest = mods.json\n")
+        fh.write("manifest = mods.json\n" + line)
     assert api.download_mod(str(folder), "new")["status"] == "ok"
     assert stub.downloaded == [ZIP] and set(state(folder)) == {"new"}

@@ -27,6 +27,9 @@ LONGEST = 400                   # letters of a reason shown here
 EVERY_S = 0.1                   # how often the bytes are said
 UNKNOWN = "What is in this mod is not known until it is downloaded."
 NONE_FOR_GAME = "BWS-NG's list has no component of it for this game."
+WAIT = "The list of mods is being read: this mod can be downloaded after."
+NO_FOLDER = ("It cannot be downloaded from here: the lists give it no name a folder can have, and "
+             "what its folder is called is not known.")
 DONE = ("Downloaded: its components are in the list. Nothing is ticked, and what you do not tick "
         "is not installed.")
 
@@ -62,6 +65,7 @@ class LookPanel(QWidget):
         self._works: dict = {}          # the one being downloaded
         self._told: dict[str, str] = {}         # by key: how its download ended
         self._thread: QThread | None = None
+        self._held = False              # the list is being read: its rows are about to go
         self._cancel = threading.Event()
         self._bridge = _Bridge()
         self._bridge.said.connect(self._say_work)
@@ -100,6 +104,19 @@ class LookPanel(QWidget):
         self.mod = mod
         self._show()
 
+    def new_list(self) -> None:
+        """Another list is shown, or none: what was said was of the old one."""
+        self._told.clear()
+        self.show_mod({})
+
+    def hold(self, held: bool) -> None:
+        """No download starts while the list is being read."""
+        self._held = held
+        self._show()
+
+    def _folder(self) -> str:
+        return str(self.mod.get("tp2") or self.mod.get("key") or "")
+
     def _page(self) -> str:
         page = str(self.mod.get("page") or "")
         return page if page.startswith(("https://", "http://")) else ""
@@ -108,16 +125,20 @@ class LookPanel(QWidget):
         busy = self.running()
         unknown = bool(self.mod) and is_unknown(self.mod)
         told = self._told.get(self.mod.get("key", ""), "")
+        possible = api.can_download_mod(self._folder())
         if not busy:
-            self.said.setText(told or (f"{NONE_FOR_GAME} Its own files decide, once it is downloaded."
-                                       if self.mod.get("none_for_game") else UNKNOWN))
+            self.said.setText(
+                told or (NO_FOLDER if not possible else WAIT if self._held
+                         else f"{NONE_FOR_GAME} Its own files decide, once it is downloaded."
+                         if self.mod.get("none_for_game") else UNKNOWN))
         self.bar.setVisible(busy)
         self.cancel_button.setVisible(busy)
         self.cancel_button.setEnabled(busy and not self._cancel.is_set())
         for button in (self.download_button, self.supply_button, self.page_button):
-            button.setVisible(unknown)
-            button.setEnabled(not busy)
+            button.setVisible(unknown and possible)
+            button.setEnabled(not busy and not self._held)
         self.page_button.setVisible(unknown and bool(self._page()))
+        self.page_button.setEnabled(not busy)
         self.setVisible(busy or unknown or bool(told))
 
     def _name(self) -> str:
@@ -140,13 +161,13 @@ class LookPanel(QWidget):
             self.start(path)
 
     def start(self, supplied: str | None = None) -> None:
-        if self.running() or not self.mod or not is_unknown(self.mod):
+        if (self.running() or self._held or not self.mod or not is_unknown(self.mod)
+                or not api.can_download_mod(self._folder())):
             return
         self._works = self.mod
-        self._told.pop(self._works["key"], None)
         self._cancel = threading.Event()
         cancel, folder, game = self._cancel, self.project_dir, self.game
-        key, name = self._works["key"], str(self._works.get("tp2") or self._works["key"])
+        key, name = self._works["key"], self._folder()
         download, reader, tell, last = self.download, self.reader, self._bridge.said.emit, [0.0]
 
         def on_event(event: dict) -> None:

@@ -7376,8 +7376,8 @@ day, for EET:
 - 32 have a display name with a space where the mod's folder should be.
 
 ADR-0096 came in first. With both, counted on 2026-12-31 on the same data: **161 of 1,160 are left**
-for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925), two of them listed by BWS-NG for another game only: what
-the program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and
+for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925), of which BWS-NG lists for another game only 2, 1 and 3 (for
+EET, Anomaly Tweak Pack and BG1 NPCs at Beginning): what the program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and
 about 50 a page.
 
 How many of these downloads end well is **not measured**: GitHub's API could not be reached from
@@ -7400,8 +7400,12 @@ where this was written.
   and reported as if it were real. With `wanted`, `run()` makes no plan and no conflict report.
 - **A mod BWS-NG lists for another game only can be looked at too**: the row says so, and its own files
   decide once they are there.
-- **A list that is loading when the mod comes is read again after** (ADR-0096's reload): what was read
-  before it was there does not stay.
+- **A list being read and a mod being downloaded exclude each other**: the buttons are off while the list
+  is read, and a list asked for meanwhile is read after. Together, a row was made twice and the page
+  kept items Qt had deleted, or a tick just put was lost (review). What the old row had ticked is ticked
+  in the new one, and what the mod no longer has is said.
+- **A name no folder can have is said, with no button to download**: one mod, "Charmed, I'm Sure", for
+  its comma.
 - **Then that row alone is made again**, from the mod's own tp2: `api.mod_choice(game, key, ...)`
   gives one entry of what `mod_choices` gives, reading only that mod's folder. The other rows, their
   ticks, the filter, what is open and the scroll stay as they are. The row opens and stays

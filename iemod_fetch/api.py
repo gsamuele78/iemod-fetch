@@ -70,7 +70,7 @@ from .manifest import Manifest, load_manifest
 from .kinds import KindHint
 from .moddb import ModDatabase
 from .modmeta import find_metadata
-from .naming import normalize_key, safe_component
+from .naming import is_safe_component, normalize_key, safe_component
 from .net import DEFAULT_MAX_BYTES, HttpClient, https_context
 from .ordering import (EET_LOG, HEADER, PRE_EET_LOG, OrderIndex, broken_after_move, broken_pairs,
                        bws_sequence, plan_order, render_plan_summary, reverse, tp2_key)
@@ -126,7 +126,8 @@ __all__ = ["Settings", "Outcome", "run", "list_mods", "load_selection", "prepare
            "save_install_order", "reset_install_order",
            "order_breaks", "order_breaks_after_move", "order_followers", "order_fixes",
            "preview_install_order",
-           "INSTALL_ORDER_FILE", "project_settings", "download_selection", "download_mod", "mod_choice",
+           "INSTALL_ORDER_FILE", "project_settings", "download_selection", "download_mod", "can_download_mod",
+           "mod_choice",
            "import_selection", "export_selection"]
 
 
@@ -3313,7 +3314,7 @@ def download_mod(folder: str, mod: str, on_event=None, cancel=None,
     when to ask again, in words or as a local time, when the server's limit is
     what stopped it; else None.
     """
-    if not mod or safe_component(mod) != mod:
+    if not can_download_mod(mod):
         raise ConfigError(f"{mod!r} is not the name of a mod's folder")
     if supplied is not None and not os.path.isfile(supplied):
         raise ConfigError(f"{supplied} is not a file")
@@ -3326,6 +3327,12 @@ def download_mod(folder: str, mod: str, on_event=None, cancel=None,
     record: dict = result["records"][0]
     done = record["status"] in ("ok", "skipped")
     return {**record, "try_after": None if done else _try_after(record["detail"])}
+
+
+def can_download_mod(mod: str) -> bool:
+    """Whether `mod` can be a folder's name, as download_mod needs: a list has
+    "Charmed, I'm Sure", and a comma cannot be in one here."""
+    return is_safe_component(mod) and safe_component(mod) == mod
 
 
 def _try_after(detail: str) -> str | None:

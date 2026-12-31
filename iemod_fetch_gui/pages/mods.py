@@ -302,6 +302,13 @@ def load_choices(game: str, project: dict) -> list[dict]:
                            preferences=project.get("language_preference") or ())
 
 
+def _top(item: QTreeWidgetItem) -> QTreeWidgetItem:
+    """The mod's row this one is under, or itself."""
+    while (above := item.parent()) is not None:
+        item = above
+    return item
+
+
 def load_choice(game: str, key: str, project: dict) -> dict | None:
     """One mod's entry of load_choices, made again from its own files; nothing
     is asked of the network."""
@@ -721,6 +728,9 @@ class ModsPage(QWidget):
         self.wanted = game
         if self._thread is not None:          # loading: _finished loads again if needed
             return
+        if self.look.running():               # its row is about to be made again: after it
+            self._stale = True
+            return
         project = api.load_project(self.project_dir)
         preference = list(project.get("language_preference") or [])
         # the same game's list, unless the languages changed since (review of
@@ -743,6 +753,7 @@ class ModsPage(QWidget):
         self._loading, self.failed = True, False
         self.completeChanged.emit(False)     # Next waits for this list
         self._presets(False)            # the tree shown is not the new game's yet
+        self.look.hold(True)
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
@@ -768,6 +779,7 @@ class ModsPage(QWidget):
 
     def _failed(self, message: str) -> None:
         self._loading, self.failed = False, True
+        self.look.new_list()            # it stays held: there is no row
         self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
@@ -802,6 +814,8 @@ class ModsPage(QWidget):
 
     def _fill(self, mods: list) -> None:
         self._loading = False
+        self.look.new_list()
+        self.look.hold(False)
         self._wait("")
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
@@ -946,33 +960,47 @@ class ModsPage(QWidget):
 
     def _replace(self, key: str, entry: dict) -> None:
         """The row of one mod made again, now that it was downloaded: the other
-        rows, their ticks, what is open and the scroll stay (ADR-0097)."""
+        rows, their ticks, what is open and the scroll stay (ADR-0097). What the
+        old row had goes from the maps before it does, or they would name items
+        Qt has deleted; what was ticked in it is ticked in the new one."""
         old = self._top_items().get(key)
         if old is None:
             return
         self.mods = [entry if mod["key"] == key else mod for mod in self.mods]
-        if self._loading:                       # what is being read may be of before it came
-            self._stale = True
+        gone = {name: item for name, item in self.items.items() if _top(item) is old}
+        labels = self.labels()
+        ticked = {name: labels[name] for name, item in gone.items()
+                  if item.checkState(0) == Qt.CheckState.Checked}
+        for name in gone:
+            del self.items[name]
+        for group in [g for g, items in self.exclusive.items() if any(_top(i) is old for i in items)]:
+            del self.exclusive[group]
+        # by folder and name, as a list's guess of the file may be another (ADR-0096)
+        kept = {(api.same_mod_file(tp2), number) for tp2, number in ticked}
+        again = {(t["tp2"].lower(), c["number"]) for t in entry.get("tp2s") or ()
+                 for c in t["components"] if (api.same_mod_file(t["tp2"]), c["number"]) in kept}
         bar, at = self.tree.verticalScrollBar(), self.tree.indexOfTopLevelItem(old)
-        where, current = bar.value(), self.tree.currentItem() is old
+        where = bar.value()
         self._updating = True
         try:
-            new = self._mod_item(entry, set())
-            self.tree.insertTopLevelItem(at + 1, new)
-            if current:                         # before the old one goes: no other is shown
-                self.tree.setCurrentItem(new)
+            new = self._mod_item(entry, again)
+            self.tree.insertTopLevelItem(at + 1, new)       # where Qt goes from the old one
             self.tree.takeTopLevelItem(at)
             new.setExpanded(True)
         finally:
             self._updating = False
         bar.setValue(where)
         self._count()                           # a check reads the mod's own files now
+        if ticked:
+            self._what_changed(set(ticked), ticked)
 
     def _looking(self) -> None:
         """A mod is being downloaded to look at, or no longer: Next, Back and
         the presets wait for it, as for any download."""
         self._presets(bool(self.mods) and not self._loading)
         self.completeChanged.emit(self.is_complete())
+        if self._stale and not self.look.running():     # a list was asked for meanwhile
+            self.start(self.wanted)
 
     def reload(self) -> None:
         """The list again after a download, when something chosen came from a
