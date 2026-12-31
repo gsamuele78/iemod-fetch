@@ -655,9 +655,8 @@ class InstallPage(QWidget):
         note = self.services.backups_note([f for f in self.games.values() if f])
         self.backups_note.setText(note)
         self.backups_note.setVisible(bool(note))
-        to_check: dict[str, dict] = {}
         for row, (name, folder) in enumerate(self.games.items()):
-            state = _plain("")
+            state = _plain(f"{folder}\n" + ("reading its backups..." if folder else "no backup yet"))
             button = QPushButton("Back up now")
             button.setAccessibleName(f"Back up {name}")
             button.clicked.connect(lambda _checked=False, f=folder: self.back_up(f))
@@ -665,19 +664,49 @@ class InstallPage(QWidget):
             self.backup_rows.addWidget(QLabel(f"<b>{name}</b>"), row, 0)
             self.backup_rows.addWidget(state, row, 1)
             self.backup_rows.addWidget(button, row, 2)
-            newest = self._show_backup(folder)
-            if newest is not None:
-                to_check[folder] = newest
-        if to_check:
-            self._check_backups(to_check)
+        self._list_backups()
 
-    def _show_backup(self, folder: str) -> dict | None:
+    def _list_backups(self) -> None:
+        """Each backup has a list of every file of its game, read whole: 12 of
+        a game of 40,000 files held the window for 0.4 to 0.9 s, so on a thread.
+        Until they are shown and checked, no backup counts."""
+        self._check_round += 1
+        self._checking = None                     # of the round before: not waited for
+        round_, backups, folders = self._check_round, self.services.backups, list(self.games.values())
+        if not any(folders):
+            return
+
+        def read() -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            for folder in filter(None, folders):
+                try:
+                    out[folder] = backups(folder)
+                except Exception as exc:          # an unreadable backups folder
+                    _LOG.exception("shown to the player")
+                    out[folder] = exc
+            return out
+
+        def done(listed: dict[str, Any]) -> None:
+            if round_ != self._check_round:
+                return
+            self._checking = None
+            to_check = {folder: newest for folder, found in listed.items()
+                        if (newest := self._show_backup(folder, found)) is not None}
+            if to_check:
+                self._check_backups(to_check)
+            self._buttons()
+
+        def failed(_message: str) -> None:
+            if round_ == self._check_round:
+                self._checking = None
+                self._buttons()
+
+        self._checking = _in_thread(read, done, failed, lambda: None, owner=self)
+
+    def _show_backup(self, folder: str, listed: list[dict] | Exception) -> dict | None:
         """The newest backup of this very folder, said; None when there is none."""
-        try:
-            listed = self.services.backups(folder) if folder else []
-        except Exception as exc:          # an unreadable backups folder
-            _LOG.exception("shown to the player")
-            self.backup_state[folder].setText(f"{folder}: {exc}")
+        if isinstance(listed, Exception):
+            self.backup_state[folder].setText(f"{folder}: {listed}")
             return None
         # only a backup of this very folder counts (review of #87): the
         # backups folder may hold another's, e.g. a game folder moved
