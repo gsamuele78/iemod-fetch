@@ -7,6 +7,8 @@ import time
 
 import pytest
 
+from iemod_fetch import __version__
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import issue_check as check  # noqa: E402
@@ -238,3 +240,10 @@ def test_the_job_that_downloads_can_write_nothing():
     assert "if: failure()" in last and "The report was not read: a step before failed" in last
     assert "GITHUB_STEP_SUMMARY" in last
     assert not re.search(r"git push|gh pr|pulls|merge", WORKFLOW.split("name: Player", 1)[1])
+
+
+@pytest.mark.parametrize("name", ["player-report", "it-worked"])
+def test_the_forms_examples_name_this_version(name):
+    """In both languages: a release changed the English one alone."""
+    form = (ROOT / f".github/ISSUE_TEMPLATE/{name}.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r"\d+\.\d+\.\d+", form)) <= {__version__}
