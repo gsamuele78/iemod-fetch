@@ -362,13 +362,77 @@ def test_a_short_folder_under_the_players_name_is_not_taken_for_one_at_the_root(
     who = Identity(roots=(("/x", "FOLDER"),), users=("Rossi",))
     red = Redactor(who)
     text = red.text("Copying games/Anna Rossi/x and /x/y")
-    assert text == "Copying games/Anna <USER>/x and <FOLDER>/y" and red.residue(text) == []
+    assert text == "Copying games/Anna <USER>/x and <FOLDER>/<ELSEWHERE>" and red.residue(text) == []
     assert red.residue("at /x/y") == ["path:FOLDER"]
     deeper = Redactor(Identity(roots=(("/x", "FOLDER"), ("/mnt/bg", "GAME"))))
-    assert deeper.text("/mnt/bg/x/y log>/x/y") == "<GAME>/x/y log><FOLDER>/y"
+    assert deeper.text("/mnt/bg/x/y log>/x/y") == "<GAME>/x/y log><FOLDER>/<ELSEWHERE>"
     # a folder of Windows' without its drive too, as \\x is written there
     windows = Redactor(Identity(roots=(("D:\\x", "FOLDER"), ("C:\\bg", "GAME"), ("C:\\c", "MODS"))))
-    assert windows.text("C:\\bg\\x, C:\\bg/c/c, \\x\\y") == "<GAME>\\x, <GAME>/c/c, <FOLDER>\\y"
+    assert windows.text("C:\\bg\\x, C:\\bg/c/c, \\x\\y") == "<GAME>\\x, <GAME>/c/c, <FOLDER>/<ELSEWHERE>"
+
+
+@pytest.mark.parametrize("text,out", [
+    # with no quotes: a surname, a % in a name, a redirection
+    ("/mnt/disk/Mario Rossi: No such file", "<ELSEWHERE>: No such file"),
+    ("cannot stat /mnt/disk/Mario Rossi now", "cannot stat <ELSEWHERE> now"),
+    ("/mnt/Slarti 50%10 Prefect/y", "<ELSEWHERE>"), ("ECHO>/mnt/slarti/x", "ECHO><ELSEWHERE>"),
+    ("/home/Slarti Prefect", "/home/<USER>"), ("/home/slarti ERROR", "/home/<USER> ERROR"),
+    ("/mnt/\u0434\u0438\u0441\u043a/\u0418\u0432\u0430\u043d \u041f\u0435\u0442\u0440\u043e\u0432 \u043d\u0435\u0442",
+     "<ELSEWHERE> \u043d\u0435\u0442"),
+    ("[/mnt/games/bg2] WeiDU version 25100", "[<ELSEWHERE>] WeiDU version 25100"),
+    ("/mnt/x/WeiDU-BGEE.log Installing", "<ELSEWHERE>/WeiDU-BGEE.log Installing"),
+    # a file somebody named, and a disk on a Mac
+    ("/mnt/x/Ford Prefect.log", "<ELSEWHERE>"), ("/mnt/x/setup-ub.debug", "<ELSEWHERE>/setup-ub.debug"),
+    ("/System/Volumes/Data/Volumes/Slarti/x", "<ELSEWHERE>"),
+    ("/System/Library/x.dylib", "/System/Library/x.dylib"),
+    # a chosen folder's files
+    ("/x/Ford Prefect.log", "<FOLDER>/<ELSEWHERE>"), ("'/x/a b'", "'<FOLDER>/<ELSEWHERE>'"),
+    ("written: /x/iemod-fetch-report.zip. Check it", "written: <FOLDER>/<ELSEWHERE>/iemod-fetch-report.zip. Check it"),
+    ("run ['/x/a b/weidu', '--version']", "run ['<FOLDER>/<ELSEWHERE>/weidu', '--version']"),
+    ("/x/weidu.log", "<FOLDER>/<ELSEWHERE>/weidu.log"), ("/x is", "<FOLDER> is"),
+    # a traceback is of use only with its files
+    ('File "/app/lib/python3.14/site-packages/iemod_fetch/api.py", line 3',
+     'File "<ELSEWHERE>/python3.14/site-packages/iemod_fetch/api.py", line 3'),
+    ('File "/mnt/slarti/iemod_fetch/gui/page.py", line 3', 'File "<ELSEWHERE>/iemod_fetch/gui/page.py", line 3'),
+    ('File "/mnt/slarti/my own.py", line 3', 'File "<ELSEWHERE>", line 3'),
+])
+def test_what_the_first_report_that_hides_all_still_told(text, out):
+    """Left by the review of #254 for after 4.6.0."""
+    red = Redactor(Identity(roots=(("/x", "FOLDER"),)))
+    assert red.text(text) == out and red.text(out) == out and red.residue(out) == []
+
+
+def test_a_windows_folder_with_no_letter_goes_whatever_is_before_it():
+    r"""It stayed after `z\\`, and the second look said nothing; after ">" it refused the zip."""
+    red = Redactor(Identity(roots=((r"D:\Giochi Slarti\bg2", "GAME"), (r"D:\bg", "MODS"))))
+    for text, out in ((r"z\\Giochi Slarti\bg2", "z<GAME>"), (r"x/\Giochi Slarti\bg2\y", r"x<GAME>\y"),
+                      (r"ECHO>\Giochi Slarti\bg2\x", r"ECHO><GAME>\x")):
+        assert red.residue(text) == ["path:GAME"]
+        assert red.text(text) == out and red.residue(out) == []
+    assert red.text(r"override\bg\x") == r"override\bg\x" and red.residue(r"override\bg\x") == []
+
+
+@pytest.mark.parametrize("folder", [r"D:\bg", r"D:\Giochi\bg2", "/x", "/mnt/bg"])
+@pytest.mark.parametrize("before", ["7z -o", "'-o", "~-o", "-o", "(-o", "a-o", "/-o", "--o", "1-o"])
+def test_both_looks_agree_on_an_option(folder, before):
+    """One that saw a folder where the other did not refused the whole zip."""
+    red = Redactor(Identity(roots=((folder, "GAME"),)))
+    bare = folder[2:] if folder[1] == ":" else folder
+    assert red.residue(red.text(before + bare + " y")) == []
+    if before in ("7z -o", "'-o", "~-o", "-o", "(-o"):
+        assert red.text(before + bare + " y") == before + "<GAME> y"
+
+
+def test_a_home_whose_name_goes_on_is_no_option():
+    red = Redactor(Identity(roots=(("/x", "FOLDER"),), users=("ford",)))
+    out = red.text("at /home/ford-b/x")
+    assert "ford" not in out and red.residue(out) == []
+
+
+def test_what_is_hidden_is_not_hidden_again():
+    red = Redactor(Identity(roots=(("/x", "FOLDER"),), users=("ford",)))
+    once = red.text(r"/x\Users\ford\a, '/x/Users/ford'")
+    assert red.text(once) == once
 
 
 def test_nothing_of_somebody_elses_home_is_told():
@@ -384,7 +448,7 @@ def test_nothing_of_somebody_elses_home_is_told():
     ("--manifest=/mnt/anna/m.json, '--log=/mnt/anna b/c d'", "--manifest=<ELSEWHERE>, '--log=<ELSEWHERE>'"),
     ("cannot read \"/media/disk/D'Angelo old/WeiDU log\"", 'cannot read "<ELSEWHERE>"'),
     ("open /mnt/D'Angelo/x failed", "open <ELSEWHERE> failed"),
-    ("['/mnt/a b/c d', '/srv/anna/mod_installer', 'x']", "['<ELSEWHERE>', '<ELSEWHERE>', 'x']"),
+    ("['/mnt/a b/c d', '/srv/anna/mod_installer', 'x']", "['<ELSEWHERE>', '<ELSEWHERE>/mod_installer', 'x']"),
     (r"run D:\Anna Rossi\WeiDU\weidu.exe --game", "run <ELSEWHERE>/weidu.exe --game"),
     (r'"D:\\Anna\\b c"', '"<ELSEWHERE>"'), (r"at \\\\nas-anna\\games\\x now", "at <ELSEWHERE> now"),
     ("file:///mnt/anna%20rossi/x", "file:<ELSEWHERE>"),
@@ -394,7 +458,7 @@ def test_nothing_of_somebody_elses_home_is_told():
     ("note:/D:/Anna B/c", "note:/<ELSEWHERE>"), (r"x -o/D:\Anna B/c", "x -o/<ELSEWHERE>"),
     ("COPY ~/mnt/anna/x.itm~ ~override~", "COPY ~<ELSEWHERE>~ ~override~"),
     ("Copying 1 file from /mnt/anna/a/x.itm to override/x.itm", "Copying 1 file from <ELSEWHERE> to override/x.itm"),
-    ("/mnt/anna b/weidu ub/setup-ub.tp2 --game .", "<ELSEWHERE> ub/setup-ub.tp2 --game ."),
+    ("/mnt/anna b/weidu ub/setup-ub.tp2 --game .", "<ELSEWHERE>/weidu ub/setup-ub.tp2 --game ."),
     ("(/srv/anna/x).", "(<ELSEWHERE>)."), ("weidu >/mnt/anna/x 2>/dev/null", "weidu ><ELSEWHERE> 2>/dev/null"),
 ])
 def test_a_folder_nobody_thought_of_is_hidden(text, out):
@@ -427,7 +491,7 @@ def test_windows_own_short_names_refuse_no_report():
 
 
 @pytest.mark.parametrize("piece", ["/", "/a", "a ", "/a b", "/a b c d e f g h", "'/a", "'/a '", "\\", "\\\\a\\",
-                                   "C:\\", "~/a", "-o/", "<USER>/", "' ", "/a.b "])
+                                   "C:\\", "~/a", "-o/", "<USER>/", "' ", "/a.b ", "/a B", " B", "/x/", ">/", "/iemod_fetch/a"])
 @pytest.mark.parametrize("before", ["", "'", 'x "'])
 @pytest.mark.parametrize("who", [NIX, Identity(roots=((r"D:\Giochi\BG2EE", "GAME"),))], ids=["nix", "windows"])
 def test_a_long_line_takes_no_time(piece, before, who):
