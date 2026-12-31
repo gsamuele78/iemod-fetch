@@ -529,3 +529,37 @@ def test_an_installer_is_written_when_nothing_changed(tmp_path):
     given = tp2_of(tmp_path, "Camp")
     command_line(tmp_path, given, emit_installer=True)
     assert list((tmp_path / "plan").glob("install*.sh"))
+
+
+# ------------------------------------------ the caches of the records' folder
+def as_before(path, then):
+    """The same times as `then`, whatever the clock did meanwhile."""
+    os.utime(path, ns=(then.st_atime_ns, then.st_mtime_ns))
+
+
+def rewritten(records, name, record):
+    """`record` written as `records`/`name`, every time left as it was."""
+    path = records / name
+    folder, file = os.stat(records), os.stat(path if path.exists() else records)
+    path.write_text(json.dumps(record))
+    as_before(path, file)
+    as_before(records, folder)
+
+
+@pytest.mark.parametrize("name", ["other.json", "lantern.json"])    # added, changed
+def test_a_record_written_without_a_new_folder_time_is_read(tmp_path, name):
+    """Windows gave two writes one time: the answer of before was kept."""
+    given = project(tmp_path)
+    assert api._presumed_tp2s(given["mod_db"], given["order_catalogue"]) == {GUESS}
+    rewritten(tmp_path / "bws" / "mods", name,
+              {"tp2": "other", "components": {"0": {"type": "std", "label": "A-LONG-LABEL"}}})
+    assert "other/other.tp2" in api._presumed_tp2s(given["mod_db"], given["order_catalogue"])
+
+
+@pytest.mark.parametrize("name", ["other.json", "lantern.json"])
+def test_an_optional_use_of_eeex_written_the_same_way_is_read(tmp_path, name):
+    given = project(tmp_path)
+    assert api._optional_eeex(given["mod_db"]) == frozenset()
+    rewritten(tmp_path / "bws" / "mods", name, {"tp2": "other", "rules": {"dependencies": [
+        {"rule": "other(0):eeex(0)", "optional": True}]}})
+    assert api._optional_eeex(given["mod_db"]) == {("other", 0)}
