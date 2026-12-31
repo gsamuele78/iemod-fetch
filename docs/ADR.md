@@ -8390,8 +8390,17 @@ What was found reading and running today's code:
    - It is said again before installing ("set by this program on <date>") and is in the
      diagnostic zip, so an install stays explained. The preset's level does not change.
    - A download again brings back the mod's own file: the warning comes back with it.
-   - Open: whether the changed copy must be told from one the player changed, where the
-     program looks at a mod's files before taking a newer one. Not looked into.
+   - **A newer copy replaces the changed one**, as it does today one the player changed by
+     hand: a run looks at the folder, its tp2 and the record of the download, never at each
+     file (`runner.py`), so it does not notice the change, does not ask about it and does not
+     carry it over. The copy replaced, with the change, stays in `Mods/.backup/`; the warning
+     comes back. The question says so before writing.
+   - The mod's own line in 35.21 is `Force_Difficulty_Widget = 0`, there once.
+
+   Alternatives: **by hand, as now** - nothing of a mod is touched, and the step is missed;
+   **a line written at each install without asking** - nobody forgets it, and nobody knows
+   why the mod does not do what its own page says; **the setting passed to WeiDU** without
+   touching the file - SCS reads it from the file alone. Recommended: the button.
 7. The preset's languages are shown and not imposed: the project's preference decides, and
    the difference is to be said (not written yet). The planner's order is used, and compared with the one tried.
 
