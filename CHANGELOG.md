@@ -15,8 +15,14 @@ Python API, which is internal.
   component's tooltip gives krion64's name, and what is ticked stays ticked.
   About 275 components on EET. BWS-NG was right in this measure on the very
   versions it read, so read the names again once the mod is downloaded.
+- ***Resolve for this component* asks in one sentence**: "To keep Infinity UI++ #0, 24 components of
+  Hidden Gameplay Options are deselected. Go on?", with the list in the details and *No* already
+  chosen. It was one line for each component, and *Yes* chosen.
+  The list is all that changes: what a choice brings with it and what it clears too. It waits for
+  the check under way, and is read with the keyboard as well.
 
 ### Fixed
+- **"There is more above" is said of a message only where it scrolls.**
 - **A rule that needs every listed component was met by one of them**
   (`"mode": "all"` in BWS-NG's `dependencies.json`), and, in a rule with one mod
   on each side, `3183.4.1` was read as components 3183, 4 and 1 rather than a

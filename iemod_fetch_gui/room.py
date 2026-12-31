@@ -18,6 +18,7 @@ import binascii
 import configparser
 import io
 import logging
+import math
 import os
 from collections.abc import Callable, Sequence
 from typing import cast
@@ -405,9 +406,12 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         return box
     body, question = _question(box)
     least, space = 2 * metrics.lineSpacing() + 12, room.height() - rest
-    for lines in ((MORE, warning, question), (warning, question), (warning, AT_END)):
+    # as wide as it is here it may be all in sight: then nothing is above
+    whole = _laid_out(body, width, box)
+    for need, lines in ((whole, (warning, question)), (least, (MORE, warning, question)),
+                        (least, (warning, question)), (0, (warning, AT_END))):
         below = [_said(line, width, box) for line in lines if line]
-        if least + _high(below) <= space or lines[-1] is AT_END:
+        if need + _high(below) <= space or lines[-1] is AT_END:
             break
     at_end = lines[-1] is AT_END        # a question of many lines: read above
     if at_end and body != box.text().rstrip():
@@ -417,7 +421,7 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     area.setTabChangesFocus(True)
     area.setAccessibleName("The whole message")
     # two lines where there is room, one on the smallest screen with a large font
-    area.setFixedHeight(max(metrics.lineSpacing() + 12, space - _high(below)))
+    area.setFixedHeight(max(metrics.lineSpacing() + 12, min(whole, space - _high(below))))
     inside = QWidget()
     inside.setFixedWidth(width)
     column = QVBoxLayout(inside)
@@ -432,6 +436,25 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         # moved to before the text is laid out, it would open at its beginning
         QTimer.singleShot(0, area, area.ensureCursorVisible)
     return box
+
+
+def _laid_out(text: str, width: int, box: QMessageBox) -> int:
+    """How high a text area this wide is with all of `text` in sight. Asked of
+    one, not of the font: with a negative leading, as some have, the font's
+    answer is a pixel short for each line."""
+    area = QPlainTextEdit(text)
+    area.setFont(box.font())
+    area.resize(width, area.height())
+    # its width and font reach the text when it is shown, or drawn: until then each
+    # paragraph is one line
+    area.grab(QRect(0, 0, 1, 1))
+    document = area.document()
+    layout, block, high = document.documentLayout(), document.begin(), 0.0
+    while block.isValid():
+        high += layout.blockBoundingRect(block).height()
+        block = block.next()
+    whole: int = math.ceil(high + 2 * document.documentMargin()) + 2 * area.frameWidth()
+    return whole
 
 
 def _said(line: str, width: int, box: QMessageBox) -> QLabel:

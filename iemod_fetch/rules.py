@@ -1181,8 +1181,8 @@ def check(install: Install, ruleset: RuleSet,
                 wanted = " or ".join(str(r) for r in rule.right)
                 phrase = ("can also integrate with" if rule.optional else "needs")
                 # of components wanted together, some may be there
-                partly = any(spec.every and spec.components & install.components.get(
-                    spec.mod, set()) for spec in rule.right)
+                partly = any(spec.every and install.components.get(spec.mod, set())
+                             & (spec.components or frozenset()) for spec in rule.right)
                 violations.append(Violation(
                     DEPENDS, rule.severity,
                     f"{install.name(rule.left)} {phrase} {wanted}, "
