@@ -146,6 +146,12 @@ Python API, which is internal.
 - **An error of the rules did not count for the very version they were written with** (in 4.5.0
   too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
   looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
+- **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
+  1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
+  than the tab has its text cut in the middle, whole in its tooltip.
+- **An answer to a conflict keeps the place and the focus**: the list went back to its top.
+- **A preset made in another language is read in yours**: the ready one, made in Italian, had its
+  components' Italian names in the conflicts, the plan and the results.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.

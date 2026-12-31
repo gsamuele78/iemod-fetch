@@ -1237,6 +1237,9 @@ class ModsPage(QWidget):
                 lines.append(f"{said}: unticked.")
         if round_ != self._name_round:
             return                          # another list came under the question: it is checked whole
+        for key in self._pending:               # the same component: by the mod's own name now,
+            if key not in changed:              # not in the language the preset was made in
+                self._given.pop(key, None)
         self._pending, self._naming = {}, False
         if moves:
             self._move(moves)
@@ -1993,6 +1996,13 @@ class ModsPage(QWidget):
                 else self._given.get(key, component["name"]))
         return out
 
+    def shown_names(self) -> dict[Key, str]:
+        """labels(), each by the list's own name where it has one: what is only
+        read by the player. A preset's may be in another language."""
+        return {**self.labels(), **{
+            key: component["name"] for key, item in self.items.items()
+            if not (component := item.data(0, ROLE)[2]).get("awaited") and component["name"]}}
+
     def save(self) -> str:
         """selection.json written. ConfigError, and nothing written, when what is
         ticked is not the choice: a list that could not be loaded has nothing
@@ -2017,7 +2027,7 @@ class ModsPage(QWidget):
             self._recheck = True
             return
         self._recheck = False
-        check, args = self.check, (self.game, self.chosen(), self.labels(),
+        check, args = self.check, (self.game, self.chosen(), self.shown_names(),
                                    self.project_dir)
         generation = self._generation
         # nothing the check reads has changed since the last answer: keep it

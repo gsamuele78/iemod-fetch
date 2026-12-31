@@ -27,11 +27,12 @@ import re
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QApplication, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.scroll import SteadyScrollArea
 
@@ -142,13 +143,13 @@ class ConflictsPanel(QWidget):
         self.body = QWidget()
         self.rows = QVBoxLayout(self.body)
         self.rows.addStretch(1)
-        scroll = SteadyScrollArea()
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(self.body)
+        self.scroll = SteadyScrollArea()
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setWidget(self.body)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(top)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.scroll, 1)
         self.buttons: dict[str, QPushButton] = {}     # option id (or "accept:" id) -> button
 
     def busy(self) -> None:
@@ -168,6 +169,26 @@ class ConflictsPanel(QWidget):
         self.summary.setText("Not checked yet.")
 
     def show_result(self, result: dict) -> None:
+        """`result`, with the place and the focus where they were: an answer to
+        one conflict makes every row again, and the next is close by."""
+        names, focus = list(self.buttons), QApplication.focusWidget()
+        at = next((n for n, name in enumerate(names) if self.buttons[name] is focus), None)
+        if at is not None and focus is not None:
+            focus.clearFocus()      # else it goes down row by row as each is taken away, and the place too
+        self._show(result)
+        for n in range(self.rows.count()):
+            row = self.rows.itemAt(n).widget()
+            if row is not None:
+                row.show()                  # Qt would later, and give them no room until then
+        if at is None:
+            return
+        there = next((button for name in [*names[at:], *reversed(names[:at])]
+                      if (button := self.buttons.get(name)) and button.isEnabled()), None)
+        (there or self.again).setFocus()
+        if there:
+            self.scroll.ensure_laid_out(there)
+
+    def _show(self, result: dict) -> None:
         self.clear()
         self.result = result
         findings = result.get("findings") or []
@@ -343,7 +364,7 @@ class ConflictsPanel(QWidget):
         layout.addWidget(plain(f"{side_text(sides[0])}  vs  {side_text(sides[1])}"))
         if (first["kind"] == "incompatible" and not first.get("fixed_by_plan")
                 and sides[0]["mod"] != sides[1]["mod"]):    # one mod: which is which?
-            line = QHBoxLayout()
+            line = []
             for side in sides:
                 button = QPushButton(f"Deselect {side['mod']} ({len(side['chosen'])})")
                 button.setToolTip("Every component of it that a rule below names. To "
@@ -352,9 +373,8 @@ class ConflictsPanel(QWidget):
                 button.clicked.connect(lambda _c=False, p=side["chosen"]:
                                        self.deselect.emit(p))
                 self.buttons[f"side:{side['mod']}:{first['id']}"] = button
-                line.addWidget(button)
-            line.addStretch(1)
-            layout.addLayout(line)
+                line.append(button)
+            layout.addWidget(room.Buttons(line, last=0, shrink=True))
         for finding in findings[:api.RULES_SHOWN]:
             layout.addWidget(self._row(finding))
         rest = findings[api.RULES_SHOWN:]
@@ -391,7 +411,7 @@ class ConflictsPanel(QWidget):
                 layout.addWidget(plain(text))
         if finding.get("evidence") == "speculative":
             layout.addWidget(plain("Speculative: nobody has verified this. Judge it yourself."))
-        buttons = QHBoxLayout()
+        buttons: list[QPushButton] = []         # on as many rows as the panel's width asks
         decision = finding.get("decision")
         if decision:
             chosen = decision.get("choose")
@@ -401,15 +421,15 @@ class ConflictsPanel(QWidget):
             layout.addWidget(plain(f"Your decision: {text}"))
             undo = QPushButton("Undo")
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
-            buttons.addWidget(undo)
+            buttons.append(undo)
         else:
-            room = SHORT
+            left = SHORT
             for option in finding["options"]:
                 button = self._option(option, finding["id"])
                 said = button.text()
-                if len(said) <= room:
-                    room -= len(said)
-                    buttons.addWidget(button)
+                if len(said) <= left:
+                    left -= len(said)
+                    buttons.append(button)
                     continue
                 # a button does not wrap: one per component name made the panel
                 # three times its width, and hid every other button
@@ -424,9 +444,8 @@ class ConflictsPanel(QWidget):
                               "keeps it visible as accepted.")
             accept.clicked.connect(lambda _c=False, f=finding: self._accept(f))
             self.buttons["accept:" + finding["id"]] = accept
-            buttons.addWidget(accept)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
+            buttons.append(accept)
+        layout.addWidget(room.Buttons(buttons, last=0, shrink=True))
         return box
 
     def named(self, side: dict) -> str:
