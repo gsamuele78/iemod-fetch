@@ -128,8 +128,8 @@ Python API, which is internal.
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.
 - **A rule whose right side lists numbers with `|` was lost without a word**:
   `x(1):y(0|1)` in a rule file was read as two mods there are not, and never
-  matched. **85 of BWS-NG's rules were lost the same way** - several sides, `|`
-  or `&` - and are now read: more conflicts may be shown, and
+  matched. **85 of BWS-NG's rules written with several mods were ignored** - several
+  sides, `|` or `&` - and are now read: more conflicts may be shown, and
   `--resolve-conflicts` may take more out. A rule no reading understands is
   skipped with a warning that says the file, its place in it and the rule. A
   long run of spaces in a rule no longer stops the program for hours.

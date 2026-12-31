@@ -32,7 +32,6 @@ from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import (Any, Protocol)
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any
 
 from .contract import stable_id
 from .errors import ConfigError
