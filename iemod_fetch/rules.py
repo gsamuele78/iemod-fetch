@@ -94,6 +94,8 @@ class Rule:
     # which data set states it, for a person: "krion64", "BWS-NG", "a rule file".
     # Not part of what the rule is (ADR-0086)
     dataset: str = field(default="", compare=False)
+    # a record's entry that says the mod's own tp2 states it ("origin": "tp2")
+    tp2_says: bool = field(default=False, compare=False)
 
 
 @dataclass
@@ -224,6 +226,8 @@ class RuleSet:
     # a mod's own ini: (Type, After), by folder - where to put a mod that no
     # catalogue places (ADR-0085)
     ini_places: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+    # the keys of the mods whose kind is portraits (kinds.py), where known
+    portraits: frozenset[str] = frozenset()
 
     def __len__(self) -> int:
         return len(self.rules)
@@ -643,15 +647,19 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
     if len(sides) != len(read) or len(sides) < 2:
         return None
     translations = _translations(entry)
-    declared = "INI" if entry.get("origin") == "ini" else "TP2"
+    # who says it, where the entry has no words of its own
+    named = {"ini": "declared in the INI of", "tp2": "declared in the TP2 of"}
+    source = entry.get("origin")
+    declared = named.get(str(source)) or (f"from {source}, in the record of" if source
+                                     else "in the record of")
     common: dict = {
         "kind": kind, "severity": _severity(entry, "error"),
-        "origin": origin,
+        "origin": origin, "tp2_says": source == "tp2",
         # a record may be renamed, and either mod's may state a pair: a
         # finding's id names no file (the report still does)
         "id_origin": "BWS-NG mod records",
         "message": (translations.get("en_US") or str(entry.get("description") or "")
-                    or f"declared in the {declared} of {origin.removesuffix('.json')}")}
+                    or f"{declared} {origin.removesuffix('.json')}")}
 
     if kind == INCOMPATIBLE:
         if any(every for _specs, every in sides):

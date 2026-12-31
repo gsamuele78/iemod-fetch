@@ -722,3 +722,29 @@ def test_a_pair_within_one_mod_has_no_button_for_a_side(qtbot):
     findings = [f | {"right": f["right"] | {"mod": "bg1ub"}} for f in many(2)]
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     assert not [key for key in panel.buttons if key.startswith("side:")]
+
+
+class Portraits(Checker):
+    """A "choose one" said first, and a plain error: two portrait mods."""
+
+    def __call__(self, game, chosen, labels, project_dir):
+        result = super().__call__(game, chosen, labels, project_dir)
+        for finding in result["findings"]:
+            if finding["id"].endswith("1"):
+                result["findings"].insert(0, {
+                    **finding, "id": "conflict-0000000000000007", "choose_one": True,
+                    "remedy": "choose one: a later one replaces the earlier",
+                    "left": side("bg1ub", [0], [(UB, 0)]),
+                    "right": side("needed", [0], [(NEED, 0)])})
+                break
+        return result
+
+
+def test_a_choose_one_is_listed_last_and_left_to_the_player(qtbot, tmp_path):
+    widget, _checker = page(qtbot, tmp_path, Portraits())
+    choose(qtbot, widget, (UB, 0), (UB, 10), (NEED, 0), (TW, 200))
+    titles = [box.title() for box in widget.panel.body.findChildren(QGroupBox)]
+    assert titles == ["Error: incompatible", "Error: choose one"]
+    add, remove, left = widget.resolution((UB, 0))
+    assert add == [] and remove == []
+    assert left == ["needed - choose one: a later one replaces the earlier"]

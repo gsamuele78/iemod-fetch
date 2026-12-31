@@ -116,7 +116,9 @@ class ResolutionResult:
             lines.append(f"  stale decision: {finding_id} is no longer in the report "
                          f"(the selection changed); not applied")
         if self.left_for_operator:
-            lines.append(f"  left for you to decide ({len(self.left_for_operator)}):")
+            portraits = sum(u.why == PORTRAITS_LEFT for u in self.left_for_operator)
+            among = f", {portraits} of them between portrait mods" if portraits else ""
+            lines.append(f"  left for you to decide ({len(self.left_for_operator)}){among}:")
             pairs: dict[tuple, list[Unresolved]] = {}
             for n, still in enumerate(self.left_for_operator):
                 pairs.setdefault((still.log, still.pair or n), []).append(still)
@@ -142,8 +144,13 @@ class ResolutionResult:
         }
 
 
+PORTRAITS_LEFT = "portrait mods on both sides: nothing is taken out by itself"
+
+
 def _why_not(finding: Finding) -> str | None:
     """None when the rules decide this finding; otherwise the reason they do not."""
+    if finding.choose_one:
+        return PORTRAITS_LEFT
     if finding.severity != "error":
         return f"graded {finding.severity}, not error"
     if finding.evidence == "speculative":
