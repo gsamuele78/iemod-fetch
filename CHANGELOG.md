@@ -79,6 +79,9 @@ Python API, which is internal.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
+- **Only dropbox.com and its own subdomains are taken for Dropbox**: an address on a
+  look-alike host (`dropbox.com.example.net`) was used as a direct download, unread,
+  instead of as a page. Found by CodeQL; no address of the catalogues is known to do it.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a

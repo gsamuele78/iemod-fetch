@@ -267,6 +267,22 @@ def test_dropbox_normalisation_preserves_the_rest_of_the_query(given, expected_p
     assert dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(out).query)) == expected_pairs
 
 
+@pytest.mark.parametrize("url,is_dropbox", [
+    ("https://dropbox.com/s/abc/m?dl=0", True),
+    ("https://WWW.Dropbox.com/s/abc/m?dl=0", True),
+    ("https://dl.dropbox.com/s/abc/m?dl=0", True),
+    ("https://dropbox.com.example.net/s/abc/m?dl=0", False),
+    ("https://notdropbox.com/s/abc/m?dl=0", False),
+    ("https://example.net/dropbox.com/m?dl=0", False),
+])
+def test_only_dropbox_itself_is_taken_for_dropbox(url, is_dropbox):
+    """CodeQL py/incomplete-url-substring-sanitization: a look-alike host is a page
+    to read as any other, not a file to take as it is."""
+    page = {url: FakeResponse(b"<html>nothing here</html>",
+                              headers={"Content-Type": "text/html"}, url=url)}
+    assert LandingPageResolver(StubClient(page)).resolve(src(url=url)).ok is is_dropbox
+
+
 def test_a_404_from_the_api_becomes_a_readable_manual_reason_not_a_crash():
     """A repository with no published releases is routine, not an internal error."""
     from iemod_fetch.errors import HttpStatusError
