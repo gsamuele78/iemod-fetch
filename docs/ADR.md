@@ -800,6 +800,9 @@ is clean or the rule set matched nothing.
   `description`, but many BWS-NG rules carry only a French `description`. Those
   reasons print in French. Translating them would be inventing content; the
   alternative is showing nothing. Upstream is the place to fix it.
+* A rule whose severity upstream never graded defaults to `warning`, never to
+  `error`. Blocking an install on an ungraded claim is not a decision this tool
+  gets to make.
 
 **Amendment (2026-12-31): a known issue with a `pattern` is advice.** krion64's `ki`
 entries carry a `pattern`, what the installer's output would show: all 58 of them, 18
@@ -809,7 +812,9 @@ button that dropped the whole mod. Seen with the ready preset: three errors besi
 announced one, one of them on `EET_end`.
 
 * Such a note is *advice* (`"advice": true` in the report): severity at most warning,
-  text and workaround whole, not counted among the conflicts to decide, no whole-mod
+  text and workaround whole, not counted among the conflicts to decide (it is read: a note
+  may be the only one to say two chosen mods do not go together; graded critical it says so
+  and comes first), no whole-mod
   option and none that drops EET or EET_end. Components it names may be dropped.
 * A note without a `pattern` (a mod's own `mod-forge.json`) is as before.
 * Ids are unchanged, so a saved decision still finds its note. A saved "drop the whole
@@ -817,9 +822,6 @@ announced one, one of them on `EET_end`.
 * Nothing matches the pattern against an installation's output: it stays advice after
   the install too. Doing that would be a new decision.
 * Exit codes are unchanged: known issues never set them.
-* A rule whose severity upstream never graded defaults to `warning`, never to
-  `error`. Blocking an install on an ungraded claim is not a decision this tool
-  gets to make.
 
 ---
 

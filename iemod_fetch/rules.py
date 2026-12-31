@@ -293,6 +293,7 @@ class ComponentNote:
     # what the installer would print if the problem showed up: nothing reads an
     # installation's output, so such a note is a possible problem, not a finding
     pattern: str = ""
+    graded: str = ""                # the source's own word: "critical" is said
 
 
 @dataclass
@@ -501,7 +502,8 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
             summary=summary, workaround=said.get("workaround") or "",
             evidence=said.get("evidenceLevel") or "",
             forum=said.get("forum") or "", origin=origin,
-            pattern=str(said.get("pattern") or "")))
+            pattern=str(said.get("pattern") or ""),
+            graded=str(said.get("severity") or "")))
     return out
 
 

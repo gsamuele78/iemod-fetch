@@ -194,12 +194,15 @@ class ConflictsPanel(QWidget):
         self.result = result
         findings = result.get("findings") or []
         settled = sum(1 for f in findings if f.get("fixed_by_plan"))
-        decided = [f for f in findings if f.get("decision") and not f.get("fixed_by_plan")]
+        decided = [f for f in findings if f.get("decision") and not f.get("fixed_by_plan")
+                   and not f["decision"].get("not_done")]
         waiting = open_findings(result)
         notes = [f for f in findings if only_said(f) and not f.get("fixed_by_plan")
                  and not f.get("decision")]
-        advised_of = [f for f in findings if f.get("advice") and not f.get("fixed_by_plan")
-                      and not f.get("decision")]
+        advised_of = sorted(
+            (f for f in findings if f.get("advice") and not f.get("fixed_by_plan")
+             and (not f.get("decision") or f["decision"].get("not_done"))),
+            key=lambda f: f.get("raw_severity") != "critical")
         parts = [f"{len(waiting)} conflict(s) to decide"]
         left_out = refused(result)
         advised = refused(result, "advised")
@@ -223,7 +226,7 @@ class ConflictsPanel(QWidget):
         if notes:
             parts.append(f"{len(notes)} note(s)")
         if advised_of:
-            parts.append(f"{len(advised_of)} piece(s) of advice, nothing to decide")
+            parts.append(f"{len(advised_of)} piece(s) of advice to read")
         if not result.get("planned"):
             parts.append("no install order to judge by (no krion64 data)")
         if not result.get("rules_checked"):
@@ -400,7 +403,8 @@ class ConflictsPanel(QWidget):
         title = SEVERITY.get(finding["severity"], finding["severity"].title())
         choose_one = bool(finding.get("choose_one"))
         advice = bool(finding.get("advice"))
-        box = QGroupBox(f"Advice: {finding['left']['mod']}" if advice else
+        graded = ", graded critical" if finding.get("raw_severity") == "critical" else ""
+        box = QGroupBox(f"Advice{graded}: {finding['left']['mod']}" if advice else
                         f"{title}: {'choose one' if choose_one else finding['kind']}")
         layout = QVBoxLayout(box)
         what = side_text(finding["left"])
@@ -412,8 +416,10 @@ class ConflictsPanel(QWidget):
                 side_text(finding["right"])
         layout.addWidget(plain(what))
         if advice:
-            layout.addWidget(plain("A problem that may show up while installing or in the "
-                                   "game. There is nothing to decide."))
+            layout.addWidget(plain(
+                "A problem that may show up while installing or in the game. It is not "
+                "counted as a conflict: read it, and judge whether it is about what you "
+                "chose."))
         if choose_one:
             layout.addWidget(plain(finding["remedy"][:1].upper() + finding["remedy"][1:] + "."))
         for text in (finding.get("reason"), finding.get("workaround")):
@@ -425,10 +431,13 @@ class ConflictsPanel(QWidget):
         decision = finding.get("decision")
         if decision:
             chosen = decision.get("choose")
-            text = (next((o["description"] for o in finding["options"]
+            text = (decision.get("said") or
+                    next((o["description"] for o in finding["options"]
                           if o["id"] == chosen), chosen) if chosen
                     else f"accepted: {decision.get('accept')}")
-            layout.addWidget(plain(f"Your decision: {text}"))
+            layout.addWidget(plain(
+                f"Your saved choice ({text}) is no longer offered, and is not done."
+                if decision.get("not_done") else f"Your decision: {text}"))
             undo = QPushButton("Undo")
             undo.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
             buttons.append(undo)

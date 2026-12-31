@@ -69,8 +69,9 @@ E 22 delle 26 si sono installate sopra Infinity UI++ con WeiDU 251 su un gioco f
 il primo sospetto.
 
 La scheda elenca anche, nei riquadri *Advice*, problemi possibili che krion64 registra
-per EET_end, Tweaks Anthology, SCS (e BGGO, se c'è). Non sono conflitti e non c'è niente
-da decidere: si leggono. Nessuno propone di togliere un mod intero; dove un consiglio
+per EET_end, Tweaks Anthology, SCS (e BGGO, se c'è). Non sono contati come conflitti:
+vanno letti, giudicando se riguardano ciò che hai scelto. Nessuno propone di togliere un
+mod intero; dove un consiglio
 nomina dei componenti, si possono togliere solo quelli.
 
 ## Che cosa contiene

@@ -547,7 +547,8 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
     report.findings.extend(_known_issues(installs, ruleset))
     report.findings.extend(_subcomponent_clashes(installs))
     # of one severity, what must be answered first; "choose one" after it
-    report.findings.sort(key=lambda f: (f.rank, f.choose_one, f.kind, f.left.mod))
+    report.findings.sort(key=lambda f: (                       # advice graded critical first
+        f.rank, f.choose_one, f.kind, f.advice and f.raw_severity != "critical", f.left.mod))
     return report
 
 
@@ -653,7 +654,7 @@ def _known_issues(installs: Sequence[Install], ruleset: RuleSet) -> list[Finding
                          note.components)
             advice = bool(note.pattern)
             out.append(Finding(
-                kind=KNOWN_ISSUE, log=install.label, advice=advice,
+                kind=KNOWN_ISSUE, log=install.label, advice=advice, raw_severity=note.graded,
                 severity="warning" if advice and note.severity == "error" else note.severity,
                 left=side, scope="known-issue", reason=note.summary,
                 evidence=note.evidence, source=note.forum,
@@ -781,7 +782,8 @@ def _render_one(finding: Finding, stream) -> None:
     if finding.suppressed:
         print(f"          suppressed: {finding.suppressed}", file=stream)
     if finding.advice:
-        print("          advice: nothing to decide", file=stream)
+        graded = ", graded critical" if finding.raw_severity == "critical" else ""
+        print(f"          advice{graded}: not counted as a conflict, read it", file=stream)
     if finding.actionable and finding.options:
         # What decisions.json needs: the finding's id and one option's id.
         print(f"          id: {finding.id}; options:", file=stream)

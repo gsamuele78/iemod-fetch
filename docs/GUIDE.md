@@ -862,7 +862,7 @@ COMPONENT CONFLICT REPORT
           why: SPLSTATE.IDS has a 256-entry limit. SCS adds ~40 entries...
           verified: someone traced the mechanism
           workaround: Reduce the number of kit mods...
-          advice: nothing to decide
+          advice: not counted as a conflict, read it
 
   ORDER-SENSITIVE COMPONENTS (0 outstanding of 46):
      ! [WeiDU.log] cdtweaks (whole mod) vs EET_end (whole mod)
@@ -872,12 +872,14 @@ COMPONENT CONFLICT REPORT
 A known issue that says what the installer would print (all of krion64's) is **advice**:
 a problem that may show up, not one found. It is never counted as a conflict, no whole
 mod is offered to be dropped for it, and nothing here reads an installation's output to
-confirm it. In the wizard it is a box headed *Advice*.
+confirm it. In the wizard it is a box headed *Advice*: read it, and judge whether it is
+about what you chose - nothing else may say it. One the source grades critical says so,
+and comes before the other advice.
 
 | Marker | Meaning |
 |---|---|
-| `!!` | error — the upstream graded this `hard` / `critical` |
-| ` !` | warning — graded `partial`, or ungraded (never promoted to error) |
+| `!!` | error — the upstream graded this `hard` / `critical` (a known issue that is advice is never one) |
+| ` !` | warning — graded `partial`, or ungraded (never promoted to error); advice graded critical or error |
 | ` ~` | advisory — nobody traced it; hidden unless `--show-advisories` |
 | `verified:` | krion64 `mechanism-verified`: someone followed the mechanism |
 | `SPECULATIVE:` | krion64 `speculative`: an observation, not a diagnosis |

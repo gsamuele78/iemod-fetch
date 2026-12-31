@@ -74,7 +74,8 @@ def test_the_report_says_advice_whole_and_asks_nothing(tmp_path, capsys):
     said = capsys.readouterr().out
     assert "0 outstanding of 1, 1 advice" in said
     assert "and that is the end of it" in said and "workaround: install less" in said
-    assert "advice: nothing to decide" in said
+    assert "advice: not counted as a conflict, read it" in said
+    assert "nothing to decide" not in said
     assert finding.id not in said                       # no options to choose from
 
 
@@ -111,6 +112,43 @@ def test_a_saved_choice_to_drop_eet_end_is_said_and_not_followed(tmp_path):
     result, plan = saved(tmp_path, "EET_end")
     assert any(plan.logs.values()) and not result.removed and not result.stale_decisions
     assert "no longer offered" in result.left_for_operator[0].why
+
+
+def test_advice_its_source_grades_critical_says_so_and_comes_first(tmp_path, capsys):
+    path = tmp_path / "cdtweaks.json"
+    path.write_text(json.dumps({"t": "cdtweaks", "ord": 10, "ki": [
+        {"severity": "warning", "pattern": "x", "description": "the lighter one"},
+        {"severity": "critical", "pattern": "y", "description": "the graver one"}]}),
+        encoding="utf-8")
+    report = build_conflict_report([Install(components={"cdtweaks": {0}})],
+                                   RuleSet.load([str(path)]))
+    render_conflict_report(report, None)
+    said = capsys.readouterr().out
+    assert "advice, graded critical: not counted as a conflict, read it" in said
+    assert said.index("the graver one") < said.index("the lighter one")
+    assert said.count("graded critical") == 1
+
+
+@pytest.mark.parametrize("mod, not_done", [("cdtweaks", False), ("EET_end", True)])
+def test_a_saved_drop_that_is_no_longer_offered_is_named(tmp_path, mod, not_done):
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    record = {"t": mod, "ord": 10, "ki": [{"severity": "error", "description": "d"}]}
+    (rules / f"{mod}.json").write_text(json.dumps(record), encoding="utf-8")
+
+    def checked():
+        result = api.selection_conflicts(
+            "EET", [(f"{mod}/{mod}.tp2", 0)], folder=str(tmp_path), rules=[str(rules)],
+            target=str(tmp_path / "Mods"), data_dir=str(tmp_path / "no-cache"))
+        finding, = [f for f in result["findings"] if f["kind"] == KNOWN_ISSUE]
+        return finding
+    before = checked()                          # an error, as it was: drop the mod
+    api.save_decisions(str(tmp_path), {before["id"]: before["options"][0]["id"]}, {})
+    record["ki"][0]["pattern"] = "x"
+    (rules / f"{mod}.json").write_text(json.dumps(record), encoding="utf-8")
+    decision = checked()["decision"]
+    assert decision["said"] == f"drop {mod} (whole mod)"
+    assert bool(decision.get("not_done")) is not_done
 
 
 def test_the_ready_preset_has_one_conflict_to_decide(tmp_path):
