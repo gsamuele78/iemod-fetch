@@ -1194,3 +1194,123 @@ def test_a_mod_tried_in_part_is_said_so_and_not_kept(tmp_path):
     text = rm.summary(out)
     assert "1 mods tried, 1 of them only in part" in text
     assert "tried in part: m" in text
+
+
+# ------------------------------------------- the plans: a preset's own file, four counts
+_SELECTION = {"schema_version": 1, "installs": [
+    {"game": "BGEE", "components": [
+        {"tp2": "DlcMerger/DlcMerger.tp2", "component": 1, "language": 6},
+        {"tp2": "DlcMerger/DlcMerger.tp2", "component": 10, "language": 6},
+        {"tp2": "eefixpack/setup-eefixpack.tp2", "component": 0, "language": 0}]},
+    {"game": "EET", "components": [
+        {"tp2": "EET/EET.tp2", "component": 0, "language": 8},
+        {"tp2": "hps_portraits_project/hps_portraits_project.tp2", "component": 0,
+         "language": 0}]}]}
+
+
+def test_a_plan_is_read_from_a_presets_own_file_or_said_missing(tmp_path):
+    """C1 is to be the native Linux preset the owner is offered, read from its
+    own selection.json - never a second copy. A file not there is said so,
+    and the plan is not tried."""
+    ready = tmp_path / "iemod_fetch" / "ready"
+    ready.mkdir(parents=True)
+    raw = json.dumps(_SELECTION).encode()
+    (ready / "eet-infinity-ui-linux.json").write_bytes(raw)
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([
+        {"name": "C1", "preset": "iemod_fetch/ready/eet-infinity-ui-linux.json"},
+        {"name": "C9", "preset": "iemod_fetch/ready/gone.json"},
+        {"name": "A", "steps": [{"game": "BGEE", "tp2": "x/x.tp2", "components": [0]}]}]))
+    loaded = {p["name"]: p for p in rm.load_plans(str(plans), root=str(tmp_path))}
+    assert rm.plan_steps(loaded["C1"]) == [
+        ("BGEE", "DlcMerger/DlcMerger.tp2", 1, 6), ("BGEE", "DlcMerger/DlcMerger.tp2", 10, 6),
+        ("BGEE", "eefixpack/setup-eefixpack.tp2", 0, 0), ("EET", "EET/EET.tp2", 0, 8),
+        ("EET", "hps_portraits_project/hps_portraits_project.tp2", 0, 0)]
+    import hashlib
+    assert loaded["C1"]["fingerprint"] == hashlib.sha256(raw).hexdigest()[:12]
+    assert loaded["C9"]["missing"] == "preset file not there: iemod_fetch/ready/gone.json"
+    assert rm.plan_steps(loaded["C9"]) == []
+    assert len(loaded["A"]["fingerprint"]) == 12
+
+
+def test_a_plans_result_tells_installed_stopped_refused_and_not_tried_apart():
+    """With no game, "accepted" is not "installed without errors": the four
+    are counted apart, and the plan in one plain line for its notes - date,
+    WeiDU's version, the list's fingerprint. A mod not had makes it not whole."""
+    plan = {"plan": "C1", "steps": 6, "same": 4, "fingerprint": "0123456789ab",
+            "verdicts": {"BGEE: accepted": 2, f"BGEE: {rm.ACCEPTED_THEN_ERROR}": 1,
+                         "EET: refused": 1, f"EET: {rm.ABORTED}": 1},
+            "differ": [], "not_tried": [{"tp2": "hps/hps.tp2", "component": 0, "game": "EET",
+                                         "why": "the mod could not be had"}],
+            "missing": [{"mod": "hps_portraits_project", "why": "over 300 MB"}]}
+    line = rm.plan_in_plain_words(plan, today="2026-12-31")
+    assert line == ("Plan C1 (list 0123456789ab), 2026-12-31, WeiDU 251: 6 steps - 2 installed "
+                    "to the end, 1 stopped for want of the game's files, 2 refused, 1 not "
+                    "tried; 3 accepted by their condition. Not whole: hps_portraits_project "
+                    "not tried (over 300 MB).")
+    compared_only = dict(plan, not_tried=plan["not_tried"] * 3)    # run, not compared
+    assert "1 not tried" in rm.plan_in_plain_words(compared_only, today="2026-12-31")
+    whole = dict(plan, missing=[], not_tried=[], steps=5)
+    assert rm.plan_in_plain_words(whole, today="2026-12-31").endswith(
+        "3 accepted by their condition. Whole.")
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    assert rm.md(rm.plan_in_plain_words(plan, today), 600) in rm.summary([plan])   # rendered
+
+
+def test_a_plans_mod_had_only_as_its_tp2s_leaves_the_plan_not_whole(tmp_path, monkeypatch):
+    """HPS Portraits is 772 MB, over the cap: had as its tp2s alone it cannot
+    be installed, so the plan names it not tried and is never whole. A plan
+    whose preset file is not there is not run at all."""
+    plans = tmp_path / "plans.json"
+    plans.write_text(json.dumps([
+        {"name": "C1", "steps": [{"game": "EET", "tp2": "hps/hps.tp2", "components": [0]},
+                                 {"game": "EET", "tp2": "m/m.tp2", "components": [0]}]},
+        {"name": "C9", "preset": "iemod_fetch/ready/gone.json"}]))
+    lines = [{"mod": "hps", "url": "u1"}, {"mod": "m", "url": "u2"}]
+
+    def download(client, line, dest):
+        folder = os.path.join(dest, "mod")
+        os.makedirs(os.path.join(folder, line["mod"]))
+        return folder, "0" * 64, "tp2 only" if line["mod"] == "hps" else ""
+    ran = []
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda command, name, seconds: ran.append(name) or {
+        "steps": 2, "same": 1, "verdicts": {"EET: accepted": 1}, "differ": [],
+        "not_tried": [{"tp2": "hps/hps.tp2", "component": 0, "game": "EET",
+                       "why": "the mod could not be had"}]})
+
+    class Args:
+        weidu = "w"
+    Args.plans = str(plans)
+    out = rm.test_plans(Args, lines, None, str(tmp_path / "s"), time.monotonic() + 60)
+    by = {r["plan"]: r for r in out if "plan" in r}
+    assert len(ran) == 1                                          # C9 is not run
+    assert by["C9"]["error"] == "preset file not there: iemod_fetch/ready/gone.json"
+    assert by["C1"]["missing"] == [{"mod": "hps", "why": "over 300 MB: only its tp2s could "
+                                                        "be had"}]
+    assert "Not whole: hps not tried" in rm.plan_in_plain_words(by["C1"], "x")
+
+
+def test_a_plans_mods_have_room_of_their_own():
+    """HPS Portraits, 772 MB, never fit the 300 MB of a mod alone: a plan's
+    mods are downloaded up to PLAN_MAX_BYTES, and a plan's box has the room
+    for every mod of it at once - the tmpfs counts against its memory."""
+    assert rm.PLAN_MAX_BYTES >= 1024 * 2**20 > 772 * 2**20 > rm.MAX_BYTES
+    alone = rm.box_command("n", "w", "m")
+    plan = rm.box_command("n", "w", "m", plan="p.json")
+    assert "/work:rw,size=3g,mode=1777" in alone and "4g" in alone
+    assert "/work:rw,size=6g,mode=1777" in plan
+    assert plan[plan.index("--memory") + 1] == "8g" == plan[plan.index("--memory-swap") + 1]
+    assert rm.polite_client(None, max_bytes=rm.PLAN_MAX_BYTES).max_bytes == rm.PLAN_MAX_BYTES
+
+
+def test_a_plans_mods_had_are_not_said_not_tried_and_their_size_is_said():
+    """The plans' job lists the mods it had for its plans: they were said
+    "not tried", with no why. They are had, with the room they took - which
+    the first run is to measure for HPS."""
+    text = rm.summary([{"mod": "eet", "status": "had", "why": "", "unpacked_mb": 216},
+                       {"mod": "tod", "status": "had", "why": "", "unpacked_mb": 48},
+                       {"mod": "hps", "status": "not tried", "why": "over 1024 MB"}])
+    assert "not tried: eet" not in text and "not tried: tod" not in text
+    assert "The plans' mods: 2 had, 264 MB unpacked" in text
+    assert "1 could not be tried - 1 could not be downloaded" in text

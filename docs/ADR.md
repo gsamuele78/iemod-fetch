@@ -7007,7 +7007,22 @@ job gets only what it needs:
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
    them - each in one box, in its order, each step in its language, our
    verdict taken with what WeiDU.log holds by then. C2 is a Windows game's:
-   here only its conditions are tried, as for every plan.
+   here only its conditions are tried, as for every plan. A plan may be a
+   ready preset's own file (`"preset": "iemod_fetch/ready/....json"`, a
+   selection.json), read from there and never copied - C1 is to be the native
+   Linux preset the owner is offered (ADR-0095) once that file is in main; a
+   workflow on main runs main's code and data alone, so until then C1 stays as
+   it is. A preset file not there is said, "preset file not there", and that
+   plan is not tried. A plan's mods are downloaded up to 1 GiB each, not 300 MB
+   (HPS Portraits, in that preset, is 772 MB), and its box has 6 GB of tmpfs
+   and 8 GB of memory, the tmpfs counted in it: every mod of a plan is in it at
+   once, one folder per game. A mod a plan cannot have - not downloaded, or
+   only its tp2s - leaves the plan "not whole", named, never "whole". Each plan
+   ends in one plain line for its notes - its list's fingerprint, the date,
+   WeiDU's version - counting apart what WeiDU installed to the end, what it
+   accepted by its condition then stopped for want of the game's files, what
+   was refused, and what was not tried: with no game, accepted is not
+   "installed without errors".
 4. **Each mod alone** (`permissions: {}`): the mods split in 14 groups - a
    site's mods all in one group, so two jobs never ask one site at once; a
    forge's (GitHub, GitLab) spread by name - two groups a night, after the
@@ -7126,6 +7141,18 @@ job gets only what it needs:
   the game: a component accepted then failing is the missing game's files.
   The game is tried on a player's machine (F5). IEX and EEex are programs
   that start with the game: only what WeiDU does with them is tried.
+- The native Linux preset of fb7c109 (79 steps, 15 mods), measured here as
+  plan C1 in the box with WeiDU 251, HPS not had: "Plan C1 (list
+  d3a9da58c90a), 2026-12-31, WeiDU 251: 79 steps - 2 installed to the end, 46
+  stopped for want of the game's files, 26 refused, 5 not tried; 48 accepted
+  by their condition. Not whole: hps_portraits_project not tried." With no
+  game, nearly every component that its condition accepts stops for want of
+  the game's files: this job cannot say "tested and without errors" of a
+  preset - only that its conditions are read as WeiDU reads them. The 14 mods
+  without HPS: 707 MB of archives, 855 MB unpacked, 75 s in the box. HPS's
+  size unpacked is not measured here (its release is not reachable from this
+  development container): the first run by hand says it, in the plans' line
+  "The plans' mods: N had, M MB unpacked".
 - Every combination of every mod cannot be tried (the plans' are); a
   difference between two mods outside the plans is not found here.
 - About 16,000 components on three games at the measured times: a group takes
@@ -7197,7 +7224,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (89 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (94 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
