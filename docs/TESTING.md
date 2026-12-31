@@ -576,6 +576,12 @@ tests/packages/appimage.sh THE.AppImage debian:trixie x11 mount out    # Docker
 tests/packages/flatpak.sh THE.flatpak portal out                       # flatpak, Flathub
 ```
 
+`appimage.sh` says what it waits for and does not wait for ever: 120 s for an image,
+420 s for a distribution's packages (`PULL_LIMIT_S`, `SYSTEM_LIMIT_S`), and each is
+asked again once before the job fails. In 124 runs the two took 15 s together in the
+middle and 342 s at most, and 789 and 951 s the two times a mirror was stuck.
+`tests/test_packages_waits.py` tries it with a stand-in `docker`.
+
 `tests/test_packages_tools.py` holds the verdict itself: an untouched game, a
 missing component and a backup that is gone are each called so. What it does not
 cover: a real mod's body, real game data, a desktop's own look and double click,

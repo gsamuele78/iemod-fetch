@@ -30,7 +30,8 @@ FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
 FAKE_WORDS: JSON {"installing", "ok", "errors"} - prints each component's own
   "Installing" and verdict lines, as the real one does, in those words.
 FAKE_HUSH: "tp2.tp2#n" - that component says it works, then nothing for
-  FAKE_PAUSE seconds.
+  FAKE_PAUSE seconds; FAKE_HUSH_UNTIL: until that file is there instead (30 s
+  at most), so that a slow reader does not miss the silence.
 
 A question is sent as the real one sends it (src/parser.rs; review of #98):
 the last LOOKBACK lines of WeiDU's output before it - its version, the
@@ -55,6 +56,12 @@ time.sleep(120)
 
 def log(level, target, text):
     print(f"[2026-10-24T00:00:00Z {level:<5} mod_installer::{target}] {text}", flush=True)
+
+
+def hush(until):
+    end = time.monotonic() + (30 if until else float(os.environ.get("FAKE_PAUSE", "1")))
+    while time.monotonic() < end and not (until and os.path.exists(until)):
+        time.sleep(0.02)
 
 
 def components(path):
@@ -116,7 +123,7 @@ def install(game, log_file, questions, transcript, fail, slow):
                 log("INFO", "parser", f"{words['installing']} [{tp2} component {number}] [{version}]")
             if key == os.environ.get("FAKE_HUSH"):
                 log("INFO", "parser", "Working\x1b[31m for long")
-                time.sleep(float(os.environ.get("FAKE_PAUSE", "1")))
+                hush(os.environ.get("FAKE_HUSH_UNTIL"))
             if key == os.environ.get("FAKE_CAUGHT"):
                 for text in ("Stopping installation because of error.", "Copying 1 file ..."):
                     log("INFO", "parser", text)

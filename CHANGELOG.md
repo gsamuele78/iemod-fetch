@@ -26,7 +26,7 @@ Python API, which is internal.
   **never installed whole in a real one: back up both games first**. That is said, and asked
   about, before it is taken.
 - **The error the ready preset will show is said before it is taken**: Infinity UI++ against
-  Hidden Gameplay Options, by a rule written for an older version. Keep both with *Accept...*;
+  Hidden Gameplay Options, which the second's own installer does not forbid for what is in it. Keep both with *Accept...*;
   the button marked "(recommended)" takes out 24 of the 26 options. Also in docs/PRESET-C.md,
   with two larger presets to try, C1 and C2 (Italian; nothing tried in a game).
 - **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
@@ -199,6 +199,9 @@ Python API, which is internal.
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
+- The packages' tests give up a registry or a mirror that has stopped answering, say so
+  and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test
+  of the question at the start and one of the timeline no longer fail on a slow machine.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
 - **A loaded preset ticks its own components and no other, before the download too**

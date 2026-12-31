@@ -4796,7 +4796,7 @@ def _rule_context(settings, installed, ruleset, stream):
         context.baseline = ModDatabase.load(settings.mod_db)
         if not settings.quiet:
             print(f"  mod database: {len(context.baseline)} mods "
-                  f"(versions the rules were written against)", file=stream)
+                  f"(the versions their source knows)", file=stream)
 
     state = State.load(target)
     for key, entry in state.mods.items():
