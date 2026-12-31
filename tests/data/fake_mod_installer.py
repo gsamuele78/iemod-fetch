@@ -27,6 +27,10 @@ FAKE_CONTINUE: "tp2.tp2#n" - that component fails and WeiDU goes on with the
 FAKE_CAUGHT: "tp2.tp2#n" - that component catches an error (ACTION_TRY): the
   stop's line is printed, it goes on, and its question's window repeats it.
 FAKE_VERSION: the mods' version WeiDU prints ("Installing [x] [v30]").
+FAKE_WORDS: JSON {"installing", "ok", "errors"} - prints each component's own
+  "Installing" and verdict lines, as the real one does, in those words.
+FAKE_HUSH: "tp2.tp2#n" - that component says it works, then nothing for
+  FAKE_PAUSE seconds.
 
 A question is sent as the real one sends it (src/parser.rs; review of #98):
 the last LOOKBACK lines of WeiDU's output before it - its version, the
@@ -107,6 +111,12 @@ def install(game, log_file, questions, transcript, fail, slow):
                       "    Copying 1 file ...", "    "]
             if failed and not os.environ.get("FAKE_QUIETLY"):
                 log("INFO", "parser", f"Installing [{tp2} component {number}] [{version}]")
+            words = json.loads(os.environ.get("FAKE_WORDS", "null"))
+            if words:
+                log("INFO", "parser", f"{words['installing']} [{tp2} component {number}] [{version}]")
+            if key == os.environ.get("FAKE_HUSH"):
+                log("INFO", "parser", "Working\x1b[31m for long")
+                time.sleep(float(os.environ.get("FAKE_PAUSE", "1")))
             if key == os.environ.get("FAKE_CAUGHT"):
                 for text in ("Stopping installation because of error.", "Copying 1 file ..."):
                     log("INFO", "parser", text)
@@ -158,11 +168,17 @@ def install(game, log_file, questions, transcript, fail, slow):
                     log("INFO", "parser", text)
                 failed = True
                 continue
-            if key == fail:
-                log("ERROR", "installers", f"{tp2} #{number} not installed due to errors")
+            if key == fail:                      # as the real one ends, word for word
+                if words:
+                    log("INFO", "parser", "ERROR: error loading [fail/missing.file]")
+                    log("INFO", "parser", f"{words['errors']} {tp2} component {number}")
+                print("[2026-10-24T00:00:00Z ERROR mod_installer] Weidu command failed with exit "
+                      "status: exit status: 2", flush=True)
                 return 1
             with open(os.path.join(game, "WeiDU.log"), "a", encoding="utf-8") as fh:
                 fh.write(line.split(" // @wlb-inputs:")[0] + "\n")
+            if words:
+                log("INFO", "parser", f"{words['ok']}      {tp2} component {number}")
         if failed:
             log("ERROR", "main", "Weidu command failed with exit status: 2")
             return 2

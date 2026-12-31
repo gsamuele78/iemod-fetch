@@ -6986,6 +6986,15 @@ Structured (JSON) records - a player reads the file before attaching it.
 `tests/test_diagnostics.py::test_the_applications_log_goes_in_without_the_players_names`;
 the command line and `--check` of the wizard run by hand.
 
+### Amendment (2026-12-30): the window's place
+
+The log's folder also holds `window.ini`: the size of the wizard's window, its place as
+Qt writes it, and whether it was maximized. It is of this machine's screens, so not in the
+project; it names nobody and no folder; it is not in the diagnostic zip; deleted, the
+window opens as the first time. Read and written with `configparser`, not `QSettings`: a
+lock file another computer had left beside it, as in a home on the network, held each
+write for 32 s (measured; `setAtomicSyncRequired(False)` changes nothing).
+
 ### Amendment (2026-12-30): a crash
 
 A segfault ended the wizard with no line in the log. `faulthandler` now writes every
@@ -7241,6 +7250,221 @@ the EET log before the core, is still said VERIFIED, as before this decision.
 `tests/test_order_unplaced.py`. By hand with HPS v1.3.2's own files, with and
 without BWS-NG's rules: it is planned after EET_end. On `tests/data/WeiDU.log`
 (146 mods), before and after: only HPS moves.
+
+---
+
+## ADR-0096 — BWS-NG's records are the third source of components
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+A mod could be chosen only when its components were known: from its own tp2 once
+downloaded, or from krion64. For EET 435 of 1,151 listed mods had neither, so
+they could be neither chosen nor downloaded (measured with the real lists).
+BWS-NG's per-mod records carry components, translated names and SUBCOMPONENT
+groups for 268 of them. On the 695 mods krion64 and BWS-NG both list, the numbers
+are identical for 569, a subset on one side for 98, different for 28.
+
+A record names the tp2 (`sadoee`), not its file. On 716 krion64 mods the folder
+is the name, but the file is `x.tp2` 432 times and `setup-x.tp2` 279, and
+mod_installer looks for the exact name.
+
+### Decision
+
+- Order of sources: the mod's own tp2, then krion64, then BWS-NG. The mods page
+  says which in "Components from". Read at run time from the data cache; nothing
+  is copied into the repository (GPL-3.0, docs/CREDITS.md).
+- `x/x.tp2` is **presumed**. Once the mod is in Mods the choice is realigned to
+  the file that is there (`x.tp2` or `setup-x.tp2`), for the order, the checks,
+  the saved ticks, the install plan and the command line's logs. With no file, or
+  two that are not the one named, the install plan stops and says so.
+- A LABEL is not shown as a name: without a translation the row says BWS-NG has
+  none.
+- A number the downloaded tp2 does not have is said before installing (ADR-0092).
+
+### Consequences
+
+- BWS-NG's lists can be older than the mod: a number can have moved, and one
+  that still exists can mean something else. Names are BWS-NG's until download.
+- A mod whose folder is not its tp2's name is not found by the realignment and
+  the plan stops.
+- Its non-WeiDU packages (no tp2) stay unchoosable: nothing here can install them.
+
+### After the review
+
+- **A number can mean something else** in the downloaded mod (`iconfix` #0 is
+  "Classic Icon Fix" in BWS-NG and "Missing IWD:EE Icon Frames" in the mod).
+  BWS-NG's names are the tp2's own (582 of 582 on cdtweaks and SCS), krion64's
+  are its own (151 of 451 differ on cdtweaks). Names are compared by their
+  letters and figures only, in every language of the tp2. Then, in this order:
+  1. the name chosen is the title of **one other** number: that component has
+     moved (krion64's lists swap numbers, which BWS-NG cannot show since it
+     agrees with the tp2). The wizard offers the other number; a title several
+     numbers share moves nothing. On krion64's names for the whole of cdtweaks
+     and SCS (594 components) this finds one, `cdtweaks` #1101, a real swap
+     with #1100 (measured in review on 705 real mods, 5,485 choices: 35 names
+     moved, in 14 mods);
+  2. else BWS-NG's name for that number is the witness. If it names something
+     else than the tp2 now does: a rewording (at least 0.6 alike) is kept, said,
+     and planned under the mod's own name; anything else is unticked, the
+     install plan refuses and the command line does not plan it. Names that
+     differ only by their figures ("Party 1", "Party 2") are not rewordings;
+  3. **BWS-NG agrees with the tp2 but the name chosen is another** (krion64's
+     list had something else at that number): where another **chosen** number of
+     the same mod is proven moved, it stays ticked and is said, "check it". Only
+     the chosen ones are looked at: such a component chosen alone is not said,
+     though the mod may have moved others (`mih_ip` #5). Elsewhere it is
+     **not said**: of the choices under 0.45 alike (222 in the review's 5,485)
+     nearly all are true rewordings, and a warning on each would be read by
+     none. A component changed in a mod with no proven move passes unseen;
+  4. **with no BWS-NG name for the number nothing is claimed** (770 of 8,013
+     components for EET, 655 of 7,016 for BGEE, 760 of 7,659 for BG2EE): nothing
+     can tell a rewording from another component.
+- Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
+  `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
+  the same component, reworded beyond 0.6.
+- While the list is read again after a download, and while the names are
+  checked, the wizard keeps the names chosen by and Next waits; what was
+  saved and looked at meanwhile is made again with the answer.
+- Presets and imported logs carry their names along for this check; a preset
+  with no names is said to be unchecked.
+- In the wizard the check reads each tp2 once, off the window's thread (a row at
+  a time, 451 names took 10.7 s).
+- On the command line what cannot be settled is a warning and a comment in the
+  planned log; only the installer script is refused.
+- A component is offered only for the games BWS-NG lists for it.
+- EEex chosen or needed with the native Linux game is said at the choice, by
+  ADR-0093's own test of the game folder (`launch.eeex_never`), and so are the
+  chosen mods BWS-NG says can use it (`plaguewielder`, `poisoned_pathways`),
+  which no finding names. EEex's own component was #0 until v0.11: the
+  downloaded copy says which number it is; before the download, #1.
+- Three mods have, in BWS-NG, a tp2 name other than the one they ship
+  (`chantelame`/`px_chantelame`, `eetgbthfkp`/`gbthfkp`,
+  `xulaye_eet`/`xulaye`): the plan says what it found, and they are chosen again
+  from the downloaded mod's own list. Two BWS-NG records, `bg1npc_portrait_pack`
+  and `realisticnpcportraitsforbgee`, are not paired with an entry of the list.
+
+### Validation
+
+`tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
+download.
+
+---
+
+## ADR-0097 — A mod whose components are not known is downloaded to see them
+
+**Status:** accepted
+**Date:** 2026-12-30
+
+### Context
+
+The mods page shows a mod whose components no source lists in grey, disabled: it cannot be
+opened, chosen or downloaded, and "not known until it is downloaded" has no way to happen. The
+owner met this in the first real trial. Measured on 2026-12-30, on the community data of that
+day, for EET:
+
+- **445 of 1,160 mods are grey** (BG2:EE 559 of 1,199; BG:EE 527 of 925).
+- **332 of them have components in BWS-NG's records**, which another change is to read. **113
+  are left**, and so is every mod too new for the catalogues.
+- **What is known of where the 445 are**, by lcc-docs, the catalogue a download uses: a GitHub
+  repository for 235, gitlab.com for 2, a direct link to an archive for 6, a page for 152, no
+  usable link for 3, and 47 are not in it. Of the 113 left: 52, 2, 0, 56, 3 and none.
+- So a download can be expected to work by itself for about half. For the others it may find a
+  link in the page; else the player saves the file (ADR-0052). 61 of the 445 have no page.
+- 32 have a display name with a space where the mod's folder should be.
+
+ADR-0096 came in first. With both, counted on 2026-12-31 on the same data: **161 of 1,160 are left**
+for EET (BG2:EE 202 of 1,199; BG:EE 182 of 925), two of them listed by BWS-NG for another game only: what
+the program shows, where the 113 above was an estimate. By lcc-docs, about 50 have a repository and
+about 50 a page.
+
+How many of these downloads end well is **not measured**: GitHub's API could not be reached from
+where this was written.
+
+### Decision
+
+- **The row is not disabled, and has no box.** It can be selected, and its details are read as any
+  mod's. It says "not known yet" in the column *Components from*. No tick, so no way
+  to have it in the selection by mistake; the filter *Components not known* lists such mods.
+- **Under its details: *Download it to see its components***, *Open the mod's page* and *Choose the
+  saved file...*, the last two as on the download page. A bar and *Cancel* while it works.
+- **It is the same download.** `api.download_mod(folder, mod, on_event, cancel, supplied)` calls
+  `run()`, as `download_selection` does and with the same project settings. The one new thing is
+  where the list of mods comes from: `run(..., wanted=[mod])` in place of a selection. Resolving,
+  sha256, archive limits, the tp2 it must contain, the copy kept aside, the record in the project's
+  `Mods` and the events are the engine's, unchanged. No flag on the command line.
+- **`selection.json` is neither read nor written for it.** A made-up component in a temporary
+  selection would have needed no change to `run()`: rejected, as it would be judged, planned
+  and reported as if it were real. With `wanted`, `run()` makes no plan and no conflict report.
+- **A mod BWS-NG lists for another game only can be looked at too**: the row says so, and its own files
+  decide once they are there.
+- **A list that is loading when the mod comes is read again after** (ADR-0096's reload): what was read
+  before it was there does not stay.
+- **Then that row alone is made again**, from the mod's own tp2: `api.mod_choice(game, key, ...)`
+  gives one entry of what `mod_choices` gives, reading only that mod's folder. The other rows, their
+  ticks, the filter, what is open and the scroll stay as they are. The row opens and stays
+  selected; nothing is ticked. Reading everything again took 13 s with 622 mods there, 1 s with none.
+- **What is downloaded and not chosen is not installed.** The install follows the plan, and the plan
+  the selection. The mod stays in the project's `Mods` folder, and the page says so.
+- **When it cannot be downloaded, the reason is said beside the buttons**, with the page to open when
+  one is known; when none is, only the saved file is offered.
+- **When a server's request limit is what stopped it, the page says when to try again**: the local time
+  GitHub or gitlab.com gives (`try_after`). A refusal that may be anything else is not called a
+  limit.
+- **Seen and then chosen, it is not downloaded again**: its record is the one a download of the
+  selection writes, and the download page finds it there and verified.
+- **One at a time, and nothing else meanwhile**: `Next`, `Back`, presets, *Start over...* and
+  *Restore a backup...* wait, as during a download. Closing the window stops it at its next chunk.
+- **A download that is not recognised is said, not guessed.** The archive must hold the mod's tp2, as
+  always (ADR-0006). For a mod listed under a display name that check may fail on a good file: the
+  message names the tp2 found, and the file is not kept. When the mod is there under another name
+  and this row still finds no components, that is said too, with the name: no second download.
+
+**Alternatives**: downloading all of them in the background - hundreds of requests, against GitHub's
+60 an hour, for mods nobody asked about; reading the tp2 alone from GitHub - it works for one source
+of several, and would be a second, less checked way in; letting the row be ticked and downloading it
+later with the rest - "all of it" is not a choice, and the conflicts would not be known.
+
+### Consequences
+
+- What is in `Mods` and not chosen counts in what is read from there: the estimate of room before an
+  install is a little higher, the conflict check runs once more, and on Linux it is lower-cased with
+  the rest.
+- Each look costs what a download costs: one or more requests to GitHub, and the mod's size, not known
+  before it starts.
+- The mods page becomes a page where something can be running: `busy()` has to ask it too.
+
+### How it is built, and in what order
+
+1. **`run(..., wanted=)` and `download_mod`**, with the project's checks; then `mod_choice`.
+2. **The row and its details**, not disabled, with no download yet: already of use.
+3. **The buttons, the bar, *Cancel*, the row made again**; the window's `busy()`.
+
+It touches `pages/mods.py`, as #218, ADR-0093 and the reading of BWS-NG do: it starts from a main that
+has the first two.
+
+### How it will be checked
+
+- Red first: the row can be selected and has no box; the download asks for that mod alone;
+  `selection.json` is byte for byte the same after it; the other rows keep ticks, scroll and
+  what was open; *Cancel* leaves the row as it was; each failure says why; a file saved by hand is held
+  to the same checks; a mod in `Mods` that is not chosen is in no plan and, with the real
+  mod_installer and WeiDU on a made-up game, is not installed.
+- On the real data: how many of the 161 can be had, by kind of source, from a computer that reaches
+  GitHub. **Not measured yet**; it is written here when it is.
+- `tests/gui/test_look.py` has the page. With the real mod_installer 16.0.0 and WeiDU 251, on a made-up
+  BG2:EE (`tests/test_real_mod_installer.py`): two mods downloaded so, one chosen; that one is
+  installed, and the other is neither in WeiDU.log nor in the game's folder.
+- `tests/test_download_mod.py` has the first step: that mod alone, no selection read or written, the
+  same record, a file saved by hand, the limit's time, cancelled, its row alone read again, in
+  no plan. gitlab.com's limit was met for real, and its time came out right.
+
+### Left out
+
+- The size is shown as it comes, and not asked about first.
+- No button to remove a mod looked at and not chosen, for now.
 
 ---
 
@@ -8019,6 +8243,38 @@ read past the end. Older systems' memory is mostly zero there, which hid it.
 - **To take out** when the program is built with a Qt whose `child(n)` checks: the test's
   `READER`, run with `QScrollArea`, then ends with 0.
 
+### Amendment (2026-12-31): a group's first option
+
+What WeiDU will leave out includes an option of a SUBCOMPONENT group whose own
+requirements hold, when the group's first fails its own. WeiDU 251
+(src/tpwork.ml, the subcomp_fails loop, 786-806) looks from module 0 up for the
+first member of the group - the lowest DESIGNATED number, not the first in the
+file - and skips the option "because it fails its requirements" (message -1037)
+when `fails_requirements` holds for that first: its REQUIRE_COMPONENT,
+FORBID_COMPONENT, DEPRECATED, REQUIRE_PREDICATE, GROUP condition, REQUIRE_FILE
+and FORBID_FILE. Measured with WeiDU 251 on a tp2 written for it, both ways
+round, and on Sword Coast Stratagems: #3021, the first of #3022's group, asks
+for BGT, Tutu, BG:EE or EET.
+
+- tp2.parse_components gives each other member its `leader`, the lowest number
+  of its group; a group is its string as WeiDU compares it (~G~ and "G" one,
+  @1 and @01 one, ~~~~~G~~~~~ read whole).
+- simulate._check asks the first's requirements of each member - its flags
+  alone (`flag_games`, `flag_not_games`, taken before its body's ABORTs are
+  read: WeiDU does not ask the first's body, and DlcMerger #2 installs on
+  BG2:EE though #1 aborts there) - and says so in plain words: "WeiDU also asks
+  this of every option in the group: option #N needs ...". A condition of the
+  first not known here is said as the first's, not the chosen option's.
+- could_be_accepted (--resolve-conflicts) and constraints.tp2_rules count what
+  the first asks: its REQUIRE and conditions as needs and order, its FORBID as
+  order - not what it says of its own group, one of which is installed alone,
+  and not its warnings again. On the 12 mods measured: 53 rules more, none
+  less.
+- Measured on 12 real mods against WeiDU 251, each component alone on each
+  game: no false refusal; SCS's differences from 24 to 3, the ones left its
+  #100, which aborts itself with no game's files. Presets B and C1: no
+  component changes outcome.
+
 ---
 
 ## ADR-0093 — What cannot run on patch 2.7 is taken out by itself, and can be put back
@@ -8074,11 +8330,14 @@ known. Measured on 2026-12-30, reading files and running none:
   component, whatever its number: put back as 0, it is kept as 1.
 - **"It would work now" needs a proof too**: a patch that is known, and files for it.
 - **On the native Linux game no release is promised**: the game's folder has `BaldursGate` or
-  `BaldursGateII` and no Windows program, and EEex starts only with the latter. The three mods need
-  EEex. The page says that in place of "v1.1.0 or later works". The native macOS game is not
-  recognised from its folder: there the promise stays.
+  `BaldursGateII` and no Windows program, and EEex starts only with the latter. The page says that in
+  place of "v1.1.0 or later works". The other two ask for EEex: whether they run there with what
+  IEX puts in its place is not known, so no release is promised for them either. The native
+  macOS game is not recognised from its folder: there the promise stays.
 - **A yes to "Install despite a known issue" is kept**: nothing is taken out behind it, though the
-  install may not start; nor while the question is open.
+  install may not start, nor while the question is open. It is written down as *Put back* is.
+- **`install-plan/why.txt` says what became of it** (ADR-0086), when there is any: taken out by the
+  program, kept by the player's choice, or in the plan with the question still to come.
 - **What needed it is judged again without it**, and shown as in ADR-0092: said, not taken
   out. What the game has already is not taken out either.
 - **A list loaded** (a preset) forgets what was taken out of the one before and is judged anew;
@@ -8124,112 +8383,170 @@ the player who does not know what it means installs it.
 the file missing, not readable, newer and not writable; the pages in `tests/gui/`. Run over
 the real files, nothing executed: of EEex's tags read, v0.9.0 to v1.0.0 are found and v1.1.0
 to v1.3.1 are not; of StickLuaFunctions, v0.8.0 to v0.10.0 and not v0.11.0; of StickMultiKit,
-v0.3.0 to v0.4.1 and not v0.5.0. EEex before v0.9.0 has no 2.6 file by name, and is left in.
-**Not tried on a real game**: that those old copies fail on 2.7 is their authors' word, and what
-their files show.
+v0.3.0 to v0.4.1 and not v0.5.0. EEex before v0.9.0 has no 2.6 file by name, and is left in. **Not tried on a real game**: that those old copies
+fail on 2.7 is their authors' word, and what their files show.
 
 ---
 
-## ADR-0097 — A mod whose components are not known is downloaded to see them
+## ADR-0086 — What an install did and when, and why the plan is as it is
 
 **Status:** accepted
 **Date:** 2026-12-30
 
 ### Context
 
-The mods page shows a mod whose components no source lists in grey, disabled: it cannot be
-opened, chosen or downloaded, and "not known until it is downloaded" has no way to happen. The
-owner met this in the first real trial. Measured on 2026-12-30, on the community data of that
-day, for EET:
+An install of EET takes hours. When it stops, or seems to, a player has `output.log`,
+which is mod_installer's output, with no time on its lines, and `run.json`, which says how
+long each batch took and only once it has ended. Neither says which component was going on,
+since when, or what a question was waiting for. A program that is killed left "running".
 
-- **445 of 1,160 mods are grey** (BG2:EE 559 of 1,199; BG:EE 527 of 925).
-- **332 of them have components in BWS-NG's records**, which another change is to read. **113
-  are left**, and so is every mod too new for the catalogues.
-- **What is known of where the 445 are**, by lcc-docs, the catalogue a download uses: a GitHub
-  repository for 235, gitlab.com for 2, a direct link to an archive for 6, a page for 152, no
-  usable link for 3, and 47 are not in it. Of the 113 left: 52, 2, 0, 56, 3 and none.
-- So a download can be expected to work by itself for about half. For the others it may find a
-  link in the page; else the player saves the file (ADR-0052). 61 of the 445 have no page.
-- 32 have a display name with a space where the mod's folder should be.
-
-How many of these downloads end well is **not measured**: GitHub's API could not be reached from
-where this was written.
+Nor could a player see why the plan is as it is: the reasons for the order are on the order
+page, one row at a time; what `--resolve-conflicts` did is in `RESOLUTION.json`; what was
+not used is on standard error; the mods hidden for their language are only counted.
 
 ### Decision
 
-- **The row is not disabled, and has no box.** It can be selected, and its details are read as any
-  mod's. It says "not known yet" in the column *Components from*. No tick, so no way
-  to have it in the selection by mistake; the filter *Components not known* lists such mods.
-- **Under its details: *Download it to see its components***, *Open the mod's page* and *Choose the
-  saved file...*, the last two as on the download page. A bar and *Cancel* while it works.
-- **It is the same download.** `api.download_mod(folder, mod, on_event, cancel, supplied)` calls
-  `run()`, as `download_selection` does and with the same project settings. The one new thing is
-  where the list of mods comes from: `run(..., wanted=[mod])` in place of a selection. Resolving,
-  sha256, archive limits, the tp2 it must contain, the copy kept aside, the record in the project's
-  `Mods` and the events are the engine's, unchanged. No flag on the command line.
-- **`selection.json` is neither read nor written for it.** A made-up component in a temporary
-  selection would have needed no change to `run()`: rejected, as it would be judged, planned
-  and reported as if it were real. With `wanted`, `run()` makes no plan and no conflict report.
-- **Then that row alone is made again**, from the mod's own tp2: `api.mod_choice(game, key, ...)`
-  gives one entry of what `mod_choices` gives, reading only that mod's folder. The other rows, their
-  ticks, the filter, what is open and the scroll stay as they are. The row opens and stays
-  selected; nothing is ticked. Reading everything again took 13 s with 622 mods there, 1 s with none.
-- **What is downloaded and not chosen is not installed.** The install follows the plan, and the plan
-  the selection. The mod stays in the project's `Mods` folder, and the page says so.
-- **When it cannot be downloaded, the reason is said beside the buttons**, with the page to open when
-  one is known; when none is, only the saved file is offered.
-- **When a server's request limit is what stopped it, the page says when to try again**: the local time
-  GitHub or gitlab.com gives (`try_after`). A refusal that may be anything else is not called a
-  limit.
-- **Seen and then chosen, it is not downloaded again**: its record is the one a download of the
-  selection writes, and the download page finds it there and verified.
-- **One at a time, and nothing else meanwhile**: `Next`, `Back`, presets, *Start over...* and
-  *Restore a backup...* wait, as during a download. Closing the window stops it at its next chunk.
-- **A download that is not recognised is said, not guessed.** The archive must hold the mod's tp2, as
-  always (ADR-0006). For a mod listed under a display name that check may fail on a good file: the
-  message names the tp2 found, and the file is not kept. When the mod is there under another name
-  and this row still finds no components, that is said too, with the name: no second download.
+Two text files beside the planned logs, in English, for a person to read.
 
-**Alternatives**: downloading all of them in the background - hundreds of requests, against GitHub's
-60 an hour, for mods nobody asked about; reading the tp2 alone from GitHub - it works for one source
-of several, and would be a second, less checked way in; letting the row be ticked and downloading it
-later with the rest - "all of it" is not a choice, and the conflicts would not be known.
+- **`install-plan/timeline.log`**: a line for each component that starts, and how it ended
+  and after how long; each question, whose it is and when it was answered, with where the
+  answer came from (the player, the plan, given before the install); a warning; a
+  silence, at 1, 5 and 10 minutes, then every 10, with the last line of output. Local
+  time with its offset from UTC.
+- **Written as it happens**, each line flushed: a program killed leaves it. `run.json`
+  has what is going on (`now`) for the same reason.
+- **A resumed install goes on in the same file**, after a heading; a new one begins a new
+  file and keeps one earlier, `timeline.previous.log`.
+- **Nothing of it stops an install**: a file that cannot be written is said once, and the
+  install goes on; so is a fault of this program's in it, whatever it is. The file then says
+  that it stops there.
+- **WeiDU's own words are the mods' to translate**: they are read as for the outcomes
+  (ADR-0077), from its known translations and from the mod's `.tra`. Where they are not
+  known the line says only that the component ended, and the game's WeiDU.log, once that
+  WeiDU has closed, whether it went in.
+- **`install-plan/why.txt`**, written with the plan by the wizard and by `--plan-order`:
+  each mod moved, with the rules that hold it and who says them (krion64, BWS-NG, Infinity
+  Mod Forge, a rule file, the mod's own tp2 or ini, your decision); what was left out, moved
+  to be accepted or left to you; what is still against a rule; what WeiDU will stop at,
+  leave out or decide itself; each mod placed by no rule, moved or not; the rules read and not used, and
+  why; what you chose; the mods your languages hide, by name. Long lists are cut and say so.
+- **Why.txt is never in the plan's way**: if it cannot be made, the plan stands, and the
+  one of an earlier plan is removed.
+- **A mod's text is cleaned**: no control characters, no marks that turn the reading. Where
+  it is cut, no part of a path is left: what takes the player's name out would not know it.
+- **Where it stopped is the last component begun**, unless that one is in; else the one WeiDU
+  gave up on, else the next one. The cause is that component's own errors, the last ones
+  before WeiDU undoes it: an earlier one may have been caught by the mod, and the undoing
+  prints the exception again without the file. With none, mod_installer's own last word.
+- **An install that ends with 0 did not stop**, but the sentence says how many planned
+  components are not in, and the first; those WeiDU skipped are counted apart, and named only
+  where there is no other: mod_installer goes on past a tp2 WeiDU cannot read,
+  and ends with 0 (measured).
+- **The files in `install-plan/` are not cleaned of the player's name and folders**: they
+  are the player's own. The zip's copies are. The zip is what to attach, not the files.
+- **The diagnostic zip has both**, and `RESOLUTION.json`, through the same cleaning as the
+  rest (ADR-0073). **The report opens with one sentence**: where the install stopped, since
+  when, and why - or that why is not known.
+
+**Alternatives**: times on the lines of `output.log` - it is mod_installer's word for word,
+which the tests and the reports rely on. JSON lines - a player reads this before attaching
+it; `run.json` and `results.json` are there for programs. The program's own log (ADR-0080) -
+it holds everything of every project; this is of one install, and is in its folder.
 
 ### Consequences
 
-- What is in `Mods` and not chosen counts in what is read from there: the estimate of room before an
-  install is a little higher, the conflict check runs once more, and on Linux it is lower-cased with
-  the rest.
-- Each look costs what a download costs: one or more requests to GitHub, and the mod's size, not known
-  before it starts.
-- The mods page becomes a page where something can be running: `busy()` has to ask it too.
+- A component's end is known when WeiDU says so, or when the next one starts: with
+  mod_installer 16.0.0, which starts WeiDU once for each, at most a moment late.
+- `--batch-mode` is never on: mod_installer refuses it beside `--check-last-installed`,
+  which this program always gives. Tried by hand without that option: one WeiDU does several
+  components, told apart by their "Installing" lines and settled by WeiDU.log at its end.
+  What went in and what did not was right in four cases. One WeiDU passes over without a
+  word (`DEPRECATED`) takes the next one's start and duration, and would take its "skipped".
+- "Still at work or stuck" is not told apart: silence is all there is to see.
+- A program killed leaves no last line. The report then says what was going on, since when,
+  and when the last output came, not why it ended.
+- On the reference EET plan (796 components) why.txt is about 200 lines and 12 KB, and takes
+  1.7 s of the plan's worker.
+- The rules' data set is kept on each rule, and is not part of what makes two rules equal.
 
-### How it is built, and in what order
+### Validation
 
-1. **`run(..., wanted=)` and `download_mod`**, with the project's checks; then `mod_choice`.
-2. **The row and its details**, not disabled, with no download yet: already of use.
-3. **The buttons, the bar, *Cancel*, the row made again**; the window's `busy()`.
+`tests/test_timeline.py`, with a stand-in for mod_installer: outcomes in English, Italian,
+French, German, Polish and Russian; questions, silences, a resume, a file that cannot be
+written, a fault in each step, EET's two games, a program killed. `tests/test_why.py`.
+`tests/test_real_mod_installer.py`: EET's two games on made-up ones, to the end and stopped. By hand, with mod_installer 16.0.0 and WeiDU
+251 on made-up games: a failure, a kill during a component, a kill while a question waited,
+and a long silence. Not tried in an install on a real game.
 
-It touches `pages/mods.py`, as #218, ADR-0093 and the reading of BWS-NG do: it starts from a main that
-has the first two.
+---
 
-### How it will be checked
+## ADR-0098 — A project with choices in it says so when it is opened, and how to begin again
 
-- Red first: the row can be selected and has no box; the download asks for that mod alone;
-  `selection.json` is byte for byte the same after it; the other rows keep ticks, scroll and
-  what was open; *Cancel* leaves the row as it was; each failure says why; a file saved by hand is held
-  to the same checks; a mod in `Mods` that is not chosen is in no plan and, with the real
-  mod_installer and WeiDU on a made-up game, is not installed.
-- On the real data: how many of the 113 can be had, by kind of source, from a computer that reaches
-  GitHub. **Not measured yet**; it is written here when it is.
-- `tests/gui/test_look.py` has the page. With the real mod_installer 16.0.0 and WeiDU 251, on a made-up
-  BG2:EE (`tests/test_real_mod_installer.py`): two mods downloaded so, one chosen; that one is
-  installed, and the other is neither in WeiDU.log nor in the game's folder.
-- `tests/test_download_mod.py` has the first step: that mod alone, no selection read or written, the
-  same record, a file saved by hand, the limit's time, cancelled, its row alone read again, in
-  no plan. gitlab.com's limit was met for real, and its time came out right.
+**Status:** accepted (the owner's request)
+**Date:** 2026-12-30
 
-### Left out
+### Context
 
-- The size is shown as it comes, and not asked about first.
-- No button to remove a mod looked at and not chosen, for now.
+The owner started a new AppImage and found the game folders and the choices of earlier trials in
+it. That is on purpose: a project goes on from where it was, and the project is the folder the
+program is started in, whichever version is started. But nothing said so, and *Start over...*
+(ADR-0078) is in a menu. Nor did it forget the game folders, which a new installation on another
+copy of the games needs.
+
+### Decision
+
+- **Opened by another version than last time, a project with choices asks once**: what is in it -
+  game and folders, how many mods and components, from which day - and three ways on. *Continue*,
+  the default, changes nothing. *New installation, same game folders* is *Start over...* without
+  the downloaded mods. *New installation, other game folders* forgets the folders as well. Under each
+  is written what it leaves as it is. Escape goes on for now, and the question comes again.
+- **By the same version it asks nothing**: the first page has a line, "Choices from 2026-12-30: 112
+  mod(s), 796 component(s).", with *Start over...* beside it.
+- **Both say what is not as it was**: a game folder that is not there, a game at another patch than
+  the one the mods were chosen for, an installation or a restore that stopped half-way, components in
+  a game that a new installation needs clean. The patch goes on being said, *Continue* or not, until
+  the choices are changed - on the order and installation pages too - or begun again; not when the
+  program itself takes out what cannot run on the patch (ADR-0093), for nobody chose again; a game that is not there now keeps what is known of it.
+- **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
+  A backup is found from the game's folder: once that is forgotten, "before or after" is no
+  longer true. While a restore is half done the folders cannot be forgotten at all, for only
+  the same folders let it be finished.
+- ***Start over...* has a box, off: *Forget the game folders too*.** The games are not touched. The
+  ini as it was is first copied into the folder of what is moved aside, and read back; only then do the
+  lines go, and the moves come last. A disk that is full stops it with nothing changed, and
+  a program killed at any point leaves the paths in the ini or in the copy. When nothing can be moved,
+  the ini comes back as it was. While no game folder is set, the first page and the question say in
+  which file those used before are.
+- **What was used last is in `wizard-state.json`, in the project**: the version, and each game's patch.
+  Not in the ini, which is the player's: writing it drops its comments. A project of 4.5.0 or before
+  has none, and counts as another version's. It is written at *Continue*, at a new start, and when
+  the first page is left, and when the choices are changed; opening a folder writes nothing. Not readable, it says nothing: the
+  cost is a question.
+- **The day is the file's own**, `selection.json`'s: nothing more is kept for it.
+- **No new start under another window** of the program with the same project open, or while an
+  installation runs: the first would write the old choices back. A lock beside the log tells, one a
+  project; 4.5.0 and before hold none, and a Flatpak's is apart, so those are not seen. The question
+  looks again every two seconds, apart from the window, until nothing is in the way.
+- **However the project was named**: `--project`, or the folder the program was started in. `--check`
+  asks nothing.
+
+**Alternatives**: a new project for each version - it would hide the player's choices, and an install
+half done; asking at every start - a question that is always there is not read; the line alone - a
+player who does not look at the first page goes on with old choices, which is what happened.
+
+### Consequences
+
+- One question for each project at each new version.
+- Two versions used in turn on one project ask each time, if both have this. 4.5.0 and before write
+  nothing down: after one of them, the version that asked last does not ask again, and
+  its first page shows the choices made meanwhile.
+- A selection copied from elsewhere has the day of the copy.
+
+### Validation
+
+`tests/test_lastuse.py` and `tests/gui/test_resume.py`, over the real api on made-up projects: a project
+of before, the same version, a new one, folders that went, a file not readable or not writable, two
+windows (the lock, from another process), a disk that is full at the copy, a process killed before each
+of its writes, a restore half done, and the question on a 640x420 screen. The packages'
+tests answer it as a player does, on the AppImage, the Flatpak and the installed Windows program
+(`tests/packages/drive.py`). Not tried by hand.

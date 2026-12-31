@@ -267,3 +267,72 @@ def test_one_at_a_time_and_only_what_is_not_known(qtbot, tmp_path):
         widget.look.start()
         gate.set()
     assert len(looker.asked) == 1
+
+
+# ------------------------------------------------- with BWS-NG's records (ADR-0096)
+def test_a_mod_listed_for_another_game_can_be_looked_at_too(qtbot, tmp_path):
+    widget = page(qtbot, tmp_path, Looker(), none_for_game=True)
+    item = select(widget)
+    assert "no component of it for this game" in item.toolTip(0) and not item.isDisabled()
+    assert "no component of it for this game" in widget.look.said.text()
+    looked(qtbot, widget)
+    assert widget.tree.topLevelItem(1).childCount() == 2
+
+
+def test_a_list_read_from_before_it_came_is_read_again(qtbot, tmp_path):
+    """The list is loading again - after a download, for other languages - when
+    the mod comes: what was read before it was there does not stay."""
+    looker, gate, there, reads = Looker(), threading.Event(), [], []
+
+    def load(*_a):
+        came = bool(there)
+        reads.append(came)
+        if len(reads) == 2:
+            gate.wait(10)
+        return json.loads(json.dumps([MODS[0], KNOWN if came else {**MODS[1], "tp2": "unknown"}]))
+    widget = page(qtbot, tmp_path, looker)
+    reads.append(False)                                     # the first list, page()'s own
+    widget.load = load
+    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
+    select(widget)
+    widget._stale = True
+    widget.start("EET")
+    qtbot.waitUntil(lambda: len(reads) == 2, timeout=5000)
+    looked(qtbot, widget)
+    there.append(True)
+    assert not widget.save_preset.isEnabled() and not widget.is_complete()      # still loading
+    with qtbot.waitSignal(widget.loaded, timeout=10000):
+        gate.set()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert reads == [False, False, True] and (NEW, 0) in widget.items
+    assert widget.chosen() == [(TP2, 10)]
+
+
+def test_a_list_that_comes_during_a_look_leaves_the_presets_off(qtbot, tmp_path):
+    looker = Looker(gate=threading.Event())
+    widget = page(qtbot, tmp_path, looker)
+    select(widget)
+    widget.look.download_button.click()
+    widget._stale = True
+    with qtbot.waitSignal(widget.loaded, timeout=10000):
+        widget.start("EET")
+    assert widget.look.running() and not widget.save_preset.isEnabled()
+    with qtbot.waitSignal(widget.look.ended, timeout=10000):
+        looker.gate.set()
+    assert widget.save_preset.isEnabled() and (NEW, 0) in widget.items
+
+
+def test_the_names_being_checked_and_a_look_both_hold_next(qtbot, tmp_path):
+    looker = Looker(gate=threading.Event())
+    widget = page(qtbot, tmp_path, looker)
+    widget.items[(TP2, 10)].setCheckState(0, Qt.CheckState.Checked)
+    select(widget)
+    widget.look.download_button.click()
+    widget._naming = False
+    assert not widget.settling() and not widget.is_complete()
+    widget._naming = True
+    looker.gate.set()
+    qtbot.waitUntil(lambda: not widget.look.running(), timeout=5000)
+    assert not widget.is_complete()
+    widget._naming = False
+    assert widget.is_complete()

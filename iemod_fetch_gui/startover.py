@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QPlainTextEdit, 
 
 from iemod_fetch import api
 
+from . import room
 from .pages.install import RESTORE, _plain, _size
 from .pages.mods import _in_thread
 
@@ -50,7 +51,6 @@ class StartOverDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Start over")
         self.setModal(True)
-        self.resize(680, 480)
         self.project_dir = project_dir
         self.services = services or StartOverServices()
         self.what: dict = {}
@@ -64,6 +64,10 @@ class StartOverDialog(QDialog):
         self.text.setAccessibleName("What stays and what is moved aside")
         self.mods_too = QCheckBox("Move the downloaded mods aside too")
         self.mods_too.toggled.connect(lambda _on: self._show())
+        self.games_too = QCheckBox("Forget the game folders too")
+        self.games_too.setToolTip("The first page asks for them again. Where they were is written "
+                                  "in the copy of iemod-fetch.ini among what is moved aside.")
+        self.games_too.toggled.connect(lambda _on: self._show())
         self.modded = _plain("")
         self.restore_button = QPushButton(RESTORE)
         self.restore_button.clicked.connect(self.restoreWanted)
@@ -71,24 +75,29 @@ class StartOverDialog(QDialog):
         self.start_button = QPushButton("Start over")
         self.cancel_button = QPushButton("Cancel")
         self.start_button.setAutoDefault(False)
-        self.cancel_button.setDefault(True)             # Enter changes nothing
         self.start_button.clicked.connect(self.begin)
         self.cancel_button.clicked.connect(self.close)
         game = QHBoxLayout()
         game.addWidget(self.modded, 1)
         game.addWidget(self.restore_button)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(self.start_button)
-        buttons.addWidget(self.cancel_button)
-        layout = QVBoxLayout(self)
+        self.text.setMinimumHeight(6 * self.fontMetrics().lineSpacing())
+        self.inside = inside = QWidget()    # all but the buttons scrolls
+        layout = QVBoxLayout(inside)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(_plain("Begins a new installation in this project: you choose the mods "
                                 "again from the first page. Nothing is deleted."))
         layout.addWidget(self.text, 1)
         layout.addWidget(self.mods_too)
+        layout.addWidget(self.games_too)
         layout.addLayout(game)
         layout.addWidget(self.status)
-        layout.addLayout(buttons)
+        whole = QVBoxLayout(self)
+        area = room.scrolled(inside)
+        room.Follow(area)
+        whole.addWidget(area, 1)
+        whole.addWidget(room.Buttons([self.start_button, self.cancel_button], last=2))
+        self.cancel_button.setDefault(True)             # Enter changes nothing
+        room.fit(self, 680, 480, self.inside)
         self.look()
 
     def look(self) -> None:
@@ -118,7 +127,13 @@ class StartOverDialog(QDialog):
         self.mods_too.setVisible(mods["there"])
         self.mods_too.setEnabled(movable and not self.working())
         too = movable and self.mods_too.isChecked()
-        lines = ["Stays:"] + [f"  - {kept}" for kept in KEPT]
+        if self.what.get("half_restored"):
+            self.games_too.setChecked(False)
+        self.games_too.setEnabled(not self.what.get("half_restored") and not self.working())
+        forget = self.games_too.isChecked()
+        lines = ["Stays:"] + [f"  - {kept}" for kept in (
+            ("the languages, and any other setting of iemod-fetch.ini", *KEPT[1:])
+            if forget else KEPT)]
         if mods["there"] and not too:
             lines.append(f"  - the downloaded mods, in {mods['path']} ({_size(mods['bytes'])})"
                          + (f" ({mods['problem']}: they cannot be moved from here)"
@@ -134,18 +149,28 @@ class StartOverDialog(QDialog):
                 lines.append("  - with them, what is no mod: " + ", ".join(others[:MAX_SHOWN])
                              + (f" and {len(others) - MAX_SHOWN} more"
                                 if len(others) > MAX_SHOWN else ""))
-        if not reset and not too:
+        if forget:
+            lines += ["", ("Forgotten: the game folders. The games are not touched, and the "
+                           "iemod-fetch.ini that names them is copied there.")]
+        if not reset and not too and not forget:
             lines.append("  nothing: there is nothing chosen, planned or answered yet")
         self.text.setPlainText("\n".join(lines))
         installed = self.what["installed"]
-        self.modded.setText("" if not installed else (
-            "; ".join(f"{name} has {count} component(s) installed"
-                      for name, count in installed.items())
-            + ". Starting over leaves the games as they are, and a new installation needs them "
-              "without mods: restore their backup, before or after."))
-        self.modded.setVisible(bool(installed))
-        self.restore_button.setVisible(bool(installed))
+        half = self.what.get("half_restored") or []
+        said = [f"A restore of {name} stopped half-way: finish it first. Until then its folder "
+                "cannot be forgotten." for name in half]
+        if installed:
+            said.append("; ".join(f"{name} has {count} component(s) installed"
+                                  for name, count in installed.items())
+                        + ". Starting over leaves the games as they are, and a new installation "
+                          "needs them without mods: restore their backup"
+                        + (" first. Once the folders are forgotten, it is not found from here."
+                           if forget else ", before or after."))
+        self.modded.setText("\n".join(said))
+        self.modded.setVisible(bool(said))
+        self.restore_button.setVisible(bool(said))
         self._buttons()
+        room.fit(self, 680, 480, self.inside)          # what there is has come
 
     def begin(self) -> None:
         if self.working() or not self.start_button.isEnabled():
@@ -154,7 +179,8 @@ class StartOverDialog(QDialog):
         mods = self.mods_too.isChecked() and self.mods_too.isEnabled()
         self.status.setText("Moving...")
         self._moving = True
-        self._run(lambda: begin(folder, mods_too=mods, programs=programs), self._begun)
+        more = {"forget_games": True} if self.games_too.isChecked() else {}
+        self._run(lambda: begin(folder, mods_too=mods, programs=programs, **more), self._begun)
 
     def _begun(self, done: dict) -> None:
         self._moving = False
@@ -181,7 +207,7 @@ class StartOverDialog(QDialog):
     def _buttons(self) -> None:
         busy = self.working()
         something = bool(self.what) and not self.what.get("blocked") and bool(
-            self.what["reset"] or (self.mods_too.isChecked() and self.mods_too.isEnabled()))
+            self.what["reset"] or self.games_too.isChecked() or (self.mods_too.isChecked() and self.mods_too.isEnabled()))
         self.start_button.setEnabled(not busy and something)
         self.restore_button.setEnabled(not busy)
         self.cancel_button.setEnabled(not self._moving)

@@ -442,6 +442,30 @@ The default ceiling is 2 GiB because real mods reach it — BGGO is 1.4 GB.
 
 ---
 
+## Choosing components before a mod is downloaded
+
+Until a mod is in `Mods`, its components come from krion64's records, else from
+BWS-NG's (ADR-0096), and the list says which. They can be older than the mod.
+After the download the wizard and the command line compare the names you chose
+with the mod's own:
+
+- a number the mod no longer has is said;
+- a name that now belongs to another number is offered there (the wizard), or
+  left out of the plan and said (the command line);
+- a number that now means something else is unticked and said; one only
+  reworded is kept and said;
+- where one of your chosen numbers of a mod turns out to have moved, another of
+  that mod whose name differs is kept and marked "check it". Only what you chose
+  is compared: chosen alone, such a component is not marked.
+
+The wizard's *Next* waits while the list is read again and the names are
+checked.
+
+**Not every number can be checked.** Where BWS-NG has no name for it, a change
+of meaning is not seen: about one component in ten (EET 770 of 8,013, BGEE 655
+of 7,016, BG2EE 760 of 7,659). The same for a preset that gives no names, which
+the wizard says. Read the component list again after downloading such a mod.
+
 ## Stopping an install in the wizard
 
 *Cancel*, or closing the window and answering *Cancel the install and close*,
@@ -476,10 +500,28 @@ Measured with mod_installer 16.0.0 and WeiDU 251:
   component has another number there. *Put back* works without it too: the program does not
   take it out again, and asks before installing. It is written in the project's
   `selection-notes.json`; if that cannot be read or written, nothing is taken out and the page
-  only warns (ADR-0093). On the native Linux game none of the three works, whatever its
-  version: they need the Windows game, through Proton or Wine.
+  only warns (ADR-0093). On the native Linux game no version of EEex works: it needs the
+  Windows game, through Proton or Wine. For the other two, which ask for EEex, the page
+  promises none there.
 - **A component its author does not offer with what you chose** is tried, and may do either.
   Better to take it out before installing: if it fails, it stops all the rest.
+
+To see where it is, or where it stopped, open `install-plan/timeline.log` in the project's
+folder (ADR-0086). Its last lines are the latest:
+
+- `start` with no `done` after it: that component is being installed, since that time.
+- `question` ... `waiting for the player`: it waits for you. Look for the window that asks.
+- `quiet`: no output for that long. A large mod may work for many minutes in silence;
+  nothing tells that from being stuck but the time and the processor's use. *Cancel* stops
+  it; what is in stays, and the next *Install* resumes, or says why it cannot.
+- `FAILED`: with WeiDU's own error.
+- `!!! This file stops here`: a fault of this program's; the install went on. Please report it.
+
+These files may have your name and folders in them. To ask for help, attach the diagnostic
+report's zip, which has them with those taken out, not the files themselves.
+
+`install-plan/why.txt` says why each mod is where it is, by which rule and whose, what was
+left out, and which rules were not used.
 
 ## Going back to the game without mods, in the wizard
 
@@ -505,14 +547,21 @@ be incomplete.
 
 ## A new installation from the beginning, in the wizard
 
-*Game* > *Start over...* (it is on the installation page too) lists what stays and what
-goes, and does nothing until you press *Start over*. The game folders and the languages
-stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
+The wizard opens a project where you left it, a new version too: the first time it does, it asks
+whether to go on or to begin again, and the first page always says from which day the choices are
+(ADR-0098). A project is the folder the program is started in, or the one `--project` names.
+
+*Game* > *Start over...* (it is on the first and on the installation page too) lists what stays and
+what goes, and does nothing until you press *Start over*. The game folders and the languages
+stay, so on the first page *Next* is enough; tick *Forget the game folders too* to give others. The mods already downloaded stay too: tick
 the box only to have them downloaded again; the window says how much room they take and
 where they are moved.
 
 If a game still has mods in it, the window says so: *Restore a backup...* there brings it
-back (above). A new installation needs the game without mods.
+back (above). A new installation needs the game without mods. Do it before you forget the game
+folders: a backup is found from its game's folder. After a restore that stopped half-way
+the folders cannot be forgotten until it is finished. Until you give new ones, the first page
+says in which file those used before are written.
 
 To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
 the project. If `install-order.txt` is among them, also put this line back under
@@ -520,6 +569,12 @@ the project. If `install-order.txt` is among them, also put this line back under
 `decisions = decisions.json`, only if you had written that line yourself. Mods moved
 aside go back to where the window said they were. Delete that folder once you do not
 need it.
+
+**Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
+under its details, *Download it to see its components* downloads that mod alone, and its row then lists
+them (ADR-0097). Nothing is ticked, and what you do not tick is not installed. If it cannot be
+downloaded, save it from its page and use *Choose the saved file...*. The filter *Components
+not known* lists such mods.
 
 ---
 
@@ -560,7 +615,9 @@ own text) may remain, so read it before attaching it. Nothing is sent.
 *Open the log folder* in the wizard opens it; a failed command line run prints
 where it is: `%LOCALAPPDATA%\iemod-fetch\logs` on Windows,
 `~/Library/Logs/iemod-fetch` on macOS, `~/.local/state/iemod-fetch/logs` on
-Linux (`IEMOD_FETCH_LOG_DIR` chooses another). Attach `iemod-fetch.log` when
+Linux (`IEMOD_FETCH_LOG_DIR` chooses another). `window.ini` there holds the size
+and place of the wizard's window, nothing else: delete it to open the window as
+the first time. Attach `iemod-fetch.log` when
 there is no install to report on.
 
 `iemod-fetch --diagnostics report.zip --project DIR` (in the wizard: *Save
@@ -569,7 +626,8 @@ replaced (ADR-0073). `DIR` is the project folder, or the `--plan-order` folder
 the scripts installed from; add `--bgee-dir` / `--bg2ee-dir` when `DIR` names no
 game. If it says *something that names you is still in it*, it wrote nothing:
 report the file and rule names it prints (they hold no value). Check the zip
-before you attach it.
+before you attach it. Its `report.md` opens with one sentence: where the install stopped,
+since when, and why when that is known.
 
 ---
 
@@ -678,13 +736,13 @@ INSTALL ORDER PLAN
 | `contradictory rules` | a cycle in the order rules | file it upstream; suppress locally |
 | `reordering CANNOT fix these` | an incompatibility | drop one of the two mods |
 | `missing prerequisites` | a required mod is simply absent | add it, or drop the dependent |
-| `not in the catalogue` | neither database knows this mod | it kept its current place; verify by hand |
+| `not in the catalogue` | neither database knows this mod; `left where you put them` names those the plan did not move | verify every one by hand |
 | `placed by BWS-NG's EET sequence` | krion64 does not place the mod; BWS-NG's EET order does - right after the component before it there that krion64 places | check it; a rule or your Sorting Order still wins |
 | `placed by kind` | krion64 does not place the mod; lcc-docs' or BWS-NG's kind decides its category (interface, cosmetic, kit, NPC, smith, a quest by its games), after krion64's own mods there | check it; a rule or your Sorting Order still wins |
 | `placed by what the mod says` | krion64 does not place the mod; its readme (a short list, with the source), else its own ini (`Type`, the categories `After` names, `After = EET_end`) does (ADR-0085) | check it; a rule or your Sorting Order still wins |
 | `would install before the EET core` | your order, a rule or the mod's own ini puts it above EET, which wants a clean game | move it below EET, or remove what puts it above |
 | `position not known` | nothing places the mod and its place in your list was before the EET core: it goes after the content mods, before the tweaks and tactical mods | move it to where its readme says |
-| `no place: ...` (under `not in the catalogue`) | its kind decides nothing (gameplay, tactics, ...) or its kinds disagree | it kept its current place; verify by hand |
+| `no place: ...` (under `not in the catalogue`) | its kind decides nothing (gameplay, tactics, ...) or its kinds disagree | verify by hand |
 
 ### 9.4 The component conflict report
 
@@ -841,7 +899,9 @@ tried all the same, and may fail or spoil something (ADR-0092). In a project's f
 2.7; the command line takes nothing out (ADR-0093).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
-is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+is installed by then`. An option of a group is refused when the group's first option - the
+one with the lowest number - fails its requirements, as WeiDU does: `WeiDU also asks this of
+every option in the group: option #3021 needs game ...`. `--resolve-conflicts` moves a refused component where it would be
 accepted, when nothing else breaks there; removes it when no order on its side of the EET
 core would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known

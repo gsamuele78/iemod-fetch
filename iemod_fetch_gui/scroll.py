@@ -8,8 +8,11 @@ bar, or the whole page, is gone reads past the end, and the program crashes.
 Here Qt's own bars are never shown: the area has one child, shown or hidden,
 whatever is in it. The bars seen are beside it, moved with it.
 """
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QGridLayout, QScrollArea, QScrollBar, QWidget
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QFrame, QGridLayout, QScrollArea, QScrollBar, QWidget
+from shiboken6 import isValid
+
+ROUNDS = 10         # up to four were needed by a text grown on the installation page
 
 
 class SteadyScrollArea(QWidget):
@@ -37,6 +40,7 @@ class SteadyScrollArea(QWidget):
                 (self._area.verticalScrollBar(), Qt.Orientation.Vertical, (0, 1)),
                 (self._area.horizontalScrollBar(), Qt.Orientation.Horizontal, (1, 0))):
             bar = QScrollBar(way)
+            bar.setRange(0, 0)                    # Qt begins with 99, for a page that fits too
             bar.hide()
             layout.addWidget(bar, *at)
             inner.rangeChanged.connect(lambda _low, _high: self._later.start())
@@ -81,6 +85,38 @@ class SteadyScrollArea(QWidget):
 
     def ensureWidgetVisible(self, widget: QWidget) -> None:  # noqa: N802
         self._area.ensureWidgetVisible(widget)
+
+    def ensure_visible(self, widget: QWidget, part: QRect) -> None:
+        """`part` of `widget`, where all of it may be taller than the area."""
+        inside = self._area.widget()
+        if inside is not None:
+            at = part.translated(widget.mapTo(inside, part.topLeft()) - part.topLeft()).center()
+            self._area.ensureVisible(at.x(), at.y(), min(part.width() // 2 + 1, 50),
+                                     part.height() // 2 + 4)
+
+    def alive(self) -> bool:
+        """Not while its window is being destroyed: the focus still moves then."""
+        return bool(isValid(self) and isValid(self._area))
+
+    def ensure_whole(self, widget: QWidget) -> None:
+        """All of `widget` where it fits: of a text, Qt's own shows no more
+        than its cursor."""
+        if widget.height() <= self._area.viewport().height():
+            self.ensure_visible(widget, widget.rect())
+        else:
+            self._area.ensureWidgetVisible(widget)
+
+    def ensure_laid_out(self, *widgets: QWidget) -> None:
+        """What was just changed on the page is laid out first: by the sizes
+        of before, the area would stop short."""
+        for _round in range(ROUNDS):            # each layout asks the one around it
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        for widget in widgets:
+            self.ensure_whole(widget)
+
+    def no_tab_stop(self) -> None:
+        """Reached by Tab it showed nothing: its widgets are reached instead."""
+        self._area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def to_top(self) -> None:
         """Qt's own: the bar shown may not have followed yet."""

@@ -26,6 +26,7 @@ _LOG = logging.getLogger("iemod_fetch.page")
 LONGEST = 400                   # letters of a reason shown here
 EVERY_S = 0.1                   # how often the bytes are said
 UNKNOWN = "What is in this mod is not known until it is downloaded."
+NONE_FOR_GAME = "BWS-NG's list has no component of it for this game."
 DONE = ("Downloaded: its components are in the list. Nothing is ticked, and what you do not tick "
         "is not installed.")
 
@@ -108,7 +109,8 @@ class LookPanel(QWidget):
         unknown = bool(self.mod) and is_unknown(self.mod)
         told = self._told.get(self.mod.get("key", ""), "")
         if not busy:
-            self.said.setText(told or UNKNOWN)
+            self.said.setText(told or (f"{NONE_FOR_GAME} Its own files decide, once it is downloaded."
+                                       if self.mod.get("none_for_game") else UNKNOWN))
         self.bar.setVisible(busy)
         self.cancel_button.setVisible(busy)
         self.cancel_button.setEnabled(busy and not self._cancel.is_set())

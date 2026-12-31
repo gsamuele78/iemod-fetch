@@ -100,6 +100,7 @@ forbidden_modules =
     iemod_fetch.readiness
     iemod_fetch.restoring
     iemod_fetch.startover
+    iemod_fetch.lastuse
     iemod_fetch.toolchain
     iemod_fetch.diagnostics
     iemod_fetch.applog
@@ -174,7 +175,7 @@ layers =
     iemod_fetch.api
     iemod_fetch.runner
     iemod_fetch.applog
-    iemod_fetch.readiness | iemod_fetch.diagnostics | iemod_fetch.restoring | iemod_fetch.startover
+    iemod_fetch.readiness | iemod_fetch.diagnostics | iemod_fetch.restoring | iemod_fetch.startover | iemod_fetch.lastuse
     iemod_fetch.resolvers | iemod_fetch.tagscan | iemod_fetch.install | iemod_fetch.orgindex | iemod_fetch.datasync | iemod_fetch.install_run | iemod_fetch.toolchain
     iemod_fetch.net
     iemod_fetch.archives | iemod_fetch.auth | iemod_fetch.etagcache
@@ -244,6 +245,7 @@ forbidden_modules =
     iemod_fetch.readiness
     iemod_fetch.restoring
     iemod_fetch.startover
+    iemod_fetch.lastuse
     iemod_fetch.toolchain
     iemod_fetch.installer
     iemod_fetch.kinds
@@ -281,8 +283,10 @@ forbidden_modules =
     iemod_fetch.tp2
     iemod_fetch.tra
     iemod_fetch.urls
+    iemod_fetch.timeline
     iemod_fetch.versions
     iemod_fetch.weidu
+    iemod_fetch.why
     iemod_fetch.weidu_lex
     iemod_fetch.predicates
 # The api itself imports the rest: only the GUI's own imports are judged.

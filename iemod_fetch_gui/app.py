@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
+    from . import room
     from .window import MainWindow
     from .windowlog import keep
     api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv,
@@ -67,7 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
     keep(app)
     window = MainWindow(os.path.abspath(args.project))
+    room.open_at(window)
     ended = [True]
+    if not args.check:
+        app.aboutToQuit.connect(lambda: room.keep_place(window))
     app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))
     app.commitDataRequest.connect(lambda manager: _end_session(window, manager))
     window.show()
@@ -77,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         code = int(app.exec())
         sys.stdout.write("ok\n" if code == 0 else f"exit {code}\n")
         return code
+    window.ask_resume()                 # whichever way the project was named
     with _signals_quit(app, window):
         code = int(app.exec())
     if not ended[0]:            # a thread that will not end: leave without Qt's abort

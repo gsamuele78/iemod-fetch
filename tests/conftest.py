@@ -1,5 +1,6 @@
 """Shared test doubles: an offline urllib opener so no test ever touches the network."""
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -13,6 +14,29 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+
+
+OFFLINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "offline")
+_spec = importlib.util.spec_from_file_location("offline", os.path.join(OFFLINE, "sitecustomize.py"))
+offline = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(offline)
+if not os.environ.get(offline.LOG):         # a pytest a test started has it already
+    offline.hold()
+
+
+@pytest.fixture(autouse=True)
+def _no_test_goes_out(tmp_path_factory, monkeypatch):
+    """A connection or a name outside this computer fails the test that asked,
+    even where the program takes the refusal in its stride; so in the Python
+    programs it starts (tests/offline/sitecustomize.py)."""
+    tried = tmp_path_factory.mktemp("net") / "tried.txt"
+    monkeypatch.setenv(offline.LOG, str(tried))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        filter(None, (OFFLINE, os.environ.get("PYTHONPATH")))))
+    yield tried
+    if tried.exists():
+        pytest.fail("it went out to the network:\n" + tried.read_text(encoding="utf-8"),
+                    pytrace=False)
 
 
 @pytest.fixture(autouse=True)

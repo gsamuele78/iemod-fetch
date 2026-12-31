@@ -209,7 +209,9 @@ libarchive opens 95, with unar 100 to 103; two archives need the official
 
 A desktop wizard on the same tool (milestone M3, released in 3.0.0; ADR-0031): a
 PySide6 app that reaches the tool only through `iemod_fetch.api`, in BWS-NG's
-phases. It is separate from the CLI, which stays one standard-library file.
+phases. It is separate from the CLI, which stays one standard-library file. Its
+window fits a small screen and opens where it was closed: the place is kept in
+`window.ini`, beside the log, and not in the project.
 
 ```bash
 pip install "iemod-fetch[gui] @ git+https://github.com/gsamuele78/iemod-fetch"
@@ -388,7 +390,9 @@ hidden - counted, with a toggle to show them; a mod whose languages no source
 knows stays, marked so, and a chosen mod is never hidden (ADR-0024). The list loads in a background thread and works offline from the
 last good community data. Components come from the mod's own tp2 once it is
 downloaded, else from krion64's records - which have 1,471 of the 1,529
-components WeiDU lists for 105 real mods (ADR-0035) - and each mod says which.
+components WeiDU lists for 105 real mods (ADR-0035) - else from BWS-NG's
+(ADR-0096), and each mod says which. A number the downloaded mod uses for
+something else than what was chosen is unticked and said.
 Choosing one of a SUBCOMPONENT's options clears the others, and a component
 brings the ones it needs; unticking one that chosen ones need asks first -
 untick those too, keep it, or untick it alone. *Resolve for this component*
@@ -464,8 +468,10 @@ name. *Use the computed order* forgets it. WeiDU's prompts are answered at insta
 question got is recorded in `install-plan/answers.json` (ADR-0045), and what
 each component came to in `install-plan/results.json` (ADR-0053): installed,
 installed with warnings, skipped (with WeiDU's reason), not installed because of
-errors, or not reached. These come from WeiDU's own `WSETUP.DEBUG`, checked against the game's
-WeiDU.log before and after the run. Where the two disagree, the log wins.
+errors, or not reached. The outcomes come from WeiDU's own `WSETUP.DEBUG`, checked
+against the game's WeiDU.log before and after the run. Where the two disagree, the log
+wins. `install-plan/timeline.log` has the time of each, and `install-plan/why.txt` the
+reasons for the plan (ADR-0086).
 Only BWS-NG describes prompts as data, for 4 components (ADR-0036).
 
 **Phase 4, download and extraction** (ADR-0039): *Download* fetches every mod
@@ -581,15 +587,22 @@ The choice of mods, the order, the decisions, the answers and the install's plan
 moved into `before-start-over-<time>/` in the project, not deleted. The game folders, the
 languages, where the programs are, the backups, your presets and the downloaded mods
 stay; a box, off, moves the downloaded mods aside too (not a folder that holds other
-things). The window lists all of it before
+things), and another, off, forgets the game folders too. The window lists all of it before
 anything moves, and offers the backup when a game still has mods in it.
+
+**A project goes on from where it was**, whichever version opens it (ADR-0098). When that
+is another version than last time and there are choices in it, the wizard asks once:
+*Continue*, a new installation with the same game folders, or with others. Otherwise the
+first page says from which day the choices are, with *Start over...* beside. If a game has mods in
+it, restore its backup first: the button is in the question. What it
+remembers for this is in `wizard-state.json`, in the project.
 
 ### Reporting a problem
 
 *Save diagnostic report...* on the install page (after an install, a failure or
 a Cancel) writes a zip to attach to a bug report: the plan, your choices and
-answers, mod_installer's output, each game's WeiDU.log and this run's part of
-WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
+answers, why the plan is as it is, what the install did and when, mod_installer's output,
+each game's WeiDU.log and this run's part of WSETUP.DEBUG, versions, each component's outcome and the duration. No game or
 mod files. From the command line, also for an install run by the scripts
 (without output and duration):
 

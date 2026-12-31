@@ -9,6 +9,16 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods that could not be chosen before being downloaded now can** (ADR-0096):
+  BWS-NG's records are a third source of components, after the mod's own tp2 and
+  krion64. For EET, mods without components go from 435 to 167. The tp2 file's
+  name is presumed until the download, then read from the mod; it never reaches
+  an install log presumed.
+  A name chosen that the downloaded mod has at another number is offered there;
+  a number that now means something else is unticked and said. The wizard's
+  Next waits while this is checked.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
@@ -16,9 +26,9 @@ Python API, which is internal.
   incompatible, and nothing is hidden or refused. The list is older than EET
   v15; it is fetched with the other community data, never bundled.
 - **A mod whose components are not known can be downloaded to see them** (ADR-0097). It was grey, and
-  could be neither read, chosen nor downloaded: 445 of 1,160 mods for EET. Now its details can be
-  read, with *Download it to see its components* under them, its page, and *Choose the saved
-  file...*. Its row alone is made again; nothing is ticked, and what is not ticked is not installed.
+  could be neither read, chosen nor downloaded: 161 of 1,160 mods for EET are left so, with BWS-NG's
+  records read too. Now its details can be read, with *Download it to see its components* under
+  them, its page, and *Choose the saved file...*. Its row alone is made again; nothing is ticked, and what is not ticked is not installed.
   When GitHub or gitlab.com allows no more requests, it says when to try again. The filter
   *Components not known* lists such mods. How many of them can be had is not measured yet.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
@@ -29,6 +39,13 @@ Python API, which is internal.
   and the others go on.
 - **Decided: snapshots of the game, installations side by side, a mod taken out by
   rebuilding, a mod added with one click** (ADR-0090). Nothing of it is in the program yet.
+- **A project with choices in it says so when a new version opens it** (ADR-0098): the game, its
+  folders, how many mods and from which day, and three ways on - *Continue*, a new installation with
+  the same game folders, or with others. Nothing is deleted. With the same version there is no
+  question: the first page has a line with it, and *Start over...* beside. It also says when a game
+  folder is gone, a game is at another patch than the one the mods were chosen for, an install or
+  a restore stopped half-way, or a game has mods to be taken out first, with *Restore a backup...*
+  beside. *Start over...* has a box to forget the game folders too.
 - **What cannot run on patch 2.7 is taken out of the selection by itself** (ADR-0093), on a game
   at that patch: a copy of EEex, StickLuaFunctions or StickMultiKit that its own files show to
   be for 2.6 alone, and no other mod. The Conflicts tab says first which release works; what was
@@ -39,8 +56,36 @@ Python API, which is internal.
   docs/TRY-IT.md, in English and Italian. An automatic check says once what a report
   of a problem lacks; the zip attached to either is read and its list planned again. When
   a problem is ours, it is corrected and the reporter is told which version has it.
+- **What an install did and when, in a file of its own** (ADR-0086):
+  `install-plan/timeline.log` has each component's start, end, duration and outcome, the
+  questions with who answered, and says when nothing has come for 1, 5, 10 minutes and
+  more. A program killed leaves it. The diagnostic report opens with where the install
+  stopped, since when, and why when that is known.
+- **Why the plan is as it is** (ADR-0086): `install-plan/why.txt`, from the wizard and from
+  `--plan-order`: each mod moved with the rule and who says it, what was left out or is
+  still against a rule, each mod no rule placed and why it is where it is, the rules not
+  used, your choices, the mods your languages hide.
+
+### Changed
+- **The wizard's window can be made small, and remembers its place.** It could not go
+  below 910x612. A page that needs more room now scrolls, with *Back*, *Next* and *Open
+  the log folder* always in sight; the steps' names give up their width first, and the
+  lists keep six rows. Text at 150% or 200% no longer widens the window. It opens where
+  it was closed, maximized too; on a screen of another width it keeps its size, not its
+  place. The first time it takes a part of the screen. Its size is kept beside the log
+  (`window.ini`), not in the project.
+- **No window of the wizard opens larger than the screen.** A message too long for it
+  scrolls, with what must not be missed and the question in sight below; a question of
+  many lines is read in the text, which opens at its end. *Start over* and *Restore a
+  backup* scroll and put their buttons on more rows.
+- **The mouse wheel changes a list's choice only once you clicked it or came to it with
+  Tab**: passing over it scrolls the page.
+- **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **A mod the catalogue does not know stays in "verify by hand" when the plan
+  moves it**, with the reason it has no place; "left where you put them" names
+  only those that did not move.
 - **A mod nobody places no longer lands before the EET core** (ADR-0085). The
   HPS Portraits Project, whose readme says to install it after EET_end, was
   planned first of all. A mod krion64 does not place now goes by its readme (a
@@ -52,6 +97,15 @@ Python API, which is internal.
 - **The plan says when something would install before the EET core** and may
   not, instead of "verified"; a mod your order or its ini puts above EET no
   longer drags the core late with other mods ahead of it.
+- **An option of a group is refused when the group's first option fails its
+  requirements**, as WeiDU does (ADR-0092): WeiDU skips it "because it fails its
+  requirements" even when its own hold. The first is the option with the lowest
+  number, wherever it is in the tp2; only its requirements count, never what its
+  body does. Sword Coast Stratagems' #3022 on BG2:EE, and 14 more of its
+  components, were said to install and were left out; the plan now says so -
+  "WeiDU also asks this of every option in the group: option #3021 needs ..." -
+  and orders each option by what the first asks. Measured on 12 real mods
+  against WeiDU 251: no option refused that WeiDU installs.
 - **Four things found by trying 4.5.0 on a real EET project:**
   - **A mod with groups of options can be unticked by its box.** The first click chose it
     well; the second ticked every option of every group (440 of the 441 components of
@@ -67,6 +121,9 @@ Python API, which is internal.
 - **While the mod list loads a bar moves over it**, with what is being done: it looked stuck.
 - **No more advice to stay on 2.6.6 for EEex**: krion64's warning, written
   before patch 2.7, is shown as a note - EEex 1.1.0 or newer works on 2.7.
+- **Why a component failed is no longer lost to another mod's translation**: with Item
+  Randomizer in the plan, whose Hindi file has only `[` for one of WeiDU's phrases, the
+  results gave the last thing WeiDU printed while undoing it, not the error.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
@@ -85,6 +142,10 @@ Python API, which is internal.
 - **The order page no longer takes you back to the selected row after each move** when
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
+- *Move to...* opened 1,703 pixels wide with a long mod name.
+- On macOS two confirmations - closing during an install, stopping a restore - did not
+  show their question: it was only in the title, which macOS does not show.
+- When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30
 

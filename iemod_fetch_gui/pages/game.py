@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFormLayout,
                                QRadioButton, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 
 GAMES = {
@@ -53,6 +54,7 @@ class FolderRow(QWidget):
 
 class GamePage(QWidget):
     completeChanged = Signal(bool)
+    startOver = Signal()                    # asked for beside what was chosen before
 
     def __init__(self, project_dir: str) -> None:
         super().__init__()
@@ -80,8 +82,8 @@ class GamePage(QWidget):
         for row in (self.bgee, self.bg2ee):
             row.edit.textChanged.connect(self._schedule_check)
 
-        self.preferred = QComboBox()
-        self.fallback = QComboBox()
+        self.preferred = room.Choice()
+        self.fallback = room.Choice()
         self.fallback.addItem("(none)", None)
         for language in api.languages():
             label = f"{language['name']} ({language['code']})"
@@ -102,8 +104,22 @@ class GamePage(QWidget):
         # command (review of #135)
         self.findings.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
+        # a project goes on from where it was: seen here, with the way back (ADR-0098)
+        self.before = QWidget()
+        self.before_text = QLabel()
+        self.before_text.setTextFormat(Qt.TextFormat.PlainText)
+        self.before_text.setWordWrap(True)
+        self.over_button = QPushButton("Start over...")
+        self.over_button.clicked.connect(self.startOver)
+        before = QHBoxLayout(self.before)
+        before.setContentsMargins(0, 0, 0, 0)
+        before.addWidget(self.before_text, 1)
+        before.addWidget(self.over_button)
+        self.before.hide()
+
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>1. Game and folders</h2>"))
+        layout.addWidget(self.before)
         layout.addWidget(games)
         layout.addWidget(self.folders)
         layout.addWidget(languages)
@@ -140,6 +156,16 @@ class GamePage(QWidget):
         self._select(self.preferred, wanted[0])
         self._select(self.fallback, wanted[1] if len(wanted) > 1 else
                      ("en_US" if wanted[0] != "en_US" else None))
+        self.check()
+
+    def say_before(self, text: str) -> None:
+        """What was chosen in this project before; "" when nothing was."""
+        self.before_text.setText(text)
+        self.before.setVisible(bool(text))
+
+    def forget_folders(self) -> None:
+        for row in (self.bgee, self.bg2ee):
+            row.edit.clear()
         self.check()
 
     def take(self, other: GamePage) -> None:
