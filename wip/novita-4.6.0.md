@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a c8247c0. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a e373fc2. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245 e #246 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246 e #248 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -29,6 +29,11 @@ resta salvato e il programma te lo dice, finché non decidi di toglierlo.
 
 **Mod che non vanno d'accordo.** Le coppie che lcc-docs segnala ora si vedono come avviso. È solo un
 consiglio: non viene tolto niente.
+
+**Due mod di ritratti per lo stesso personaggio: scegli tu.** Non è più un errore da correggere per
+forza: dice *choose one*, e il programma non ne toglie nessuna da solo. Se le tieni tutte e due, la
+seconda sostituisce solo i file che scrive anche lei: gli altri restano della prima. Se è una delle due
+mod a vietare l'altra, resta un errore.
 
 **Molte mod grigie ora si possono scegliere.** Prima, di tante mod non si conoscevano i componenti finché
 non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano circa 160. I nomi vengono
@@ -113,6 +118,11 @@ stays saved and the program tells you, until you decide to remove it.
 
 **Mods that do not get along.** The pairs lcc-docs names are now shown as a warning. It is only advice:
 nothing is removed.
+
+**Two portrait mods for one character: you choose.** It is no longer an error to be fixed by force: it
+says *choose one*, and the program takes neither out by itself. If you keep both, the second replaces
+only the files it writes too: the others stay the first's. If one of the two mods forbids the other, it
+stays an error.
 
 **Many greyed-out mods can now be chosen.** The components of many mods were not known until they were
 downloaded, so they could not be chosen: 435 for EET, and about 160 are left. The names come from
@@ -226,16 +236,6 @@ menu *Game*.
 let you past the first page. Now it says how far it went: go on to the installation page and press
 *Install*. If the program or the computer stopped in the middle of a component, it cannot be resumed: the
 backup is needed, and it says so. *Save diagnostic report...* is in the *Game* menu too.
-
-### Ritratti (#248)
-
-**Due mod di ritratti per lo stesso personaggio: scegli tu.** Non è più un errore da correggere per
-forza: dice *choose one*, e il programma non ne toglie nessuna da solo. Se è una delle due mod a
-rifiutare l'altra, resta un errore.
-
-**Two portrait mods for one character: you choose.** It is no longer an error to be fixed by force: it
-says *choose one*, and the program takes neither out by itself. If one of the two mods refuses the
-other, it stays an error.
 
 ## Lasciato fuori apposta
 
