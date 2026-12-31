@@ -58,7 +58,7 @@ import urllib.request
 import urllib.robotparser
 import zipfile
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -116,11 +116,14 @@ ACCEPTED_THEN_ERROR = "accepted, then an error with no game files"
 ABORTED = "refused by the mod itself (ABORT)"
 REQUIREMENTS = "skipped for its requirements"
 NOT_OFFERED = "WeiDU does not offer it (DEPRECATED)"
+FAILED = "refused by the mod itself (FAIL)"
 VERDICTS = (REFUSED, ACCEPTED, ACCEPTED_THEN_ERROR, ABORTED, REQUIREMENTS, NOT_OFFERED,
-            DECIDES, NOT_TRIED)
+            DECIDES, NOT_TRIED, FAILED)
 _SKIPPING = re.compile(r"^SKIPPING: \[", re.MULTILINE)
 _REQUIREMENTS = re.compile(r"^Skipping \[.*\] because it fails its requirements\.", re.MULTILINE)
 _ABORT = re.compile(r"^(?:ABORT:|.*\bbecause it was aborted\.)", re.MULTILINE)
+_FAILURE = re.compile(r'^ERROR: Failure\("(?P<text>.*)"\)\s*$', re.MULTILINE)
+_FAIL_TEXT = re.compile(r'\bFAIL\s+(?:~([^~]*)~|"([^"]*)")', re.IGNORECASE)
 _LIST_LINE = re.compile(r"^~(?P<tp2>[^~]+)~\s+#(?P<lang>\d+)\s+#(?P<comp>-?\d+)\s+//\s?(?P<text>.*)$",
                         re.MULTILINE)
 _REQUIRE_FILE = re.compile(r"^\s*REQUIRE_FILE\b", re.IGNORECASE | re.MULTILINE)
@@ -272,9 +275,11 @@ def our_verdict(component: Tp2Component, game: str,
 
 
 def weidu_verdict(output: str, words: Words | None = None,
-                  timed_out: bool = False) -> tuple[str, str]:
+                  timed_out: bool = False, mod_says: Collection[str] = ()) -> tuple[str, str]:
     """What WeiDU did with one component, from its output - in our words,
-    never its lines."""
+    never its lines. A failure whose text is one of the mod's own strings
+    (`mod_says`, in its language) is the mod's FAIL: its own refusal, not the
+    missing game's files."""
     words = words or Words()
     if timed_out:
         return NOT_TRIED, f"WeiDU did not finish in {CALL_TIMEOUT} s"
@@ -290,13 +295,15 @@ def weidu_verdict(output: str, words: Words | None = None,
         return NOT_TRIED, "WeiDU stopped before the component's condition"
     if _ABORT.search(output):
         return ABORTED, "the component aborted itself"
+    if any(m["text"].strip() in mod_says for m in _FAILURE.finditer(output)):
+        return FAILED, "the component failed itself, with its own words"
     if any(w in output for w in words.ok + words.warnings):
         return ACCEPTED, "WeiDU installed it, with no game files"
     return ACCEPTED_THEN_ERROR, "accepted by its condition; then an error with no game files"
 
 
 _ACCEPTED = {ACCEPTED, ACCEPTED_THEN_ERROR}
-_REFUSED = {REFUSED, ABORTED, REQUIREMENTS}
+_REFUSED = {REFUSED, ABORTED, REQUIREMENTS, FAILED}
 # our verdict against WeiDU's, as classes: an error after acceptance - there is
 # no game here - is accepted
 OURS_CLASSES = ("accepted", "refused", "decides", "unread")
@@ -999,6 +1006,16 @@ def _strings_after(text: str, at: int) -> list[str]:
         at = found.end()
 
 
+def mod_strings(tp2_text: str, language: int, read) -> set[str]:
+    """What the mod itself may say in that language: its .tra files'
+    strings, and the text of a FAIL written in the tp2."""
+    from iemod_fetch.tra import parse_tra
+    said = {text.strip() for tra in language_tras(tp2_text, language, read)
+            for text in parse_tra(tra).values()}
+    said |= {(a or b).strip() for a, b in _FAIL_TEXT.findall(tp2_text)}
+    return {text for text in said if text}
+
+
 def language_tras(tp2_text: str, language: int, read) -> list[str]:
     """The .tra files of language `language` of a tp2, read - the words
     WeiDU may say in that language (results.Words). A LANGUAGE may run over
@@ -1082,6 +1099,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
         numbers = sorted(set(theirs) | set(ours))
         out["components"] += len(numbers)
         words = Words().with_tra(language_tras(text, 0, read))
+        says = mod_strings(text, 0, read)
         for game in GAMES:
             folder = os.path.join(work, game)
             shutil.rmtree(folder, ignore_errors=True)
@@ -1108,7 +1126,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
                                                           "--force-install",
                                                           str(number), tp2])
                 out["calls"] += 1
-                said = weidu_verdict(output, words, late)
+                said = weidu_verdict(output, words, late, says)
                 out["verdicts"][f"{game}: {said[0]}"] += 1
                 verdict = agree(mine[0], said[0]) if component is not None else None
                 out["compared"] += verdict is not None
@@ -1379,8 +1397,9 @@ def box_plan(weidu: str, plan: dict, mods_root: str, work: str, deadline: float)
                                                   "--skip-at-view", "--use-lang", lang,
                                                   "--force-install",
                                                   str(number), os.path.relpath(path, folder)])
-        words = Words().with_tra(language_tras(text, language, _reader(folder)))
-        said = weidu_verdict(output, words, late)
+        tras = language_tras(text, language, _reader(folder))
+        words = Words().with_tra(tras)
+        said = weidu_verdict(output, words, late, mod_strings(text, language, _reader(folder)))
         out["verdicts"][f"{game}: {said[0]}"] += 1
         verdict = agree(mine[0], said[0])
         if verdict == "same":

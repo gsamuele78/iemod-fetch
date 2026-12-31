@@ -7118,7 +7118,12 @@ job gets only what it needs:
    - our verdict (simulate._check: refused, accepted, WeiDU decides - a
      REQUIRE_FILE or a condition we do not read is WeiDU's) against what
      WeiDU 251 does with it alone: `SKIPPING`, or "fails its requirements", is
-     refused; an ABORT is the mod's own refusal (DlcMerger #1); `Installing`
+     refused; an ABORT is the mod's own refusal (DlcMerger #1), and so is a
+     FAIL whose words are the mod's own - one of its strings in the language
+     tried, or a FAIL's text in the tp2 (NecromancersQuestRestored #0 on
+     BG2:EE: `ACTION_IF (NOT GAME_IS ~bgee eet~) BEGIN FAIL @1` in its body,
+     "This mod requires Baldur's Gate: Enhanced Edition or EET.", read as an
+     error for want of the game's files on the first night by hand); `Installing`
      is accepted by its condition - an error after it, for want of the game's
      files, is said as that and never "the mod is broken"; an error before it
      (a tp2 WeiDU cannot parse, a language) is "not tried"; a DEPRECATED
@@ -7362,7 +7367,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (164 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (165 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and

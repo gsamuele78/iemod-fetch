@@ -2574,3 +2574,47 @@ def test_the_real_weidu_takes_the_made_up_game_in_its_language(tmp_path):
     after = {lang: (root / "lang" / lang / "dialog.tlk").stat().st_size
              for lang in ("en_US", "it_IT")}
     assert after["it_IT"] > before["it_IT"] and after["en_US"] == before["en_US"]
+
+
+# ------------------------------------------- the first night by hand, re-read
+NQR_BG2EE = """Installing [NecromancersQuestRestored.] [1.4]
+Installing NecromancersQuestRestored for BGEE / EET...
+ERROR Installing [NecromancersQuestRestored.], rolling back to previous state
+Will uninstall   0 files for [NecromancersQuestRestored/NecromancersQuestRestored.tp2] component 0.
+ERROR: Failure("This mod requires Baldur's Gate: Enhanced Edition or EET.")
+Automatically Skipping [NecromancersQuestRestored.] because of error.
+NOT INSTALLED DUE TO ERRORS NecromancersQuestRestored.
+"""
+MISSING_FILE = """Installing [Game Text Update] [Beta 2 - Working Master]
+ERROR locating resource for 'COPY'
+Resource [SPELL.IDS] not found in KEY file:
+ERROR: Failure("resource [SPELL.IDS] not found for 'COPY'")
+NOT INSTALLED DUE TO ERRORS Game Text Update
+"""
+
+
+def test_a_mods_own_fail_is_its_refusal_not_the_missing_games_files(tmp_path):
+    """NecromancersQuestRestored #0 on BG2:EE: `ACTION_IF (NOT GAME_IS ~bgee
+    eet~) BEGIN FAIL @1` in its body. WeiDU 251 accepts its condition, then
+    the mod's FAIL stops it - "This mod requires Baldur's Gate: Enhanced
+    Edition or EET." (measured in the box) - and that was read as "accepted,
+    then an error with no game files": a difference with our refusal that is
+    not one. A failure whose text is one of the mod's own strings, in its
+    language, is the mod's refusal; one of WeiDU's own (a resource not
+    found) stays the missing game's."""
+    says = {"This mod requires Baldur's Gate: Enhanced Edition or EET."}
+    assert rm.weidu_verdict(NQR_BG2EE, mod_says=says)[0] == rm.FAILED
+    assert rm.FAILED in rm._REFUSED and rm.FAILED in rm.VERDICTS
+    assert rm.weidu_verdict(NQR_BG2EE)[0] == rm.ACCEPTED_THEN_ERROR      # not known: as before
+    assert rm.weidu_verdict(MISSING_FILE, mod_says=says)[0] == rm.ACCEPTED_THEN_ERROR
+    assert rm.agree(rm.REFUSED, rm.FAILED) == "same"
+    assert rm.pair_of(rm.REFUSED, rm.FAILED) == "refused|refused"
+    # its strings: its language's .tra files, and a FAIL's own ~text~
+    (tmp_path / "m" / "tra").mkdir(parents=True)
+    (tmp_path / "m" / "tra" / "setup.tra").write_text(
+        "@1 = ~This mod requires Baldur's Gate: Enhanced Edition or EET.~\n")
+    tp2 = ("BACKUP ~m/backup~\nAUTHOR ~x~\nLANGUAGE ~English~ ~en_US~ ~m/tra/setup.tra~\n"
+           "BEGIN ~a~\nACTION_IF NOT GAME_IS ~bgee~ BEGIN FAIL ~Only on BG:EE~ END\n")
+    got = rm.mod_strings(tp2, 0, rm._reader(str(tmp_path)))
+    assert "This mod requires Baldur's Gate: Enhanced Edition or EET." in got
+    assert "Only on BG:EE" in got
