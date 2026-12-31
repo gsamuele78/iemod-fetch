@@ -26,7 +26,7 @@ plain text, never as markup.
 import re
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QApplication, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QVBoxLayout,
                                QWidget)
@@ -150,11 +150,6 @@ class ConflictsPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(top)
         layout.addWidget(self.scroll, 1)
-        self._kept: tuple[int, list[str]] | None = None     # place, and whose focus it may be
-        self._later = QTimer(self)
-        self._later.setSingleShot(True)
-        self._later.setInterval(0)
-        self._later.timeout.connect(self._back)
         self.buttons: dict[str, QPushButton] = {}     # option id (or "accept:" id) -> button
 
     def busy(self) -> None:
@@ -176,26 +171,22 @@ class ConflictsPanel(QWidget):
     def show_result(self, result: dict) -> None:
         """`result`, with the place and the focus where they were: an answer to
         one conflict makes every row again, and the next is close by."""
-        if self._kept is None and self.buttons:
-            names, focus = list(self.buttons), QApplication.focusWidget()
-            at = next((n for n, name in enumerate(names) if self.buttons[name] is focus), None)
-            self._kept = (self.scroll.place(),
-                          [] if at is None else [*names[at:], *reversed(names[:at])])
+        names, focus = list(self.buttons), QApplication.focusWidget()
+        at = next((n for n, name in enumerate(names) if self.buttons[name] is focus), None)
+        if at is not None and focus is not None:
+            focus.clearFocus()      # else it goes down row by row as each is taken away, and the place too
         self._show(result)
-        self._later.start()             # Qt shows the new rows, and gives them room, after this
-
-    def _back(self) -> None:
-        if self._kept is None:
+        for n in range(self.rows.count()):
+            row = self.rows.itemAt(n).widget()
+            if row is not None:
+                row.show()                  # Qt would later, and give them no room until then
+        if at is None:
             return
-        (place, names), self._kept = self._kept, None
-        self.scroll.to(place)
-        if not names:
-            return
-        there = next((button for name in names if (button := self.buttons.get(name))
-                      and button.isEnabled()), None)
+        there = next((button for name in [*names[at:], *reversed(names[:at])]
+                      if (button := self.buttons.get(name)) and button.isEnabled()), None)
         (there or self.again).setFocus()
         if there:
-            self.scroll.ensure_whole(there)
+            self.scroll.ensure_laid_out(there)
 
     def _show(self, result: dict) -> None:
         self.clear()

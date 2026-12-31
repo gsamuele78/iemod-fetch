@@ -743,17 +743,18 @@ def test_after_an_answer_the_place_and_the_focus_are_kept(qtbot):
     accept = panel.buttons["accept:" + findings[20]["id"]]
     accept.setFocus()
     panel.scroll.ensureWidgetVisible(accept)
-    panel.scroll.to(panel.scroll.place() + 150)             # not at the edge it came in by
+    bar = panel.scroll.verticalScrollBar()
+    bar.setValue(bar.value() + 150)                         # not at the edge it came in by
     qtbot.wait(50)
-    where = panel.scroll.place()
+    where = bar.value()
     assert where > 150
     findings[20] = {**findings[20], "decision": {"accept": "known"}}
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     qtbot.wait(100)
     assert panel.buttons["o-21"].hasFocus()                 # the next one to answer
-    assert abs(panel.scroll.place() - where) <= 5
+    assert abs(bar.value() - where) <= 5
     panel.again.setFocus()                                  # the focus elsewhere: the place alone
-    panel.scroll.to(where)
+    bar.setValue(where)
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     qtbot.wait(100)
     assert panel.again.hasFocus() and panel.scroll.verticalScrollBar().value() == where
@@ -764,6 +765,42 @@ def test_after_an_answer_the_place_and_the_focus_are_kept(qtbot):
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     qtbot.wait(50)
     assert panel.again.hasFocus() and panel.scroll.verticalScrollBar().value() == 0
+
+
+def test_the_keyboards_answer_keeps_the_place_on_the_page(qtbot, tmp_path, monkeypatch):
+    """In the whole page, where Qt hands the focus on: 4822 became 0."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QScrollArea
+    findings = [{**whole(f"m{n}", f"m{n}"), "id": f"conflict-{n:016x}"} for n in range(60)]
+    for n, one in enumerate(findings):
+        one["options"] = [option(f"o-{n}", "deselect", "cdtweaks", [100], [(TW, 100)], "deselect it")]
+
+    def check(_game, _chosen, _labels, folder):
+        accepted = api.load_decisions(folder)["accept"]
+        return {"findings": [{**one, "decision": {"accept": accepted[one["id"]]} if one["id"] in accepted
+                              else None} for one in findings],
+                "rules_checked": True, "planned": True, "stale": [], "problem": None}
+    widget, _checker = page(qtbot, tmp_path, check)
+    widget.resize(900, 600)
+    widget.show()
+    widget.activateWindow()
+    widget.tabs.setCurrentIndex(1)
+    choose(qtbot, widget, (TW, 100))
+    qtbot.waitUntil(lambda: widget.panel.scroll.verticalScrollBar().maximum() > 3000,
+                    timeout=5000)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("known", True))
+    inner = widget.panel.findChild(QScrollArea)
+    button = widget.panel.buttons["accept:" + findings[40]["id"]]
+    button.setFocus()
+    inner.ensureWidgetVisible(button)
+    inner.verticalScrollBar().setValue(inner.verticalScrollBar().value() + 150)
+    qtbot.wait(50)
+    where = inner.verticalScrollBar().value()
+    with qtbot.waitSignal(widget.checked, timeout=5000):
+        QTest.keyClick(button, Qt.Key.Key_Space)
+    qtbot.wait(200)
+    assert abs(inner.verticalScrollBar().value() - where) <= 5
+    assert widget.panel.buttons["o-41"].hasFocus()
 
 
 def many(count):
