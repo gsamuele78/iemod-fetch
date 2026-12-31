@@ -2851,8 +2851,13 @@ def _needs(installs, ruleset, context, chosen) -> list[dict]:
                     alternatives.append(_covered(met[0], sorted(met[1]), False, chosen))
             alternatives = [a for a in alternatives if a]
             needing = _covered(rule.left.mod, sorted(hit), False, chosen)
-            if alternatives and needing:
-                out.append({"chosen": needing, "on": alternatives,
+            if not (alternatives and needing):
+                continue
+            # any one of the alternatives will do; components wanted together
+            # are one need each, so that unticking either one tells
+            together = len(rule.right) == 1 and rule.right[0].every
+            for on in ([[[pair]] for pair in alternatives[0]] if together else [alternatives]):
+                out.append({"chosen": needing, "on": on,
                             "rule": f"{rule.left} needs "
                                     + " or ".join(str(spec) for spec in rule.right)})
     return out
