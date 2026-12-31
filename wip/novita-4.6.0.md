@@ -187,7 +187,7 @@ to start the program on each system, and how to make the backup.
 
 ### Per prima, sopra tutto il resto: la lingua del gioco (#253)
 
-*Confrontata con il codice della #253 (3a966cd), non ancora unita.*
+*Confrontata con il codice della #253 (886e28e), non ancora unita.*
 
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
