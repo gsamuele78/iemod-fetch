@@ -3,6 +3,7 @@ Archives only an external program reads, held to the zip rules before anything
 is written, also where 7-Zip is not installed (audit of 2026-12-31): libarchive's
 bsdtar lists them too - Windows' own tar.exe, macOS' tar.
 """
+import base64
 import io
 import os
 import subprocess
@@ -81,16 +82,26 @@ def test_a_link_is_looked_at_before(tmp_path, no_7zip, target, inside):
     assert os.listdir(tmp_path / "out") == []
 
 
+# "My mod/citt\u00e0 \u00e8.tp2", "My mod/\u30e2\u30c3\u30c9.txt", "My mod/a#b=c.txt", a byte each. Made
+# on Linux: Windows' tar.exe reads such names and cannot be told to write them
+NAMED = (
+    "N3q8ryccAAPTeDO+lgAAAAAAAAAiAAAAAAAAAMkVnUYAPGg9/////+AAAAAAAIEzB64PzpwGxQkqrtViZNtPpJt6"
+    "1ji0cfD5ut3axF08iaz6tf/K0jFZe8ih5DyEGGCPIGqs8mTjNiICGumqGKg9WYFDIDK/zu3KjNilrk98PndzjdUa"
+    "WXCJwHNwUOgsyO5F0sk/CnNFsopAJJsZX4bziUyMLOCw7Mr5sJ2QclLztZRD/9OvqAAXBgwBCYCKAAcLAQABIwMB"
+    "AQVdAACAAAyAyQoB3lmJLAAA")
+
+
 @needs_bsdtar
 def test_names_in_any_script_and_with_spaces_are_no_reason_to_refuse(tmp_path, no_7zip, monkeypatch):
     """bsdtar writes them in escapes; and reads them only in a UTF-8 locale."""
     monkeypatch.setenv("LC_ALL", "C")
-    names = ["My mod/citt\u00e0 \u00e8.tp2", "My mod/\u30e2\u30c3\u30c9.txt", "My mod/a#b=c.txt"]
-    archive = packed(tmp_path, *((name, b"x") for name in names))
-    archives._preflight_external(archive)
-    monkeypatch.setattr(archives, "MAX_TOTAL_BYTES", 2)
-    with pytest.raises(UnsafeArchive, match="exceeds"):                 # they were counted
-        archives._preflight_external(archive)
+    archive = tmp_path / "m.7z"
+    archive.write_bytes(base64.b64decode(NAMED))
+    archives._preflight_external(str(archive))
+    if os.name != "nt":                     # whether its tar.exe can list them is not known
+        monkeypatch.setattr(archives, "MAX_TOTAL_BYTES", 2)
+        with pytest.raises(UnsafeArchive, match="exceeds"):             # they were counted
+            archives._preflight_external(str(archive))
 
 
 @needs_bsdtar
