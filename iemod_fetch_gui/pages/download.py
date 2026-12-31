@@ -47,6 +47,8 @@ PROGRESS_EVERY_S = 0.1
 DETAIL, NEWER = 3, 4                            # the table's columns
 PAGE = Qt.ItemDataRole.UserRole + 1             # a row's page, on column 0
 DONE = ("ok", "skipped")
+# also after another choice, with every mod of it here from before
+NOT_LOOKED = "Press Download: what is here already is checked, not downloaded again."
 STATES = {"ok": "Done", "skipped": "Already there", "failed": "Failed",
           "manual": "No download found", "conflict": "Not installed (conflict)",
           "cancelled": "Cancelled", "planned": "Planned"}
@@ -129,7 +131,7 @@ class DownloadPage(QWidget):
         self._bridge = _Bridge()
         self._bridge.event.connect(self._on_event)
 
-        self.summary = QLabel("Nothing downloaded yet.")
+        self.summary = QLabel(NOT_LOOKED)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
         self.summary.setWordWrap(True)
         self.start_button = QPushButton("Download")
@@ -243,6 +245,15 @@ class DownloadPage(QWidget):
         """These mods are chosen no more: their rows, a failed one too, go."""
         for folder in [name for name in self.rows if api.folder_key(name) in folders]:
             self.table.takeTopLevelItem(self.table.indexOfTopLevelItem(self.rows.pop(folder)))
+        if self.result:                         # what was said of them goes too
+            records, counts = [], dict(self.result["counts"])
+            for record in self.result["records"]:
+                if api.folder_key(record["folder"]) in folders:
+                    counts[record["status"]] -= 1
+                else:
+                    records.append(record)
+            self.result = {**self.result, "records": records, "counts": counts}
+            self._sum_up(self.result)
         self._buttons()
         self.completeChanged.emit(self.is_complete())
 
@@ -264,7 +275,7 @@ class DownloadPage(QWidget):
         self.rows.clear()
         self.table.clear()
         self.result = {}
-        self.summary.setText("Nothing downloaded yet.")
+        self.summary.setText(NOT_LOOKED)
         self._buttons()
         self.completeChanged.emit(False)
 
@@ -514,10 +525,15 @@ class DownloadPage(QWidget):
             if record.get("bytes"):
                 item.setText(2, _size(int(record["bytes"])))
         self.result = result
+        self._sum_up(result)
+
+    def _sum_up(self, result: dict) -> None:
+        """What `result` came to, and what Next waits for now."""
         counts = {status: n for status, n in result["counts"].items() if n}
         parts = [f"{n} {STATES.get(status, status).lower()}"
                  for status, n in sorted(counts.items())]
-        text = ", ".join(parts) if parts else "nothing to download"
+        text = ", ".join(parts) if parts else (
+            "Every mod chosen is here" if self.is_complete() else "nothing to download")
         if result.get("cancelled"):
             text = "Cancelled: " + text
         offers = [record["newer"] for record in result["records"] if record.get("newer")]
@@ -541,9 +557,15 @@ class DownloadPage(QWidget):
         said = (result.get("releases") or {}).get("line")
         if said:                    # no offer is not "up to date" (review of #192)
             text += f". Newer releases: {said}"
-        if any(record["status"] in ("manual", "failed") for record in result["records"]):
+        missing = [folder for folder, item in self.rows.items()
+                   if item.data(0, Qt.ItemDataRole.UserRole) not in DONE]
+        if missing and self._only:      # it counts what was asked for now, not the rest
+            text += (f". Still missing: {', '.join(missing[:5])}"
+                     + (f" and {len(missing) - 5} more" if len(missing) > 5 else ""))
+        if missing and not result.get("cancelled"):
             text += (". A mod this tool cannot download can be supplied by hand: select "
-                     "it, open its page, save the file there and choose it")
+                     "it, open its page, save the file there and choose it. Next waits until "
+                     "every mod is here, or is not chosen any more")
         self.summary.setText(text + ".")
 
     def _failed(self, message: str) -> None:

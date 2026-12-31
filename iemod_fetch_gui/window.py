@@ -297,7 +297,7 @@ class MainWindow(QMainWindow):
         elif self.current == 1:
             if not self._save_selection():
                 return
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         elif self.current == 2:
             self._prepare_download()
         elif self.current == 3:
@@ -330,7 +330,7 @@ class MainWindow(QMainWindow):
         if self._arrived and self.current >= 2 and not (
                 self.mods.settling() or self.mods.failed or self.busy()):
             self._arrived = False
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names(), came=True)
 
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:
@@ -447,7 +447,7 @@ class MainWindow(QMainWindow):
         if not self._save_selection(chosen):
             return False
         self._arrived = False
-        self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+        self.order.start(self.mods.game, self.mods.chosen(), self.mods.shown_names())
         return True
 
     def busy(self) -> bool:

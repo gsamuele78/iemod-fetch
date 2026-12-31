@@ -132,6 +132,11 @@ def note_folders(folders: Mapping[str, str | None]) -> None:
             handler.formatter.renew()
 
 
+def noted() -> list[tuple[str, str]]:
+    """(label, folder) of each one told to note_folders since the program began."""
+    return list(_folders)
+
+
 def start(program: str, argv: Sequence[str] = ()) -> str:
     """Keep a log from here on; the folder it is in, "" when it cannot be.
     Exceptions nothing caught are logged with their traceback."""

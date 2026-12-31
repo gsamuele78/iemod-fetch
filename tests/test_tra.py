@@ -341,3 +341,86 @@ def test_utf8_still_comes_first(tmp_path):
     (tmp_path / "russian").mkdir()
     (tmp_path / "russian" / "a.tra").write_bytes("@1 = ~Умные~".encode())
     assert api._text_under(str(tmp_path), "russian/a.tra") == "@1 = ~Умные~"
+
+
+# ------------------------------------------- found by the nightly run of real mods
+# Invented mods; the expected lines are what WeiDU 252.01 --list-components printed.
+def names(tp2):
+    return [(c.number, c.name) for c in component_names(tp2, 0, reader({}))]
+
+
+def test_a_begin_of_code_before_an_assignment_is_no_component():
+    """`PATCH_IF ... / BEGIN / "a"="%a%"+1` was read as a component WeiDU has
+    not, and a number the mod has not stops the whole installation."""
+    tp2 = ('BACKUP ~m/backup~\nAUTHOR ~x~\nBEGIN ~First~\n'
+           'COPY ~m/f.txt~ ~override/f.txt~\n  PATCH_IF 1 = 1\n    BEGIN\n'
+           '    "depth"="%depth%"+1\n    "width" = 2\n  END\n'
+           'BEGIN\n  ~Second, named on the next line~\n')
+    assert names(tp2) == [(0, "First"), (1, "Second, named on the next line")]
+
+
+@pytest.mark.parametrize("line, shown", [
+    ("VERSION ~~", "One: "), ('VERSION ""', "One: "),
+    ("VERSION v0.1.2.11", "One: v0.1.2.11"), ("VERSION v2//a note", "One: v2"),
+    ("", "One")])
+def test_the_version_after_a_name_as_weidu_prints_it(line, shown):
+    assert names(f"BACKUP ~m/backup~\nAUTHOR ~x~\n{line}\nBEGIN ~One~\n") == [(0, shown)]
+
+
+def test_a_translated_version_is_the_translation():
+    tp2 = ('BACKUP ~m/backup~\nAUTHOR ~x~\nVERSION @7\n'
+           'LANGUAGE ~en~ ~en~ ~m/tra/s.tra~\nBEGIN ~One~\n')
+    files = reader({"m/tra/s.tra": "@7 = ~9.9~\n"})
+    assert [c.name for c in component_names(tp2, 0, files)] == ["One: 9.9"]
+    assert describe(tp2, files, ["en_US"])["version"] == "9.9"
+
+
+def test_the_version_of_a_mod_described_is_its_own_text():
+    tp2 = "BACKUP ~m/backup~\nAUTHOR ~x~\nVERSION v0.1.2.11\nBEGIN ~One~\n"
+    assert describe(tp2, reader({}), ["en_US"])["version"] == "v0.1.2.11"
+
+
+def test_a_name_over_several_lines_is_a_component():
+    """WeiDU lists them, on one line, and counts on from their numbers; without
+    them every number after was off (DarkHorizons)."""
+    tp2 = ('BACKUP ~m/backup~\nAUTHOR ~x~\nBEGIN ~Zero~\n'
+           'BEGIN ~Option 1 :\n\nlong words~\nDESIGNATED 10\n'
+           'BEGIN\n~Own line,\ntwo lines~\nBEGIN "quoted\nname"\n')
+    assert names(tp2) == [(0, "Zero"), (10, "Option 1 :  long words"),
+                          (11, "Own line, two lines"), (12, "quoted name")]
+
+
+HEAD = "BACKUP ~m/backup~\nAUTHOR ~x~\n"
+TWELVE = "LANGUAGE ~en~ ~en~ ~m/s.tra~\n"
+
+
+@pytest.mark.parametrize("tp2, shown", [
+    # "version" in code, in a text or in a name is not the mod's VERSION
+    (HEAD + "BEGIN ~A~\nCOPY ~m/f~ ~override/f~\n  PATCH_IF 1 = 1 BEGIN\n    version = 3\n  END\n",
+     "A"),
+    (HEAD + "BEGIN ~A~\nPRINT ~History\nVersion 2 is out~\n", "A"),
+    (HEAD + "BEGIN ~A\nVersion for BGEE~\n", "A Version for BGEE"),
+    # and the preamble's is read however it is laid out
+    (HEAD + "VERSION~v1~\nBEGIN ~A~\n", "A: v1"),
+    ("BACKUP ~m/backup~ AUTHOR ~x~\nREADME ~r~ VERSION ~v3~\nBEGIN ~A~\n", "A: v3"),
+    (HEAD + "VERSION // a note\n  v4\nBEGIN ~A~\n", "A: v4")])
+def test_only_the_preambles_version_is_the_mods(tp2, shown):
+    assert names(tp2) == [(0, shown)]
+
+
+@pytest.mark.parametrize("tp2, expected", [
+    (HEAD + TWELVE + "BEGIN ~A~\nBEGIN\n\n@12\nDESIGNATED 40\nBEGIN ~Z~\n",
+     [(0, "A"), (40, "twelve"), (41, "Z")]),
+    (HEAD + TWELVE + "BEGIN ~A~\nBEGIN\n// a note\n@12\nDESIGNATED 40\nBEGIN ~Z~\n",
+     [(0, "A"), (40, "twelve"), (41, "Z")]),
+    (HEAD + TWELVE + 'BEGIN~B~\nBEGIN"C"\nBEGIN@12\n', [(0, "B"), (1, "C"), (2, "twelve")]),
+    (HEAD + 'BEGIN ~A~\nACTION_DEFINE_ASSOCIATIVE_ARRAY t\nBEGIN\n  "a" , "b" => 1\nEND\n'
+     "BEGIN ~Z~\n", [(0, "A"), (1, "Z")])])
+def test_no_component_is_lost_and_none_is_made_of_code(tp2, expected):
+    files = reader({"m/s.tra": "@12 = ~twelve~\n"})
+    assert [(c.number, c.name) for c in component_names(tp2, 0, files)] == expected
+
+
+def test_a_name_of_any_length_is_a_component():
+    tp2 = HEAD + "BEGIN ~" + "long " * 500 + "end~\nBEGIN ~Z~\n"
+    assert [number for number, _name in names(tp2)] == [0, 1]
