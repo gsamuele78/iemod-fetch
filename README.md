@@ -7,7 +7,7 @@
   <a href="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml"><img alt="Security" src="https://github.com/gsamuele78/iemod-fetch/actions/workflows/security.yml/badge.svg"></a>
   <a href="https://www.python.org/downloads/"><img alt="Python 3.14" src="https://img.shields.io/badge/python-3.14-blue"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
-  <a href="docs/ARCHITECTURE.md"><img alt="Runtime dependencies: 0" src="https://img.shields.io/badge/runtime%20dependencies-0-brightgreen"></a>
+  <a href="docs/ARCHITECTURE.md"><img alt="Runtime dependencies: 2" src="https://img.shields.io/badge/runtime%20dependencies-2-brightgreen"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-informational">
   <img alt="Games" src="https://img.shields.io/badge/games-EET%20%7C%20BGEE%20%7C%20BG2EE-8a5a2b">
 </p>
@@ -209,7 +209,7 @@ libarchive opens 95, with unar 100 to 103; two archives need the official
 
 A desktop wizard on the same tool (milestone M3, released in 3.0.0; ADR-0031): a
 PySide6 app that reaches the tool only through `iemod_fetch.api`, in BWS-NG's
-phases. It is separate from the CLI, which stays one standard-library file. Its
+phases. It is separate from the CLI, which stays one file, its two libraries inside. Its
 window fits a small screen and opens where it was closed: the place is kept in
 `window.ini`, beside the log, and not in the project.
 
@@ -1247,13 +1247,13 @@ make audit      # bandit · pip-audit
 
 | Gate | State |
 |---|---|
-| Tests | 2,200, offline, ~30 s; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
-| Branch coverage | 92% (floor 85%) |
-| mypy | clean, 75 source files |
+| Tests | about 4,600 (4,632 on 2026-12-31), offline; the mock EET install and the engine-limit measurement also run against the **real WeiDU and mod_installer**, and the wizard under pytest-qt, in CI |
+| Branch coverage | 94% on 2026-12-31 (floor 85%) |
+| mypy | clean |
 | ruff | clean, with pyupgrade (`UP`) on the Python of `.python-version` |
 | bandit | 0 high, 0 medium |
 | Architecture contracts | 7, all kept |
-| Runtime dependencies | 0 |
+| Runtime dependencies | 2, pinned by hash and carried inside the `.pyz`: filelock, publicsuffixlist (ADR-0043) |
 
 Testing here is not only TDD — property-based tests, architecture contracts,
 static analysis and nightly mutation testing each exist for a class of defect the
@@ -1261,7 +1261,8 @@ others cannot see, and each has found one. [`docs/TESTING.md`](docs/TESTING.md)
 says which, with the defects named.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) has the one rule: a change that makes the
-tool guess is rejected, however convenient it is.
+tool guess is rejected, however convenient it is. [`AGENTS.md`](AGENTS.md) is the short
+page for an AI agent that works here: the commands, the map and the rules (ADR-0099).
 
 ## How it's made
 
