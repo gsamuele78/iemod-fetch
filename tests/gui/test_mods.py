@@ -546,6 +546,11 @@ PICKY = [dict(MODS[0], tp2s=[{"tp2": TP2, "origin": "krion64", "components": [
      ["Choose #0", "Choose #99", "Choose #0", "Deselect #10"]),
     ("picky", [(TP2, 10)], [("bg1ub", [0, 11])], [],
      ["Choose #0", "Choose #11", "Deselect #10"]),
+    # chosen and taken out in the same mod, in a group and in none
+    ("picky", [(TP2, 10)], [("bg1ub", [0, 11])], [[TP2, 10], [TP2, 11]],
+     ["Choose #0", "Deselect #10"]),
+    ("both", [("F", 0)], [("eefixpack", [2, 4])], [["F", 0], ["F", 3]],
+     ["Choose #2", "Choose #4", "Deselect #0"]),
     ("grey", [], [("bg1ub", [0])], [], ["Choose #0"]),              # what it needs cannot be chosen
     ("picky", [(TP2, 0)], [("bg1ub", [0])], [], []),                                # there already
     ("picky", [(TP2, 0), "alone"], [("bg1ub", [0])], [], []),       # without what it needs, by choice
