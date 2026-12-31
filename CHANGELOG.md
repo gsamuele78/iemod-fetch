@@ -43,6 +43,12 @@ Python API, which is internal.
   It said to restore a backup.
 - **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
   the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
+- **In *Conflicts***: with large text the buttons stay inside the panel; one cut short has all of its
+  name in its tooltip; *List them all* is ten times faster, and stays open after an answer for up to
+  500 rules on two mods. After an answer or *Undo* the keyboard is on what asks before it acts: a
+  second press never answers another rule.
+- **The download page no longer says "nothing to download" while a mod is missing**, and the order
+  page says that the downloaded mods brought a rule also when their components' names differ.
 - **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
   could fill it. A tar whose link leads to nothing is said to be damaged; it ended in a raw error.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a

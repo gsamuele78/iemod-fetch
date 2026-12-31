@@ -836,7 +836,8 @@ coexist. That is the second half of the same run:
 Every rule broken is a finding with its own id. Where two mods break several of
 one severity they come together ("14 rules on a and b"), the first three with
 their components and the rest in `--conflict-report`; the wizard's Conflicts tab
-does the same, with *List them all...*. `--resolve-conflicts` takes them one
+does the same, with *List them all...*, which stays open as you answer for up to 500 rules on
+two mods. `--resolve-conflicts` takes them one
 rule at a time.
 
 Between two portrait mods an error reads *choose one*: a later one replaces the

@@ -2206,7 +2206,7 @@ def test_the_window_adds_eet_end_from_the_install_page(qtbot, world, monkeypatch
     main.mods._tick_only({CORE})
     main.mods._count()
     planned, prepared = [], []
-    monkeypatch.setattr(main.order, "start", lambda game, chosen, labels: planned.append(chosen))
+    monkeypatch.setattr(main.order, "start", lambda game, chosen, labels, _came: planned.append(chosen))
     monkeypatch.setattr(main.download, "prepare", prepared.append)
     if here:
         (world["tmp"] / "Mods" / "EET_end").mkdir(parents=True)

@@ -667,6 +667,22 @@ def _known_issues(installs: Sequence[Install], ruleset: RuleSet) -> list[Finding
 RULES_SHOWN = 3         # of one pair's, before "list them all"
 
 
+def group_key(finding: dict) -> tuple | None:
+    """What the findings shown as one have in common; None: shown alone."""
+    right = finding.get("right")
+    if finding["kind"] not in (INCOMPATIBLE, ORDER) or not right or finding.get("decision"):
+        return None
+    return (finding["kind"], finding["severity"],
+            finding.get("judged") or finding.get("log"),
+            finding["left"]["mod"], right["mod"],
+            bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
+            bool(finding.get("suppressed") or finding.get("stale_risk")),
+            bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
+            # two opposite orders are two things
+            finding["options"][0]["description"]
+            if finding["kind"] == ORDER and finding.get("options") else "")
+
+
 def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
     """
     `findings` (as_dict's) by pair of mods, for showing: the incompatibilities,
@@ -676,19 +692,7 @@ def group_findings(findings: Sequence[dict]) -> list[list[dict]]:
     """
     groups: dict[tuple, list[dict]] = {}
     for n, finding in enumerate(findings):
-        right = finding.get("right")
-        key: tuple = (n,)
-        if finding["kind"] in (INCOMPATIBLE, ORDER) and right and not finding.get("decision"):
-            key = (finding["kind"], finding["severity"],
-                   finding.get("judged") or finding.get("log"),
-                   finding["left"]["mod"], right["mod"],
-                   bool(finding["left"].get("whole_mod")), bool(right.get("whole_mod")),
-                   bool(finding.get("suppressed") or finding.get("stale_risk")),
-                   bool(finding.get("fixed_by_plan")), bool(finding.get("choose_one")),
-                   # two opposite orders are two things
-                   finding["options"][0]["description"]
-                   if finding["kind"] == ORDER and finding.get("options") else "")
-        groups.setdefault(key, []).append(finding)
+        groups.setdefault(group_key(finding) or (n,), []).append(finding)
     return list(groups.values())
 
 
