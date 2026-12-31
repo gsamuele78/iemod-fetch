@@ -726,10 +726,32 @@ def test_a_missing_mod_that_is_dropped_is_not_still_missing(qtbot, tmp_path):
     assert not any(words in said for words in ("failed", "missing", "Next waits", "by hand")), said
 
 
+def test_one_tried_again_then_dropped_leaves_the_other_one_missing(qtbot, tmp_path):
+    """It said "nothing to download. Still missing: C"."""
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "B", "C"), failing=("B", "C")))
+    run(qtbot, widget)
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.start(["B"])
+    widget.drop(["b"])
+    said = widget.summary.text()
+    assert said.startswith("Still missing: C. ") and said.count("missing") == 1
+    assert "Next waits" in said and "nothing" not in said and not widget.is_complete()
+
+
 def test_what_is_dropped_before_any_download_changes_no_word(qtbot, tmp_path):
     widget = page(qtbot, tmp_path, Fake())
     said = widget.summary.text()
     widget.drop(["ub"])
+    assert widget.summary.text() == said
+
+
+@pytest.mark.parametrize("failing, said", [((), "Cancelled. Every mod chosen is here."),
+                                           (("C",), "Cancelled. Still missing: C.")])
+def test_a_cancel_that_counted_nothing_reads_as_two_sentences(qtbot, tmp_path, failing, said):
+    widget = page(qtbot, tmp_path, Fake(mods=("a", "C"), failing=failing))
+    run(qtbot, widget)
+    widget._only = ["C"]
+    widget._sum_up({**widget.result, "records": [], "counts": {}, "cancelled": True})
     assert widget.summary.text() == said
 
 
