@@ -126,6 +126,9 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **A conflict the plan had ended was still shown as to decide**: where the side
+  had been moved to the other game's install and removed there, or the rule
+  named the folder and the mod was refused under its tp2's name.
 - **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
   cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
   WeiDU's error and what to do, the same as the timeline and the diagnostic report.

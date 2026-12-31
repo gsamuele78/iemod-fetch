@@ -51,6 +51,8 @@ class Removal:
     reason: str = ""        # the rule's own explanation, if it gave one
     finding_id: str = ""    # the conflict-report finding this settles, if any
     by: str = "rules"       # "rules", or "decision": the player chose it
+    # the mod's folder where `mod` is a tp2's name a rule may not use; not written out
+    folder: str = ""
 
 
 @dataclass
@@ -135,7 +137,8 @@ class ResolutionResult:
     def as_dict(self) -> dict:
         return {
             "schema_version": SCHEMA_VERSION,
-            "removed": [vars(r) for r in self.removed],
+            "removed": [{k: v for k, v in vars(r).items() if k != "folder"}
+                        for r in self.removed],
             "left_for_operator": [{k: v for k, v in vars(u).items() if k != "pair"}
                                   for u in self.left_for_operator],
             "moved": [vars(m) for m in self.moved],
@@ -365,13 +368,17 @@ def settled(plan, finding: Finding) -> bool:
 
 def settled_by(plan, finding: Finding, removed: Sequence[Removal]) -> bool:
     """`settled`, and by these removals: a side that only went to the other
-    game's install is not in this log either, and nothing took it out."""
+    game's install is not in this log either, and nothing took it out. Removed
+    there, after the move, it is: then no log of the plan has it."""
     if not settled(plan, finding):
         return False
     for side in filter(None, (finding.left, finding.right)):    # settled: two
+        nowhere = all(side_gone(plan, log, side) for log in plan.logs)
+        names = (side.key, normalize_key(side.mod))
         taken = {number for item in removed
-                 if item.log == finding.log
-                 and normalize_key(item.mod) in (side.key, normalize_key(side.mod))
+                 if (item.log == finding.log or nowhere)
+                 and (normalize_key(item.mod) in names
+                      or normalize_key(item.folder) == side.key)
                  for number in item.components}
         if taken and set(side.numbers) <= taken and side_gone(plan, finding.log, side):
             return True
@@ -397,6 +404,11 @@ def _describe(finding: Finding) -> str:
 
 # ------------------------------------------------- what WeiDU would refuse
 _EET_CORE = ("eet", 0)
+
+
+def _folder_of(plan, log: str, mod: str) -> str:
+    """The folder of the plan's mod `mod`, asked before its lines are dropped."""
+    return next((unit.folder for unit in plan.logs.get(log, []) if unit.key == mod), "")
 
 
 def _drop(plan, log: str, mod: str, numbers) -> tuple[tuple[int, ...], tuple[str, ...]]:
@@ -704,10 +716,11 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
         simulation = simulate()
         if simulation.stops:       # EET would end the install on these (ADR-0092)
             for fault in simulation.stops:
+                folder = _folder_of(plan, fault.log, fault.mod)
                 numbers, labels = _drop(plan, fault.log, fault.mod, {fault.component})
                 if numbers:
                     result.removed.append(Removal(fault.log, fault.mod, numbers, labels,
-                                                  because=fault.reason))
+                                                  because=fault.reason, folder=folder))
             continue
         moved = False
         # the last first: what it needs may be one of them, later on
@@ -759,12 +772,14 @@ def _resolve_refusals(plan, constraints, games, ruleset, context,
                         refusal.log, "eet #0",
                         f"the EET core would be refused: {refusal.reason}"))
                 continue
+            folder = _folder_of(plan, refusal.log, refusal.mod)
             numbers, labels = _drop(plan, refusal.log, refusal.mod,
                                     {refusal.component})
             if numbers:
                 changed = True
                 result.removed.append(Removal(refusal.log, refusal.mod, numbers,
-                                              labels, because=refusal.reason))
+                                              labels, because=refusal.reason,
+                                              folder=folder))
         if not changed:
             break
     # what is left may have a place, with others moved too: said, never removed
