@@ -30,7 +30,7 @@ Reader = Callable[[str], str | None]
 
 
 # --------------------------------------------------------------- .tra files
-_REF = re.compile(r"@(-?\d+)\s*=\s*")
+_REF = re.compile(r"@(-?\d+)")
 _BARE = re.compile(r"[^\s~\"%@\[\]/]+")
 
 
@@ -41,7 +41,8 @@ def parse_tra(text: str) -> dict[int, str]:
     while i < n:
         i = _skip(text, i)
         match = _REF.match(text, i)
-        if not match:
+        equals = _skip(text, match.end()) if match else n      # comments may be between
+        if not match or not text.startswith("=", equals):
             # Not an entry: resynchronise on the next @, as WeiDU's lexer would
             # fail here; better one lost entry than a whole file.
             j = text.find("@", i + 1)
@@ -49,12 +50,13 @@ def parse_tra(text: str) -> dict[int, str]:
                 break
             i = j
             continue
-        value, j = _string(text, match.end())
+        start = _skip(text, equals + 1)
+        value, j = _string(text, start)
         if value is None:
             # WeiDU also takes a bare word: thepicturestandard's `@30=BG1NPC`.
-            bare = _BARE.match(text, match.end())
+            bare = _BARE.match(text, start)
             if not bare:
-                i = match.end()
+                i = start
                 continue
             value, j = bare.group(0), bare.end()
         out[int(match.group(1))] = value

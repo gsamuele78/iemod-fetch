@@ -403,3 +403,12 @@ def test_names_are_found_beside_a_tp2_that_backs_up_outside_its_folder():
     files = {"hps/lang/english/setup.tra": "@0 = ~Add portraits~"}
     [name] = component_names(tp2, 0, files.get, path="hps/hps.tp2")
     assert (name.name, name.resolved) == ("Add portraits", True)
+
+
+def test_a_comment_between_a_number_and_its_text_loses_nothing():
+    """`@1 /*Begin*/ = ~x~`: WeiDU 252.01 reads it; the entry was dropped."""
+    text = ('@1 /*Begin*/ = ~one~\n@2 // to the end of the line\n = ~two~\n'
+            '@3 = /*before*/ ~three~\n@4\n/* many\nlines */\n=\n// more\n~four~\n'
+            '@5 = ~five /* kept */ // kept~\n')
+    assert parse_tra(text) == {1: "one", 2: "two", 3: "three", 4: "four",
+                               5: "five /* kept */ // kept"}

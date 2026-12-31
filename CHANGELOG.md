@@ -126,6 +126,8 @@ Python API, which is internal.
   whatever its severity. Every rule broken is now listed, with its own
   components: the report and the wizard put the rules of one pair and severity
   together, and `--resolve-conflicts` takes them one at a time.
+- **Texts of a mod were lost where its .tra had a comment before the `=`**
+  (`@1 /*Begin*/ = ~…~`): some component names read "UNDEFINED STRING".
 - **Components that do not exist, and wrong names with them**: a `BEGIN` of
   code followed by an assignment (`"a"="%a%"+1`) was read as a component, and a
   number the mod has not stops the whole installation; a component whose name
