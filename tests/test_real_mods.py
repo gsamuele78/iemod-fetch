@@ -833,6 +833,9 @@ def test_the_workflow_keeps_its_guards():
     assert "secrets.token_hex" in block
     assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
     assert "pull_request" not in text.split("\njobs:")[0]
+    last = re.split(r"\n  [a-z]+:\n", text.split("\n  last:\n", 1)[1])[0]
+    assert re.search(r"permissions:\n      actions: read  #", last) and "contents" not in last
+    assert '--all "${last[@]}"' in text
     for job in ("plans", "mods", "summary"):
         block = re.split(r"\n  [a-z]+:\n", text.split(f"\n  {job}:\n", 1)[1])[0]
         assert "permissions: {}" in block, job

@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      actions: read
+      actions: read  # this workflow's own artifacts: the groups' earlier caches
     strategy:
       matrix:
         group: ${{ fromJSON(needs.census.outputs.groups) }}
@@ -235,9 +235,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  last:
+    name: Every group's last result, for the table of our verdict against WeiDU's
+    needs: mods
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read  # this workflow's own artifacts: the groups' earlier caches
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version-file: .python-version }
+      - run: pip install --require-hashes -r requirements/runtime.txt
+      # each group's newest cache made here by this workflow, tonight's included,
+      # checked as the prior job checks it; a group with none, an empty one
+      - name: The 14 groups' last caches, checked
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/last"
+          for group in $(seq 0 $(( GROUP_COUNT - 1 ))); do
+            python tools/real_mods.py prior --group "$group" --out "$RUNNER_TEMP/one"
+            mv "$RUNNER_TEMP/one/cache.json" "$RUNNER_TEMP/last/cache-$group.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-mods-last
+          path: ${{ runner.temp }}/last
+          retention-days: 7
+
   summary:
     name: Summary
-    needs: [census, plans, mods]
+    needs: [census, plans, mods, last]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -264,6 +295,8 @@ jobs:
           fi
           census=()
           if [ -f got/census.json ]; then census=(--census got/census.json); fi
+          last=(got/cache-*.json)
+          if [ "${#last[@]}" -gt 0 ]; then census+=(--all "${last[@]}"); fi
           python tools/real_mods.py summary "${files[@]}" "${census[@]}" > summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           # and in the log, where it can be read without the page: names from mods

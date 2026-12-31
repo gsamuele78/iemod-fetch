@@ -7002,7 +7002,12 @@ job gets only what it needs:
    one made in this repository - not by a fork's branch called main - by
    this workflow on a schedule or by hand. Only its cache.json is taken, into
    an empty folder outside the checkout, its shape checked, and handed on as
-   an artifact of this run.
+   an artifact of this run - an empty one on a group's first night, never a
+   missing one. After the groups, a job of the same rights takes each of the
+   14 groups' last cache the same way, for the table of our verdict against
+   WeiDU's; the summary is also printed in the job's log, between
+   `::stop-commands::` and a random token, so that no name from a mod is read
+   as a command of the workflow.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
    them - each in one box, in its order, each step in its language, our
