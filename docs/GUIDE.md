@@ -594,7 +594,7 @@ need it.
 
 **Where no list knows a mod's components** its row has no box and says "not known yet". Select it:
 under its details, *Download it to see its components* downloads that mod alone, and its row then lists
-them (ADR-0097). Nothing is ticked, and what you do not tick is not installed. If it cannot be
+them (ADR-0097). It ticks nothing by itself, and what is not ticked is not installed. If it cannot be
 downloaded, save it from its page and use *Choose the saved file...*. The filter *Components
 not known* lists such mods.
 

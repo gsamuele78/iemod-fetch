@@ -7719,7 +7719,8 @@ where this was written.
   in the new one, and what the mod no longer has is said.
 - **What only a preset or a saved choice asks for is not known either** (ADR-0095): such a mod can be
   looked at too. Its ticks are then of the file that came, under its real name and number; what the mod
-  does not have stays in the saved selection, is said, and is in no plan, as after any download.
+  does not have stays in the saved selection, is said, and is in no plan, as after any download. Names
+  still being checked are checked again with its own; with a question open, its own wait for the answer.
 - **A name no folder can have is said, with no button to download**: one mod, "Charmed, I'm Sure", for
   its comma.
 - **Then that row alone is made again**, from the mod's own tp2: `api.mod_choice(game, key, ...)`

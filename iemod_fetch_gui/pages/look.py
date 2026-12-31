@@ -30,8 +30,7 @@ NONE_FOR_GAME = "BWS-NG's list has no component of it for this game."
 WAIT = "The list of mods is being read: this mod can be downloaded after."
 NO_FOLDER = ("It cannot be downloaded from here: the lists give it no name a folder can have, and "
              "what its folder is called is not known.")
-DONE = ("Downloaded: its components are in the list. Nothing is ticked, and what you do not tick "
-        "is not installed.")
+DONE = "Downloaded: its components are in the list. What is not ticked is not installed."
 
 # (project folder, mod, on_event, cancel, supplied) -> its record
 Downloader = Callable[..., dict]

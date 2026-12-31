@@ -492,6 +492,8 @@ class ModsPage(QWidget):
         self._pending: dict[Key, str] = {}
         self._naming = False
         self._name_round = 0
+        self._asking = False        # their answer is being gone through, questions open
+        self._later: tuple[set[Key], dict[Key, str]] | None = None      # to check after it
         self.failed = False         # the last list could not be loaded
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
@@ -889,6 +891,7 @@ class ModsPage(QWidget):
         # of #183).
         if self._carry is not None and self.mods:
             self._carry, self._carry_labels = self._held(), self.labels()
+        self._later = None              # its names are carried, and every one is checked below
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
@@ -1079,10 +1082,13 @@ class ModsPage(QWidget):
             return
         labels = self.labels()
         under = {name: item for name, item in self.items.items() if _top(item) is old}
-        held = {name for name, item in under.items() if item.checkState(0) == Qt.CheckState.Checked}
+        folder = api.folder_key(str(entry.get("tp2") or key))
+        lacked = {each for each in self._absent if api.folder_key(each[0]) == folder}
+        held = lacked | {name for name, item in under.items()
+                         if item.checkState(0) == Qt.CheckState.Checked}
         moved = api.keep_awaited([entry], sorted(held), labels)["moved"]
         chosen = {self._moved(each, moved) for each in held}
-        named = {self._moved(each, moved): labels[each] for each in held}
+        named = {self._moved(each, moved): labels.get(each, "") for each in held}
         self._names.update(named)
         self.mods = [entry if mod["key"] == key else mod for mod in self.mods]
         for name in under:
@@ -1100,11 +1106,15 @@ class ModsPage(QWidget):
         finally:
             self._updating = False
         there = {(tp2.lower(), number) for tp2, number in self.chosen()}
-        self._absent |= {each for each in chosen if (each[0].lower(), each[1]) not in there}
+        self._absent = (self._absent - lacked) | {
+            each for each in chosen if (each[0].lower(), each[1]) not in there}
         bar.setValue(where)
         self._count()                           # a check reads the mod's own files now
-        if held:
-            self._what_changed(chosen, named)
+        if held and self._asking:               # a question is open: these after it
+            self._later = chosen, named
+        elif held:                              # with those being checked: one round for all
+            waiting = dict(self._pending)
+            self._what_changed(chosen | set(waiting), {**waiting, **named})
 
     def _looking(self) -> None:
         """A mod is being downloaded to look at, or no longer: Next, Back and
@@ -1186,6 +1196,18 @@ class ModsPage(QWidget):
             unchecked = "The names chosen could not be checked against the downloaded mods."
             self._say_changed([*lines, unchecked], new)
             return
+        self._asking = True
+        try:
+            self._go_through(changed, lines, new)
+        finally:
+            self._asking = False
+        if self._later is not None:
+            later, self._later = self._later, None
+            self._what_changed(*later)
+
+    def _go_through(self, changed: dict, lines: list[str], new: list[Key]) -> None:
+        """What the check found, one by one, with the player's answers."""
+        round_ = self._name_round
         moves: dict[Key, Key | None] = {}
         reworded: dict[Key, str] = {}
         # on BG:EE or EET, and on BG2:EE's own copy: a number has one meaning
@@ -1213,6 +1235,8 @@ class ModsPage(QWidget):
                 lines.append(f"{said}: #{check.to} ticked instead.")
             else:
                 lines.append(f"{said}: unticked.")
+        if round_ != self._name_round:
+            return                          # another list came under the question: it is checked whole
         self._pending, self._naming = {}, False
         if moves:
             self._move(moves)
@@ -1955,9 +1979,10 @@ class ModsPage(QWidget):
         """The components' names: the one a component was chosen by while that is
         being checked, or while its own is not known; else the list's."""
         out = dict(self._names)         # of what this list does not have too
+        checked = {**self._pending, **(self._later[1] if self._later else {})}
         for key, item in self.items.items():
             component = item.data(0, ROLE)[2]
-            out[key] = self._pending.get(key) or (
+            out[key] = checked.get(key) or (
                 component["label"] if component.get("awaited")
                 else self._given.get(key, component["name"]))
         return out
