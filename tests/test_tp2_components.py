@@ -15,6 +15,8 @@ The claims: component numbers follow WeiDU (DESIGNATED, else previous + 1);
 simple, common forms and anything more complex is counted as unread rather
 than half-understood.
 """
+import pytest
+
 from iemod_fetch.simulate import asks
 from iemod_fetch.tp2 import parse_components
 
@@ -197,9 +199,156 @@ def test_an_undesignated_component_follows_the_previous_number_not_its_position(
 def test_forced_subcomponent_is_a_subcomponent_group():
     tp2 = ("BEGIN ~Thief~\nFORCED_SUBCOMPONENT ~Choose a class~\n"
            "BEGIN ~Mage~\nFORCED_SUBCOMPONENT ~Choose a class~\n")
-    assert [c.group for c in parse_components(tp2)] == ["~Choose a class~"] * 2
+    assert [c.group for c in parse_components(tp2)] == ["Choose a class"] * 2
 
 
 def test_begin_alone_on_its_line_with_the_name_on_the_next():
     """LCA's tp2: `BEGIN` then `@800` on the following line."""
     assert [c.number for c in parse_components("BEGIN\n  @800\nCOPY ~a~ ~b~\n")] == [0]
+
+
+# ------------------------------------------------ a SUBCOMPONENT group's first
+_SCS_3021 = """BEGIN @20073 DESIGNATED 3021 GROUP @4 SUBCOMPONENT @36 // no-shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+REQUIRE_PREDICATE GAME_IS ~bgt tutu tutu_totsc bgee eet~ @16001
+BEGIN @20072 DESIGNATED 3022 GROUP @4 SUBCOMPONENT @36 // shatter
+REQUIRE_PREDICATE (GAME_IS ~tutu tutu_totsc bgee bg2ee eet iwdee~ || MOD_IS_INSTALLED ~setup-bg2fixpack.tp2~ ~0~ ) @24124
+REQUIRE_PREDICATE !GAME_IS ~iwdee~ @50009
+BEGIN @3325 DESIGNATED 3040 GROUP @4 SUBCOMPONENT @16005
+BEGIN @16006 DESIGNATED 3041 GROUP @4 SUBCOMPONENT @16005
+REQUIRE_COMPONENT ~setup-stratagems.tp2~ 3021 @1
+BEGIN @1 DESIGNATED 3050
+"""
+
+
+def test_each_member_of_a_subcomponent_group_knows_its_first():
+    """WeiDU 251 (tpwork.ml, the subcomp_fails loop): a component of a
+    SUBCOMPONENT group is skipped "because it fails its requirements" when
+    the group's first member, in the tp2's order, fails its own."""
+    by = {c.number: c for c in parse_components(_SCS_3021)}
+    assert by[3021].leader is None and by[3040].leader is None and by[3050].leader is None
+    assert by[3022].leader is by[3021]
+    assert by[3041].leader is by[3040]
+
+
+def test_a_groups_first_is_its_lowest_number_not_the_first_in_the_file():
+    """WeiDU 251 (tpwork.ml 790-801) looks for the group's first from module
+    0 up: the lowest DESIGNATED number, wherever it is in the file."""
+    text = ("BEGIN ~a~ DESIGNATED 10 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+            "BEGIN ~b~ DESIGNATED 5 SUBCOMPONENT ~G~\n")
+    by = {c.number: c for c in parse_components(text)}
+    assert by[5].leader is None and by[10].leader is by[5]
+
+
+@pytest.mark.parametrize("one, other, same", [
+    ("~G~", '"G"', True), ("@1", "@01", True), ("~~~~~G~~~~~", "~~~~~H~~~~~", False),
+    ("~G~", "~H~", False), ("~~~~~G~~~~~", "~G~", True)])
+def test_a_group_is_named_as_weidu_reads_its_string(one, other, same):
+    """~G~ and "G" are one group, @1 and @01 one; ~~~~~G~~~~~ and
+    ~~~~~H~~~~~ were read as one, which made a false refusal."""
+    text = (f"BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT {one}\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n"
+            f"BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT {other}\n")
+    by = {c.number: c for c in parse_components(text)}
+    assert (by[2].leader is by[1]) == same
+
+
+def test_own_needs_counts_what_the_groups_first_requires_and_asks():
+    """own_needs, for a member: the first's REQUIRE_COMPONENT and its
+    "installed before, or a flag it sets" both."""
+    from iemod_fetch.tp2 import own_needs
+    text = ("BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+            "REQUIRE_COMPONENT ~setup-m.tp2~ 0 ~x~\n"
+            "REQUIRE_PREDICATE MOD_IS_INSTALLED ~setup-m.tp2~ 7 || IS_AN_INT m_component_7_installed ~x~\n"
+            "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n")
+    assert sorted(own_needs(text, "setup-m.tp2")[2]) == [0, 7]
+
+
+def test_the_order_rules_of_a_groups_first_hold_for_every_option():
+    """constraints.tp2_rules: amod #1 was put before xmod, and then refused
+    for what amod #0, the first of its group, asks - by our own order."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    from iemod_fetch.rules import DEPENDS, ORDER
+    amod = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 0 SUBCOMPONENT ~G~\nREQUIRE_COMPONENT ~xmod.tp2~ 0 ~x~\n"
+        "REQUIRE_PREDICATE MOD_IS_INSTALLED ~ymod.tp2~ 0 ~y~\n"
+        "FORBID_COMPONENT ~zmod.tp2~ 0 ~z~\n"
+        "BEGIN ~b~ DESIGNATED 1 SUBCOMPONENT ~G~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"amod": amod}))
+
+    def about(kind, number):
+        """The kind's rules about amod #number, amod #number written as "me"."""
+        def spec(one):
+            mine = one.mod == "amod" and one.components == frozenset({number})
+            return "me" if mine else (one.mod, tuple(sorted(one.components or ())))
+        return {(r.direction, spec(r.left), tuple(spec(x) for x in r.right)) for r in rules
+                if r.kind == kind and "me" in (spec(r.left), *map(spec, r.right))}
+    for kind in (ORDER, DEPENDS):
+        assert about(kind, 1) and about(kind, 1) == about(kind, 0), kind
+    assert not [r for r in rules if r.kind not in (ORDER, DEPENDS)
+                and r.left.mod == "amod" and r.left.components == frozenset({1})]  # no warning twice
+
+
+def test_what_a_groups_first_says_of_its_own_group_is_no_rule_for_the_others():
+    """cdtweaks #3490 FORBIDs #3491, its own group's: for #3491 that made
+    "#3491 before #3491", and "#3493 before #3491" - one of a group is
+    installed alone anyway."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    cd = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 3490 SUBCOMPONENT ~G~\n"
+        "FORBID_COMPONENT ~setup-cdtweaks.tp2~ 3491 ~x~\n"
+        "FORBID_COMPONENT ~zmod.tp2~ 0 ~z~\n"
+        "BEGIN ~b~ DESIGNATED 3491 SUBCOMPONENT ~G~\n"
+        "BEGIN ~c~ DESIGNATED 3493 SUBCOMPONENT ~G~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"cdtweaks": cd}))
+    pairs = {(r.left.mod, tuple(r.left.components), tuple((x.mod, tuple(x.components))
+                                                          for x in r.right)) for r in rules}
+    assert ("cdtweaks", (3491,), (("cdtweaks", (3491,)),)) not in pairs
+    assert ("cdtweaks", (3493,), (("cdtweaks", (3491,)),)) not in pairs
+    assert ("cdtweaks", (3493,), (("zmod", (0,)),)) in pairs              # the rest holds
+
+
+def test_a_number_given_twice_is_its_first_component_for_the_group():
+    """WeiDU looks a number up once and takes the first component of the file
+    with it: #123 of group G, the second with that number, is never the first
+    of G - #132 is. Measured by the reviewer on BG:EE: WeiDU installs #132."""
+    text = ("BEGIN ~a~ DESIGNATED 123 SUBCOMPONENT ~H~\n"
+            "BEGIN ~b~ DESIGNATED 132 SUBCOMPONENT ~G~\n"
+            "BEGIN ~c~ DESIGNATED 123 SUBCOMPONENT ~G~\nREQUIRE_PREDICATE GAME_IS ~bg2ee~ ~x~\n")
+    a, b, c = parse_components(text)
+    assert b.leader is None and c.leader is b and a.leader is None
+
+
+def test_a_groups_first_naming_its_own_group_in_a_require_or_condition_is_no_rule():
+    """The group's own members, skipped in the first's REQUIRE and its
+    conditions as in its FORBID."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    m = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 1 SUBCOMPONENT ~G~\n"
+        "REQUIRE_COMPONENT ~m.tp2~ 2 ~x~\n"
+        "REQUIRE_PREDICATE MOD_IS_INSTALLED ~m.tp2~ 3 ~y~\n"
+        "BEGIN ~b~ DESIGNATED 2 SUBCOMPONENT ~G~\n"
+        "BEGIN ~c~ DESIGNATED 3 SUBCOMPONENT ~G~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"m": m}))
+    mine = [r for r in rules if "group (option #1)" in r.message]
+    assert mine == []
+
+
+def test_two_options_whose_groups_forbid_each_other_are_one_incompatibility():
+    """EEUITweaks #4006 (its group's first, #4005, FORBIDs #4020) and #4020
+    (which FORBIDs #4006): an order each way, a cycle no order breaks. The
+    first's FORBID counts in the pair: one INCOMPATIBLE."""
+    from iemod_fetch.constraints import ModConstraints, tp2_rules
+    from iemod_fetch.rules import INCOMPATIBLE, ORDER
+    ee = {c.number: c for c in parse_components(
+        "BEGIN ~a~ DESIGNATED 4005 SUBCOMPONENT ~G~\n"
+        "FORBID_COMPONENT ~eeuitweaks.tp2~ 4020 ~x~\n"
+        "BEGIN ~b~ DESIGNATED 4006 SUBCOMPONENT ~G~\n"
+        "BEGIN ~c~ DESIGNATED 4020\nFORBID_COMPONENT ~eeuitweaks.tp2~ 4006 ~y~\n")}
+    rules = tp2_rules(ModConstraints(by_mod={"eeuitweaks": ee}))
+
+    def between(kind):
+        return [r for r in rules if r.kind == kind and {r.left.components, *(x.components for x in
+                r.right)} == {frozenset({4006}), frozenset({4020})}]
+    assert len(between(INCOMPATIBLE)) == 1 and between(INCOMPATIBLE)[0].severity == "error"
+    assert between(ORDER) == []

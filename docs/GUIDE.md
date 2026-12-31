@@ -523,14 +523,21 @@ be incomplete.
 
 ## A new installation from the beginning, in the wizard
 
-*Game* > *Start over...* (it is on the installation page too) lists what stays and what
-goes, and does nothing until you press *Start over*. The game folders and the languages
-stay, so on the first page *Next* is enough. The mods already downloaded stay too: tick
+The wizard opens a project where you left it, a new version too: the first time it does, it asks
+whether to go on or to begin again, and the first page always says from which day the choices are
+(ADR-0098). A project is the folder the program is started in, or the one `--project` names.
+
+*Game* > *Start over...* (it is on the first and on the installation page too) lists what stays and
+what goes, and does nothing until you press *Start over*. The game folders and the languages
+stay, so on the first page *Next* is enough; tick *Forget the game folders too* to give others. The mods already downloaded stay too: tick
 the box only to have them downloaded again; the window says how much room they take and
 where they are moved.
 
 If a game still has mods in it, the window says so: *Restore a backup...* there brings it
-back (above). A new installation needs the game without mods.
+back (above). A new installation needs the game without mods. Do it before you forget the game
+folders: a backup is found from its game's folder. After a restore that stopped half-way
+the folders cannot be forgotten until it is finished. Until you give new ones, the first page
+says in which file those used before are written.
 
 To undo it, close the wizard and move the files in `before-start-over-<time>/` back into
 the project. If `install-order.txt` is among them, also put this line back under
@@ -862,7 +869,9 @@ tried all the same, and may fail or spoil something (ADR-0092). In a project's f
 2.7; the command line takes nothing out (ADR-0093).
 
 A mod that asks for one of several says so: `needs alora #0 or alora #1, none of which
-is installed by then`. `--resolve-conflicts` moves a refused component where it would be
+is installed by then`. An option of a group is refused when the group's first option - the
+one with the lowest number - fails its requirements, as WeiDU does: `WeiDU also asks this of
+every option in the group: option #3021 needs game ...`. `--resolve-conflicts` moves a refused component where it would be
 accepted, when nothing else breaks there; removes it when no order on its side of the EET
 core would do; else leaves
 it in the plan and says so. What depends on a file or a variable of the mod is not known

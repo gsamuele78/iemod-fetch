@@ -24,7 +24,7 @@ WeiDU leaves a refused component out and says it in one line; mod_installer
 point is to say it before the first file is copied.
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import combinations
 
@@ -203,6 +203,20 @@ def _check(component: Tp2Component, game: str, installed: set[Step],
     for condition in component.conditions:
         if evaluate(condition, state) == 0:
             return _unmet(condition, state)
+    lead = component.leader
+    if lead is not None:
+        # its requirements, not what its body ABORTs on (WeiDU 251,
+        # fails_requirements: the flags and REQUIRE_FILE)
+        flags = replace(lead, games=lead.flag_games, not_games=lead.flag_not_games, leader=None)
+        first = (("is no longer offered", ()) if lead.deprecated
+                 else _check(flags, game, installed, labels))
+        if first is not None:
+            said = first[0]
+            forbid = re.fullmatch(r"(.+ #-?\d+) is installed and this component FORBIDs it", said)
+            if forbid:
+                said = f"cannot go in after {forbid.group(1)}, which is installed"
+            return (f"WeiDU also asks this of every option in the group: option "
+                    f"#{lead.number} {said}"), first[1]
     return None
 
 
@@ -273,8 +287,14 @@ def simulate_install(logs: Mapping[str, Sequence[Step]], constraints: Constraint
                 result.stops += _merge_faults(eet_rules, result.installed.get(PRE_EET_LOG, []))
             if component is not None and not reason:
                 state = State(game, installed, labels, tp2_identity)
-                result.not_known += [(role, mod, number, in_words(reduce(asked, state)))
-                                     for asked in component.conditions
+                lead = component.leader
+                asking = [(asked, "") for asked in component.conditions]
+                if lead is not None:
+                    whose = (f" (WeiDU asks it of every option in the group, for option "
+                             f"#{lead.number})")
+                    asking += [(asked, whose) for asked in lead.conditions]
+                result.not_known += [(role, mod, number, in_words(reduce(asked, state)) + whose)
+                                     for asked, whose in asking
                                      if evaluate(asked, state) is None][:1]
             if reason:
                 result.refused.append(Refusal(role, mod, number, reason, wanted))
@@ -344,10 +364,12 @@ def could_be_accepted(step: Step, role: str, order: Sequence[Step], constraints:
               for number, component in components.items() if component.label}
     mine = constraints[step[0]][step[1]]
     there = {found for one in order if one != step for found in _as_installed(one)}
-    names = set(mine.requires)
-    for condition in mine.conditions:
+    # and what the first of its group asks, which WeiDU asks of it too
+    asking = [mine, *([mine.leader] if mine.leader is not None else [])]
+    names = {wanted for one in asking for wanted in one.requires}
+    for condition in (c for one in asking for c in one.conditions):
         names.update(named(condition, State(game, labels=labels, identity=tp2_identity)))
-    may = sorted((names & there) - set(mine.forbids))
+    may = sorted((names & there) - {refused for one in asking for refused in one.forbids})
     if len(may) > _MAX_NAMED:
         return True
     # the EET core turns the game; what comes after it is not moved before it
