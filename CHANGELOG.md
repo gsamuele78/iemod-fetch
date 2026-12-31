@@ -36,10 +36,10 @@ Python API, which is internal.
 - **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
   the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
 - **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
-  could fill it.
+  could fill it. A tar whose link leads to nothing is said to be damaged; it ended in a raw error.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a
   folder written without its drive letter could stay; a traceback now says which of the program's files it is of.
-- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so.
+- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so. Nor does one error or component name in it.
 
 ## [4.6.0] - 2026-12-31
 

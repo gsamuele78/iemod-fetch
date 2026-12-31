@@ -493,3 +493,27 @@ def test_links_that_lead_to_each_other_are_refused_where_the_disk_has_none(tmp_p
             tf.addfile(info)
     with pytest.raises(UnsafeArchive, match="each other"):
         safe_extract(str(path), str(tmp_path / "out"))
+
+
+@pytest.mark.parametrize("to", ["not there", "after", "itself"])
+def test_a_hard_link_to_nothing_is_a_damaged_archive(tmp_path, to):
+    path = tmp_path / "m.tar"
+    with tarfile.open(path, "w") as tf:
+        info = tarfile.TarInfo("itself")
+        info.type, info.linkname = tarfile.LNKTYPE, to
+        tf.addfile(info)
+        tf.addfile(tarfile.TarInfo("after"))
+    with pytest.raises(ExtractionError, match="damaged"):
+        safe_extract(str(path), str(tmp_path / "out"))
+
+
+def test_cancel_is_heeded_between_a_tars_links(tmp_path):
+    """They read nothing of the archive, and thousands of copies took seconds (review of #270)."""
+    cancel, out = threading.Event(), tmp_path / "out"
+    out.mkdir()
+    members = [tarfile.TarInfo(str(n)) for n in range(5)]
+    given = archives._copies_weighed(members, str(out), 0, cancel)
+    assert next(given) is members[0]
+    cancel.set()
+    with pytest.raises(Cancelled):
+        next(given)
