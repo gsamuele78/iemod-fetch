@@ -173,8 +173,8 @@ class ConflictsPanel(QWidget):
         one conflict makes every row again, and the next is close by."""
         names, focus = list(self.buttons), QApplication.focusWidget()
         at = next((n for n, name in enumerate(names) if self.buttons[name] is focus), None)
-        if at is not None and focus is not None:
-            focus.clearFocus()      # else it goes down row by row as each is taken away, and the place too
+        # who scrolled on while it was checked is not taken back
+        in_sight = at is not None and focus is not None and not focus.visibleRegion().isEmpty()
         self._show(result)
         for n in range(self.rows.count()):
             row = self.rows.itemAt(n).widget()
@@ -185,7 +185,7 @@ class ConflictsPanel(QWidget):
         there = next((button for name in [*names[at:], *reversed(names[:at])]
                       if (button := self.buttons.get(name)) and button.isEnabled()), None)
         (there or self.again).setFocus()
-        if there:
+        if there and in_sight:
             self.scroll.ensure_laid_out(there)
 
     def _show(self, result: dict) -> None:

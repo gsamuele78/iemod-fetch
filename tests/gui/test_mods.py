@@ -1615,6 +1615,9 @@ def test_the_order_is_planned_with_the_names_that_are_read(qtbot, tmp_path, monk
     window.stack.setCurrentIndex(1)
     window.go_next()
     assert named and named[0][FIXPACK, 0] == "Core"
+    window.stack.setCurrentIndex(3)
+    window._mods_arrived()                                  # and when it is planned again for the mods' own rules
+    assert len(named) == 2 and named[1][FIXPACK, 0] == "Core"
     saved = api.load_selection(str(tmp_path / api.SELECTION_FILE))
     assert [c.label for i in saved.installs for c in i.components][0] == "Correzioni di base"    # kept to be checked
 

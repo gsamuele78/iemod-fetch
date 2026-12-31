@@ -841,6 +841,7 @@ class InstallPage(QWidget):
         out = ("" if not any(trace.lower().startswith(name.lower() + "/")
                              for trace in self._held.get(kept, {}).get("traces", [])) else
                ", take that folder out of the game, which the backup has too,")
+        restore = restore.partition(" (")[0]            # the backups were just named
         return (f"Once it is fixed, {then} If it is the mod that has to be corrected, correct its "
                 f"copy in the game, {copy}: a new download does not change it. For a new download "
                 f"to be used, {restore}{out} and install again.")
@@ -1600,7 +1601,8 @@ class InstallPage(QWidget):
             button.setEnabled(not busy)
         # an install that cannot resume says so above, with the only way on
         shown = [] if busy or self.progress.get("state") == "mismatch" else missing
-        self.needs.setText("Before installing:\n" + "\n".join(f"- {m}" for m in shown)
+        over = self.progress.get("state") == "finished"
+        self.needs.setText(f"Before installing{' anything more' if over else ''}:\n" + "\n".join(f"- {m}" for m in shown)
                            if shown else "")
 
     def is_complete(self) -> bool:

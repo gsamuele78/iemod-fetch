@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
@@ -801,6 +801,73 @@ def test_the_keyboards_answer_keeps_the_place_on_the_page(qtbot, tmp_path, monke
     qtbot.wait(200)
     assert abs(inner.verticalScrollBar().value() - where) <= 5
     assert widget.panel.buttons["o-41"].hasFocus()
+
+
+def rows_of_conflicts(qtbot, count=30):
+    """The panel with `count` conflicts, its bar, and how to show them again
+    with some answered: `off`, those whose first button cannot be pressed."""
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.resize(500, 400)
+    panel.show()
+    panel.activateWindow()
+
+    def show(answered=(), off=(), gone=()):
+        panel.show_result({"rules_checked": True, "planned": True, "findings": [
+            {**whole(f"mod{n}", f"mod{n}"), "id": f"conflict-{n:016x}",
+             "decision": {"accept": "known"} if n in answered else None,
+             "options": [option(f"o-{n}", "deselect", "cdtweaks", [100], [] if n in off else [(TW, 100)],
+                                "deselect it")]} for n in range(count) if n not in gone]})
+        qtbot.wait(100)
+    show()
+    return panel, panel.scroll.verticalScrollBar(), show
+
+
+def test_who_scrolled_on_while_it_was_checked_is_not_taken_back(qtbot):
+    """Accept on the third, and on down the list: the end of the check went back up."""
+    panel, bar, show = rows_of_conflicts(qtbot)
+    panel.buttons[f"accept:conflict-{3:016x}"].setFocus()
+    bar.setValue(bar.maximum() - 400)
+    qtbot.wait(50)
+    where = bar.value()
+    show(answered=[3])
+    assert abs(bar.value() - where) <= 5
+    assert panel.buttons["o-4"].hasFocus()                  # Tab goes on from there all the same
+
+
+def test_the_next_one_is_brought_into_sight_when_many_go_at_once(qtbot):
+    """One component unticked may end ten conflicts: the next is far above."""
+    panel, bar, show = rows_of_conflicts(qtbot)
+    button = panel.buttons["o-12"]
+    button.setFocus()
+    panel.scroll.ensureWidgetVisible(button)
+    qtbot.wait(50)
+    show(gone=range(3, 13))
+    there = panel.buttons["o-13"]
+    assert there.hasFocus() and not there.visibleRegion().isEmpty()
+
+
+def test_the_focus_is_not_handed_down_the_rows_taken_away(qtbot):
+    panel, _bar, show = rows_of_conflicts(qtbot)
+    had = []
+    for n in range(10, 30):
+        for name in (f"o-{n}", f"accept:conflict-{n:016x}"):
+            button = panel.buttons[name]
+            QApplication.instance().focusChanged.connect(
+                lambda _old, new, b=button: had.append(b) if new is b else None)
+    panel.buttons[f"accept:conflict-{9:016x}"].setFocus()
+    show(answered=[9])
+    assert had == []                                        # none of the old ones
+    assert panel.buttons["o-10"].hasFocus()
+
+
+def test_a_button_that_cannot_be_pressed_is_not_given_the_focus(qtbot):
+    panel, _bar, show = rows_of_conflicts(qtbot)
+    panel.buttons[f"accept:conflict-{9:016x}"].setFocus()
+    show(answered=[9], off=[10])
+    assert not panel.buttons["o-10"].isEnabled()
+    assert panel.buttons[f"accept:conflict-{10:016x}"].hasFocus()
 
 
 def many(count):
