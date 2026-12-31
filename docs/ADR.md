@@ -1606,14 +1606,16 @@ from both ends, which the first statement's id names; nor where 4.5.0 showed a
 warning over an error of the same components: the error takes an id of its own,
 and the old answer is said to be stale.
 
-**Components `--resolve-conflicts` takes out**, on real plans (simulated):
+**Components `--resolve-conflicts` takes out**, on real plans (simulated), with
+BWS-NG e96985e, krion64 932d204, lcc-docs 6a6748f and main c53f646 merged
+("before": one rule for each pair, on the same code and data):
 
 | selection | before | rule by rule (taken) | one union for each pair | fewest that end every clash |
 |---|---|---|---|---|
 | the 780-component log | 16 | 17 | 17 | 19 |
 | native preset, C1, C2 | 24 | 24 | 24 | 24 |
-| two portrait packs, every component | 1 | 10 | 14 | 20 |
-| five portrait packs, every component | 9 | 55 | 70 | 77 |
+| two portrait packs, every component | 0 | 10 | 14 | 20 |
+| five portrait packs, every component | 8 | 55 | 70 | 77 |
 
 The five packs here: `bmpp`, `paintbg`, `daportraits`, `amaureasbg1portraits`,
 `thepicturestandard`.
