@@ -33,7 +33,8 @@ made-up games. That is why your try matters, whether it works or not.
 ## The way through
 
 Five pages, with *Next*: the game and its folder, the mods, their order, the download, the
-installation. The last one needs two programs: mod_installer is already inside, and
+installation. On the first, *Install in* is the language of the mods and *Play the game in* the one
+you play in: check both, for the mods' texts go into that one alone. The last page needs two programs: mod_installer is already inside, and
 *Download WeiDU...* gets WeiDU, after asking you. **Then press *Back up now*, once for each
 game: until you do, *Install* stays off.** *Restore a backup...*, in the *Game* menu, goes back.
 
@@ -41,7 +42,8 @@ game: until you do, *Install* stays off.** *Restore a backup...*, in the *Game* 
 
 1. First three to five small mods you already know, on BG2:EE alone: about 15 to 30 minutes. Then EET
    alone. How long EET takes has not been measured yet: allow hours.
-2. Start the game. Does it reach the menu? Does a new game start?
+2. Start the game. Does it reach the menu? Does a new game start? Are the mods' texts there, in
+   your language?
 3. Then your own list.
 
 ## What to send
@@ -113,7 +115,8 @@ finti. Per questo la tua prova conta, che vada bene o no.
 ## Il percorso
 
 Cinque pagine, con *Next*: il gioco e la sua cartella, le mod, il loro ordine, lo
-scaricamento, l'installazione. All'ultima servono due programmi: mod_installer c'è già, e
+scaricamento, l'installazione. Nella prima, *Install in* è la lingua delle mod e *Play the game in*
+quella in cui giochi: controllale tutte e due, perché i testi vanno solo in quest'ultima. All'ultima servono due programmi: mod_installer c'è già, e
 *Download WeiDU...* scarica WeiDU dopo avertelo chiesto. **Poi premi *Back up now*, una volta
 per ogni gioco: finché non lo fai, *Install* resta spento.** *Restore a backup...*, nel menu
 *Game*, torna indietro.
@@ -122,7 +125,8 @@ per ogni gioco: finché non lo fai, *Install* resta spento.** *Restore a backup.
 
 1. Prima da tre a cinque mod piccole che conosci già, sul solo BG2:EE: circa 15-30 minuti. Poi EET da
    solo. Quanto ci mette EET non è ancora misurato: metti in conto ore.
-2. Avvia il gioco. Arriva al menu? Una partita nuova comincia?
+2. Avvia il gioco. Arriva al menu? Una partita nuova comincia? I testi delle mod ci sono, nella
+   tua lingua?
 3. Poi la tua lista.
 
 ## Che cosa mandare

@@ -185,6 +185,12 @@ Python API, which is internal.
 - **An error of the rules did not count for the very version they were written with** (in 4.5.0
   too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
   looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
+- **Every button of a conflict is in sight however narrow the *Conflicts* tab is**: on a screen of
+  1280x720 *Accept...*, which the ready preset asks for, was past its right edge. A button wider
+  than the tab has its text cut in the middle, whole in its tooltip.
+- **An answer to a conflict keeps the place and the focus**: the list went back to its top.
+- **A preset made in another language is read in yours**: the ready one, made in Italian, had its
+  components' Italian names in the conflicts, the plan and the results.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -242,6 +248,15 @@ Python API, which is internal.
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
   `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **The download page says what *Next* waits for** after one mod was retried or supplied by hand,
+  and no longer says "Nothing downloaded yet" of mods that are here. An installation that is over
+  no longer asks for a backup "before installing", but before installing anything more.
+- **Rules that your own order breaks are not said to contradict each other**: the page says that your
+  order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
+- **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
+  "Mages"), and a *Cancel* that falls between two components no longer says the one just
+  installed "was being installed".
 - **A pinned manifest names the release's tag, not the mod's VERSION** (from
   GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
   resolve again.
