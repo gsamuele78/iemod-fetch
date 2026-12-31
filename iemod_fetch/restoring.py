@@ -133,7 +133,8 @@ def in_use(folders: dict[str, str], confirmed_closed: bool) -> list[str]:
     """Why the games cannot be written into now, in words; [] when nothing."""
     seen = gamelock.running_executables()
     found = gamelock.problems(folders, lambda: seen, confirmed_closed=confirmed_closed)
-    return found + [f"an installation is at work: {line} - let it end, or stop it, and try again"
+    return found + [f"an installation is at work: {line} - let it end, or stop it, and try again. "
+                    f"{gamelock.NEVER_ENDS}"
                     for line in gamelock.installers(seen)]
 
 

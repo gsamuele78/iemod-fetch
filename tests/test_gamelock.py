@@ -295,3 +295,12 @@ def test_one_left_behind_is_seen_by_its_arguments_and_by_its_folder(tmp_path):
             assert gamelock.at_work([str(tmp_path / "other")], seen) == []
         finally:
             left.communicate(b"\n", timeout=10)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_one_that_ended_while_it_was_looked_at_is_not_at_work(tmp_path):
+    ended = subprocess.Popen(["/bin/true"])
+    ended.wait()
+    assert gamelock.at_work([str(tmp_path)], [(ended.pid, "/x/mod_installer")]) == []
+    assert gamelock.at_work([str(tmp_path)], [(ended.pid, "/x/mod_installer")],
+                            lambda _pid: None) != []

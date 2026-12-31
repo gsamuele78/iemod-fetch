@@ -8967,7 +8967,9 @@ copy of the games needs.
   every 3 seconds. On Linux whose games it works on is read from its folder and arguments; elsewhere
   that is not told without more, and any one at work counts, as for a restore. In a sandbox no other
   program is seen, and the player is asked, as before (ADR-0063). Measured with the real two: killed while a
-  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended.
+  mod of 1.4 GB was copied, the resume refused, and three of three in when it ended. Killed while a mod's
+  question is open, mod_installer waits for hours for an answer nobody can give: what stops says to
+  restart the computer if it does not end.
 - ***Save diagnostic report...* is in the *Game* menu**, for the page with its button is the last one.
 - **Mods in a game: its backup is restored first**, with *Restore a backup...* in the question too.
   A backup is found from the game's folder: once that is forgotten, "before or after" is no

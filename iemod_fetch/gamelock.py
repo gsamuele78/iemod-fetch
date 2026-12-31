@@ -253,6 +253,12 @@ def running_in(folders: dict[str, str], running: Iterable[Running] | Unverifiabl
     return found
 
 
+# said wherever an installation at work stops something: left behind by a program that
+# was killed, mod_installer waits for hours for an answer to a mod's question
+NEVER_ENDS = ("If it does not end, it may be waiting for an answer nobody can give now: restart "
+              "the computer, then come back here.")
+
+
 def installers(running: Iterable[Running] | Unverifiable | None) -> list[str]:
     """`path (pid N)` for each mod_installer or WeiDU at work anywhere: another
     wizard's, a script's, or one left behind by a program that was killed."""
@@ -272,7 +278,7 @@ def _what_it_works_on(pid: int) -> list[str] | None:
         here = os.readlink(f"/proc/{pid}/cwd")
         said = _read(f"/proc/{pid}/cmdline").split(b"\0")
     except OSError:
-        return None
+        return None if os.path.exists(f"/proc/{pid}") else []     # it ended meanwhile
     return [here, *(os.path.join(here, os.fsdecode(one)) for one in said[1:] if one)]
 
 
