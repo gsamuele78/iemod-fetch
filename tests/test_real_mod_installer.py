@@ -815,6 +815,7 @@ def test_a_mod_weidu_cannot_read_is_a_failure_though_mod_installer_ends_with_0(t
     assert came_to == [("drizztsaga.tp2", 0, "installed"), ("eet.tp2", 0, "not installed (errors)"),
                        ("after.tp2", 0, "installed")]
     (failed,), skipped = api.not_in(outcome.results)
-    assert skipped == [] and "ERROR: parsing [eet/eet.tp2]" in failed.errors[-1]
+    assert skipped == []                            # WeiDU writes eet\\eet.tp2 on Windows
+    assert "ERROR: parsing [eet/eet.tp2]" in failed.errors[-1].replace("\\", "/")
     assert timeline_of(tmp_path)[2].startswith("The install ran to its end, but 1 planned component(s) "
                                                "are not in: first eet.tp2 #0 (x), ERROR: parsing")
