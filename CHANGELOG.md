@@ -9,6 +9,16 @@ Python API, which is internal.
 ## [Unreleased]
 
 ### Added
+- **Mods that could not be chosen before being downloaded now can** (ADR-0096):
+  BWS-NG's records are a third source of components, after the mod's own tp2 and
+  krion64. For EET, mods without components go from 435 to 167. The tp2 file's
+  name is presumed until the download, then read from the mod; it never reaches
+  an install log presumed.
+  A name chosen that the downloaded mod has at another number is offered there;
+  a number that now means something else is unticked and said. The wizard's
+  Next waits while this is checked.
+  With the native Linux game, a chosen mod that needs or can use EEex is said
+  at the choice.
 - **The official EET compatibility list on the mods page** (ADR-0084), for an
   EET project: each mod says whether K4thos's list names it and from which
   version, a copy older than that is warned about, and the filter *In the EET
