@@ -199,6 +199,9 @@ Python API, which is internal.
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
+- **The installation page no longer stands still while it reads the backups**: each has a
+  list of all its game's files, and 12 of a game of 40,000 held the window for up to
+  0.9 s at every look. They are read aside; *Install* waits for them, as before.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
 - **A loaded preset ticks its own components and no other, before the download too**
