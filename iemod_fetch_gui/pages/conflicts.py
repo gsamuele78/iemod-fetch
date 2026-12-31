@@ -244,8 +244,10 @@ class ConflictsPanel(QWidget):
             self.rows.insertWidget(self.rows.count() - 1, plain(
                 f"The game is at patch {patch}: whether the other mods run on it is mostly not "
                 "declared by their authors, and is not known here."))
-        order = sorted(waiting, key=lambda f: ("error", "warning", "note").index(
-            f["severity"]) if f["severity"] in ("error", "warning", "note") else 3)
+        ranks = ("error", "warning", "note")
+        order = sorted(waiting, key=lambda f: (
+            ranks.index(f["severity"]) if f["severity"] in ranks else 3,
+            bool(f.get("choose_one"))))     # what must be answered, first
         for found in api.group_findings(order + notes + decided):
             self.rows.insertWidget(self.rows.count() - 1,
                                    self._row(found[0]) if len(found) == 1 else
@@ -328,7 +330,8 @@ class ConflictsPanel(QWidget):
         components and buttons, the first few and then all on request."""
         first = findings[0]
         title = SEVERITY.get(first["severity"], first["severity"].title())
-        box = QGroupBox(f"{title}: {first['kind']} - {len(findings)} rules")
+        what = "choose one" if first.get("choose_one") else first["kind"]
+        box = QGroupBox(f"{title}: {what} - {len(findings)} rules")
         layout = QVBoxLayout(box)
         sides = []
         for name in ("left", "right"):
@@ -370,7 +373,8 @@ class ConflictsPanel(QWidget):
 
     def _row(self, finding: dict) -> QGroupBox:
         title = SEVERITY.get(finding["severity"], finding["severity"].title())
-        box = QGroupBox(f"{title}: {finding['kind']}")
+        choose_one = bool(finding.get("choose_one"))
+        box = QGroupBox(f"{title}: {'choose one' if choose_one else finding['kind']}")
         layout = QVBoxLayout(box)
         what = side_text(finding["left"])
         if finding["kind"] == "depends" and finding.get("alternatives"):
@@ -380,6 +384,8 @@ class ConflictsPanel(QWidget):
             what += ("  needs  " if finding["kind"] == "depends" else "  vs  ") + \
                 side_text(finding["right"])
         layout.addWidget(plain(what))
+        if choose_one:
+            layout.addWidget(plain(finding["remedy"][:1].upper() + finding["remedy"][1:] + "."))
         for text in (finding.get("reason"), finding.get("workaround")):
             if text:
                 layout.addWidget(plain(text))

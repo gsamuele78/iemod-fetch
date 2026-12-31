@@ -4446,6 +4446,8 @@ def _check_rules(settings, installed, stream) -> RuleAnalysis:
     if not (settings.rules or constraints.by_mod or authors or sorting or listed):
         return RuleAnalysis(constraints=constraints)
     ruleset = RuleSet.load(settings.rules) if settings.rules else RuleSet()
+    ruleset.portraits = frozenset(key for key, hint in _kind_hints(settings).items()
+                                  if "portraits and sound" in hint.kinds)
     # The author's own Before/After, fetched before download (ADR-0037); a staged
     # mod's own ini is read in _rule_context instead, and wins.
     for name, meta in authors.items():

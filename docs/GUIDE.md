@@ -797,6 +797,10 @@ their components and the rest in `--conflict-report`; the wizard's Conflicts tab
 does the same, with *List them all...*. `--resolve-conflicts` takes them one
 rule at a time.
 
+Between two portrait mods an error reads *choose one*: a later one replaces the
+earlier where they write the same files, and nothing is taken out by itself. Where
+a mod's own tp2 refuses the pair it stays an error.
+
 ```
 COMPONENT CONFLICT REPORT
   1710 rule(s) and 58 known issue(s) evaluated; 84 pair(s) where both mods are
