@@ -1490,6 +1490,39 @@ def test_a_number_the_mod_no_longer_has_is_told_once_and_keeps_its_name(qtbot, t
         assert [(c.component, c.label) for c in install.components] == [(9, "Gone")]
 
 
+def test_a_preset_with_a_number_the_mod_lacks_is_told_in_one_sentence(qtbot, tmp_path,
+                                                                      monkeypatch):
+    said = []
+    monkeypatch.setattr(qtext, "information", lambda *args: said.append(args[2]))
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    mods = both_mods()
+    mods[-1]["tp2s"][0]["origin"] = "tp2"
+    widget = page(qtbot, tmp_path / "project", mods)
+    downloaded(tmp_path, (0, "Core"), (9, "Gone"))
+    monkeypatch.setattr(qtext, "choose_file", lambda *_: str(tmp_path / api.SELECTION_FILE))
+    widget._load_preset()
+    qtbot.waitUntil(lambda: not widget.settling(), timeout=5000)
+    assert len(said) == 1 and said[0].count("#9") == 1
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == []
+
+
+def test_a_download_reads_the_list_again_for_what_it_lacked(qtbot, tmp_path, monkeypatch):
+    """Its mod may have come: all else chosen is of mods already here."""
+    monkeypatch.setattr(qtext, "information", lambda *args: None)
+    monkeypatch.setattr(api, "changed_components", lambda *_: {})
+    lists = [both_mods()[:-1], both_mods()]
+    lists[1][-1]["tp2s"][0]["origin"] = "tp2"
+    downloaded(tmp_path, (0, "Core"))
+    widget = ModsPage(str(tmp_path), load=lambda *_: lists.pop(0), check=no_check)
+    qtbot.addWidget(widget)
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.start("EET")
+    assert widget.chosen() == [] and widget.absent() == [f"{FIXPACK} #0 (Core)"]
+    with qtbot.waitSignal(widget.loaded, timeout=5000):
+        widget.reload()
+    assert widget.chosen() == [(FIXPACK, 0)] and widget.absent() == []
+
+
 def test_what_bg2ees_own_copy_lost_is_not_forgotten_either(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(qtext, "information", lambda *args: None)
     (tmp_path / api.SELECTION_FILE).write_text(json.dumps({"schema_version": 1, "installs": [
