@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -283,11 +284,11 @@ def test_a_cache_is_checked_as_untrusted():
 def test_the_same_file_tried_by_the_same_code_is_not_tried_again():
     """M5: the key is the file's address and ETag or size, and our code."""
     line = {"mod": "MyMod", "url": "https://x/m.zip", "etag": '"1"'}
-    cache = {"mymod": {"status": "tried", "key": rm.cache_key(line, "abc")}}
+    cache = {rm.cache_place(line): {"status": "tried", "key": rm.cache_key(line, "abc")}}
     assert rm.cached(cache, line, "abc")
     assert rm.cached(cache, dict(line, etag='"2"'), "abc") is None
     assert rm.cached(cache, line, "new") is None
-    cache["mymod"]["status"] = "not tried"                           # never a partial one
+    cache[rm.cache_place(line)]["status"] = "not tried"                           # never a partial one
     assert rm.cached(cache, line, "abc") is None
 
 
@@ -497,7 +498,7 @@ def test_a_group_goes_on_after_our_own_error_and_writes_after_each_mod(tmp_path,
                                                        "compared": 1})
     assert [r["status"] for r in results] == ["not tried", "tried"]
     assert results[0]["why"] == "our error: RuntimeError"
-    assert json.loads(out.read_text())[1]["mod"] == "b" and "b" in json.loads(cache.read_text())
+    assert json.loads(out.read_text())[1]["mod"] == "b" and "b|" in json.loads(cache.read_text())
 
 
 # ------------------------------------------------------------- the plans
@@ -1668,7 +1669,7 @@ def test_a_groups_first_night_has_an_empty_earlier_cache_not_a_missing_one(tmp_p
     """The first run by hand: "Artifact not found for name: real-mods-prior-0"
     as an error, for a group with no earlier run. The prior job writes an
     empty cache.json then, which the group's job finds and reads as nothing."""
-    monkeypatch.setattr(rm, "prior", lambda group, out_dir, repo, token: None)
+    monkeypatch.setattr(rm, "prior", lambda group, out_dir, repo, token, **k: None)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     out = tmp_path / "prior"
@@ -1702,3 +1703,153 @@ def test_where_each_mod_came_from_is_said_and_the_undownloadable_by_host(tmp_pat
     assert "Not downloadable here, by host: www.example.org 2, other.example 1" in text
     kept = rm._plan_fields({"sources": plan["sources"]})
     assert kept["sources"] == plan["sources"]
+
+
+# ------------------------------------------- the plans' second review, round one
+def test_the_plans_take_the_line_the_catalogue_would_and_a_failed_one_is_not_had(tmp_path,
+                                                                                monkeypatch):
+    """E1: the first line was luck. EET's own line failed (502), EET_Android's
+    was fine, and the plan ran EET_Android, green. The catalogue's rule picks
+    the line - the repository named after the mod first - before the failed
+    lines are dropped; a chosen line that failed leaves the mod not had."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": "EET/EET.tp2", "components": [0]}])
+    asked = []
+
+    def download(client, line, dest):
+        asked.append(line["url"])
+        return _archive_with(lambda mod: ("EET",))(client, line, dest)
+    monkeypatch.setattr(rm, "download", download)
+    monkeypatch.setattr(rm, "run_box", lambda *a: {"steps": 1, "same": 1, "differ": [],
+                                                   "verdicts": {"EET: accepted": 1},
+                                                   "not_tried": []})
+    android = {"mod": "EET", "repo": "Someone/EET_Android", "url": "android"}
+    own = {"mod": "EET", "repo": "Gibberlings3/EET", "url": "g3"}
+    rm.test_plans(args, [android, own], None, str(tmp_path / "s"), time.monotonic() + 3600)
+    assert asked == ["g3"]                                  # not the first line: the rule's
+    asked.clear()
+    failed = {"mod": "EET", "repo": "Gibberlings3/EET",
+              "why": "not resolved: HTTP Error 502: Bad Gateway"}
+    (tmp_path / "again").mkdir()
+    again = _plans_args(tmp_path / "again", [{"game": "EET", "tp2": "EET/EET.tp2",
+                                              "components": [0]}])
+    out = rm.test_plans(again, [android, failed], None, str(tmp_path / "t"),
+                        time.monotonic() + 3600)
+    assert asked == []
+    eet = next(r for r in out if r.get("mod") == "eet")
+    assert eet["status"] == "not tried" and "502" in eet["why"]
+    plan = next(r for r in out if "plan" in r)
+    assert plan["missing"] == [{"mod": "eet", "why": eet["why"]}]
+
+
+def test_the_plans_are_given_the_census_lines_that_failed_too(tmp_path, monkeypatch):
+    """E1: the failed lines were dropped before the plans could choose."""
+    monkeypatch.setattr(rm, "polite_client", lambda *a, **k: None)
+    got = {}
+    monkeypatch.setattr(rm, "test_plans", lambda args, lines, *a: got.update(lines=lines) or [])
+    census = tmp_path / "census.json"
+    census.write_text(json.dumps({"mods": [{"mod": "EET", "repo": "G/EET", "why": "502"},
+                                           {"mod": "EET", "repo": "S/EET_Android", "url": "u"}]}))
+    rm.main(["test", "--census", str(census), "--weidu", "w", "--scratch", str(tmp_path),
+             "--plans", str(tmp_path / "p.json"), "--out", str(tmp_path / "o.json")])
+    assert [ln["repo"] for ln in got["lines"]] == ["G/EET", "S/EET_Android"]
+
+
+def test_a_census_line_keeps_its_repository_when_it_fails():
+    """E1: the rule needs the repository of a line that did not resolve."""
+    class Entry:
+        tp2, name, games, urls, github = "EET", "EET", ["EET"], ["https://github.com/G/EET"], "G/EET"
+
+    def resolve(entry):
+        raise RuntimeError("HTTP Error 502: Bad Gateway")
+    line = rm.census([Entry], resolve, lambda url: (None, None), of=14)[0]
+    assert line["repo"] == "G/EET" and "502" in line["why"]
+
+
+def test_two_repositories_of_one_mod_have_two_cache_places():
+    """E1/T3: EET and EET_Android shared the cache's place `eet`: one's
+    result stood for the other's. The place is the mod and its repository."""
+    own = {"mod": "EET", "repo": "Gibberlings3/EET", "url": "g3", "etag": '"1"'}
+    fork = {"mod": "EET", "repo": "Someone/EET_Android", "url": "android", "etag": '"1"'}
+    assert rm.cache_place(own) != rm.cache_place(fork)
+    cache = {rm.cache_place(fork): {"status": "tried", "key": rm.cache_key(fork, "abc")}}
+    assert rm.cached(cache, fork, "abc") and rm.cached(cache, own, "abc") is None
+
+
+class _PriorClient:
+    """GitHub's answers for prior(): the repository, the artifacts, the runs
+    and the downloads, each of which is a function of the artifact."""
+
+    def __init__(self, archives):
+        self.archives = archives            # artifact id -> callable(dest) or an exception
+
+    def get_json(self, url):
+        if url.endswith("/repos/o/r"):
+            return {"id": 1}
+        if "/actions/artifacts" in url:
+            return {"artifacts": [
+                {"id": i, "name": "real-mods-cache-0", "expired": False,
+                 "created_at": f"2026-12-{30 - i:02d}T01:00:00Z",
+                 "archive_download_url": f"https://api/{i}",
+                 "workflow_run": {"id": 100 + i, "head_branch": "main",
+                                  "head_repository_id": 1, "repository_id": 1}}
+                for i in self.archives]}
+        return {"path": rm.WORKFLOW, "event": "schedule", "head_repository": {"id": 1}}
+
+    def download(self, url, dest, require_archive=True):
+        made = self.archives[int(url.rsplit("/", 1)[1])]
+        if isinstance(made, Exception):
+            raise made
+        made(dest)
+
+
+def _cache_zip(text):
+    def make(dest):
+        import zipfile
+        with zipfile.ZipFile(dest, "w") as zf:
+            zf.writestr("cache.json", text)
+    return make
+
+
+def test_an_earlier_cache_gone_or_too_deep_or_too_big_gives_the_next_older(tmp_path,
+                                                                          monkeypatch):
+    """The newest artifact can be gone by the time it is asked for (410), or
+    be nested too deep to read (RecursionError), or too big: each is said and
+    the next older trusted one is tried."""
+    from iemod_fetch.errors import HttpStatusError
+    monkeypatch.setattr(rm, "PRIOR_MAX_BYTES", 300000)
+    good = json.dumps({"eet|g/eet": {"mod": "EET", "status": "tried", "key": "k"}})
+    client = _PriorClient({
+        1: HttpStatusError("https://api/1", 410, "Gone"),
+        2: _cache_zip("[" * 100000 + "]" * 100000),
+        3: _cache_zip(json.dumps({"x": "y" * 400000})),
+        4: _cache_zip(good)})
+    said: list[str] = []
+    path = rm.prior(0, str(tmp_path / "out"), "o/r", "t", client=client, said=said)
+    assert path and "eet|g/eet" in json.loads(Path(path).read_text())
+    text = " ".join(said)
+    assert "410" in text and "too deep" in text and "too big" in text, said
+    said.clear()
+    none = _PriorClient({1: HttpStatusError("https://api/1", 410, "Gone")})
+    assert rm.prior(0, str(tmp_path / "none"), "o/r", "t", client=none, said=said) is None
+    assert "410" in " ".join(said)
+
+
+def test_text_from_a_mod_loses_its_control_and_direction_marks():
+    """Third parties' text: C0 and C1 controls (an escape that colours a
+    log, a NEL) and the marks that turn text around (U+202E) are dropped;
+    a tab and a newline stay."""
+    assert rm._clean("a\x1b[31mb\u202ec\x85d\u200fe\u2066f\x7fg\th\ni\ud800") == \
+        "a[31mbcdefg\th\ni?"
+    assert rm.md("ok\u202edone\x1b") == "okdone"
+
+
+def test_a_mods_own_folder_already_there_is_named_and_not_moved(tmp_path, monkeypatch):
+    """The clash check on a mod's own folder: never written into."""
+    root = tmp_path / "mods"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / "keep").write_text("first")
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: ("a",)))
+    got = rm._had_for_plans(None, {"mod": "a", "url": "u"}, "a", str(tmp_path / "dl"),
+                            str(root), set())
+    assert got.get("status") != "had" and "its a is there already" in got["why"]
+    assert os.listdir(root / "a") == ["keep"]

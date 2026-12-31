@@ -7002,7 +7002,9 @@ job gets only what it needs:
    one made in this repository - not by a fork's branch called main - by
    this workflow on a schedule or by hand. Only its cache.json is taken, into
    an empty folder outside the checkout, its shape checked, and handed on as
-   an artifact of this run.
+   an artifact of this run. One gone by the time it is asked for (410),
+   unreadable, nested too deep or over 64 MB is said in the log, and the
+   next older trusted one is tried; with none, the cache is empty.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
    them - each in one box, in its order, each step in its language, our
@@ -7016,8 +7018,12 @@ job gets only what it needs:
    through a link) or that cannot be read is that plan's error - "preset file
    not there" - and that plan is not tried; never the census's or the night's.
    A plan's mods are downloaded up to 1 GiB each, not 300 MB (HPS Portraits, in
-   that preset, is 772 MB), from the catalogue's first census line of a mod (EET
-   and EET_end each have a second, EET_Android's, after it), and the downloads
+   that preset, is 772 MB), from the census line the catalogue's own lookup
+   would take - a repository named after the mod first, so EET's own over
+   EET_Android's, which ships the same tp2s - chosen before the lines that
+   failed are dropped: when the chosen line failed (EET's own answered 502 and
+   the first night's plan ran EET_Android, green), the mod is not had, never
+   taken from another repository. The downloads
    end 30 minutes before the job's time - checked before each download, so one
    that starts just before may eat into those 30 minutes; each mod past it is
    named. Of each, only its own top folder - the one its steps name, with a
@@ -7127,7 +7133,9 @@ job gets only what it needs:
    Unpacked by the program's own extractor; over 300 MB, a mod with a GitHub
    repository gives its tp2s, tph, tpa and .tra by a sparse clone of its tag
    ("tp2 only"), one without is named, not tried. Deleted before the next.
-7. A mod is not downloaded again when its file (address and ETag or size) and
+7. A result's place in the cache is the mod and its repository (EET and
+   EET_Android, one mod's name, had one place, and one's result stood for the
+   other's). A mod is not downloaded again when its file (address and ETag or size) and
    our code (the hash of every module of the project a verdict comes from -
    simulate, tp2, predicates, weidu_lex, tra, results and theirs, found from
    the imports by a test - the tool and the box's Dockerfile)
@@ -7245,7 +7253,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (113 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (123 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
@@ -7253,7 +7261,9 @@ its shape; the cache's key; each component alone on each game with a fake
 WeiDU; a difference named in our words; the folder put back without writing
 through a link; a folder 0555; a call that floods or never ends; the box's
 answer checked and cut, taken only with its secret and a box ended well;
-a lone surrogate and a deep JSON; a group going on after our own error; a mod
+a lone surrogate, a control or direction mark, and a deep JSON; an earlier
+cache gone, too deep or too big, and the next older taken; the line the
+catalogue's lookup would take, and a failed one not replaced; a group going on after our own error; a mod
 with nothing read or not put back neither tried nor kept; an archive's outer
 folder, and the game's folder from the main tp2 in each form an archive
 comes in; what WeiDU decides - a stop that hangs on the game and fires

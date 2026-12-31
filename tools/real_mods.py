@@ -63,6 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
+from iemod_fetch.naming import normalize_key  # noqa: E402
 from iemod_fetch.results import Words  # noqa: E402
 from iemod_fetch.predicates import State, evaluate  # noqa: E402
 from iemod_fetch.simulate import _check  # noqa: E402
@@ -386,9 +387,16 @@ def cache_key(line: dict, judge: str) -> str:
 _STR = 300
 
 
+# C0 and C1 controls but a tab and a newline, DEL, and the marks that turn
+# text around (U+061C, U+200E/F, U+202A-E, U+2066-9)
+_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e"
+                       "\u2066-\u2069]")
+
+
 def _clean(text: str) -> str:
-    """What can be written as UTF-8: a lone surrogate (\\ud800) becomes '?'."""
-    return text.encode("utf-8", "replace").decode("utf-8")
+    """What can be written as UTF-8 and shown as it reads: a lone surrogate
+    (\\ud800) becomes '?'; controls and direction marks are dropped."""
+    return _CONTROLS.sub("", text.encode("utf-8", "replace").decode("utf-8"))
 
 
 def _s(value, limit: int = _STR) -> str:
@@ -474,6 +482,12 @@ def pick_cache(listing: dict, group: int, repository_id: int,
     """The run whose `real-mods-cache-<group>` is the newest one to trust:
     unexpired, made in this repository - not a fork's branch named main - by
     real-mods.yml on a schedule or by hand."""
+    return next(iter(trusted_caches(listing, group, repository_id, run_of)), None)
+
+
+def trusted_caches(listing: dict, group: int, repository_id: int,
+                   run_of: Callable[[int], dict | None]):
+    """The runs whose cache can be trusted, as pick_cache judges, newest first."""
     name = f"real-mods-cache-{group}"
     found = [a for a in listing.get("artifacts") or []
              if a.get("name") == name and not a.get("expired")
@@ -484,8 +498,7 @@ def pick_cache(listing: dict, group: int, repository_id: int,
         run = run_of(item["workflow_run"]["id"]) or {}
         if (run.get("path") == WORKFLOW and run.get("event") in ("schedule", "workflow_dispatch")
                 and (run.get("head_repository") or {}).get("id") == repository_id):
-            return item["workflow_run"]["id"]
-    return None
+            yield item["workflow_run"]["id"]
 
 
 # ---------------------------------------------------------------- a polite client
@@ -648,7 +661,7 @@ def census(entries, resolve: Callable, head: Callable, groups: set[int] | None =
     also = {name.lower() for name in also}
     lines = []
     for entry in entries:
-        line = {"mod": entry.tp2, "games": games_kind(entry.games)}
+        line = {"mod": entry.tp2, "games": games_kind(entry.games), "repo": entry.github or ""}
         urls = list(entry.urls)
         where = "" if entry.github else next((u for u in urls if not never_read(u)), "")
         line["group"] = group_of({"mod": entry.tp2, "url": where}, of)
@@ -1470,8 +1483,14 @@ def game_root(root: str, name: str = "") -> str:
         current = only
 
 
+def cache_place(line: dict) -> str:
+    """A result's place in the cache: the mod and its repository - EET and
+    EET_Android ship the same tp2, and one's result never stands for the other's."""
+    return f"{line['mod'].lower()}|{(line.get('repo') or '').lower()}"
+
+
 def cached(cache: dict, line: dict, judge: str) -> dict | None:
-    hit = cache.get(line["mod"].lower())
+    hit = cache.get(cache_place(line))
     if hit and hit.get("key") == cache_key(line, judge) and hit.get("status") in ("tried",
                                                                                   "tp2 only"):
         return hit
@@ -1537,7 +1556,7 @@ def test_group(lines: list[dict], *, group: int, of: int, weidu: str, scratch: s
                     else:
                         record.update(status="tp2 only" if why == "tp2 only" else "tried",
                                       key=cache_key(line, judge), judge=judge)
-                        cache[line["mod"].lower()] = record
+                        cache[cache_place(line)] = record
         except Exception as exc:          # ours: the mod is not tried, the group goes on
             record.update(status="not tried", why=f"our error: {type(exc).__name__}")
         finally:
@@ -1764,11 +1783,19 @@ def _head(client):
     return head
 
 
-def prior(group: int, out_dir: str, repo: str, token: str) -> str | None:
+PRIOR_MAX_BYTES = 64 * 1024 * 1024
+
+
+def prior(group: int, out_dir: str, repo: str, token: str, client=None,
+          said: list[str] | None = None) -> str | None:
     """The cache of a group's last trusted run, its cache.json alone, its
-    shape checked, written in `out_dir` (empty, outside the checkout)."""
-    from iemod_fetch.net import HttpClient
-    client = HttpClient(token=token, retries=2)
+    shape checked, written in `out_dir` (empty, outside the checkout). An
+    artifact gone by the time it is asked for (410), unreadable, too deep or
+    too big is said in `said`, and the next older trusted one is tried."""
+    if client is None:
+        from iemod_fetch.net import HttpClient
+        client = HttpClient(token=token, retries=2)
+    said = [] if said is None else said
     api = f"https://api.github.com/repos/{repo}"
     repository_id = client.get_json(api)["id"]
     listing = client.get_json(f"{api}/actions/artifacts?name=real-mods-cache-{group}&per_page=100")
@@ -1778,28 +1805,40 @@ def prior(group: int, out_dir: str, repo: str, token: str) -> str | None:
             return client.get_json(f"{api}/actions/runs/{int(run_id)}")
         except Exception:
             return None
-    run_id = pick_cache(listing, group, repository_id, run_of)
-    if run_id is None:
-        return None
-    artifact = next(a for a in listing["artifacts"] if a["workflow_run"]["id"] == run_id
-                    and a["name"] == f"real-mods-cache-{group}")
     os.makedirs(out_dir, exist_ok=True)
     zipped = os.path.join(out_dir, "artifact.zip")
-    client.download(artifact["archive_download_url"], zipped, require_archive=True)
-    try:
-        with zipfile.ZipFile(zipped) as zf:
-            info = zf.getinfo("cache.json")
-            if info.file_size > 64 * 1024 * 1024:
-                return None
-            value = json.loads(zf.read(info).decode("utf-8"))
-    except (KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError):
-        return None
-    finally:
-        os.remove(zipped)
-    path = os.path.join(out_dir, "cache.json")
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(valid_cache(value), fh)
-    return path
+    for run_id in trusted_caches(listing, group, repository_id, run_of):
+        artifact = next(a for a in listing["artifacts"] if a["workflow_run"]["id"] == run_id
+                        and a["name"] == f"real-mods-cache-{group}")
+        try:
+            try:
+                client.download(artifact["archive_download_url"], zipped, require_archive=True)
+            except Exception as exc:        # gone (410), refused, cut: the next older one
+                said.append(f"run {run_id}: its cache could not be had "
+                            f"({(str(exc).splitlines() or [type(exc).__name__])[0][:160]})")
+                continue
+            with zipfile.ZipFile(zipped) as zf:
+                info = zf.getinfo("cache.json")
+                if info.file_size > PRIOR_MAX_BYTES:
+                    said.append(f"run {run_id}: its cache is too big ({info.file_size} bytes, "
+                                f"over {PRIOR_MAX_BYTES})")
+                    continue
+                value = json.loads(zf.read(info).decode("utf-8"))
+        except RecursionError:
+            said.append(f"run {run_id}: its cache is nested too deep to read")
+            continue
+        except (KeyError, ValueError, zipfile.BadZipFile, UnicodeDecodeError, OSError) as exc:
+            said.append(f"run {run_id}: its cache could not be read ({type(exc).__name__})")
+            continue
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(zipped)
+        path = os.path.join(out_dir, "cache.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(valid_cache(value), fh)
+        said.append(f"run {run_id}: its cache taken")
+        return path
+    return None
 
 
 def main(argv=None) -> int:
@@ -1860,8 +1899,11 @@ def main(argv=None) -> int:
         print("\n".join(counted(lines)))
         return 0
     if args.command == "prior":
+        said: list[str] = []
         found = prior(args.group, args.out, os.environ["GITHUB_REPOSITORY"],
-                      os.environ["GITHUB_TOKEN"])
+                      os.environ["GITHUB_TOKEN"], said=said)
+        for note in said:
+            print(f"group {args.group}: {md(note, 200)}")
         if not found:               # a group's first night: an empty cache, not a missing one
             os.makedirs(args.out, exist_ok=True)
             with open(os.path.join(args.out, "cache.json"), "w", encoding="utf-8") as fh:
@@ -1888,13 +1930,14 @@ def main(argv=None) -> int:
     for name in ("GITHUB_TOKEN", "GH_TOKEN"):
         os.environ.pop(name, None)
     with open(args.census, encoding="utf-8") as fh:
-        lines = [ln for ln in json.load(fh)["mods"] if not ln.get("why")]
+        every = json.load(fh)["mods"]
+    lines = [ln for ln in every if not ln.get("why")]
     deadline = time.monotonic() + args.minutes * 60
     scratch = tempfile.mkdtemp(prefix="real-mods-", dir=args.scratch)
     client = polite_client(None, max_bytes=PLAN_MAX_BYTES if args.plans else MAX_BYTES)
     try:
         if args.plans:
-            results = test_plans(args, lines, client, scratch, deadline)
+            results = test_plans(args, every, client, scratch, deadline)  # chosen, then dropped
         else:
             cache = {}
             if args.prior and os.path.exists(args.prior):
@@ -1922,9 +1965,11 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
     the downloads end in time for the boxes."""
     plans = load_plans(args.plans)
     wanted = plan_mods(plans)
-    by_mod: dict[str, dict] = {}
-    for ln in lines:                    # the catalogue's first line of a mod, not a fork after it
-        by_mod.setdefault(ln["mod"].lower(), ln)
+    of_mod: dict[str, list[dict]] = {}
+    for ln in lines:
+        if ln["mod"].lower() in wanted:
+            of_mod.setdefault(ln["mod"].lower(), []).append(ln)
+    by_mod = {mod: chosen_line(mine, mod) for mod, mine in of_mod.items()}
     orphans = {m for m in wanted if m not in by_mod and tp2_identity(m) not in LEFT_OUT}
     mods_root = os.path.join(scratch, "mods")
     os.makedirs(mods_root)
@@ -1945,6 +1990,8 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
             record["url"] = line.get("url", "")
         if tp2_identity(mod) in LEFT_OUT:
             record["why"] = LEFT_OUT[tp2_identity(mod)]
+        elif line is not None and line.get("why"):      # the chosen line failed: no other taken
+            record["why"] = line["why"]
         elif line is None:
             record["why"] = "not in the census, nor in another of the plans' mods' archives"
         elif time.monotonic() > deadline - PLAN_BOX_RESERVE:
@@ -1995,6 +2042,19 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
                                     if r.get("status") == "had" and r.get("mod") in mods]})
         keep()
     return results
+
+
+def chosen_line(lines: list[dict], mod: str) -> dict:
+    """The census line of `mod` the catalogue's lookup would take, failed or
+    not: one with a repository named after the mod (EET's own over
+    EET_Android, which ships the same tp2s), else one with a repository,
+    else the first."""
+    key = normalize_key(mod)
+    mine = [ln for ln in lines if ln["mod"].lower() == mod]
+    with_repo = [ln for ln in mine if ln.get("repo")]
+    named = [ln for ln in with_repo
+             if normalize_key(str(ln["repo"]).split("/", 1)[-1]) == key]
+    return (named or with_repo or mine)[0]
 
 
 def _top_size(path: str) -> int:
