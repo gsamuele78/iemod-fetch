@@ -7015,7 +7015,7 @@ job gets only what it needs:
    here only its conditions are tried, as for every plan. A plan may be a
    ready preset's own file (`"preset": "iemod_fetch/ready/....json"`, a
    selection.json), read from there and never copied - C1 is to be the native
-   Linux preset the owner is offered (ADR-0095) once that file is in main; a
+   Linux preset the owner is offered once that file is in main; a
    workflow on main runs main's code and data alone, so until then C1 stays as
    it is. A preset file not there, outside the repository (absolute, .., or
    through a link) or that cannot be read is that plan's error - "preset file
