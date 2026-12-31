@@ -5,7 +5,6 @@ si tolgono se quella PR resta fuori.
 
 ## Italiano
 
-<!-- #253 -->
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 i testi delle mod finivano
 sempre nell'inglese del gioco, qualunque lingua avessi scelto: in italiano mancavano, e in EET mancavano anche
 quelli di Baldur's Gate 1. Ora vanno nella lingua in cui giochi. Un gioco già installato non si corregge da
@@ -18,7 +17,6 @@ prima pagina e installa di nuovo. Oppure gioca in inglese: i testi delle mod son
 - Alla fine dice che cosa è entrato e che cosa manca, con il motivo e che cosa fare.
 - Molte mod che erano grigie ora si possono scegliere. Una sconosciuta si può scaricare per guardarla.
 - Dopo lo scaricamento controlla i nomi e rifà l'ordine, se serve.
-<!-- #255: solo la frase sui pulsanti -->
 - Conflitti più chiari, e nessun errore nascosto dietro un altro.
 - C'è una lista già pronta per EET su Linux: 79 componenti. **Nessuno l'ha ancora installata tutta in un
   gioco vero.**
@@ -35,7 +33,6 @@ che vada bene o no: docs/TRY-IT.md dice come.*
 
 ## English
 
-<!-- #253 -->
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the mods' texts always went
 into the game's English, whatever language you had chosen: in any other they were missing, and in EET so were
 those of Baldur's Gate 1. They now go into the language you play in. A game already installed is not mended by
@@ -48,7 +45,6 @@ install again. Or play in English: the mods' texts are there.
 - At the end it says what went in and what is missing, with why and what to do.
 - Many greyed-out mods can now be chosen. One nobody knows can be downloaded to look at it.
 - After the download it checks the names, and makes the order again if it has to.
-<!-- #255: solo la frase sui pulsanti -->
 - Clearer conflicts, and no error hidden behind another.
 - There is a ready list for EET on Linux: 79 components. **Nobody has installed all of it in a real game yet.**
 - On patch 2.7 it takes out of your choice the copy of EEex that cannot work, and says so.

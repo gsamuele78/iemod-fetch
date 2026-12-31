@@ -1,15 +1,14 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Scritto per il contenuto chiuso della 4.6.0. `main` è a 55c5a34; le frasi di PR non ancora unite hanno il
+Scritto per il contenuto chiuso della 4.6.0. `main` è a 361379d; le frasi di PR non ancora unite hanno il
 numero in un commento `<!-- #N -->` subito prima: se una PR resta fuori, si toglie la sua frase, in italiano e in inglese.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248, #252, #235, #257, #247, #249 e #250 cambiano il programma; #221, #225, #230, #232, #239, #243, #251 e #258 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244, #245, #246, #248, #252, #235, #257, #247, #249, #250, #253 e #255 cambiano il programma; #221, #225, #230, #232, #239, #243, #251, #258 e #259 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
 ## Italiano
 
-<!-- #253 -->
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
 italiano, i testi delle mod mancano, e in EET anche quelli di Baldur's Gate 1. Ora
@@ -56,7 +55,6 @@ chiede conferma. Fai prima il backup di tutti e due i giochi.
 **Una scelta non sparisce più in silenzio.** Se una lista di mod oggi non ha un componente che avevi scelto,
 resta salvato e il programma te lo dice, finché non decidi di toglierlo.
 
-<!-- #255: solo la frase sui pulsanti -->
 **Conflitti più chiari.** Prima, 85 regole che riguardano più mod insieme venivano ignorate: ora si leggono, quindi puoi vedere più
 conflitti di prima. *Resolve for this component* dice perché, quando non può fare niente. Tutti i pulsanti
 restano in vista anche su uno schermo piccolo.
@@ -138,7 +136,6 @@ anche come avviare il programma su ogni sistema e come fare il backup.
 
 ## English
 
-<!-- #253 -->
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
 installed into the game's English texts, whatever language you had chosen. If you play in another
 one, the mods' texts are missing, and in EET those of Baldur's Gate 1 too. It now installs
@@ -183,7 +180,6 @@ installed in a made-up one. The program says so and asks you first. Back up both
 **A choice no longer disappears in silence.** If today's list of mods lacks a component you had chosen, it
 stays saved and the program tells you, until you decide to remove it.
 
-<!-- #255: solo la frase sui pulsanti -->
 **Clearer conflicts.** 85 rules about several mods at once were ignored: they are read now, so you may see more
 conflicts than before. *Resolve for this component* says why when it can do nothing. Every button stays in sight
 on a small screen too.
