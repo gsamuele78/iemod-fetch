@@ -30,7 +30,7 @@ Reader = Callable[[str], str | None]
 
 
 # --------------------------------------------------------------- .tra files
-_REF = re.compile(r"@(-?\d+)")
+_REF = re.compile(r"@(-?\d{1,18})")
 _BARE = re.compile(r"[^\s~\"%@\[\]/]+")
 
 
@@ -94,12 +94,16 @@ class ComponentName:
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
+# a string, to be left as it is, or the glued word
+_GLUED_VERSION = re.compile(r'''(~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%)|VERSION@''')
+
+
 def _preamble(body: str) -> str:
     """What stands before the first component; `body` has no comments and no
     inlined files. `VERSION@7` is two words to WeiDU."""
     first = _COMPONENT_START.search(body)
     head = body[:first.start()] if first else body
-    return head.replace("VERSION@", "VERSION @")
+    return _GLUED_VERSION.sub(lambda m: m[1] or "VERSION @", head)
 
 
 def _version(body: str) -> str | None:
@@ -122,9 +126,13 @@ def _version(body: str) -> str | None:
 def _refusal(body: str) -> str | None:
     """Why WeiDU would reject this tp2 whole, where that is known."""
     head = _preamble(body)
-    for end in keyword_ends(head, "VERSION"):
+    # Only the directive is judged: before the first ALWAYS, opening its line.
+    # Elsewhere the word is another's: `OUTER_SPRINT version ~3~` is accepted.
+    code = next(iter(keyword_ends(head, "ALWAYS")), len(head))
+    for end in keyword_ends(head[:code], "VERSION"):
         word = head[end - len("VERSION"):end]
-        if word != "VERSION" and _string(head, _skip(head, end))[0] is not None:
+        line = head[head.rfind("\n", 0, end) + 1:end - len("VERSION")]
+        if word != "VERSION" and not line.strip() and _string(head, _skip(head, end))[0] is not None:
             return (f"WeiDU rejects this mod's tp2: it writes `{word}` where WeiDU knows "
                     "only `VERSION`, so none of it installs")
     return None

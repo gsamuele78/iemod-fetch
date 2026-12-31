@@ -464,8 +464,33 @@ def test_a_version_glued_to_its_translation_is_read():
     assert [c.name for c in component_names(tp2, 0, files)] == ["One: 9"]
 
 
+@pytest.mark.parametrize("second", ['~x~', '"x"', '\n~x~', '~x~ DESIGNATED 9'])
+def test_a_second_string_after_a_name_is_still_a_component(second):
+    """WeiDU takes it as the name's other form (tried with 252.01)."""
+    tp2 = f"{HEAD}BEGIN ~A~\nBEGIN ~B~ {second}\nBEGIN ~Z~\n"
+    assert [name for _number, name in names(tp2)] == ["A", "B", "Z"]
+
+
+@pytest.mark.parametrize("line", [
+    "ALWAYS\n  OUTER_SPRINT version ~3~\nEND", "ALWAYS\n  OUTER_TEXT_SPRINT Version ~3~\nEND",
+    "README Version ~b~", "LANGUAGE Version ~e~ ~m/s.tra~"])
+def test_the_word_version_in_other_places_is_not_refused(line):
+    said = describe(f"{HEAD}{line}\nBEGIN ~A~\n", reader({}), ["en_US"])
+    assert "weidu_refuses" not in said
+
+
+def test_a_version_in_a_string_is_left_as_written():
+    tp2 = HEAD + "VERSION ~VERSION@7~\nBEGIN ~One~\n"
+    assert names(tp2) == [(0, "One: VERSION@7")]
+
+
+def test_a_reference_too_long_to_be_a_number_is_no_entry():
+    assert parse_tra("@" + "1" * 5000 + " = ~x~\n@2 = ~two~\n") == {2: "two"}
+
+
 @pytest.mark.parametrize("line, refused", [
-    ("Version ~3.01~", True), ("version ~v5~", True), ("VERSION ~3.01~", False),
+    ("Version ~3.01~", True), ("version ~v5~", True), ('Version "1"', True),
+    ("Version~1~", True), ("  version ~1~", True), ("VERSION ~3.01~", False),
     ("AUTHOR ~the version of x~", False), ("", False)])
 def test_a_version_weidu_cannot_parse_is_said(line, refused):
     """WeiDU's words are in capitals: with `Version ~x~` it rejects the whole

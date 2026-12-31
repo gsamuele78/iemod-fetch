@@ -31,10 +31,10 @@
             "description": "relative to --target, as WeiDU is given it"
           },
           "weidu_refuses": {
-      "type": "string",
-      "description": "there only when WeiDU would reject the tp2 whole: why"
-     },
-     "version": {
+            "type": "string",
+            "description": "there only when WeiDU would reject the tp2 whole: why"
+          },
+          "version": {
             "type": [
               "string",
               "null"

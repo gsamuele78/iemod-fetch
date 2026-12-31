@@ -190,7 +190,9 @@ _STR = r'(?:~([^~]*)~|"([^"]*)"|%([^%]*)%|([^\s~"%()]+))'
 _COMPONENT_START = re.compile(
     r'^[ \t]*BEGIN\b\s*+'
     r'(?>~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%|@-?\d+|\w+(?=\s+DESIGNATED\b))'
-    r'(?!\s*+(?:[-+*/&|^<>]*=|[,~"@]|END\b))',
+    r'(?!\s*+(?:[-+*/&|^<>]*=|,|END\b|'
+    # a second string is the name's feminine form; a third, or END, makes a list
+    r'(?>~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|@-?\d+)\s*+(?:[~"%@]|END\b)))',
     re.IGNORECASE | re.MULTILINE)
 _DESIGNATED = re.compile(r"\bDESIGNATED\s+(\d{1,18})\b", re.IGNORECASE)
 # FORCED_SUBCOMPONENT is a SUBCOMPONENT that cannot be skipped: same group.
