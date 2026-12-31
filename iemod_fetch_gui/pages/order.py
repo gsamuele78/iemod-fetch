@@ -345,6 +345,8 @@ class OrderPage(QWidget):
         self._planning: QThread | None = None
         self._again = False
         self._generation = 0
+        self._came = False                      # start()'s
+        self._known: set[str] = set()           # the rules broken in the plan shown last
         self.last_check_ms = 0.0               # the last check after a drop (item 31)
 
         self.tabs = QTabWidget()
@@ -462,9 +464,11 @@ class OrderPage(QWidget):
         self._asked: list[list[str]] | None = None
 
     # ----------------------------------------------------------- planning
-    def start(self, game: str, chosen: list[Key], labels: dict) -> None:
+    def start(self, game: str, chosen: list[Key], labels: dict, came: bool = False) -> None:
         """Plan `chosen` for `game`, in a worker thread - unless the plan shown
-        already answers it: nothing it reads has changed (item 35)."""
+        already answers it: nothing it reads has changed (item 35). `came`: the
+        mods' own files just did, with rules nobody had when it was ordered."""
+        self._came = came
         if (self.result and self._planning is None
                 and self._planned == selection_digest(game, chosen, labels,
                                                       self.project_dir)):
@@ -578,8 +582,17 @@ class OrderPage(QWidget):
         lines = [f"{line} (ignored: {whys[line][0]})"
                  if whys.get(line) and all(whys[line]) else line
                  for line in result.get("violations") or []]
-        lines += ["These rules contradict each other, one was set aside: "
-                  + " -> ".join(cycle) for cycle in result.get("cycles") or []]
+        if result.get("custom") and any(not (whys.get(line) and all(whys[line]))
+                                        for line in result.get("violations") or []):
+            # its circle is of the rules and the order by hand: Fix undoes it
+            new = [line for line in result["violations"] if line not in self._known]
+            lines.append(("The downloaded mods brought rules your own order breaks. "
+                          if self._came and new else "Your own order breaks these rules. ")
+                         + "It is kept: to follow a rule, choose a red row and press Fix...")
+        else:
+            lines += ["These rules contradict each other, one was set aside: "
+                      + " -> ".join(cycle) for cycle in result.get("cycles") or []]
+        self._came, self._known = False, set(result.get("violations") or [])
         undone = self._undone(result["phases"])
         self._set_problems("\n".join(([undone] if undone else []) + lines))
         self.completeChanged.emit(True)

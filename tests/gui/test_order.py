@@ -1459,3 +1459,33 @@ def test_turn_off_finds_a_choice_saved_under_the_presumed_name():
     unit = {"components": [["Lantern/setup-lantern.tp2", 10, "Camp"]]}
     assert order._same_component(unit)(("lantern/lantern.tp2", 10))
     assert not order._same_component(unit)(("lantern/lantern.tp2", 11))
+
+
+def test_rules_that_the_players_order_breaks_are_not_said_to_contradict(qtbot, tmp_path):
+    """The trial of 4.6.0: one mod was moved before the download, the mods then
+    brought a rule, and the page said that the rules contradicted each other:
+    Fix mended it at once."""
+    said = {"rules": [], "cycles": [], "custom": True}
+
+    def plan(*_args):
+        return {"phases": [{"role": "EET", "title": "EET", "units": [unit("ub"), unit("eet")]}],
+                "cycles": said["cycles"], "violations": list(said["rules"]), "planned": True,
+                "custom": said["custom"]}
+    widget = OrderPage(str(tmp_path), plan=plan)
+    qtbot.addWidget(widget)
+
+    def shown(**more):
+        with qtbot.waitSignal(widget.planned, timeout=5000):
+            widget._planned = None                          # what it reads has changed
+            widget.start("EET", [("ub/ub.tp2", 0)], {}, **more)
+        return widget.problems.text()
+    assert shown() == ""
+    said.update(rules=["ub should be before eet"], cycles=[["eet", "ub"]])
+    text = shown(came=True)
+    assert "The downloaded mods brought rules your own order breaks" in text
+    assert "press Fix..." in text and "contradict" not in text and "ub should be before eet" in text
+    for more in ({}, {"came": True}):                       # known already: not the download's
+        text = shown(**more)
+        assert "Your own order breaks these rules" in text and "brought" not in text
+    said.update(custom=False)                               # the rules alone: a true circle
+    assert "These rules contradict each other, one was set aside: eet -> ub" in shown()

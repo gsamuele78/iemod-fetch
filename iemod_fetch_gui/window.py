@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         if self._arrived and self.current >= 2 and not (
                 self.mods.settling() or self.mods.failed or self.busy()):
             self._arrived = False
-            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels())
+            self.order.start(self.mods.game, self.mods.chosen(), self.mods.labels(), came=True)
 
     def _names_settled(self) -> None:
         """The downloaded mods' names were checked after the player went on:

@@ -474,6 +474,9 @@ def test_a_stopped_install_resumes_with_only_what_is_left(qtbot, world, monkeypa
     assert [line.split("#")[-1].split()[0] for line in game_lines(world)] == ["0", "10"]
     settled(qtbot, page)
     assert page.resume_state.text() == "Every planned component is in the games."
+    page.backed_up.clear()                              # the game is not as it was then
+    page._buttons()
+    assert page.needs.text().startswith("Before installing anything more:\n- no backup of")
 
 
 def test_games_that_are_not_the_plans_install_are_not_installed_into(qtbot, world):

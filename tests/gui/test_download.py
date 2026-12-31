@@ -182,7 +182,7 @@ def test_a_new_selection_starts_the_phase_again(qtbot, tmp_path):
     assert widget.is_complete()
     widget.prepare(("EET", ("ub", "tweaks")))            # another: start again
     assert not widget.is_complete() and widget.rows == {}
-    assert widget.summary.text() == "Nothing downloaded yet."
+    assert "what is here already is checked" in widget.summary.text()
 
 
 def test_a_retried_mod_the_selection_no_longer_has_leaves_the_list(qtbot, tmp_path):
@@ -687,3 +687,26 @@ def test_a_mod_with_something_else_chosen_keeps_its_row(qtbot, tmp_path):
     run(qtbot, widget)
     widget.drop(["b"])
     assert states(widget) == {"a": "Done"} and widget.is_complete()
+
+
+def test_what_is_still_missing_is_said_after_one_was_supplied(qtbot, tmp_path):
+    """It said "1 done", with Next off for another mod and no word of it."""
+    class Two(Gated):
+        def __call__(self, folder, on_event, cancel, only, supplied=None):
+            got = super().__call__(folder, on_event, cancel, only, supplied)
+            for one in got["records"]:
+                if one["folder"] == "tweaks":
+                    one.update(status="failed", detail="timed out")
+            return got
+    widget = DownloadPage(str(tmp_path), Two(), choose_file=lambda *_: "/dl/ub.zip",
+                          open_url=lambda *_: None)
+    qtbot.addWidget(widget)
+    widget.start()
+    qtbot.waitUntil(lambda: not widget.running(), timeout=5000)
+    assert "Still missing" not in widget.summary.text()             # the counts say it
+    assert "Next waits until every mod is here" in widget.summary.text()
+    widget.table.setCurrentItem(widget.rows["ub"])
+    with qtbot.waitSignal(widget.finished, timeout=5000):
+        widget.supply_button.click()
+    said = widget.summary.text()
+    assert "Still missing: tweaks. " in said and "Next waits" in said and not widget.is_complete()
