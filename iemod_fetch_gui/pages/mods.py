@@ -12,9 +12,11 @@ components it needs. The catalogue loads in a worker thread, so the window
 never waits on the network or the disk. Leaving the phase writes the
 project's selection.json, which the CLI reads with --selection.
 
-A mod whose components are not known yet - not staged, and krion64 has no
-record of it - cannot be chosen here: a selection names components, and
-guessing them is what this tool does not do. It says so in its row.
+A mod whose components are not known yet - not staged, and no list
+describes it - cannot be chosen here: a selection names components, and
+guessing them is what this tool does not do. It has no box; under its details
+it can be downloaded to see them (look.py, ADR-0097), and its row alone is then
+made again.
 
 The conflicts tab checks the selection against the rules a run uses, shortly
 after each change and in a worker thread too (api.selection_conflicts, ADR-0033);
@@ -60,6 +62,7 @@ from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
 from iemod_fetch_gui.readypresets import ReadyPresets
 
+from .look import NO_FOLDER, NONE_FOR_GAME, LookPanel, can_look, is_unknown
 from .conflicts import ConflictsPanel, back_number, open_findings, refused_everywhere
 
 Loader = Callable[[str, dict], list[dict]]
@@ -68,7 +71,8 @@ Checker = Callable[[str, list[Key], dict, str], dict]
 ROLE = Qt.ItemDataRole.UserRole
 ALL = "All kinds"
 FILTERS = ["All mods", "Chosen only", "Conflicts only", "Updates available",
-           "Maybe updated", "Kinds disagree"]
+           "Maybe updated", "Kinds disagree", "Components not known"]
+UNKNOWN_FILTER = FILTERS[-1]
 # offered only while K4thos's EET list is here (ADR-0084)
 EET_FILTER = "In the EET list"
 # A date is not a version (ADR-0044): never "update available" from lcc-docs
@@ -321,6 +325,20 @@ def load_choices(game: str, project: dict) -> list[dict]:
                            preferences=project.get("language_preference") or ())
 
 
+def _top(item: QTreeWidgetItem) -> QTreeWidgetItem:
+    """The mod's row this one is under, or itself."""
+    while (above := item.parent()) is not None:
+        item = above
+    return item
+
+
+def load_choice(game: str, key: str, project: dict) -> dict | None:
+    """One mod's entry of load_choices, made again from its own files; nothing
+    is asked of the network."""
+    return api.mod_choice(game, key, target=_target(project),
+                          preferences=project.get("language_preference") or ())
+
+
 # Threads outlive the page that started them: closing the window while the
 # catalogue loads must not destroy a running QThread (Qt aborts). Each is kept
 # here until it has finished; the application waits for them on quit.
@@ -443,7 +461,8 @@ class ModsPage(QWidget):
     namesSettled = Signal()     # the names were checked: what is chosen may differ
 
     def __init__(self, project_dir: str, load: Loader = load_choices,
-                 check: Checker = find_conflicts) -> None:
+                 check: Checker = find_conflicts, look: Callable[..., dict] = api.download_mod,
+                 read: Callable[[str, str, dict], dict | None] = load_choice) -> None:
         super().__init__()
         self.project_dir = project_dir
         self.load = load
@@ -473,6 +492,8 @@ class ModsPage(QWidget):
         self._pending: dict[Key, str] = {}
         self._naming = False
         self._name_round = 0
+        self._asking = False        # their answer is being gone through, questions open
+        self._later: tuple[set[Key], dict[Key, str]] | None = None      # to check after it
         self.failed = False         # the last list could not be loaded
         self.items: dict[Key, QTreeWidgetItem] = {}
         self.exclusive: dict[tuple[str, str], list[QTreeWidgetItem]] = {}
@@ -517,6 +538,17 @@ class ModsPage(QWidget):
         self.tree.currentItemChanged.connect(lambda _item, _old: self._can_resolve())
         self.details = QTextBrowser()
         self.details.setOpenLinks(False)          # catalogue text is third-party
+        # imported here: that page takes this one's threads
+        from .download import _choose_file, _open_url
+        self.look = LookPanel(project_dir, look, read, _in_thread, _choose_file, _open_url)
+        self.look.read.connect(self._remake)
+        self.look.started.connect(self._looking)
+        self.look.ended.connect(self._looking)
+        about = QWidget()
+        about_layout = QVBoxLayout(about)
+        about_layout.setContentsMargins(0, 0, 0, 0)
+        about_layout.addWidget(self.details, 1)
+        about_layout.addWidget(self.look)
         self.panel = ConflictsPanel()
         self.panel.can_choose = self._can_choose
         self.panel.name_of = self._component_name
@@ -531,7 +563,7 @@ class ModsPage(QWidget):
         self.panel.forget.connect(self._forget)
         self.panel.check.connect(self.check_conflicts)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.details, "Details")
+        self.tabs.addTab(about, "Details")
         self.tabs.addTab(self.panel, "Conflicts")
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -757,6 +789,9 @@ class ModsPage(QWidget):
         self.wanted = game
         if self._thread is not None:          # loading: _finished loads again if needed
             return
+        if self.look.running():               # its row is about to be made again: after it
+            self._stale = True
+            return
         project = api.load_project(self.project_dir)
         preference = list(project.get("language_preference") or [])
         # the same game's list, unless the languages changed since (review of
@@ -782,6 +817,7 @@ class ModsPage(QWidget):
         self._loading, self.failed = True, False
         self.completeChanged.emit(False)     # Next waits for this list
         self._presets(False)            # the tree shown is not the new game's yet
+        self.look.hold(True)
         self._set_conflicts({})
         self.game = game
         self.status.setText(f"Loading the mods for {game}...")
@@ -807,6 +843,7 @@ class ModsPage(QWidget):
 
     def _failed(self, message: str) -> None:
         self._loading, self.failed = False, True
+        self.look.new_list()            # it stays held: there is no row
         self._wait("")
         self._filter_timer.stop()
         # The tree shown is the old game's: drop it, so choosing this game again
@@ -843,6 +880,8 @@ class ModsPage(QWidget):
 
     def _fill(self, mods: list, check_names: bool = True) -> None:
         self._loading = False
+        self.look.new_list()
+        self.look.hold(False)
         self._wait("")
         self._presets(True)
         self._generation += 1           # nothing checked before this list applies to it
@@ -852,6 +891,7 @@ class ModsPage(QWidget):
         # of #183).
         if self._carry is not None and self.mods:
             self._carry, self._carry_labels = self._held(), self.labels()
+        self._later = None              # its names are carried, and every one is checked below
         boxed = self._carry is not None and self.both.isChecked()   # a reload keeps it
         self.mods = mods
         self._offer_eet_filter(any(m.get("eet_list") for m in mods))
@@ -975,11 +1015,13 @@ class ModsPage(QWidget):
             item.setToolTip(1, qtext.plain_tip(str(mod["newer_note"])))
         item.setToolTip(KIND_COLUMN, qtext.plain_tip(_said(mod) or kind))
         if not any(t["components"] and not t.get("refused") for t in tp2s):
-            item.setDisabled(True)
+            # no box: there is nothing to tick; its details can be read (ADR-0097)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
             item.setToolTip(0, qtext.plain_tip(
-                "BWS-NG's list has no component of it for this game."
-                if mod.get("none_for_game") else
-                "Its components are not known until it is downloaded: nothing to choose yet."))
+                "It cannot be chosen: its details say why." if not is_unknown(mod) else
+                NO_FOLDER if not can_look(mod) else
+                NONE_FOR_GAME if mod.get("none_for_game") else
+                "Its components are not known until it is downloaded: select it to do so."))
             return item
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable
                       | Qt.ItemFlag.ItemIsAutoTristate)
@@ -1028,6 +1070,59 @@ class ModsPage(QWidget):
                     self.exclusive.setdefault((tp2["tp2"], component["exclusive"]),
                                               []).append(child)
         return item
+
+    def _remake(self, key: str, entry: dict) -> None:
+        """The row of one mod made again, now that it was downloaded: the other
+        rows, their ticks, what is open and the scroll stay (ADR-0097). What the
+        old row had goes from the maps before it does, or they would name items
+        Qt has deleted. What was chosen of it - a preset's too, not known until
+        now (ADR-0095) - is ticked in the new one, or kept as not in the list."""
+        old = self._top_items().get(key)
+        if old is None:
+            return
+        labels = self.labels()
+        under = {name: item for name, item in self.items.items() if _top(item) is old}
+        folder = api.folder_key(str(entry.get("tp2") or key))
+        lacked = {each for each in self._absent if api.folder_key(each[0]) == folder}
+        held = lacked | {name for name, item in under.items()
+                         if item.checkState(0) == Qt.CheckState.Checked}
+        moved = api.keep_awaited([entry], sorted(held), labels)["moved"]
+        chosen = {self._moved(each, moved) for each in held}
+        named = {self._moved(each, moved): labels.get(each, "") for each in held}
+        self._names.update(named)
+        self.mods = [entry if mod["key"] == key else mod for mod in self.mods]
+        for name in under:
+            del self.items[name]
+        for group in [g for g, items in self.exclusive.items() if any(_top(i) is old for i in items)]:
+            del self.exclusive[group]
+        bar, at = self.tree.verticalScrollBar(), self.tree.indexOfTopLevelItem(old)
+        where = bar.value()
+        self._updating = True
+        try:
+            new = self._mod_item(entry, {(tp2.lower(), number) for tp2, number in chosen})
+            self.tree.insertTopLevelItem(at + 1, new)       # where Qt goes from the old one
+            self.tree.takeTopLevelItem(at)
+            new.setExpanded(True)
+        finally:
+            self._updating = False
+        there = {(tp2.lower(), number) for tp2, number in self.chosen()}
+        self._absent = (self._absent - lacked) | {
+            each for each in chosen if (each[0].lower(), each[1]) not in there}
+        bar.setValue(where)
+        self._count()                           # a check reads the mod's own files now
+        if held and self._asking:               # a question is open: these after it
+            self._later = chosen, named
+        elif held:                              # with those being checked: one round for all
+            waiting = dict(self._pending)
+            self._what_changed(chosen | set(waiting), {**waiting, **named})
+
+    def _looking(self) -> None:
+        """A mod is being downloaded to look at, or no longer: Next, Back and
+        the presets wait for it, as for any download."""
+        self._presets(bool(self.mods) and not self._loading)
+        self.completeChanged.emit(self.is_complete())
+        if self._stale and not self.look.running():     # a list was asked for meanwhile
+            self.start(self.wanted)
 
     def reload(self) -> None:
         """The list again after a download, when something chosen came from a
@@ -1101,6 +1196,18 @@ class ModsPage(QWidget):
             unchecked = "The names chosen could not be checked against the downloaded mods."
             self._say_changed([*lines, unchecked], new)
             return
+        self._asking = True
+        try:
+            self._go_through(changed, lines, new)
+        finally:
+            self._asking = False
+        if self._later is not None:
+            later, self._later = self._later, None
+            self._what_changed(*later)
+
+    def _go_through(self, changed: dict, lines: list[str], new: list[Key]) -> None:
+        """What the check found, one by one, with the player's answers."""
+        round_ = self._name_round
         moves: dict[Key, Key | None] = {}
         reworded: dict[Key, str] = {}
         # on BG:EE or EET, and on BG2:EE's own copy: a number has one meaning
@@ -1128,6 +1235,8 @@ class ModsPage(QWidget):
                 lines.append(f"{said}: #{check.to} ticked instead.")
             else:
                 lines.append(f"{said}: unticked.")
+        if round_ != self._name_round:
+            return                          # another list came under the question: it is checked whole
         self._pending, self._naming = {}, False
         if moves:
             self._move(moves)
@@ -1531,6 +1640,7 @@ class ModsPage(QWidget):
 
     # ------------------------------------------------------------ presets
     def _presets(self, enabled: bool) -> None:
+        enabled = enabled and not self.look.running()       # ADR-0097
         self.ready_preset.setEnabled(enabled)
         self.load_preset.setEnabled(enabled)
         self.save_preset.setEnabled(enabled)
@@ -1852,7 +1962,7 @@ class ModsPage(QWidget):
             self._filter_timer.start()
 
     def is_complete(self) -> bool:
-        return bool(self.chosen()) and not self.settling()
+        return bool(self.chosen()) and not self.settling() and not self.look.running()
 
     def settling(self) -> bool:
         """The list, or the names chosen, are still being read: what is ticked
@@ -1871,9 +1981,10 @@ class ModsPage(QWidget):
         """The components' names: the one a component was chosen by while that is
         being checked, or while its own is not known; else the list's."""
         out = dict(self._names)         # of what this list does not have too
+        checked = {**self._pending, **(self._later[1] if self._later else {})}
         for key, item in self.items.items():
             component = item.data(0, ROLE)[2]
-            out[key] = self._pending.get(key) or (
+            out[key] = checked.get(key) or (
                 component["label"] if component.get("awaited")
                 else self._given.get(key, component["name"]))
         return out
@@ -2174,6 +2285,8 @@ class ModsPage(QWidget):
                 visible = visible and bool(mod.get("maybe_updated"))
             elif mode == "Kinds disagree":
                 visible = visible and bool(mod.get("kind_disagreement"))
+            elif mode == UNKNOWN_FILTER:
+                visible = visible and is_unknown(mod)
             elif mode == EET_FILTER:
                 visible = visible and bool((mod.get("eet_list") or {}).get("listed"))
             verdict = verdicts.get(str(mod.get("key")))
@@ -2265,6 +2378,8 @@ class ModsPage(QWidget):
         mod = next((m for m in self.mods if m["key"] == item.data(0, ROLE)[1]), None)
         if mod is None:
             return
+        self.look.game = self.game
+        self.look.show_mod(mod)
         e = html.escape                       # every value here is catalogue text
         lines = [f"<h3>{e(str(mod.get('name') or mod['key']))}</h3>",
                  f"<b>Games:</b> {e(', '.join(mod.get('games') or []) or 'not stated')}",

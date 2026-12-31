@@ -111,6 +111,7 @@ def page_of(qtbot, world, answers=()):
     page.confirm = confirm
     page.confirmed = asked
     page.details = details
+    page.handed = handed(page)                  # from the start: what it hands over comes once
     page.prepare("BG2EE", CHOSEN, {})
     settled(qtbot, page)
     return page
@@ -371,6 +372,50 @@ def test_a_backup_of_a_game_changed_since_does_not_count(qtbot, world):
     assert "changed after the backup" in page.backup_state[folder].text()
     assert "2 file(s) differ" in page.backup_state[folder].text()
     assert f"no backup of {folder} as it is now" in page.needs.text()
+
+
+def test_the_backups_are_read_off_the_windows_thread(qtbot, world):
+    """12 backups of a game of 40,000 files held the window for 0.4 to 0.9 s,
+    each time the page was looked at again. Until they are read none counts;
+    and one round's list is not shown once another was asked for."""
+    backed_up(world)
+    page = page_of(qtbot, world)
+    assert page.ready() == [] and page.install_button.isEnabled()
+    game, listed = str(world["game"]), world["services"].backups
+    gates = [threading.Event(), threading.Event()]
+    asked = []
+
+    def slow(folder):
+        asked.append(threading.current_thread() is threading.main_thread())
+        nth = len(asked)
+        gates[nth - 1].wait(20)
+        return [{**found, "created": f"round {nth}"} for found in listed(folder)]
+    page.services.backups = slow
+    try:
+        page.refresh()
+        assert "reading its backups" in page.backup_state[game].text()
+        assert not page.install_button.isEnabled() and "(checking...)" in page.ready()[0]
+        qtbot.waitUntil(lambda: len(asked) == 1, timeout=5000)
+        page.refresh()
+        qtbot.waitUntil(lambda: len(asked) == 2, timeout=5000)
+        gates[0].set()                                   # too late: another was asked for
+        qtbot.wait(200)
+        assert "reading its backups" in page.backup_state[game].text() and page._checking is not None
+    finally:
+        for gate in gates:
+            gate.set()
+    settled(qtbot, page)
+    assert "backed up round 2" in page.backup_state[game].text() and page.install_button.isEnabled()
+    assert asked == [False, False]
+
+
+def test_a_backups_folder_that_cannot_be_read_is_said(qtbot, world):
+    def unreadable(_folder):
+        raise PermissionError("not yours to read")
+    world["services"].backups = unreadable
+    page = page_of(qtbot, world)
+    assert "not yours to read" in page.backup_state[str(world["game"])].text()
+    assert not page.install_button.isEnabled() and "checking" not in page.ready()[0]
 
 
 def test_a_backup_of_another_folder_does_not_count(qtbot, world):
@@ -1608,7 +1653,7 @@ def handed(page):
 def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
     refusing(world, unfit())
     page = page_of(qtbot, world)
-    got = handed(page)
+    got = page.handed
     qtbot.waitUntil(lambda: bool(got), timeout=5000)
     assert [item["chosen"] for item in got[0]] == [[[EEEX, 1]]] and len(got) == 1
 
@@ -1619,7 +1664,7 @@ def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
 def test_one_put_back_or_that_cannot_be_remembered_is_only_said(qtbot, world, found, why):
     refusing(world, found)
     page = page_of(qtbot, world, answers=(False,))
-    got = handed(page)
+    got = page.handed
     qtbot.waitUntil(lambda: page.unfit_box.isVisibleTo(page), timeout=5000)
     assert got == [] and why in page.unfit_text.text() and "v1.1.0" in page.unfit_text.text()
     backed_up(world)

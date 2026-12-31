@@ -276,7 +276,7 @@ class MainWindow(QMainWindow):
         return int(self.stack.currentIndex())
 
     def go_next(self) -> None:
-        if self._waiting() or self._list_lost():
+        if self._waiting() or self._list_lost() or self.mods.look.running():
             self._refresh()
             return
         if self.current == 0:
@@ -450,7 +450,8 @@ class MainWindow(QMainWindow):
 
     def busy(self) -> bool:
         """A download, backup or install is running: the selection must not change."""
-        return self.download.running() or self.install.running()
+        return (self.download.running() or self.install.running()
+                or self.mods.look.running())
 
     def open_restore(self) -> None:
         """The games brought back to a backup (ADR-0078), from any page."""

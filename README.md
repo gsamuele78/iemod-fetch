@@ -400,8 +400,10 @@ chooses what it is missing (one alternative of an "any one of") and keeps it
 against the errors that name it, after showing what it would do; warnings stay
 yours. A mod ticked whole takes one option of each SUBCOMPONENT group (the one
 already chosen, else the first), and keeps one of a FORCED_SUBCOMPONENT group.
-A mod whose components nobody describes cannot be
-chosen yet, and says so. Next writes `selection.json`, which the CLI reads
+A mod whose components nobody describes has no
+box; under its details, *Download it to see its components* gets that mod alone,
+with a download's own checks, and its row then lists them (ADR-0097). Nothing is
+ticked by it, and what is not ticked is not installed. Next writes `selection.json`, which the CLI reads
 with `--selection`.
 
 **A ready preset**: *Choose a ready preset...* shows the lists of mods that come with
@@ -1212,6 +1214,11 @@ spells per level - not Infinity Mod Forge's 320 kits, which no source
 supports. They are warnings, for every game patch. Spell states are shown but
 not warned on, because the community counts include states a mod only reads
 (ADR-0034).
+
+Every rule broken is a finding of its own, with its own components, options and
+id; a warning on a pair of mods does not hide an error on it. The text report
+and the wizard put the rules of one severity between two mods together, the
+first three and then the rest on request (ADR-0030).
 
 Every outstanding finding is printed with its id and the options that clear
 it, the one the rules recommend marked `*` (none on a tie):
