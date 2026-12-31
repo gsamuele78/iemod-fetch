@@ -223,6 +223,19 @@ def last_games(plan_dir: str) -> list[str]:
         return []
 
 
+def last_second_game(plan_dir: str) -> str:
+    """BG2:EE's folder of the last install in `plan_dir`, by its record; "" when
+    it is not known, or the install was in BG:EE alone."""
+    ran_in = last_games(plan_dir)
+    if len(ran_in) > 1:
+        return ran_in[-1]
+    with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError, IndexError), \
+            open(os.path.join(plan_dir, RUN_FILE), encoding="utf-8") as fh:
+        if json.load(fh)["games"][-1]["log"] == EET_LOG:
+            return ran_in[-1]
+    return ""
+
+
 def has_eet(folder: str) -> bool:
     """EET's core is in the game's WeiDU.log."""
     return any((verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line

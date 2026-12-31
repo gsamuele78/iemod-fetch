@@ -8,6 +8,10 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Fixed
+- **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
+  It said to restore a backup.
+
 ## [4.6.0] - 2026-12-31
 
 Two faults of 4.5.0 are mended: the mods' texts go into the language you play in, and an
