@@ -388,11 +388,10 @@ def scan(tp2_path: str, files: Mapping[str, str], language_index: int = 0,
     if tp2_text is None:
         found.unread.append(f"{tp2_path} (not given)")
         return found
-    # %MOD_FOLDER% is BACKUP's folder (tra.mod_folder, measured on LCA), but
-    # with `BACKUP ~weidu_external/backup/stratagems~` (SCS) the files are in
-    # the tp2's own folder: when BACKUP's folder holds no file of the mod,
-    # the tp2's folder is the one includes are read from.
-    folder = mod_folder(tp2_text)
+    # WeiDU's %MOD_FOLDER% (tra.mod_folder); when that folder holds no file of
+    # the mod (a tp2 given under another name), the tp2's folder is the one
+    # includes are read from.
+    folder = mod_folder(tp2_text, tp2_path)
     # paths are the game folder's; a tp2 kept deeper (a checkout, EET's own
     # modConverter) is read with what precedes its mod folder put first
     at = tp2_key.rfind(folder.lower() + "/") if folder else -1

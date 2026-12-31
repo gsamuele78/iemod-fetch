@@ -305,7 +305,7 @@ On 103 repositories (lcc-docs and BWS-NG mods, cloned 2026-10-21) and WeiDU
 exact, each step a form WeiDU accepts and the parser did not - bare-word
 LANGUAGE names (SCS), `%WEIDU_OS%`, FORCED_SUBCOMPONENT, `BEGIN` alone on its
 line, undesignated numbering as previous + 1, a bare-word .tra value,
-`%MOD_FOLDER%` taken from BACKUP (LCA). Each became a unit test in
+`%MOD_FOLDER%` (the tp2's own folder when named like the tp2, else BACKUP's first: LCA). Each became a unit test in
 `tests/test_tra.py` or `tests/test_tp2_components.py`.
 
 The same run records `--list-components-json` for language 0, and the

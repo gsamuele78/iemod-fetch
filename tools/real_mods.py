@@ -917,7 +917,7 @@ def box_mod(weidu: str, mod_dir: str, work: str, deadline: float,
         theirs = listed_names(listed)
         read = _reader(mod_dir)
         try:
-            named = {c.number: c for c in component_names(text, 0, read)}
+            named = {c.number: c for c in component_names(text, 0, read, path=tp2)}
         except Exception as exc:          # our reading failing is a finding
             named = {}
             out["names_differ"].append({"tp2": tp2, "why": f"our names: {type(exc).__name__}"})

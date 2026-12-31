@@ -30,7 +30,7 @@ Reader = Callable[[str], str | None]
 
 
 # --------------------------------------------------------------- .tra files
-_REF = re.compile(r"@(-?\d+)\s*=\s*")
+_REF = re.compile(r"@(-?\d{1,18})")
 _BARE = re.compile(r"[^\s~\"%@\[\]/]+")
 
 
@@ -41,7 +41,8 @@ def parse_tra(text: str) -> dict[int, str]:
     while i < n:
         i = _skip(text, i)
         match = _REF.match(text, i)
-        if not match:
+        equals = _skip(text, match.end()) if match else n      # comments may be between
+        if not match or not text.startswith("=", equals):
             # Not an entry: resynchronise on the next @, as WeiDU's lexer would
             # fail here; better one lost entry than a whole file.
             j = text.find("@", i + 1)
@@ -49,12 +50,13 @@ def parse_tra(text: str) -> dict[int, str]:
                 break
             i = j
             continue
-        value, j = _string(text, match.end())
+        start = _skip(text, equals + 1)
+        value, j = _string(text, start)
         if value is None:
             # WeiDU also takes a bare word: thepicturestandard's `@30=BG1NPC`.
-            bare = _BARE.match(text, match.end())
+            bare = _BARE.match(text, start)
             if not bare:
-                i = match.end()
+                i = start
                 continue
             value, j = bare.group(0), bare.end()
         out[int(match.group(1))] = value
@@ -92,13 +94,23 @@ class ComponentName:
 _BACKUP = re.compile(r"^[ \t]*BACKUP\s+", re.IGNORECASE | re.MULTILINE)
 
 
-def _version(clean: str) -> str | None:
+# a string, to be left as it is, or the glued word
+_GLUED_VERSION = re.compile(r'''(~~~~~[\s\S]*?~~~~~|~[^~]*~|"[^"]*"|%[^%\n]*%)|VERSION@''')
+
+
+def _preamble(body: str) -> str:
+    """What stands before the first component; `body` has no comments and no
+    inlined files. `VERSION@7` is two words to WeiDU."""
+    first = _COMPONENT_START.search(body)
+    head = body[:first.start()] if first else body
+    return _GLUED_VERSION.sub(lambda m: m[1] or "VERSION @", head)
+
+
+def _version(body: str) -> str | None:
     """The preamble's VERSION as written - a string, a @reference or a bare
     word - or None without one. An empty string is one: WeiDU prints its ": "
     too. Only before the first component: the same word later is code or text."""
-    body = _INLINED_FILE.sub("", clean)
-    first = _COMPONENT_START.search(body)
-    head = body[:first.start()] if first else body
+    head = _preamble(body)
     for end in keyword_ends(head, "VERSION"):
         if head[end - len("VERSION"):end] != "VERSION":
             continue                    # WeiDU's words are in capitals
@@ -108,6 +120,21 @@ def _version(clean: str) -> str | None:
             return head[at:j]
         bare = re.compile(r"[^\s~\"%]+").match(head, at)
         return bare.group(0) if bare else None
+    return None
+
+
+def _refusal(body: str) -> str | None:
+    """Why WeiDU would reject this tp2 whole, where that is known."""
+    head = _preamble(body)
+    # Only the directive is judged: before the first ALWAYS, opening its line.
+    # Elsewhere the word is another's: `OUTER_SPRINT version ~3~` is accepted.
+    code = next(iter(keyword_ends(head, "ALWAYS")), len(head))
+    for end in keyword_ends(head[:code], "VERSION"):
+        word = head[end - len("VERSION"):end]
+        line = head[head.rfind("\n", 0, end) + 1:end - len("VERSION")]
+        if word != "VERSION" and not line.strip() and _string(head, _skip(head, end))[0] is not None:
+            return (f"WeiDU rejects this mod's tp2: it writes `{word}` where WeiDU knows "
+                    "only `VERSION`, so none of it installs")
     return None
 
 
@@ -123,21 +150,26 @@ def _strings(langs: Sequence, index: int, read: Reader, folder: str,
     return strings
 
 
-def mod_folder(tp2: str) -> str:
+def mod_folder(tp2: str, path: str = "") -> str:
     """
-    What WeiDU calls %MOD_FOLDER%: the directory of the BACKUP directive, not
-    the directory the tp2 sits in. LCA keeps `EE/LCA.tp2` with `BACKUP
-    ~LCA/backup~`, so its `%MOD_FOLDER%/tra/...` points into LCA/ - checked
-    against WeiDU 251.
+    What WeiDU calls %MOD_FOLDER% (tpstate.ml). The directory `path`, the
+    tp2's, sits in when it is named like the tp2 (`x/x.tp2`, `x/setup-x.tp2`).
+    Else the first directory of the BACKUP directive: LCA keeps `EE/LCA.tp2`
+    with `BACKUP ~LCA/backup~`, so its `%MOD_FOLDER%/tra/...` points into LCA/.
+    The order matters for `BACKUP ~weidu_external/backup/x~`, the form current
+    mods use: read from BACKUP alone, none of their names was found.
     """
+    parts = path.replace("\\", "/").split("/")
+    if len(parts) > 1:
+        stem = parts[-1].lower().rpartition(".")[0].removeprefix("setup-")
+        if stem == parts[-2].lower():
+            return parts[-2]
     clean = _strip(tp2)
     match = _BACKUP.search(clean)
     if not match:
         return ""
     value, _j = _string(clean, match.end())
-    if not value:
-        return ""
-    return value.replace("\\", "/").rstrip("/").rpartition("/")[0]
+    return value.replace("\\", "/").partition("/")[0] if value else ""
 
 
 def _variables(path: str, folder: str, language: Language, weidu_os: str) -> str:
@@ -173,7 +205,8 @@ def _argument(chunk: str, at: int) -> str:
 
 
 def component_names(tp2: str, language_index: int, read: Reader,
-                    folder: str | None = None, weidu_os: str = "win32") -> list[ComponentName]:
+                    folder: str | None = None, weidu_os: str = "win32",
+                    path: str = "") -> list[ComponentName]:
     """
     Every component's name in language `language_index`, as WeiDU prints it.
 
@@ -181,15 +214,15 @@ def component_names(tp2: str, language_index: int, read: Reader,
     after %MOD_FOLDER%, %LANGUAGE% and %WEIDU_OS%), or None when it does not
     exist. `weidu_os` is what WeiDU calls the platform: win32, osx or unix;
     a few mods keep per-platform .tra files. `folder` overrides %MOD_FOLDER%,
-    which otherwise comes from the tp2's BACKUP directive, as WeiDU does.
+    which otherwise is read from `path` (the tp2's) and BACKUP, as WeiDU does.
     """
     clean = _strip(tp2)
     if folder is None:
-        folder = mod_folder(tp2)
+        folder = mod_folder(tp2, path)
     strings = _strings(languages(tp2), language_index, read, folder, weidu_os)
-    said = _version(clean)
-    version = None if said is None else _text(said, strings)[0]
     body = _INLINED_FILE.sub("", clean)
+    said = _version(body)
+    version = None if said is None else _text(said, strings)[0]
     starts = list(_COMPONENT_START.finditer(body))
     out = []
     number = -1
@@ -234,7 +267,7 @@ _FORCED = re.compile(r"\bFORCED_SUBCOMPONENT\b")
 
 
 def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
-             weidu_os: str = "win32") -> dict:
+             weidu_os: str = "win32", path: str = "") -> dict:
     """
     A mod's languages and its components' names, for a selection screen.
 
@@ -245,14 +278,17 @@ def describe(tp2: str, read: Reader, preferences: Sequence[str] = (),
     langs = languages(tp2)
     chosen = choose_language([(lang.name, lang.directory) for lang in langs], preferences)
     index = chosen[0] if chosen else 0
-    names = component_names(tp2, index, read, weidu_os=weidu_os)
-    said = _version(_strip(tp2))
+    names = component_names(tp2, index, read, weidu_os=weidu_os, path=path)
+    body = _INLINED_FILE.sub("", _strip(tp2))
+    said, refused = _version(body), _refusal(body)
     version = ""
     if said is not None:
-        version, known = _text(said, _strings(langs, index, read, mod_folder(tp2), weidu_os))
+        strings = _strings(langs, index, read, mod_folder(tp2, path), weidu_os)
+        version, known = _text(said, strings)
         if said.startswith("@") and not known:
             version = ""            # a translation that is not there names no version
     return {
+        **({"weidu_refuses": refused} if refused else {}),
         "version": version or None,
         "language": index if langs else None,
         "languages": [{"index": k, "name": lang.name, "directory": lang.directory}
