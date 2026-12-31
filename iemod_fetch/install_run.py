@@ -44,6 +44,7 @@ from .childenv import child_env
 from .errors import ConfigError
 from .tp2 import component_texts, read_mod_tp2
 from .versions import compare_published
+from .weidu import log_version
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
 
@@ -346,7 +347,12 @@ class _Phase:
 
     def named(self) -> list[tuple[Key, str]]:
         """The planned components, each with what the plan's log calls it."""
-        names = [match[1].split(" // @")[0].rsplit(": ", 1)[0].strip() for match in
+        def name(comment: str) -> str:
+            """Without the version, which is only sometimes there: "Mages: smarter"."""
+            version = log_version(comment)
+            said = comment.split(" // @")[0].strip()
+            return said.removesuffix(version).rstrip(" :") if version else said
+        names = [name(match[1]) for match in
                  re.finditer(r"^\s*~[^~]+~\s+#\d+\s+#\d+(?:[^\n]*?//)?([^\n]*)", self.plan_text,
                              re.MULTILINE)]
         if len(names) != len(self.planned):       # a line only one of the two reads

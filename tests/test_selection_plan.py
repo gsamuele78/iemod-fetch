@@ -76,7 +76,7 @@ def test_the_selection_is_saved_in_the_same_two_phases(tmp_path):
 
 def test_without_krion64s_data_there_is_no_plan_and_one_install(tmp_path):
     result = plan(tmp_path, order_catalogue=None)
-    assert result == {"phases": [], "cycles": [], "violations": [], "planned": False,
+    assert result == {"phases": [], "cycles": [], "rule_cycles": [], "violations": [], "planned": False,
                       "custom": False}
     api.save_selection(str(tmp_path), "EET", CHOSEN)          # no data cache here
     selection = api.load_selection(str(tmp_path / api.SELECTION_FILE))
@@ -129,6 +129,29 @@ def test_an_order_that_breaks_a_rule_is_reported_not_silently_won(tmp_path):
     api.save_install_order(str(tmp_path), phases)
     result = plan(tmp_path, rules=[str(rules)])
     assert result["cycles"] or result["violations"]
+
+
+def test_only_the_circles_the_rules_make_alone_are_theirs(tmp_path):
+    """Under an order set by hand every rule it breaks closes a circle: one the
+    computed order has too is of the rules, and is told apart."""
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    before = {"direction": "before", "severity": "warning"}
+    kept = {"rule": "ascension(-):ub(-)", **before}
+    (rules / "order.json").write_text(json.dumps({"rules": [kept]}))
+    computed = plan(tmp_path, rules=[str(rules)])
+    assert computed["cycles"] == computed["rule_cycles"] == []
+    phases = [p["units"] for p in computed["phases"]]
+    ub = next(u for u in phases[1] if u["name"].lower() == "ub")
+    phases[1].remove(ub)
+    phases[1].insert(0, ub)
+    api.save_install_order(str(tmp_path), phases)
+    result = plan(tmp_path, rules=[str(rules)])
+    assert result["custom"] and result["cycles"] and result["rule_cycles"] == []
+    (rules / "order.json").write_text(json.dumps({"rules": [kept, *(
+        {"rule": pair, **before} for pair in ("cdtweaks(-):ascension(-)", "ascension(-):cdtweaks(-)"))]}))
+    circles = plan(tmp_path, rules=[str(rules)])["rule_cycles"]
+    assert [{name.split(" #")[0] for name in circle} for circle in circles] == [{"ascension", "cdtweaks"}]
 
 
 def test_the_plan_hands_the_order_page_its_rule_edges(tmp_path):

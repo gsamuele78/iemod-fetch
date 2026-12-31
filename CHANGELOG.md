@@ -209,6 +209,15 @@ Python API, which is internal.
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an
   `.exe` on Linux or macOS): taken only when nothing else gives the mod.
+- **The download page says what *Next* waits for** after one mod was retried or supplied by hand,
+  and no longer says "Nothing downloaded yet" of mods that are here. An installation that is over
+  no longer asks for a backup "before installing", but before installing anything more.
+- **Rules that your own order breaks are not said to contradict each other**: the page says that your
+  order is kept, that *Fix...* follows a rule, and when it is the downloaded mods that brought them.
+  Rules that do contradict each other are still said, under your own order too.
+- **The timeline has a component's whole name** where it has a colon ("Mages: smarter ones" was
+  "Mages"), and a *Cancel* that falls between two components no longer says the one just
+  installed "was being installed".
 - **A pinned manifest names the release's tag, not the mod's VERSION** (from
   GitHub too): a tag `v8.0` with VERSION `8.0` was written as `8.0` and did not
   resolve again.
