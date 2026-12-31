@@ -519,6 +519,9 @@ def _plan_fields(record: dict) -> dict:
         out["sources"] = [{"mod": _s(m.get("mod")), "url": _s(m.get("url"))}
                           | ({"how": _s(m["how"])} if m.get("how") else {})
                           for m in record["sources"][:200] if isinstance(m, dict)]
+    if isinstance(record.get("mods"), list):
+        out["mods"] = [{k: _s(m.get(k)) for k in ("mod", "status", "url", "why") if k in m}
+                       for m in record["mods"][:500] if isinstance(m, dict)]
     if isinstance(record.get("missing"), list):
         out["missing"] = [{"mod": _s(m.get("mod")), "why": _s(m.get("why"))}
                           for m in record["missing"][:200] if isinstance(m, dict)]
@@ -1180,7 +1183,8 @@ def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
     stopped by an error (there is no game here), refused, not tried, and how
     many differ from WeiDU - with no game, accepted by its condition is not
     installed without errors. A plan that did not run as its list says is an
-    error, never a result; and at most "every step was tried", never whole."""
+    error, never a result; one with a mod or a step not tried is "partial";
+    and at most "every step was tried", never passed."""
     head = f"Plan {plan['plan']} (list {plan.get('fingerprint', '?')}), {today}, WeiDU {weidu}"
     v = plan.get("verdicts", {})
     steps, listed = _n(plan.get("steps")), _n(plan.get("listed", plan.get("steps")))
@@ -1204,13 +1208,13 @@ def plan_in_plain_words(plan: dict, today: str = "", weidu: str = "251") -> str:
             f"{'differs' if differ == 1 else 'differ'} from WeiDU.")
     missing = plan.get("missing", [])
     if missing:
-        return line + " Not whole: " + "; ".join(
+        return line + " Partial: " + "; ".join(
             f"{m.get('mod', '?')} not tried ({m.get('why', '?')})" for m in missing) + "."
     if not_tried:
         reasons = Counter(d.get("why", "?") for d in plan.get("not_tried", [])
                           if d.get("why") in _NOT_RUN or d.get("why") in LEFT_OUT.values())
         said_why = "; ".join(f"{n} {why}" for why, n in reasons.most_common())
-        return line + (f" Not whole: {not_tried} step{'s' if not_tried != 1 else ''} not tried"
+        return line + (f" Partial: {not_tried} step{'s' if not_tried != 1 else ''} not tried"
                        + (f" ({said_why})" if said_why else "") + ".")
     return line + " Every step was tried."
 
@@ -2352,6 +2356,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         keep()
     not_had = {r["mod"]: r.get("why", "") for r in results
                if r.get("status") != "had" and r.get("mod") not in sizes}
+    had_from = {r["mod"]: r.get("url", "") for r in results if r.get("status") == "had"}
     for plan in plans:
         if plan.get("missing"):
             results.append({"plan": plan["name"], "error": plan["missing"], "steps": 0,
@@ -2360,6 +2365,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
             continue
         mods = plan_mods([plan])
         missing = [{"mod": m, "why": not_had[m]} for m in sorted(mods) if m in not_had]
+        listing = _plan_listing(mods, not_had, had_from)       # every mod of its list
         # the box copies a mod once for each game the plan has it on
         need = sum(sizes.get(mod, 0) for mod in {(game, _mod_of(tp2))
                                                   for game, tp2, _n, _l in plan_steps(plan)}
@@ -2367,6 +2373,7 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
         if need > PLAN_TOTAL_BYTES:
             results.append({"plan": plan["name"], "steps": 0, "listed": len(plan_steps(plan)),
                             "fingerprint": plan["fingerprint"], "missing": missing,
+                            "mods": listing,
                             "error": f"its mods need {need} bytes in its box, over "
                                      f"{PLAN_TOTAL_BYTES} - one copy for each game"})
             keep()
@@ -2380,11 +2387,18 @@ def test_plans(args, lines, client, scratch, deadline) -> list[dict]:
                                      minutes=left / 60), name, left + 120)
         results.append({"plan": plan["name"], **answer, "fingerprint": plan["fingerprint"],
                         "listed": len(plan_steps(plan)), "missing": missing,
+                        "mods": listing,
                         "sources": [{"mod": r["mod"], "url": r.get("url", "")}
                                     | ({"how": r["how"]} if r.get("how") else {}) for r in results
                                     if r.get("status") == "had" and r.get("mod") in mods]})
         keep()
     return results
+
+
+def _plan_listing(mods: Iterable[str], not_had: dict, had_from: dict) -> list[dict]:
+    """Each mod of a plan's list: had, from where, or not tried and why."""
+    return [{"mod": m, "status": "not tried", "why": not_had[m]} if m in not_had else
+            {"mod": m, "status": "had", "url": had_from.get(m, "")} for m in sorted(mods)]
 
 
 def _named_after(line: dict, mod: str) -> bool:

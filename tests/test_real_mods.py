@@ -550,8 +550,7 @@ def test_a_plan_may_name_a_mod_by_its_folder_alone(tmp_path):
 
 
 def test_the_plans_file_is_a_list_of_mods_and_reads():
-    with open(os.path.join(HERE, os.pardir, "tools", "real_mods_plans.json"), encoding="utf-8") as fh:
-        plans = json.load(fh)
+    plans = rm.load_plans(os.path.join(HERE, os.pardir, "tools", "real_mods_plans.json"))
     assert [p["name"] for p in plans] == ["A", "B", "C1", "C2"]
     steps = [s for p in plans for s in rm.plan_steps(p)]
     assert all(game in rm.GAMES for game, _tp2, _n, _lang in steps)
@@ -560,7 +559,8 @@ def test_the_plans_file_is_a_list_of_mods_and_reads():
                if game == "EET"]
         assert eet[0] == "eet"
     counts = {p["name"]: len(rm.plan_steps(p)) for p in plans}
-    assert counts["C1"] == 80 and counts["C2"] == 87
+    # C1 is the ready preset offered, read from its file: its own copy had BGGO too (80)
+    assert counts["C1"] == 79 and counts["C2"] == 87
     assert ("BGEE", "DlcMerger/DlcMerger.tp2", 1, 6) in rm.plan_steps(plans[2])
 
 
@@ -1270,14 +1270,14 @@ def test_a_plans_result_tells_installed_stopped_refused_and_not_tried_apart():
     line = rm.plan_in_plain_words(plan, today="2026-12-31")
     assert line == ("Plan C1 (list 0123456789ab), 2026-12-31, WeiDU 251: 6 steps - 2 installed "
                     "to the end, 1 stopped by an error (there is no game here), 2 refused, 1 "
-                    "not tried; 3 accepted by their condition; 1 differs from WeiDU. Not whole: "
+                    "not tried; 3 accepted by their condition; 1 differs from WeiDU. Partial: "
                     "hps_portraits_project not tried (over 1024 MB).")
     tried = dict(plan, missing=[], steps=5, listed=5)
     assert rm.plan_in_plain_words(tried, today="2026-12-31").endswith(
         "1 differs from WeiDU. Every step was tried.")
     assert "Whole" not in rm.plan_in_plain_words(tried, today="x")
     steps_left = dict(plan, missing=[])                       # the other cause: a step not tried
-    assert rm.plan_in_plain_words(steps_left, "x").endswith(" Not whole: 1 step not tried.")
+    assert rm.plan_in_plain_words(steps_left, "x").endswith(" Partial: 1 step not tried.")
     today = time.strftime("%Y-%m-%d", time.gmtime())
     assert rm.md(rm.plan_in_plain_words(plan, today), 600) in rm.summary([plan])   # rendered
 
@@ -1329,7 +1329,7 @@ def test_a_plans_mod_had_only_as_its_tp2s_leaves_the_plan_not_whole(tmp_path, mo
     assert by["C9"]["error"] == "preset file not there: iemod_fetch/ready/gone.json"
     assert by["C1"]["missing"] == [{"mod": "hps", "why": "over 300 MB: only its tp2s could "
                                                         "be had"}]
-    assert "Not whole: hps not tried" in rm.plan_in_plain_words(by["C1"], "x")
+    assert "Partial: hps not tried" in rm.plan_in_plain_words(by["C1"], "x")
 
 
 def test_a_plans_mods_have_room_of_their_own():
@@ -1616,7 +1616,7 @@ def test_a_plans_room_is_counted_per_game_copy_and_per_plan(tmp_path, monkeypatc
 
 
 def test_a_step_not_tried_is_said_with_the_boxs_own_reason():
-    """N5: "Not whole: 5 steps not tried" said not why."""
+    """N5: "Partial: 5 steps not tried" said not why."""
     plan = {"plan": "C1", "steps": 6, "listed": 6, "fingerprint": "f",
             "verdicts": {"EET: accepted": 1}, "differ": [], "missing": [],
             "not_tried": [{"tp2": "h/h.tp2", "component": n, "game": "EET",
@@ -1624,7 +1624,7 @@ def test_a_step_not_tried_is_said_with_the_boxs_own_reason():
             + [{"tp2": "t/t.tp2", "component": 0, "game": "EET", "why": "the plan's time ran out"},
                {"tp2": "s/s.tp2", "component": 0, "game": "EET", "why": "WeiDU skipped it"}]}
     assert rm.plan_in_plain_words(plan, "x").endswith(
-        "Not whole: 5 steps not tried (4 the mod could not be had; 1 the plan's time ran out).")
+        "Partial: 5 steps not tried (4 the mod could not be had; 1 the plan's time ran out).")
 
 
 def test_a_preset_with_a_number_too_big_or_too_deep_is_that_plans_error(tmp_path):
@@ -2385,3 +2385,53 @@ def test_the_mods_with_an_error_say_what_we_do_not_read_is_not_in_them():
     text = "\n".join(rm.table_lines([_rec("a", {"refused|refused": 1, "unread|refused": 5})],
                                     "x"))
     assert "5 components not read by us are not in it" in text, text
+
+
+# ------------------------------------------- the ready presets, as the program offers them
+def test_every_ready_preset_is_a_plan_read_from_its_own_file():
+    """The preset offered (ADR-0095) and the night's plan were two lists: the
+    plan had its own copy. Each ready preset is a plan's `preset`, its steps
+    read from the file the program offers, never a copy of it."""
+    from iemod_fetch import readypresets
+    root = os.path.join(HERE, os.pardir)
+    plans = rm.load_plans(os.path.join(root, "tools", "real_mods_plans.json"))
+    by_file = {p["preset"]: p for p in plans if "preset" in p}
+    offered = readypresets.ready()
+    assert offered
+    for preset in offered:
+        rel = f"iemod_fetch/ready/{preset['selection']}"
+        assert rel in by_file, f"the ready preset {rel} has no plan"
+        plan = by_file[rel]
+        assert not plan.get("missing"), plan.get("missing")
+        assert [(s["game"], s["tp2"], s["components"][0]) for s in plan["steps"]] == \
+            readypresets.selected(preset)
+
+
+def test_a_plan_reports_every_mod_of_its_list_and_is_partial_when_one_is_missing(
+        tmp_path, monkeypatch):
+    """Every mod of a plan's list is in its result, had or not and why - one
+    left out (BGGO), one that could not be downloaded - and the plan is then
+    partial, never "every step was tried"."""
+    args = _plans_args(tmp_path, [{"game": "EET", "tp2": f"{m}/{m}.tp2", "components": [0]}
+                                  for m in ("a", "gone", "bggo")])
+    monkeypatch.setattr(rm, "download", _archive_with(lambda mod: (mod,)))
+    monkeypatch.setattr(rm, "run_box", lambda *a: {
+        "steps": 3, "same": 1, "differ": [], "verdicts": {"EET: accepted": 1},
+        "not_tried": [{"tp2": "gone/gone.tp2", "component": 0, "game": "EET",
+                       "why": "the mod could not be had"},
+                      {"tp2": "bggo/bggo.tp2", "component": 0, "game": "EET",
+                       "why": "the mod could not be had"}]})
+    lines = [{"mod": "a", "url": "https://x/a.zip"},
+             {"mod": "gone", "why": "not resolved: HTTP Error 404: Not Found"}]
+    out = rm.test_plans(args, lines, None, str(tmp_path / "s"), time.monotonic() + 3600)
+    plan = next(r for r in out if "plan" in r)
+    mods = {m["mod"]: m for m in plan["mods"]}
+    assert set(mods) == {"a", "gone", "bggo"}
+    assert mods["a"]["status"] == "had" and mods["a"]["url"] == "https://x/a.zip"
+    assert mods["gone"]["status"] == "not tried" and "404" in mods["gone"]["why"]
+    assert mods["bggo"]["status"] == "not tried" and "owner" in mods["bggo"]["why"]
+    words = rm.plan_in_plain_words(plan, "x")
+    assert " Partial: " in words and "Every step was tried" not in words
+    assert rm._plan_fields(plan)["mods"] == plan["mods"]
+    text = rm.summary(out)
+    assert "gone not tried" in text and "bggo not tried" in text

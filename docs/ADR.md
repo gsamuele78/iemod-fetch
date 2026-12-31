@@ -7046,10 +7046,14 @@ job gets only what it needs:
    verdict taken with what WeiDU.log holds by then. C2 is a Windows game's:
    here only its conditions are tried, as for every plan. A plan may be a
    ready preset's own file (`"preset": "iemod_fetch/ready/....json"`, a
-   selection.json), read from there and never copied - C1 is to be the native
-   Linux preset the owner is offered once that file is in main; a
-   workflow on main runs main's code and data alone, so until then C1 stays as
-   it is. A preset file not there, outside the repository (absolute, .., or
+   selection.json), read from there and never copied: C1 is the native Linux
+   preset the program offers, iemod_fetch/ready/eet-infinity-ui-linux.json
+   (ADR-0095), so that the night tries the very list offered - its own copy
+   had BGGO too, 80 steps for the preset's 79 - and a test fails when a ready
+   preset has no plan. Each plan's result names every mod of its list, had
+   and from where, or not tried and why (left out, not downloadable); with one
+   not tried, or a step, the plan is "partial", never more than "every step
+   was tried". A preset file not there, outside the repository (absolute, .., or
    through a link) or that cannot be read is that plan's error - "preset file
    not there" - and that plan is not tried; never the census's or the night's.
    A plan's mods are downloaded up to 1 GiB each, not 300 MB (HPS Portraits, in
@@ -7214,7 +7218,7 @@ job gets only what it needs:
   d3a9da58c90a), 2026-12-31, WeiDU 251: 79 steps - 2 installed to the end, 46
   stopped by an error (there is no game here), 26 refused, 5 not tried; 48
   accepted by their condition; 1 differs from WeiDU. Not whole:
-  hps_portraits_project not tried." With no game, nearly every component that
+  hps_portraits_project not tried." (Its words then; "Partial" now.) With no game, nearly every component that
   its condition accepts then stops by an error: this job cannot say "tested
   and without errors" of a
   preset - only that its conditions are read as WeiDU reads them. The 14 mods
@@ -7341,7 +7345,7 @@ job gets only what it needs:
 
 ### Verification
 
-`tests/test_real_mods.py` (157 tests): WeiDU's verdicts read from its output,
+`tests/test_real_mods.py` (159 tests): WeiDU's verdicts read from its output,
 in the mod's language too; ours; the comparison; the groups by site; the
 domains never read; GitHub's archives; the manners in the client, on every
 request and redirect; the census's lines; which earlier cache is trusted, and
