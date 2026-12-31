@@ -112,6 +112,9 @@ Python API, which is internal.
   backup* scroll and put their buttons on more rows.
 - ***Resolve for this component* says why when it can do nothing**: pressed on a component
   whose conflicts are all yours to decide, it did nothing in silence.
+- **... and asks in one sentence**: "To keep Infinity UI++ #0, 24 components of Hidden Gameplay
+  Options are deselected. Go on?", with the list in the details and *No* already chosen.
+- **"There is more above" is said of a message only where it scrolls.**
 - **For who works on the code** (ADR-0099): a test finds the documents' numbers, ADRs and paths that
   are no longer true, another keeps complex functions from growing in number, and `AGENTS.md` is the
   short page for an AI agent. The README said the program needs no library: it carries two.

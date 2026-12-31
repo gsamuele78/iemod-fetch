@@ -47,6 +47,7 @@ MORE = "There is more above: scroll to read all of it."
 AT_END = "The question is at the end of the text above."
 BOX_GAP, BOX_ICON = 6, 90
 BOX_WIDTH, BOX_SIDES, BOX_REST, BOX_DETAILS = 500, 110, 100, 130
+AREA_SIDES, AREA_ENDS = 16, 14      # of a text that scrolls: its frame, and the space around it
 
 
 def available(widget: QWidget | None = None) -> QRect:
@@ -405,9 +406,13 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
         return box
     body, question = _question(box)
     least, space = 2 * metrics.lineSpacing() + 12, room.height() - rest
-    for lines in ((MORE, warning, question), (warning, question), (warning, AT_END)):
+    # as wide as it is here it may be all in sight: then nothing is above
+    whole = metrics.boundingRect(QRect(0, 0, width - AREA_SIDES, 1 << 24),
+                                 int(Qt.TextFlag.TextWordWrap), body).height() + AREA_ENDS
+    for need, lines in ((whole, (warning, question)), (least, (MORE, warning, question)),
+                        (least, (warning, question)), (0, (warning, AT_END))):
         below = [_said(line, width, box) for line in lines if line]
-        if least + _high(below) <= space or lines[-1] is AT_END:
+        if need + _high(below) <= space or lines[-1] is AT_END:
             break
     at_end = lines[-1] is AT_END        # a question of many lines: read above
     if at_end and body != box.text().rstrip():
@@ -417,7 +422,7 @@ def hold(box: QMessageBox, warning: str = "") -> QMessageBox:
     area.setTabChangesFocus(True)
     area.setAccessibleName("The whole message")
     # two lines where there is room, one on the smallest screen with a large font
-    area.setFixedHeight(max(metrics.lineSpacing() + 12, space - _high(below)))
+    area.setFixedHeight(max(metrics.lineSpacing() + 12, min(whole, space - _high(below))))
     inside = QWidget()
     inside.setFixedWidth(width)
     column = QVBoxLayout(inside)

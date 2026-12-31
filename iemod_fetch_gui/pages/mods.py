@@ -45,6 +45,7 @@ import logging
 import os
 import time
 from typing import Any
+from collections import Counter
 from collections.abc import Callable, Collection
 
 from PySide6.QtCore import (QEvent, QModelIndex, QObject, Qt, QThread, QTimer, Signal,
@@ -450,6 +451,12 @@ class _Split(QSplitter):
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self._share()
+
+
+def _of_each(mods: list[str]) -> str:
+    """`mods`, one name for each component: "24 components of A and 1 component of B"."""
+    said = [f"{n} component{'' if n == 1 else 's'} of {mod}" for mod, n in Counter(mods).items()]
+    return " and ".join(filter(None, (", ".join(said[:-1]), said[-1])))
 
 
 class ModsPage(QWidget):
@@ -1567,11 +1574,13 @@ class ModsPage(QWidget):
         if copy:
             return f"{self._name((tp2, key[1]))} on BG2:EE"
         item = self.items.get(key)
-        mod = item.parent() if item is not None else None
-        while mod is not None and mod.parent() is not None:
-            mod = mod.parent()
-        prefix = mod.text(0) if mod is not None else key[0]
-        return f"{prefix} {item.text(0) if item is not None else f'#{key[1]}'}"
+        return f"{self._mod_of(key)} {item.text(0) if item is not None else f'#{key[1]}'}"
+
+    def _mod_of(self, key: Key) -> str:
+        """The name of the component's mod, as the list has it."""
+        tp2 = api.split_bg2ee(key[0])[0]
+        item = self.items.get((tp2, key[1]))
+        return _top(item).text(0) if item is not None else tp2
 
     def resolution(self, key: Key) -> tuple[list[tuple[str, list]], list[list], list[str]]:
         """
@@ -1635,14 +1644,27 @@ class ModsPage(QWidget):
             if lines:
                 qtext.information(self, "Resolve for this component", "\n".join(lines))
             return
-        if not self.confirm_resolve("\n".join(lines)):
+        if not self.confirm_resolve(self._resolve_said(data[1], add, remove, left), "\n".join(lines)):
             return
         for key, numbers in add:
             self._choose_in(key, numbers)
         self.deselect(remove)
 
-    def confirm_resolve(self, text: str) -> bool:
-        answer = qtext.question(self, "Resolve for this component", text)
+    def _resolve_said(self, key: Key, add: list[tuple[str, list]], remove: list[list],
+                      left: list[str]) -> str:
+        """What becomes of each mod, in one sentence, and the question."""
+        chosen = [self._mod_name(mod) or mod for mod, numbers in add for _number in numbers]
+        gone = [self._mod_of((tp2, number)) for tp2, number in remove]
+        parts = [_of_each(mods) + f" {'is' if len(mods) == 1 else 'are'} {what}"
+                 for mods, what in ((chosen, "chosen"), (gone, "deselected")) if mods]
+        said = f"To keep {self._mod_of(key)} #{key[1]}, {' and '.join(parts)}."
+        if left:
+            said += (f" {len(left)} conflict{' is' if len(left) == 1 else 's are'} left to you: "
+                     "see the details.")
+        return f"{said} Go on?"
+
+    def confirm_resolve(self, text: str, details: str) -> bool:
+        answer = qtext.question_with_details(self, "Resolve for this component", text, details)
         return bool(answer == QMessageBox.StandardButton.Yes)
 
     # ------------------------------------------------------------ presets

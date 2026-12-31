@@ -771,6 +771,40 @@ def test_a_question_that_is_not_the_last_thing_said_is_in_sight(qtbot, text, que
     assert box.findChild(QPlainTextEdit).toPlainText().split() == text.split()
 
 
+@pytest.mark.parametrize("bigger", [1.0, 1.5])
+def test_more_above_is_said_only_where_the_text_scrolls(qtbot, monkeypatch, qapp, bigger):
+    """The trial of 4.6.0: said over a list that was all in sight. A box Qt would
+    make too high fits once its text is as wide as ours."""
+    from PySide6.QtGui import QFontMetrics
+    monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 1024, 600))
+    usual, font = qapp.font(), qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    seen = set()
+    try:
+        line = ""                   # on two lines where Qt would put it, on one as wide as ours
+        while QFontMetrics(font).horizontalAdvance(line) < 440:
+            line += "word "
+        for lines in range(4, 40):
+            text = f"{line}\n" * lines + "\nGo on?"
+            box = room.hold(QMessageBox(QMessageBox.Icon.Question, "T", text))
+            qtbot.addWidget(box)
+            box.show()
+            QApplication.processEvents()
+            QApplication.processEvents()
+            below = [label.text() for label in box.findChildren(QLabel, "always_seen")]
+            area = box.findChild(QPlainTextEdit)
+            if area is not None:
+                scrolls = area.verticalScrollBar().maximum() > 0
+                assert (room.MORE in below) is scrolls, lines
+                assert box.height() <= 600 - room.FRAME.height()
+                seen.add(scrolls)
+            box.close()
+    finally:
+        qapp.setFont(usual)
+    assert seen == {True, False}
+
+
 def test_one_line_of_many_screens_does_not_hold_the_window(qtbot):
     box = QMessageBox(QMessageBox.Icon.Critical, "T", "word " * 200000)
     qtbot.addWidget(box)
