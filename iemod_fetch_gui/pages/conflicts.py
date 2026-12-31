@@ -512,6 +512,9 @@ class ConflictsPanel(QWidget):
             left = SHORT
             for option in finding["options"]:
                 button = self._option(option, finding["id"])
+                if decision and option["action"] == "deselect":
+                    # answered another way: the choice not done does not stay
+                    button.clicked.connect(lambda _c=False, f=finding["id"]: self.undo.emit(f))
                 said = button.text()
                 if len(said) <= left:
                     left -= len(said)

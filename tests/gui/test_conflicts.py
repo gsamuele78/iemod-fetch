@@ -1234,3 +1234,50 @@ def test_a_keep_both_that_is_not_done_leaves_the_conflict_to_decide(qtbot):
     assert "1 conflict(s) to decide" in said and "is not done. Choose again." in said
     buttons = [button.text() for button in panel.findChildren(QPushButton)]
     assert any("eselect" in text for text in buttons) and "Accept..." in buttons
+
+
+def keep_both_turned_error(qtbot, folder):
+    """The real page and the real check: a "keep both" saved while the rule was
+    a warning, and the rule data now calls it an error. (widget, finding id)."""
+    rules = folder / "rules"
+    rules.mkdir()
+
+    def graded(severity):
+        (rules / "incompatibilities.json").write_text(json.dumps(
+            [{"rule": "bg1ub(10):cdtweaks(100)", "severity": severity}]))
+
+    def real(game, chosen, labels, project):
+        return api.selection_conflicts(game, chosen, labels, folder=project,
+                                       rules=[str(rules)], target=str(folder / "Mods"),
+                                       data_dir=str(folder / "no-cache"))
+    graded("warning")
+    before, = real("EET", [(UB, 10), (TW, 100)], {}, str(folder))["findings"]
+    keep = next(o for o in before["options"] if o["action"] == "keep-both")
+    api.save_decisions(str(folder), {before["id"]: keep["id"]}, {})
+    graded("error")
+    widget, _checker = page(qtbot, folder, real)
+    choose(qtbot, widget, (UB, 10), (TW, 100))
+    assert [f["id"] for f in widget.conflicts["findings"]] == [before["id"]]
+    return widget, before["id"]
+
+
+def test_accepting_over_a_keep_both_that_is_not_done_replaces_it(qtbot, tmp_path,
+                                                                 monkeypatch):
+    widget, finding = keep_both_turned_error(qtbot, tmp_path)
+    failed = []
+    monkeypatch.setattr(qtext, "critical", lambda *a: failed.append(a[1:]))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("tried it", True))
+    click(qtbot, widget, f"accept:{finding}")
+    saved = api.load_decisions(str(tmp_path))
+    assert failed == []
+    assert (saved["choose"], saved["accept"]) == ({}, {finding: "tried it"})
+
+
+def test_deselecting_over_a_keep_both_that_is_not_done_leaves_no_entry(qtbot, tmp_path):
+    widget, finding = keep_both_turned_error(qtbot, tmp_path)
+    option = next(o for o in widget.conflicts["findings"][0]["options"]
+                  if o["action"] == "deselect")
+    click(qtbot, widget, option["id"])
+    saved = api.load_decisions(str(tmp_path))
+    assert (saved["choose"], saved["accept"]) == ({}, {})
+    assert widget.conflicts["findings"] == []

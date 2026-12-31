@@ -2336,8 +2336,15 @@ class ModsPage(QWidget):
         self._count()
 
     def _decide(self, finding: str, option: str, why: str) -> None:
-        self._write_decisions(lambda choose, accept: (
-            choose.__setitem__(finding, option) if option else accept.__setitem__(finding, why)))
+        def answer(choose: dict, accept: dict) -> None:
+            # one answer to a conflict: the new one takes the old one's place
+            choose.pop(finding, None)
+            accept.pop(finding, None)
+            if option:
+                choose[finding] = option
+            else:
+                accept[finding] = why
+        self._write_decisions(answer)
 
     def _undo(self, finding: str) -> None:
         self._write_decisions(lambda choose, accept: (choose.pop(finding, None),
