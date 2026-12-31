@@ -134,7 +134,9 @@ Python API, which is internal.
   runs over several lines was not read at all. In DetailedDescription that put
   every number one off: one component was chosen and WeiDU installed another.
   `VERSION` is now read as WeiDU prints it: empty (`Name: `), without quotes, or
-  translated (`@7`).
+  translated (`@7`), and never taken from a `version` in the code or a text. A
+  component is also read where its name is glued to `BEGIN`, stands below a
+  blank line or a comment, or is very long.
 - **A conflict the plan had ended was still shown as to decide**: where the side
   had been moved to the other game's install and removed there, or the rule
   named the folder and the mod was refused under its tp2's name.
