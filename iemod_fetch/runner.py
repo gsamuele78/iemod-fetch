@@ -130,6 +130,9 @@ def _tag_archive(host: str | None, repo: str, tag: str) -> Candidate | None:
                      version=tag)
 
 
+title_key = _title           # api compares a chosen component's name the same way
+
+
 def _changed_components(before: dict, after: dict) -> str:
     """
     What a newer release changed of the components a selection names by

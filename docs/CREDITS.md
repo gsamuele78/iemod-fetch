@@ -25,7 +25,7 @@ downloads and orders, and to the players who report what goes wrong.
 | [EEex](https://github.com/Bubb13/EEex) | Bubb13 | no licence file at a6d21ab | how it is started and what its components are, as facts | v1.3.1 |
 | [EET](https://github.com/Gibberlings3/EET) | K4thos and contributors | GPL-3.0 (its readme) | the mod itself is downloaded like any other; how it installs, as facts | v14.1, v15.0 |
 | [lcc-docs](https://github.com/RiwsPy/lcc-docs) (La Couronne de Cuivre) | RiwsPy and contributors | MIT | data at run time: where mods are, their kinds, games and status | see `datasync` in each run |
-| [BigWorldSetup Next-Generation](https://github.com/Selphira/BigWorldSetup-Next-Generation) | Selphira and contributors, after BigWorldSetup | GPL-3.0 | data at run time: order, conflict and dependency rules. Ideas: an order edited by component | the same |
+| [BigWorldSetup Next-Generation](https://github.com/Selphira/BigWorldSetup-Next-Generation) | Selphira and contributors, after BigWorldSetup | GPL-3.0 | data at run time: order, conflict and dependency rules, and each mod's components with their names (ADR-0096). Ideas: an order edited by component | the same |
 | [krion64's Infinity Mod Forge](https://github.com/krion64/krion64.github.io) | krion64 and its contributors | MIT | data at run time: categories, order, components, weekly release scan | the same |
 
 ## What it speaks
