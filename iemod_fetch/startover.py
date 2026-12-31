@@ -17,6 +17,7 @@ import contextlib
 import os
 import threading
 import time
+from collections.abc import Callable
 
 from . import atomic, gamelock, resume
 from .errors import ConfigError
@@ -38,12 +39,7 @@ def look(project: str, files: dict[str, str], mods_dir: str, games: dict[str, st
     mods_dir = os.path.normpath(mods_dir)
     there = {name: what for name, what in files.items()
              if os.path.lexists(os.path.join(project, name))}
-    installed = {}
-    for name, folder in games.items():
-        count = _installed(folder)
-        if count:
-            installed[name] = count
-    return {"reset": there, "installed": installed,
+    return {"reset": there, "installed": installed(games),
             "blocked": _blocked(project, there, {**_named(games), **(kept or {}),
                                                  "the downloaded mods": mods_dir}),
             "mods": {"path": mods_dir, "there": _holds_something(mods_dir),
@@ -51,6 +47,28 @@ def look(project: str, files: dict[str, str], mods_dir: str, games: dict[str, st
                      "to": _mods_target(mods_dir, project, os.path.join(project, ASIDE + WHEN),
                                         WHEN),
                      "problem": _not_movable(mods_dir, project, games, kept or {})}}
+
+
+def installed(games: dict[str, str]) -> dict[str, int]:
+    """{game: how many components are in it}, of those with any."""
+    counts = {name: _installed(folder) for name, folder in games.items()}
+    return {name: count for name, count in counts.items() if count}
+
+
+def at_work() -> str | None:
+    """An installation that runs now, whose; None when none is seen."""
+    busy = gamelock.installers(gamelock.running_executables())
+    return busy[0] if busy else None
+
+
+def kept_copies(project: str, name: str) -> list[str]:
+    """The files of this name among what was moved aside in `project`, the newest first."""
+    try:
+        folders = sorted((one for one in os.listdir(project) if one.startswith(ASIDE)), reverse=True)
+    except OSError:
+        return []
+    paths = (os.path.join(project, one, name) for one in folders)
+    return [path for path in paths if os.path.isfile(path)]
 
 
 def _named(games: dict[str, str]) -> dict[str, str]:
@@ -161,15 +179,19 @@ def _within(path: str, folder: str) -> bool:
 
 def begin(project: str, files: dict[str, str], mods_dir: str | None = None,
           games: dict[str, str] | None = None, kept: dict[str, str] | None = None,
-          stay: dict[str, str] | None = None) -> dict:
+          stay: dict[str, str] | None = None,
+          first: Callable[[str], None] | None = None, always: bool = False) -> dict:
     """Move the files there are into <project>/before-start-over-<time>/, and
     `mods_dir` whole when given (_mods_target). `stay`: more of what stays,
     that is not looked for in the mods folder - the mods themselves.
     {"aside": the folder or None, "moved": [name], "mods": where they are now or
-    None}. All or nothing: a move that fails puts back those before it."""
-    busy = gamelock.installers(gamelock.running_executables())
+    None}. All or nothing: a move that fails puts back those before it. `first`
+    is called with the folder once nothing speaks against it, before any move;
+    when it raises, nothing is moved. `always`: a folder is made though there is
+    nothing to move into it."""
+    busy = at_work()
     if busy:
-        raise ConfigError(f"nothing changed: an installation is at work: {busy[0]} - let it end, "
+        raise ConfigError(f"nothing changed: an installation is at work: {busy} - let it end, "
                           "or stop it, and try again")
     if mods_dir is not None:
         mods_dir = os.path.normpath(mods_dir)      # "link/" is a link too
@@ -182,13 +204,20 @@ def begin(project: str, files: dict[str, str], mods_dir: str | None = None,
     blocked = _blocked(project, names, {**_named(games or {}), **(kept or {}), **(stay or {})})
     if blocked:
         raise ConfigError(f"nothing changed: {blocked}")
-    if not names and mods_dir is None:
+    if not names and mods_dir is None and not always:
         return {"aside": None, "moved": [], "mods": None}
     stamp = time.strftime("%Y%m%dT%H%M%S")
     try:
         aside = _new_folder(os.path.join(project, ASIDE + stamp))
     except OSError as exc:
         raise ConfigError(f"nothing changed: {exc}") from exc
+    if first is not None:
+        try:
+            first(aside)
+        except (OSError, ConfigError) as exc:
+            with contextlib.suppress(OSError):
+                os.rmdir(aside)
+            raise ConfigError(f"nothing changed: {exc}") from exc
     moves = [(os.path.join(project, name), os.path.join(aside, name)) for name in names]
     mods_now = None
     if mods_dir is not None:
@@ -212,7 +241,7 @@ def begin(project: str, files: dict[str, str], mods_dir: str | None = None,
             f"nothing changed: {exc}" if not stuck else
             f"it stopped half-way: {exc}. These are still in their new place, move them back by "
             f"hand: {', '.join(stuck)}") from exc
-    if not names and mods_now is not None and not mods_now.startswith(aside + os.sep):
+    if not names and not always and mods_now is not None and not mods_now.startswith(aside + os.sep):
         os.rmdir(aside)                    # only the mods, and they are elsewhere
         return {"aside": None, "moved": [], "mods": mods_now}
     return {"aside": aside, "moved": names, "mods": mods_now}
