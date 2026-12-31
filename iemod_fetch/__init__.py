@@ -2,7 +2,7 @@
 import logging
 import sys
 
-__version__ = "4.5.0"
+__version__ = "4.6.0"
 
 # The one Python this tool is built and tested on (ADR-0043); .python-version,
 # requires-python, ruff, mypy and the classifiers name the same, and a test

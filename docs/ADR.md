@@ -9042,7 +9042,10 @@ copy of the games needs.
   in its results. One more and somebody else put it there: refused, naming it. No `run.json`, or not
   readable: refused, and it says that the record is what is missing. *Start over...* moves the
   records aside, and the refusal is back. A plan the game's WeiDU.log does not agree with is
-  refused by the installation page, as before; so is a component stopped half-way. EET whose
+  refused by the installation page, as before; so is a component stopped half-way. A game folder renamed
+  or moved since, by the same records, is refused, and told to be put back where it was, under the name it had, or
+  its disk connected: the records know it by that path, and a backup beside it is found by its name. Only
+  BG2:EE's folder is told so. EET whose
   WeiDU.log does not list EET's core is refused: the log was deleted, and the core would go in twice.
   `run.json` keeps what the runs before put in, for two resumes on it would be somebody else's. Measured with
   mod_installer 16.0.0 and WeiDU 251: cancelled at 28 of 83 and the program killed, gone on with to

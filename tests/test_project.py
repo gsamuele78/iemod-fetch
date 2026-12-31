@@ -109,6 +109,51 @@ def test_without_a_record_it_is_refused_and_what_to_do_is_said(tmp_path, eet, re
 
 
 @both
+def test_a_folder_renamed_half_way_is_told_to_be_named_back(tmp_path, eet):
+    """It sent to the backup, which is beside the old name and not found either; with
+    its name back all goes on (the trial of 4.6.0)."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two], eet=eet)
+    os.rename(two, two + " old")
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert f"this project installed in {two}, which is not there now" in problem
+    assert "put it back there under that name" in problem and "backup" not in problem
+    # with something else in it, it is another game; nor is one when the first is still there
+    begun(tmp_path, [one, two + " old"], eet=eet, more="~HAND/HAND.TP2~ #0 #7 // x\n",
+          record=json.dumps({"folders": [one, two]}))
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert "under that name" not in problem and "Restore a backup..." in problem
+    os.mkdir(two)
+    begun(tmp_path, [one, two + " old"], eet=eet, record=json.dumps({"folders": [one, two]}))
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert "under that name" not in problem
+
+
+@pytest.mark.parametrize("log", ["gone", "empty", "without EET"])
+def test_a_half_copy_whose_log_is_gone_is_not_told_to_be_put_back(tmp_path, log):
+    """Nothing in its log was somebody else's, for there was nothing (review of #264)."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    project = begun(tmp_path, [one, two], core=False, log=int(log == "without EET"))
+    os.rename(two, two + " old")
+    if log == "gone":
+        os.remove(os.path.join(two + " old", "WeiDU.log"))
+    (problem,) = api.check_game_folders("EET", one, two + " old", project)["problems"]
+    assert "under that name" not in problem and "Restore a backup..." in problem
+
+
+@both
+@pytest.mark.parametrize("ran_in,told", [("WeiDU-BGEE.log", False), ("WeiDU.log", True), (None, False)])
+def test_only_bg2ees_own_old_folder_is_told(tmp_path, eet, ran_in, told):
+    """The last run was in BG:EE alone, renamed since: BG2:EE does not go there (review of #264)."""
+    one, two = bgee(tmp_path), bg2ee(tmp_path)
+    was = str(tmp_path / "was")
+    project = begun(tmp_path, [two], eet=eet, record=json.dumps(
+        {"games": [{"folder": was, **({"log": ran_in} if ran_in else {})}]}))
+    (problem,) = api.check_game_folders("EET", one, two, project)["problems"]
+    assert ("under that name" in problem) == told and ("Restore a backup..." in problem) != told
+
+
+@both
 def test_mods_of_anything_else_are_refused_as_before(tmp_path, eet):
     one, two = bgee(tmp_path), bg2ee(tmp_path)
     begun(tmp_path, [one, two], eet=eet)
