@@ -10,13 +10,14 @@ import json
 import os
 import sys
 import threading
+import time
 
 import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
@@ -722,7 +723,7 @@ def test_a_component_that_needs_a_look_is_listed(qtbot, world):
     said = page._show_results(results)
     assert said == "1 installed, 1 installed with warnings, 1 not reached"
     out = page.output.toPlainText()
-    assert "a.tp2 #1 B: installed with warnings" in out and "b.tp2 #0: not reached" in out
+    assert "a.tp2: B (#1): installed with warnings" in out and "b.tp2 #0: not reached" in out
     assert "a.tp2 #0" not in out
 
 
@@ -774,6 +775,39 @@ def test_a_readiness_check_that_fails_says_nothing_and_none_adds_nothing(qtbot, 
     page = page_of(qtbot, world)
     run_to_end(qtbot, page)
     assert "Before installing, check" not in page.confirmed[-1][1] and page.outcome.ok
+
+
+def test_what_the_patch_breaks_is_an_issue_and_what_it_may_is_to_check(qtbot, world):
+    """ADR-0087: read on the plan's worker, since it reads the mods' sources."""
+    backed_up(world)
+    seen = []
+
+    def breaks(games, mods, plan_dir):
+        seen.append((dict(games), plan_dir, threading.current_thread()))
+        return {"issues": ["Some labels of LeUI will be empty"], "notes": ["Only words"]}
+    world["services"].patch_breaks = breaks
+    world["services"].known_issues = lambda games, mods, plan=None: ["another fault"]
+    world["services"].readiness = lambda games, mods, weidu: ["room is short"]
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert title == "Install despite a known issue"
+    known, check = text.split("Known issue(s)", 1)[1].split("Before installing, check:", 1)
+    assert "another fault" in known and "LeUI will be empty" in known
+    assert "room is short" in check and "Only words" in check
+    (games, plan_dir, thread), = seen
+    assert games and plan_dir and thread is not threading.main_thread()
+
+
+def test_a_patch_check_that_fails_says_nothing(qtbot, world):
+    backed_up(world)
+
+    def broken(games, mods, plan_dir):
+        raise OSError("gone")
+    world["services"].patch_breaks = broken
+    page = page_of(qtbot, world)
+    run_to_end(qtbot, page)
+    assert page.confirmed[-1][0] == "Install" and page.outcome.ok
 
 
 def test_in_a_sandbox_the_confirmation_says_the_game_is_unseen_and_confirms_it(
@@ -952,7 +986,7 @@ def test_a_failed_install_names_the_component_weidus_words_and_the_next_step(qtb
     page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=2,
                                     results=[failed]))
     said = page.summary.text()
-    assert "eet.tp2 #0 (EET core)" in said and "Patching Failed" in said
+    assert "eet.tp2: EET core (#0)" in said and "Patching Failed" in said
     assert "Likely cause" in said and "Install starts it again" in said
     assert "output.log" in said and "exit status 2" in said
 
@@ -1142,3 +1176,662 @@ def test_an_outdated_answer_that_cannot_be_offered_is_not_used_and_not_lost(
                                        str(world["tmp"] / "mods"))["components"]
     assert api.outdated_answers(str(world["tmp"]), components) == {
         "setup-ub.tp2#10": {"@1": {"answer": "s", "text": "Vuoi i ritratti?"}}}
+
+
+# ------------------------------------------- what WeiDU will leave out (ADR-0092)
+UI = "eeuitweaks/eeuitweaks.tp2"
+
+
+def unknown(count):
+    return [{"mod": "BGGO", "component": n, "name": "", "chosen": [["bggo/bggo.tp2", n]],
+             "log": "WeiDU.log", "reason": "it asks for the folder BGGO-Android"}
+            for n in range(1, count + 1)]
+
+
+def refusals(*numbers, not_checked=(), not_known=()):
+    return {"refused": [{"mod": "EEUITweaks", "component": n, "name": f"Tweak {n}",
+                         "chosen": [[UI, n]], "log": "WeiDU.log",
+                         "reason": "needs game BGEE, but the game is EET"} for n in numbers],
+            "not_checked": [list(p) for p in not_checked], "not_known": list(not_known),
+            "checked": len(numbers) + 3}
+
+
+def refusing(world, found, then=None):
+    """The services with `found` said of every selection (`then`: of the next)."""
+    answers = [found, *([then] if then is not None else [])]
+    services = world["services"]
+    services.refusals = lambda *_args: answers.pop(0) if len(answers) > 1 else answers[0]
+    plan = services.plan
+    services.plan = lambda *args: {**plan(*args), "refusals": found}
+
+
+def shown(page):
+    return page.refused_box.isVisibleTo(page), page.refused_text.text()
+
+
+def test_the_page_opens_with_what_weidu_will_leave_out(qtbot, world):
+    refusing(world, refusals(1060, 2080, not_checked=[("absent/absent.tp2", 0)], not_known=unknown(2)))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    text = shown(page)[1]
+    assert "WeiDU will leave out 2 of the components you chose" in text
+    assert "EEUITweaks: Tweak 2080 (#2080) - needs game BGEE, but the game is EET" in text
+    note = page.refused_note.text()
+    assert "1 component(s) not checked" in note and "the files of absent are not in" in note
+    assert "Nothing refused" not in note
+    assert page.unknown_box.isVisibleTo(page) and not page.list_unknown.isVisibleTo(page)
+    said = page.unknown_text.text()
+    assert "2 of the others ask for something" in said
+    assert "BGGO: #1 - it asks for the folder BGGO-Android" in said
+    assert page.remove_refused.text() == "Remove these 2 components..."
+    many = {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]}
+    page._show_refusals(many)
+    assert "and 55 more" in page.refused_text.text()
+
+
+@pytest.mark.parametrize("size", [(960, 640), (800, 600)])
+def test_what_weidu_will_leave_out_is_in_sight_after_next(qtbot, world, tmp_path, size):
+    """In the wizard itself, entered with Next: the page scrolls in a small
+    window, and this has to be at its top and stay there."""
+    from iemod_fetch_gui.window import MainWindow
+    refusing(world, {**refusals(*range(60)), "advised": refusals(*range(60, 90))["refused"]})
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.mods.game = "BG2EE"
+    main.mods.chosen = lambda: CHOSEN
+    main.mods.labels = dict
+    main.download.is_complete = lambda: True
+    main.stack.setCurrentIndex(3)
+    main.resize(*size)
+    main.show()
+    main._refresh()
+    main.next.setFocus()
+    qtbot.mouseClick(main.next, Qt.MouseButton.LeftButton)
+    page = main.install
+    assert main.current == 4
+    settled(qtbot, page)
+    qtbot.waitUntil(lambda: page.refused_box.isVisible(), timeout=10000)
+    qtbot.wait(50)
+    view = main.page_area.viewport()
+    at = page.refused_box.mapTo(view, page.refused_box.rect().topLeft())
+    assert view.rect().contains(page.refused_box.rect().translated(at))
+
+
+def test_nothing_refused_is_one_line_and_no_box(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "Nothing refused among the 3" in page.refused_note.text(), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_removing_them_asks_and_hands_them_to_the_window(qtbot, world):
+    refusing(world, refusals(1060, 2080))
+    page = page_of(qtbot, world, answers=(False, True))
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_refused.click()
+    assert asked == [] and "Tweak 1060" in page.details[0]
+    page.remove_refused.click()
+    assert asked == [[[UI, 1060], [UI, 2080]]]
+
+
+def test_installing_without_them_is_asked_first_and_no_is_the_default(qtbot, world):
+    refusing(world, refusals(1060))
+    page = page_of(qtbot, world, answers=(False,))
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[0]
+    assert title == "Install without 1 component" and "leaves it out" in text
+    assert "Tweak 1060" in page.details[0]                 # with details, No is the default
+    assert "Not installed" in page.summary.text() and page.outcome is None
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    assert len(page.confirmed) == 3 and page.outcome.ok        # the usual question follows
+
+
+def test_a_check_that_fails_is_said_and_stops_nothing(qtbot, world):
+    def broken(*_args):
+        raise OSError("unreadable")
+    world["services"].refusals = broken
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "could not be checked" in page.refused_note.text(), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page)
+
+
+def test_what_its_author_does_not_offer_is_a_warning_of_its_own(qtbot, world):
+    found = {**refusals(), "advised": [{
+        "mod": "EEUITweaks", "component": 4030, "name": "Spellbooks", "chosen": [[UI, 4030]],
+        "log": "WeiDU.log", "reason": "its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something (SUBCOMPONENT)"}]}
+    refusing(world, found)
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(True, False))
+    qtbot.waitUntil(lambda: page.advised_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_box.isVisibleTo(page) and "Nothing refused among the 3" in page.refused_note.text()
+    assert page.advised_text.text().splitlines()[-1].strip(" -") == \
+        "EEUITweaks: Spellbooks (#4030) - its author does not offer it with leui #0; WeiDU tries it all the same, and it may fail or spoil something"
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_advised.click()
+    assert asked == [[[UI, 4030]]]
+    run_to_end(qtbot, page)                       # and before installing, among the known issues
+    title, text = page.confirmed[1]
+    assert "despite a known issue" in title and "leui #0" in text and page.details[1]
+
+
+def test_an_install_that_left_components_out_is_not_said_to_be_whole(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    page._installed(SimpleNamespace(ok=True, cancelled=False, returncode=0, results=[
+        SimpleNamespace(key=("a.tp2", 0), name="A", status="installed", note="", errors=[]),
+        SimpleNamespace(key=("b.tp2", 7), name="B", status="skipped", note="needs a gui",
+                        errors=[])]))
+    assert page.summary.text().startswith(
+        "Installed without 1 component(s), which WeiDU left out: b.tp2: B (#7) - needs a gui. Each")
+
+
+def test_the_page_looks_again_each_time_it_is_entered(qtbot, world):
+    """After the download, the mods are here: what was not checked is refused."""
+    refusing(world, refusals(not_checked=[("hgo/hgo.tp2", 15)]), then=refusals(2080))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "the files of hgo are not" in page.refused_note.text(), timeout=5000)
+    page.prepare("BG2EE", CHOSEN, {})
+    qtbot.waitUntil(lambda: page.refused_box.isVisibleTo(page), timeout=5000)
+    assert not page.refused_note.isVisibleTo(page) and "hgo" not in page.refused_note.text()
+
+
+def test_what_weidu_decides_later_asks_nothing_and_can_be_listed(qtbot, world, monkeypatch):
+    """No fault of the choice: said, not red, no question before installing."""
+    refusing(world, refusals(not_known=unknown(70)))
+    backed_up(world)
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.unknown_box.isVisibleTo(page), timeout=5000)
+    assert "and 65 more" in page.unknown_text.text()
+    listed = []
+    monkeypatch.setattr("iemod_fetch_gui.text.information_with_details",
+                        lambda _parent, _title, _text, details: listed.append(details))
+    assert page.list_unknown.text() == "List all 70..."
+    page.list_unknown.click()
+    assert len(listed[0].splitlines()) == 70
+    run_to_end(qtbot, page)
+    assert [title for title, _text in page.confirmed] == ["Install"]
+
+
+def test_install_pressed_while_the_page_still_looks_asks_all_the_same(qtbot, world):
+    """The question is asked of the plan the install writes, never of what the
+    page has, or has not yet, on show."""
+    refusing(world, refusals(1060))
+    release = threading.Event()
+    world["services"].refusals = lambda *_args: release.wait(20) and refusals()
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    try:
+        assert page._judging is not None and page.install_button.isEnabled()
+        run_to_end(qtbot, page)
+        assert [title for title, _text in page.confirmed] == ["Install without 1 component"]
+        assert page.outcome is None
+        # shown at once, not when the page's own answer comes
+        assert page.refused_box.isVisibleTo(page) and "Tweak 1060" in page.refused_text.text()
+    finally:
+        release.set()
+    qtbot.wait(300)                                 # the older answer comes, and is dropped
+    assert page.refused_box.isVisibleTo(page) and "Tweak 1060" in page.refused_text.text()
+
+
+EET_STOPS = {**refusals(), "stops": [
+    {"mod": "Drizzt Saga", "key": "drizztsaga", "component": 1, "name": "Harder", "chosen": [["d/d.tp2", 1]],
+     "log": "WeiDU-BGEE.log", "reason": "EET does not take this option of the mod, only another one"}],
+    "then_refused": {"stops": refusals(1060)["refused"]}}
+
+
+def test_what_stops_the_install_is_said_first_and_asked_with_no_as_the_default(qtbot, world):
+    """Review of 2108050, H1: it was among the ones the install goes on without."""
+    refusing(world, EET_STOPS)
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(True, False))
+    qtbot.waitUntil(lambda: page.stops_box.isVisibleTo(page), timeout=5000)
+    assert page._heads["stops"].text() == "Warning: EET will stop the install"
+    assert "installs nothing after" in page.stops_text.text() and "Drizzt Saga: Harder (#1) - EET" \
+        in page.stops_text.text()
+    assert not page.refused_box.isVisibleTo(page) and "Nothing refused" not in page.refused_note.text()
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_stops.click()
+    assert asked == [[["d/d.tp2", 1]]]
+    # what depends on it goes too, and is named
+    assert "1 other component(s) need them" in page.confirmed[0][1]
+    assert "Left without what they need:\nEEUITweaks: Tweak 1060" in page.details[0]
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[1]
+    assert title == "EET will stop the install" and "nothing after it will be installed" in text
+    assert page.details[1] and page.outcome is None and "Not installed" in page.summary.text()
+    other = [{**EET_STOPS["stops"][0], "reason": "the mod's files here have no component #1"}]
+    page._show_refusals({**EET_STOPS, "stops": other})
+    assert page._heads["stops"].text() == "Warning: The install will stop"
+
+
+def test_the_buttons_are_in_sight_in_the_smallest_window(qtbot, world, tmp_path):
+    """Review of 2108050, H2: at 960x640 the list had 68 pixels, and its button
+    was at 117. EET, with its two backups, takes the most room."""
+    from iemod_fetch_gui.window import MainWindow
+    second = tmp_path / "bgee"
+    second.mkdir()
+    services = world["services"]
+    services.games = lambda _project: {"BGEE": str(second), "EET": str(world["game"])}
+    services.backups = lambda folder: [{"path": f"{folder}-backup", "game_dir": folder,
+                                        "created": "2026-10-24T09:00", "files": 1}]
+    main = MainWindow(str(tmp_path), install=services)
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(4)
+    main.resize(960, 640)
+    main.show()
+    page = main.install
+    page.prepare("EET", CHOSEN, {})
+    settled(qtbot, page)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=10000)
+
+    def in_sight(widget):
+        view = page.view.viewport()
+        top = widget.mapTo(view, widget.rect().topLeft())
+        return widget.isVisible() and view.rect().contains(widget.rect().translated(top))
+
+    for which, head, button in (("stops", "stops", page.remove_stops),
+                                ("refused", "refused", page.remove_refused),
+                                ("advised", "advised", page.remove_advised)):
+        page._show_refusals({**refusals(), which: refusals(*range(60))["refused"]})
+        qtbot.waitUntil(lambda b=button: in_sight(b), timeout=2000)
+        assert in_sight(page._heads[head]), which
+    assert main.height() == 640                                    # not made taller for it
+    assert page.view.horizontalScrollBar().maximum() == 0
+    page.view.ensureWidgetVisible(page.install_button)           # the rest is reached
+    assert in_sight(page.install_button)
+    page._show_refusals(refusals())                                # nothing wrong: no scrolling
+    page.view.verticalScrollBar().setValue(0)
+    qtbot.waitUntil(lambda: in_sight(page.install_button), timeout=2000)
+
+
+def test_what_a_stopped_install_put_in_is_not_taken_out(qtbot, world):
+    """Review of 2108050, M2: without it in the plan the game no longer
+    matches, and the install cannot resume."""
+    ui = {"mod": "EEUITweaks", "key": "eeuitweaks", "log": "WeiDU.log", "name": "",
+          "reason": "its author does not offer it on EET"}
+    advised = [{**ui, "component": n, "chosen": [[UI, n]]} for n in (1, 2)]
+    refusing(world, {**refusals(), "advised": advised})
+    state = {"state": "partial", "done": 1, "total": 2, "skipped": 0, "problem": None, "phases": [
+        {"log": "WeiDU.log", "done": 1, "total": 2, "next": "x", "in": [["eeuitweaks", 1]]}]}
+    world["services"].progress = lambda *_args: state
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.advised_box.isVisibleTo(page), timeout=5000)
+    assert "1 of these is in the game already" in page.advised_text.text()
+    assert page.remove_advised.text() == "Remove this component..."
+    asked = []
+    page.removeWanted.connect(asked.append)
+    page.remove_advised.click()
+    assert asked == [[[UI, 2]]]
+    state["phases"][0]["in"].append(["eeuitweaks", 2])
+    page._show_refusals(page.refusals)
+    assert not page.remove_advised.isVisibleTo(page) and "2 of these are" in page.advised_text.text()
+    page._remove("advised")
+    assert len(asked) == 1
+    # an install that ended, or a game that is not the plan's, has them as well
+    for other in ("finished", "mismatch"):
+        state["state"] = other
+        page.refresh()
+        assert not page.remove_advised.isVisibleTo(page), other
+    # brought back: they can be taken out again, and nothing says otherwise
+    state.update(state="fresh", phases=[])
+    page.after_restore({str(world["game"]): "b"})
+    assert page.remove_advised.isVisibleTo(page) and "already" not in page.advised_text.text()
+    # and an install that stops with the page open
+    state.update(state="partial", phases=[{"log": "WeiDU.log", "in": [["eeuitweaks", 1]]}])
+    page._refresh_progress()
+    assert page.remove_advised.text() == "Remove this component..."
+
+
+def test_the_end_does_not_say_that_all_is_in_when_some_was_left_out(qtbot, world):
+    """Review of 2108050, M3."""
+    world["services"].progress = lambda *_args: {
+        "state": "finished", "done": 5, "total": 5, "skipped": 2, "problem": None, "phases": []}
+    page = page_of(qtbot, world)
+    said = page.resume_state.text()
+    assert "3 of 5 planned component(s) are in the games, 2 left out" in said
+    assert "Every planned" not in said
+
+
+def test_what_could_not_be_checked_is_in_the_confirmation(qtbot, world):
+    """Review of 2108050, M4 and M5: a failed check stops nothing, and is said."""
+    refusing(world, refusals(not_checked=[("absent/absent.tp2", 0)]))
+    backed_up(world)
+    page = page_of(qtbot, world, answers=(False,))
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert title == "Install" and "the files of absent are not in the mods folder" in text
+    refusing(world, {**refusals(), "checked": 0, "problem": "RuntimeError: odd tp2"})
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: "odd tp2" in page.refused_note.text(), timeout=5000)
+    run_to_end(qtbot, page)
+    assert "could not be checked: RuntimeError: odd tp2" in page.confirmed[-1][1]
+    assert page.outcome.ok
+
+
+def test_what_was_left_out_is_named_after_a_stop_too(qtbot, world):
+    from types import SimpleNamespace
+    page = page_of(qtbot, world)
+    page._installing = {"plan_dir": "p", "names": [["b", 7, "The B Mod", "From the plan"],
+                                                   ["c", 0, "C", "Fails"]]}
+    page._installed(SimpleNamespace(ok=False, cancelled=False, returncode=1, results=[
+        SimpleNamespace(key=("setup-b.tp2", 7), name="", status="skipped", note="needs a gui",
+                        errors=[]),
+        *(SimpleNamespace(key=("x.tp2", n), name="", status="skipped", note="", errors=[])
+          for n in range(12)),
+        SimpleNamespace(key=("c.tp2", 0), name="Fails", status="not installed (errors)", note="",
+                        errors=["ERROR: x"])]))
+    said = page.summary.text()
+    assert said.startswith("Not installed: C: Fails (#0). WeiDU said:")
+    assert "without 13 component(s), which WeiDU left out: The B Mod: From the plan (#7)" in said
+    assert "(#7) - needs a gui; x.tp2 #0;" in said and said.endswith("and 3 more.")
+
+
+def test_an_answer_about_an_older_choice_is_dropped(qtbot, world):
+    older, newer = [("a/a.tp2", 1)], [("a/a.tp2", 2)]
+    release = {1: threading.Event(), 2: threading.Event()}
+
+    def answer(_game, chosen, *_args):         # by what is asked: the threads race
+        release[chosen[0][1]].wait(20)
+        return refusals(chosen[0][1])
+    world["services"].refusals = answer
+    page = page_of(qtbot, world)
+    page.prepare("BG2EE", older, {})
+    first = page._judging
+    page.prepare("BG2EE", newer, {})
+    settled(qtbot, page)
+    release[2].set()
+    qtbot.waitUntil(lambda: page._judging is None, timeout=10000)
+    assert "Tweak 2 " in page.refused_text.text()
+    release[1].set()
+    qtbot.waitUntil(first.isFinished, timeout=10000)
+    qtbot.wait(100)
+    assert "Tweak 2 " in page.refused_text.text()
+
+
+def test_nothing_is_taken_out_while_the_page_works(qtbot, world):
+    refusing(world, refusals(1060))
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: shown(page)[0], timeout=5000)
+    asked, release = [], threading.Event()
+    page.removeWanted.connect(asked.append)
+    page._run(lambda: release.wait(20), lambda _done: None)
+    try:
+        assert not any(b.isEnabled() for b in (page.remove_stops, page.remove_refused,
+                                               page.remove_advised))
+        page._remove("refused")
+        assert asked == [] and page.confirmed == []
+    finally:
+        with qtbot.waitSignal(page.finished, timeout=5000):
+            release.set()
+    assert page.remove_refused.isEnabled()
+
+
+def test_a_mod_on_both_games_is_named_without_the_mark(qtbot, world):
+    page = page_of(qtbot, world)
+    page._show_refusals(refusals(not_checked=[("bg2ee:fix/fix.tp2", 0), ("fix/fix.tp2", 0)]))
+    assert "the files of fix are not" in page.refused_note.text()
+
+
+# ------------------------------------------------- what cannot run on patch 2.7 (ADR-0093)
+EEEX = "EEex/EEex.tp2"
+
+
+def unfit(kept=False, **more):
+    return {**refusals(), "patch": "2.7", "unfit": [{
+        "mod": "EEex", "key": "eeex", "component": 1, "name": "Main", "log": "WeiDU.log",
+        "chosen": [[EEEX, 1]], "game": "EET", "patch": "2.7", "version": "v1.0.0",
+        "source": "EEex's page", "works_from": "v1.1.0", "kept": kept,
+        "reason": "will not work on patch 2.7: it has no loader. v1.1.0 or later works"}], **more}
+
+
+OUT = {"tp2": EEEX, "component": 1, "game": "EET", "mod": "EEex", "patch": "2.7", "version": "v1.0.0",
+       "why": "it has no loader for 2.7", "source": "EEex's page", "works_from": "v1.1.0",
+       "fits_now": False}
+
+
+def handed(page):
+    got = []
+    page.takeOutWanted.connect(got.append)
+    return got
+
+
+def test_what_cannot_run_is_handed_to_the_window_to_take_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    got = handed(page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert [item["chosen"] for item in got[0]] == [[[EEEX, 1]]] and len(got) == 1
+
+
+@pytest.mark.parametrize("found, why", [
+    (unfit(kept=True), "you put them back"),
+    (unfit(notes_problem="selection-notes.json: not readable"), "not readable")])
+def test_one_put_back_or_that_cannot_be_remembered_is_only_said(qtbot, world, found, why):
+    refusing(world, found)
+    page = page_of(qtbot, world, answers=(False,))
+    got = handed(page)
+    qtbot.waitUntil(lambda: page.unfit_box.isVisibleTo(page), timeout=5000)
+    assert got == [] and why in page.unfit_text.text() and "v1.1.0" in page.unfit_text.text()
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    run_to_end(qtbot, page)
+    title, text = page.confirmed[-1]
+    assert "despite a known issue" in title and "will not work on patch 2.7" in text
+
+
+def test_one_the_game_has_already_is_not_taken_out(qtbot, world):
+    refusing(world, unfit())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got = handed(page)
+    page.progress = {"phases": [{"log": "WeiDU.log", "in": [("eeex", 1)]}]}
+    page._judge()
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    assert got == [] and "in the game already" in page.unfit_text.text()
+    assert "because the game has them already" in page.unfit_text.text()
+
+
+def test_what_was_taken_out_is_listed_with_a_way_back(qtbot, world):
+    refusing(world, {**refusals(), "taken_out": [OUT, {**OUT, "component": 2, "fits_now": True}]})
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page.out_box.isVisibleTo(page), timeout=5000)
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "it has no loader for 2.7" in said and "v1.1.0" in said and "EEex's page" in said
+    assert said.count("It would work now") == 1
+    back = []
+    page.putBackWanted.connect(back.append)
+    first = page.out_buttons[0]
+    assert first.accessibleName() == "Put back EEex #1"
+    first.click()
+    assert back == [[OUT]]
+    page._show_refusals(refusals())
+    assert not page.out_box.isVisibleTo(page)
+
+
+def test_a_backup_that_runs_meanwhile_only_delays_it(qtbot, world):
+    """Review of ADR-0093: dropped, it was never tried again."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    got, release = handed(page), threading.Event()
+    page._run(lambda: release.wait(20), lambda _done: None)
+    page._show_refusals(unfit())
+    page._hand_over(unfit())
+    try:
+        assert got == [] and "taken out when it ends" in page.unfit_text.text()
+        assert "put them back" not in page.unfit_text.text() and not page.remove_unfit.isEnabled()
+    finally:
+        with qtbot.waitSignal(page.finished, timeout=5000):
+            release.set()
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert len(got) == 1 and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+def test_put_back_names_the_number_it_has_now(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "component": 0, "back": 1},
+                                                     {**OUT, "component": 3, "back": None}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "In the copy here it is #1." in said and "has no such component" in said
+    assert [button.accessibleName() for button in page.out_buttons] == ["Put back EEex #1"]
+
+
+def test_after_a_no_to_the_question_what_cannot_run_is_taken_out(qtbot, world):
+    """Install pressed before the page's own check had said it."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got = handed(page)
+    refusing(world, {**refusals(1060), "unfit": unfit()["unfit"]})
+    run_to_end(qtbot, page)
+    qtbot.waitUntil(lambda: bool(got), timeout=5000)
+    assert page.outcome is None and [item["chosen"] for item in got[0]] == [[[EEEX, 1]]]
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_after_a_yes_nothing_is_taken_out_though_the_install_fails(qtbot, world, late):
+    """Second review of ADR-0093. `late`: the page's check ends after the yes."""
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    got, release, during = handed(page), threading.Event(), []
+    refusing(world, unfit())
+    answer = page.services.refusals
+    page.services.refusals = lambda *args: release.wait(20) and answer(*args)
+
+    def fails(*_args, **_more):
+        during.append(page.unfit_text.text())
+        release.set()
+        time.sleep(0.3)
+        raise OSError("it does not start")
+    page.services.start = fails
+    page._judge()
+    if not late:
+        ask = page.confirm
+
+        def confirm(*args):
+            release.set()
+            qtbot.wait(300)                          # the check ends before the answer
+            return ask(*args)
+        page.confirm = confirm
+    run_to_end(qtbot, page)
+    qtbot.wait(300)
+    assert any("despite a known issue" in title for title, _text in page.confirmed)
+    assert got == [] and page._judging is None and not page.running()
+    assert "taken out when it ends" not in during[0] and "installed with them" in during[0]
+    # the yes is remembered: the page entered again takes nothing out
+    entry, = api.notes.taken_out(api._load_notes(page.project_dir))
+    assert (entry.tp2, entry.component, entry.put_back) == (EEEX, 1, True)
+
+
+def test_after_a_no_one_that_is_kept_is_not_said_to_wait(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world, answers=(False,))
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    backed_up(world)
+    page.refresh()
+    settled(qtbot, page)
+    refusing(world, {**refusals(1060), "unfit": unfit(kept=True)["unfit"]})
+    run_to_end(qtbot, page)
+    said = page.unfit_text.text()
+    assert "you put them back" in said and "taken out when it ends" not in said
+
+
+def test_on_the_native_linux_game_no_release_is_promised(qtbot, world):
+    refusing(world, refusals())
+    page = page_of(qtbot, world)
+    qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+    page._show_refusals({**refusals(), "taken_out": [{**OUT, "note": "It cannot start here."}]})
+    said = "\n".join(label.text() for label in page.out_box.findChildren(type(page.unfit_text)))
+    assert "It cannot start here." in said and "or later works" not in said
+
+
+def test_the_output_is_in_sight_while_it_installs_in_a_low_window(qtbot, world, tmp_path):
+    """Asked for before the page was laid out again, the area stopped short."""
+    from iemod_fetch_gui.window import MainWindow
+    backed_up(world)
+    main = MainWindow(str(tmp_path), install=world["services"])
+    qtbot.addWidget(main)
+    main.stack.setCurrentIndex(4)
+    main.show()
+    main.resize(800, 420)
+    page = main.install
+    page.confirm = lambda *_a: True
+    page.prepare("BG2EE", CHOSEN, {})
+    settled(qtbot, page)
+    qtbot.wait(20)
+    page.view.to_top()
+
+    def in_sight(widget):
+        view = page.view.viewport()
+        return view.rect().contains(widget.rect().translated(
+            widget.mapTo(view, widget.rect().topLeft())))
+    assert not in_sight(page.output)
+    with qtbot.waitSignal(page.finished, timeout=30000):
+        page.install()
+        qtbot.waitUntil(lambda: page.running() and in_sight(page.output), timeout=10000)
+
+
+@pytest.mark.parametrize("bigger", [1.0, 1.5])
+def test_what_cannot_run_is_in_sight_in_the_question_on_a_small_screen(
+        qtbot, world, monkeypatch, qapp, bigger):
+    """The text scrolls there (room.hold): "Go on?" alone was in sight, with no
+    word of what it was asked despite; macOS shows no title either."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QLabel, QMessageBox, QPlainTextEdit
+
+    from iemod_fetch_gui import room
+    usual, font = qapp.font(), qapp.font()
+    font.setPointSizeF(font.pointSizeF() * bigger)
+    qapp.setFont(font)
+    try:
+        monkeypatch.setattr(room, "available", lambda _w=None: QRect(0, 0, 640, 420))
+        refusing(world, unfit(kept=True))
+        page = page_of(qtbot, world)
+        qtbot.waitUntil(lambda: page._judging is None, timeout=5000)
+        backed_up(world)
+        page.refresh()
+        settled(qtbot, page)
+        del page.confirm                             # the page's own
+        seen = []
+
+        def shown_box(box):
+            box.show()
+            qapp.processEvents()
+            qapp.processEvents()
+            seen.append((box, box.findChildren(QLabel, "always_seen")))
+            return QMessageBox.StandardButton.No
+        monkeypatch.setattr(QMessageBox, "exec", shown_box)
+        run_to_end(qtbot, page)
+        box, below = seen[-1]
+        said = [line.text() for line in below]
+        assert "EEex #1 will not work on patch 2.7" in " ".join(said)
+        if said[-1] != "Go on?":                     # no room below: the text opens at it
+            qtbot.wait(20)
+            text = box.findChild(QPlainTextEdit)
+            assert bigger > 1 and said[-1] == room.AT_END
+            assert text.toPlainText().endswith("Go on?")
+            assert text.viewport().rect().intersects(text.cursorRect())
+        assert all(box.rect().contains(line.rect().translated(line.mapTo(box, line.rect().topLeft())))
+                   for line in below)
+        assert box.width() <= 640 and box.height() <= 420 - room.FRAME.height()
+        box.close()
+    finally:
+        qapp.setFont(usual)

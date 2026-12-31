@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -35,13 +36,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import casing, gamelock, launch, mi_parser, redact, resume
+from . import casing, gamelock, launch, mi_parser, patchbreaks, redact, resume, unfit
 from . import results as verdicts
 from .atomic import replace, write_text
-from . import childenv
+from . import childenv, timeline
 from .childenv import child_env
 from .errors import ConfigError
-from .tp2 import read_mod_tp2
+from .tp2 import component_texts, read_mod_tp2
 from .versions import compare_published
 from .prompts import (EET_FOLDER_QUESTION, Answers, Event, Key, OutputReader,
                       match_question, question_line, recorded_answers, split_question)
@@ -116,11 +117,19 @@ class Journal:
         self._file: Any = None
         self._size = 0
         self._batch: float | None = None
+        self.timeline = timeline.Timeline(folder, clock)         # ADR-0086
+        self.timeline.changed = self._now
 
-    def start(self) -> None:
+    def _now(self) -> None:
+        """What is going on, for a run whose record just stops."""
+        self.data["now"] = self.timeline.now
+        self._save()
+
+    def start(self, planned: Sequence[tuple[Key, str]] = ()) -> None:
         if not self.folder:
             return
         self.data["started"] = self.clock()
+        self.timeline.begin(planned, resumed=bool(self.data.get("resumed")))
         path = os.path.join(self.folder, OUTPUT_FILE)
         with contextlib.suppress(OSError):
             replace(path, os.path.join(self.folder, PREVIOUS_OUTPUT_FILE), budget_s=1.0)
@@ -128,9 +137,12 @@ class Journal:
             self._file = open(path, "wb")   # noqa: SIM115 - closed by end()
         self._save()
 
-    def not_started(self) -> None:
-        """Said in run.json; the output of the run before is left as it is."""
-        self.data["state"] = "not started"
+    def not_started(self, why: str = "", planned: Sequence[tuple[Key, str]] = ()) -> None:
+        """Said in run.json and the timeline; the output of the run before is
+        left as it is."""
+        self.data.update(state="not started", why=why)
+        self.timeline.begin(planned, resumed=bool(self.data.get("resumed")))
+        self.timeline.not_started(why)
         self._save()
 
     def line(self, text: str) -> None:
@@ -162,20 +174,21 @@ class Journal:
         self.data["batches"].append(
             {"batch": [f"{tp2} #{number}" for tp2, number in batch]})
         self._batch = self.clock()
-        self._save()
+        self.timeline.batch(batch)               # saves, with what is going on
 
     def _end_batch(self) -> None:
         if self._batch is not None:
             self.data["batches"][-1]["seconds"] = round(self.clock() - self._batch, 1)
             self._batch = None
 
-    def end(self, state: str, **more: Any) -> None:
+    def end(self, state: str, found: Sequence[verdicts.Result] = (), **more: Any) -> None:
         self._end_batch()
         self._close()
         if not self.folder:
             return
         self.data.update(more, state=state, ended=self.clock())
         self.data["seconds"] = round(self.data["ended"] - self.data["started"], 1)
+        self.data.update(self.timeline.end(self.data, found) or {"stopped_at": None})
         self._save()
 
     def _close(self) -> None:
@@ -186,7 +199,7 @@ class Journal:
 
     def _save(self) -> None:
         if self.folder:
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(OSError, TypeError, ValueError):
                 write_text(os.path.join(self.folder, RUN_FILE),
                            json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
 
@@ -205,6 +218,16 @@ def save_results(path: str | None, found: list,
             write_text(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
 
+def _lone_log(plan_dir: str, game: str) -> str:
+    """The planned log of one game installed alone. The planner calls every
+    log but EET's WeiDU-BGEE.log, BG2:EE's too; WeiDU.log is EET's, a resumed
+    EET's game alone, or a plan written by hand."""
+    if os.path.isfile(os.path.join(plan_dir, EET_LOG)):
+        return EET_LOG
+    alone = game == "BGEE" or os.path.isfile(os.path.join(plan_dir, PRE_EET_LOG))
+    return PRE_EET_LOG if game != "EET" and alone else EET_LOG
+
+
 def phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
     """(planned log, game folder) for each game mod_installer installs into,
     as command() gives them to it."""
@@ -215,8 +238,7 @@ def phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
         raise ConfigError(f"one game, or BG:EE and EET, are installed into; not "
                           f"{', '.join(games) or 'none'}")
     (game, folder), = games.items()
-    log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-        os.path.join(plan_dir, EET_LOG)) else EET_LOG
+    log = _lone_log(plan_dir, game)
     return [(os.path.join(plan_dir, log), folder)]
 
 
@@ -305,6 +327,15 @@ class _Phase:
         self.debug = os.path.join(folder, DEBUG_FILE)
         self.log_before = _read(self.log)
         self.debug_from = _size(self.debug)
+
+    def named(self) -> list[tuple[Key, str]]:
+        """The planned components, each with what the plan's log calls it."""
+        names = [match[1].split(" // @")[0].rsplit(": ", 1)[0].strip() for match in
+                 re.finditer(r"^\s*~[^~]+~\s+#\d+\s+#\d+(?:[^\n]*?//)?([^\n]*)", self.plan_text,
+                             re.MULTILINE)]
+        if len(names) != len(self.planned):       # a line only one of the two reads
+            names = [""] * len(self.planned)
+        return list(zip(self.planned, names, strict=True))
 
     def results(self) -> list[verdicts.Result]:
         # appended to: what this run wrote starts where it ended; a file
@@ -462,8 +493,7 @@ def command(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: 
                 "--bg2-game-directory", games["EET"],
                 "--bg2-log-file", os.path.join(plan_dir, EET_LOG), *tail]
     (game, folder), = games.items()
-    log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-        os.path.join(plan_dir, EET_LOG)) else EET_LOG
+    log = _lone_log(plan_dir, game)
     return [mod_installer, "normal", "--game-directory", folder,
             "--log-file", os.path.join(plan_dir, log), *tail]
 
@@ -505,6 +535,7 @@ class InstallRun:
         self._words = verdicts.Words()
         self._shell: list[str] = []          # this batch's shell failures
         self.journal = journal or Journal(None)
+        self.journal.timeline.complain = self._complain
         recorded: dict = {}
         for path in logs:
             try:
@@ -542,6 +573,33 @@ class InstallRun:
         self._why = ""                       # said in the run's record when cancelled
         self._process: subprocess.Popen | None = None
         self._job = _Job()
+
+    def _complain(self, text: str) -> None:
+        _LOG.warning("%s", text)
+        self.on_event(Event("line", text))
+
+    def _planned(self) -> list[tuple[Key, str]]:
+        """Every component of this run, in order, and what the plan calls it;
+        for the timeline only, so nothing in here stops the install."""
+        try:
+            return [pair for phase in self._phases for pair in phase.named()]
+        except Exception:
+            _LOG.exception("what is planned is not known to %s", timeline.FILE)
+            return []
+
+    def _in_game(self, key: Key, nth: int) -> bool | None:
+        """Whether the game the run's `nth` component goes into lists `key` by
+        now: read at the end of a WeiDU, which writes its log then."""
+        for phase in self._phases:
+            if nth <= len(phase.planned):
+                try:
+                    with open(phase.log, "rb") as fh:
+                        text = fh.read().decode("utf-8", "replace")
+                except OSError:
+                    return None                # not there, or not to be read: not a no
+                return key in verdicts.log_keys(text)
+            nth -= len(phase.planned)
+        return None
 
     def _raw(self) -> list[str]:
         """Every expected question as WeiDU prints it - never the text with
@@ -642,21 +700,22 @@ class InstallRun:
                 env.update(extra)
             except OSError:
                 self.parser_phrases = []   # its defaults: as without the config
+        planned = self._planned()             # before there is a program to leave alone
         try:
             process = childenv.popen(  # the player's own mod_installer
                 self.argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, env=env,
                 text=True, encoding="utf-8", errors="replace", bufsize=1, **group)
-        except OSError:
+        except OSError as exc:
             # it never started: an earlier run's record must not stay (review of #98)
             save_answered(self.asked_file, [])
             save_results(self.results_file, [])
-            self.journal.not_started()
+            self.journal.not_started(exc.strerror or str(exc), planned)
             raise
         self._process = process
         try:
             self._job = _Job.holding(process)
-        except OSError:
+        except OSError as exc:
             # Whatever refused it: it must not go on where Cancel cannot reach
             # it, and nobody will read its output
             process.kill()
@@ -665,9 +724,10 @@ class InstallRun:
                     with contextlib.suppress(OSError):
                         pipe.close()
             process.wait()
-            self.journal.not_started()
+            self.journal.not_started(exc.strerror or str(exc), planned)
             raise
-        self.journal.start()              # it is running: the output rotates
+        self.journal.timeline.in_game = self._in_game
+        self.journal.start(planned)           # it is running: the output rotates
         state = "interrupted"
         _LOG.info("install: %s; game folders %s", self.argv,
                   {name: f"{folder} ({_case(folder)})" for name, folder in self.games.items()})
@@ -691,7 +751,7 @@ class InstallRun:
             if outcome.cancelled and self._why:
                 state = f"cancelled {self._why}"
                 self.journal.line(f"-- the install was {state}")
-            self.journal.end(state, returncode=outcome.returncode)
+            self.journal.end(state, outcome.results, returncode=outcome.returncode)
             _LOG.info("install %s, exit status %s; %s", state, outcome.returncode,
                       "; ".join(f"{r.key[0]} #{r.key[1]} {r.status} {r.errors}"
                                 for r in outcome.results if r.status != verdicts.OK))
@@ -704,6 +764,7 @@ class InstallRun:
         self._words = verdicts.Words().with_tra(
             text for phase in self._phases
             for text in _translations(phase.plan_text, phase.folders))
+        self.journal.timeline.words = self._words
         stdout = process.stdout
 
         def read() -> None:
@@ -734,10 +795,13 @@ class InstallRun:
             nonlocal longest, warned
             silent = time.monotonic() - last_output
             longest = max(longest, silent)
+            if not reader.asking:
+                self.journal.timeline.silent(silent)
             if not warned and not reader.asking and silent >= self.silent_s:
                 warned = True
-                self.on_event(Event("watchdog", self._silence_text(silent, recent, batch),
-                                    batch))
+                said = self._silence_text(silent, recent, batch)
+                self.journal.timeline.warning(said)
+                self.on_event(Event("watchdog", said, batch))
         while True:
             if self._cancel.is_set():
                 self._stop(process)
@@ -800,6 +864,8 @@ class InstallRun:
                 last_output, warned = time.monotonic(), False
                 if line.strip():
                     recent = (recent + [line.rstrip()])[-5:]
+                if not reader.asking:          # not what the question repeats
+                    self.journal.timeline.line(line)
             for event in events:
                 if event.kind == "batch":
                     close_batch()
@@ -847,6 +913,7 @@ class InstallRun:
         for line in gamelock.running_in(self.games, self.running(), ignore=self.tools):
             if line not in self._said:
                 self._said.add(line)
+                self.journal.timeline.warning(f"{line} is running from the game folder")
                 self.on_event(Event("line", f"warning: {line} is running from the game "
                                             "folder while it is installed into - WeiDU "
                                             "fails if it cannot write dialog.tlk; close "
@@ -855,6 +922,14 @@ class InstallRun:
     def _answer(self, process: subprocess.Popen, question: Event, outcome: Outcome) -> bool:
         """Answer `question`; False when the player cancelled instead."""
         text = question.text
+        history = self.journal.timeline
+
+        def about() -> tuple[str, Key | None]:
+            said, asker = self.describe(text, question.batch), None
+            if said["recognised"]:
+                tp2, _sep, number = said["components"][0].rpartition(" #")
+                asker = (tp2, int(number))
+            return said["question"] or question_line(text), asker
         if self.bgee_dir and EET_FOLDER_QUESTION in text.lower():
             answer, source = self.bgee_dir, "EET"
         else:
@@ -867,10 +942,12 @@ class InstallRun:
                 return True
             else:
                 self._asked_at = self._failures
+                history.asked(about, player=True)
                 given = self.ask(text, question.batch)
                 taken_back = not self._cancel.is_set() and self.failed_meanwhile()
                 self._asked_at = None
                 if taken_back:
+                    history.answered(None, "")
                     self._release(process, question.batch)
                     return True
                 if given is None:
@@ -879,6 +956,9 @@ class InstallRun:
                               self._knew(text, question.batch), text)
                     return False
                 answer, source = given, "player"
+        if source != "player":
+            history.asked(about, player=False)
+        history.answered(answer, source)
         if not self._send(process, answer):
             return True
         context = tuple(line.strip() for line in text.splitlines() if line.strip())[-4:]
@@ -1051,8 +1131,7 @@ def _phases(plan_dir: str, games: dict[str, str]) -> list[tuple[str, str]]:
         pairs = [(PRE_EET_LOG, games["BGEE"]), (EET_LOG, games["EET"])]
     else:
         (game, folder), = games.items()
-        log = PRE_EET_LOG if game == "BGEE" and not os.path.isfile(
-            os.path.join(plan_dir, EET_LOG)) else EET_LOG
+        log = _lone_log(plan_dir, game)
         pairs = [(log, folder)]
     return [(log, folder) for log, folder in pairs
             if os.path.isfile(os.path.join(plan_dir, log))]
@@ -1416,6 +1495,125 @@ def _older_in_game(games: dict[str, str], mods_dir: str, plan_dir: str) -> list[
                 found.append((name, there, here))
         if found:
             out.append(said_in_game(game, found))
+    return out
+
+
+_MAX_SOURCE_BYTES = 8 * 1024 * 1024        # as a tp2's: a menu is 1-2 MB
+_MAX_SCRIPT_BYTES = 32 * 1024 * 1024       # of all a mod's scripts: the real ones have under 1
+
+
+def _sources(folder: str, look: str | None) -> list[str]:
+    """The texts to count in: the file `look`, or every source in `folder`.
+    Only files that are files (a pipe would never end), of the mod's own
+    folder wherever a link leads, and of a size a source has."""
+    if look is not None:
+        path = _in_folder(folder, look)
+        paths = [path] if path and os.path.isfile(path) else []
+    else:
+        paths = [os.path.join(here, name) for here, _dirs, names in os.walk(folder)
+                 for name in names if name.lower().endswith(patchbreaks.SOURCES)]
+    texts, root = [], os.path.realpath(folder)
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):       # ValueError: another drive
+            if (os.path.isfile(path) and os.path.getsize(path) <= _MAX_SOURCE_BYTES
+                    and os.path.commonpath([root, os.path.realpath(path)]) == root):
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    texts.append(fh.read())
+    return texts
+
+
+def _every_script(folder: str) -> tuple[str, ...]:
+    """Every Lua file of a mod's folder, or OSError: one passed over could be
+    the one that says the mod is good. A link is not followed, so it is one."""
+    def stop(error: OSError) -> None:
+        raise error
+    texts, left = [], _MAX_SCRIPT_BYTES
+    for here, dirs, names in os.walk(folder, onerror=stop):
+        for name in dirs:
+            if os.path.islink(sub := os.path.join(here, name)) or os.path.isjunction(sub):
+                raise OSError(f"{name}: a link to another folder")
+        for name in names:
+            if not name.lower().endswith(".lua"):
+                continue
+            path = os.path.join(here, name)
+            found = os.lstat(path)
+            left -= found.st_size
+            if not stat.S_ISREG(found.st_mode) or found.st_size > _MAX_SOURCE_BYTES or left < 0:
+                raise OSError(f"{name}: a link, no file, or too much to read")
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                texts.append(fh.read())
+    return tuple(texts)
+
+
+def unfit_copy(game: str, mods_dir: str, tp2: str) -> unfit.Copy | None:
+    """
+    What unfit.py asks of the copy of `tp2` that WeiDU would run, as in
+    patch_breaks (ADR-0093). None when it is no mod of its table, is not here,
+    or cannot be read whole: half of it could be the half that proves nothing.
+    """
+    folder, _slash, name = tp2.replace("\\", "/").rpartition("/")
+    key = patchbreaks.tp2_name(tp2)
+    if key not in unfit.ROWS or not folder:
+        return None
+    with contextlib.suppress(OSError):
+        copy = (_in_folder(game, folder) if game else None) or _in_folder(mods_dir, folder)
+        texts = _sources(copy, name) if copy else []
+        if copy and texts:
+            loader = _in_folder(copy, "loader")
+            return unfit.Copy(
+                key, dict(component_texts(texts[0])),
+                tuple(os.listdir(loader)) if loader and os.path.isdir(loader) else (),
+                () if key == unfit.EEEX else _every_script(copy),
+                _tp2_version(copy))
+    return None
+
+
+def cannot_start(game: str) -> str:
+    """Why the mods of unfit.py run on no patch in this game folder, or ""."""
+    try:
+        return launch.eeex_never(os.listdir(game)) if game else ""
+    except OSError:
+        return ""
+
+
+def patch_breaks(games: dict[str, str], mods_dir: str, plan_dir: str,
+                 level: Callable[[str], str | None]) -> patchbreaks.Breaks:
+    """
+    What the games' patch breaks among the mods of the plan (ADR-0087), each
+    said once. `level` gives a game folder's patch ("2.6", "2.7" or None). A
+    mod the game already has a folder of is read there: mod_installer copies
+    none over it, so that is the copy WeiDU runs (_older_in_game).
+    """
+    out = patchbreaks.Breaks()
+    for log, game in phases(plan_dir, games):
+        patch = level(game)
+        planned: dict[str, set[int]] = {}
+        folders: dict[str, str] = {}
+        # what is in the game already counts too: it may hold the remedy
+        for text in (_read(log), _game_log(game)):
+            for (path, _language, number), _line in resume.components(text):
+                key = patchbreaks.tp2_name(path)
+                planned.setdefault(key, set()).add(number)
+                folders.setdefault(key, path.rsplit("/", 1)[0] if "/" in path else "")
+        texts, versions = {}, {}
+        rows = {**patchbreaks.USERS, **patchbreaks.PROVIDERS}
+        for key, relative in folders.items():
+            if patch is None or not relative or key not in (*rows, patchbreaks.EET):
+                continue
+            with contextlib.suppress(OSError):       # this mod's: the others are still said
+                copy = _in_folder(game, relative) or _in_folder(mods_dir, relative)
+                if copy is None:
+                    continue
+                if key in rows:
+                    texts[key] = patchbreaks.count(_sources(copy, rows[key].look))
+                else:
+                    versions[key] = _tp2_version(copy)
+        own = patchbreaks.Texts()
+        with contextlib.suppress(OSError):
+            own = patchbreaks.count(_sources(game, "override/util.lua") if patch else [])
+        found = patchbreaks.breaks(patch, planned, texts, versions, own)
+        out.issues += [said for said in found.issues if said not in out.issues]
+        out.notes += [said for said in found.notes if said not in out.notes]
     return out
 
 

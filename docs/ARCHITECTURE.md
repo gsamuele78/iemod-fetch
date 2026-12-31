@@ -96,6 +96,7 @@ Five contracts are enforced, and CI fails on a violation:
 | `resolution.py` | applies the remedies the rules decide to a plan (ADR-0021) | takes a plan and a report, returns what it removed and why |
 | `constraints.py` | reads each staged mod's own tp2 constraints and EET's merge check, as rules (ADR-0025) | reads tp2s; returns rules |
 | `gamedir.py` | identifies a game folder with WeiDU's GAME_IS markers and checks EET's needs (ADR-0026) | reads chitin.key; never writes |
+| `predicates.py` | a tp2's REQUIRE_PREDICATE: WeiDU's expressions in three values (ADR-0082) | pure; what is not known is never a refusal; checked against WeiDU 251 |
 | `simulate.py` | walks a plan the way WeiDU runs it and lists what it would refuse (ADR-0025) | pure; no I/O |
 | `languages.py` | maps a preferred-language list onto each mod's tp2 LANGUAGE index (ADR-0024) | reads a tp2, rewrites `#lang` in the plan |
 | `installer.py` | writes the sh/cmd scripts that hand a plan to mod_installer (ADR-0022) | text generation; never executes anything |
@@ -104,6 +105,8 @@ Five contracts are enforced, and CI fails on a violation:
 | `config.py` | the INI file and the precedence rules | |
 | `pinning.py` | turning an actual run into a pinned manifest | |
 | `selection.py` | selection.json: a choice of mods without a WeiDU.log, converted to and from one (ADR-0030) | validation only |
+| `notes.py` | selection-notes.json: what is said of a selection beside it, today what the program took out of it (ADR-0093) | pure; what it does not know is kept |
+| `unfit.py` | which components a mod's copy shows it cannot run on patch 2.7 (ADR-0093) | pure; three mods, two shapes |
 | `available.py` | every mod the given sources know, merged into one entry each | a join over data already read |
 | `contract.py` | `SCHEMA_VERSION` and stable finding ids for every JSON output (ADR-0030) | a digest of what a finding is about |
 

@@ -12,10 +12,12 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
-from PySide6.QtCore import QModelIndex, Qt  # noqa: E402
+from PySide6.QtCore import QModelIndex, Qt, QTimer  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
+from iemod_fetch_gui.pages import order  # noqa: E402
 from iemod_fetch_gui.pages.order import GREY, RED, ROLE, OrderPage  # noqa: E402
 
 PHASES = {"BG:EE before the conversion": ["bg1ub"],
@@ -659,10 +661,10 @@ def real_page(qtbot, folder, extra_rules=()):
     """The order page on the run's own planner and the mock EET install."""
     here = os.path.join(os.path.dirname(__file__), os.pardir)
     mock = os.path.join(here, "data", "eetmock")
-    common = {"order_catalogue": os.path.join(here, "data", "krion"),
+    from test_selection_plan import CHOSEN, dlc_merger_first
+    common = {"order_catalogue": dlc_merger_first(folder),
               "rules": [os.path.join(mock, "rules"), *extra_rules],
               "target": os.path.join(mock, "Mods")}
-    from test_selection_plan import CHOSEN
 
     def real(game, chosen, labels, project):
         return api.selection_plan(game, chosen, labels, folder=project,
@@ -1324,8 +1326,22 @@ def test_the_notice_counts_the_rules_and_says_how_long_the_file_keeps_yours(
     assert "until your next move" in said
 
 
-def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path):
+def settled_list(qtbot, widget):
+    """The list shown, once no resize of it is still to be followed."""
+    for _round in range(10):            # a layout may ask for another, and for a resize
+        QApplication.sendPostedEvents()
+        fired = []
+        QTimer.singleShot(0, lambda done=fired: done.append(1))    # after those asked for
+        qtbot.waitUntil(lambda done=fired: bool(done), timeout=5000)
+    return widget.tabs.widget(0)
+
+
+@pytest.mark.parametrize("in_window", [False, True])
+def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path, in_window):
+    """Kept once the new list has its last size too: each resize after a plan
+    brought the current row back, a moment after the test had looked."""
     import threading
+    from iemod_fetch_gui.window import MainWindow
     gate, calls = threading.Event(), []
     inner = by_saved_order(NAMES)
 
@@ -1334,19 +1350,57 @@ def test_a_scroll_while_the_plan_runs_is_kept(qtbot, tmp_path):
             gate.wait(5)
         calls.append(1)
         return inner(*args)
-    widget, _ = page(qtbot, tmp_path, planner)
-    widget.resize(900, 500)
-    widget.show()
-    qtbot.waitExposed(widget)
-    view = widget.tabs.widget(0)
-    view.setCurrentRow(1)
+    if in_window:
+        main = MainWindow(str(tmp_path), load=lambda game, project: [], plan=planner)
+        qtbot.addWidget(main)
+        main.stack.setCurrentIndex(2)
+        widget = main.order
+        with qtbot.waitSignal(widget.planned, timeout=5000):
+            widget.start("EET", [("ub/ub.tp2", 0)], {})
+    else:
+        widget, _ = page(qtbot, tmp_path, planner)
+        widget.resize(900, 500)
+        main = widget
+    main.show()
+    qtbot.waitExposed(main)
+    settled_list(qtbot, widget).setCurrentRow(1)
     widget.nudge(1)
-    qtbot.wait(20)                   # the move laid out, as before the player can scroll
-    view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
+    bar = settled_list(qtbot, widget).verticalScrollBar()
+    bar.setValue(bar.maximum())
+    assert bar.value() > 5
     with qtbot.waitSignal(widget.planned, timeout=5000):
         gate.set()
-    view = widget.tabs.widget(0)
-    assert view.verticalScrollBar().value() == view.verticalScrollBar().maximum()
+    bar = settled_list(qtbot, widget).verticalScrollBar()
+    assert bar.value() == bar.maximum()
+    # a resize of the window does not bring the player back either
+    bar.setValue(20)
+    main.resize(main.width() + 40, main.height() + 60)
+    bar = settled_list(qtbot, widget).verticalScrollBar()
+    assert bar.value() == min(20, bar.maximum()) > 5        # taller, it may end sooner
+
+
+def test_a_plan_that_comes_as_the_window_is_made_lower_keeps_the_row(qtbot, tmp_path):
+    """The resize had asked for the row at the bottom to be brought back into
+    view, and the new list dropped what was asked: the row was lost."""
+    widget, planner = page(qtbot, tmp_path, by_saved_order(NAMES))
+    widget.resize(960, 1000)
+    widget.show()
+    qtbot.waitExposed(widget)
+    view = settled_list(qtbot, widget)
+    last = view.indexAt(view.viewport().rect().bottomLeft()).row()
+    view.setCurrentRow((last if last >= 0 else view.count()) - 1)
+    settled_list(qtbot, widget)
+    assert widget._seen(view)
+    widget.resize(960, 560)
+    assert not widget._seen(view)               # and its request has not run yet
+    widget.show_result(planner("EET", [], {}, str(tmp_path)))
+    view = settled_list(qtbot, widget)
+    assert view.currentRow() > 5 and widget._seen(view)
+    # one that was dropped leaves nothing behind: scrolled away stays away
+    view.verticalScrollBar().setValue(0)
+    assert not widget._seen(view)
+    widget.show_result(planner("EET", [], {}, str(tmp_path)))
+    assert settled_list(qtbot, widget).verticalScrollBar().value() == 0
 
 
 def test_move_to_takes_the_row_chosen_among_two_of_the_same_name(qtbot):
@@ -1367,3 +1421,35 @@ def test_selecting_many_rows_checks_the_buttons_once(qtbot, tmp_path, monkeypatc
     assert len(calls) <= 3
     assert widget.up.isEnabled()                     # mod00 is under cdtweaks: row 1
     assert not widget.down.isEnabled()               # the last row is selected
+
+
+class _Fixes:
+    """FixDialog's place: what it was given, no window and no planner thread."""
+
+    def __init__(self, _parent, _unit, fixes):
+        self.fixes = fixes
+        self.accepted = self
+        self.planner_done = self.planner_failed = self.planner_finished = None
+
+    def connect(self, _slot):
+        pass
+
+    def open(self):
+        pass
+
+
+@pytest.mark.parametrize("tab, marked", [(1, True), (0, False)])
+def test_turning_off_a_mod_on_both_games_takes_the_tabs_game_only(
+        qtbot, tmp_path, monkeypatch, tab, marked):
+    widget, _view = fixing(qtbot, tmp_path, Preview())
+    monkeypatch.setattr(order, "FixDialog", _Fixes)
+    monkeypatch.setattr(order, "_in_thread", lambda *_args: None)
+    view = widget.tabs.widget(tab)
+    widget.tabs.setCurrentIndex(tab)
+    view.setCurrentRow(0)
+    path, number, _label = view.item(0).data(ROLE)["components"][0]
+    game, chosen, labels = widget.wanted
+    widget.wanted = (game, [*chosen, ("bg2ee:" + path, number), (path, number)], labels)
+    widget._fix()
+    keys = next(f["keys"] for f in widget.fixing.fixes if f["kind"] == "off")
+    assert keys and {tp2.startswith("bg2ee:") for tp2, _n in keys} == {marked}

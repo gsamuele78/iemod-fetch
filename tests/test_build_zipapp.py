@@ -130,6 +130,15 @@ def test_the_archive_carries_its_runtime_libraries_and_uses_them(pyz, tmp_path):
     assert lock_from.startswith(str(pyz))
 
 
+def test_the_archive_carries_its_own_licence_and_notice(pyz):
+    """MIT asks for the text in every copy, and the .pyz is one."""
+    import zipfile
+    with zipfile.ZipFile(pyz) as zf:
+        for name in ("LICENSE", "NOTICE"):
+            with open(os.path.join(ROOT, name), "rb") as fh:
+                assert zf.read(name) == fh.read()
+
+
 def test_a_build_with_another_version_than_the_pin_stops(monkeypatch, tmp_path):
     import importlib.metadata
 

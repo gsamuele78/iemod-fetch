@@ -107,26 +107,47 @@ def test_the_report_names_each_refusal_and_the_constraint():
 # from its tbl/compatibility.tbl, and on two wrong options. A BG:EE mod can
 # therefore make the EET core - and everything that needs EET - impossible.
 from iemod_fetch.constraints import EetMergeRules  # noqa: E402
+from iemod_fetch.tp2 import parse_components  # noqa: E402
 
 MERGE = EetMergeRules(allowed={"dlcmerger", "eefixpack", "bg1ub", "soa"},
                       wrong_components={("soa", 1)})
 EET_TAIL = [("eet", 0), ("stratagems", 5000), ("eetend", 0)]
 
 
-def test_a_bgee_mod_eet_cannot_import_refuses_the_merge_and_what_needs_it():
-    pre = PRE + [("bg1aerie", 0)]
-    result = simulate_install({PRE_EET_LOG: pre, EET_LOG: EET_TAIL}, CONSTRAINTS,
+def merging(*more, tail=EET_TAIL):
+    result = simulate_install({PRE_EET_LOG: [*PRE, *more], EET_LOG: tail}, CONSTRAINTS,
                               eet_rules=MERGE)
-    got = refused(result)
-    assert "bg1aerie" in got[("eet", 0)] and "compatibility.tbl" in got[("eet", 0)]
-    assert ("stratagems", 5000) in got and ("eetend", 0) in got
+    return result, [(r.log, r.mod, r.component) for r in result.stops]
 
 
-def test_a_wrong_option_on_bgee_refuses_the_merge():
-    pre = PRE + [("soa", 1)]
-    result = simulate_install({PRE_EET_LOG: pre, EET_LOG: EET_TAIL}, CONSTRAINTS,
-                              eet_rules=MERGE)
-    assert "soa #1" in refused(result)[("eet", 0)]
+def test_a_bgee_mod_eet_does_not_import_stops_the_install_and_is_the_one_named():
+    """EET.tp2 fails there: mod_installer stops. It is not a refusal, and
+    neither the core nor what comes after it is at fault."""
+    result, stops = merging(("bg1aerie", 0))
+    assert stops == [(PRE_EET_LOG, "bg1aerie", 0)] and result.refused == []
+    assert "compatibility.tbl" in result.stops[0].reason
+    text = result.render()
+    assert "EET WILL STOP THE INSTALL" in text and "WOULD REFUSE" not in text
+
+
+def test_a_wrong_option_on_bgee_stops_the_install():
+    result, stops = merging(("soa", 1))
+    assert stops == [(PRE_EET_LOG, "soa", 1)] and result.refused == []
+    assert "option" in result.stops[0].reason
+
+
+def test_the_merge_is_checked_on_what_went_in_and_only_when_eet_does():
+    tail = [("cdtweaks", 2100)]
+    assert merging(("bg1aerie", 0), tail=tail)[1] == []
+
+
+def test_a_number_the_mod_does_not_have_stops_the_install():
+    """WeiDU 251 ends with 6 on it, mod_installer with 1 (measured); a mod
+    whose files are not here is only not checked."""
+    result = run([("eet", 0), ("stratagems", 77), ("absent", 1)])
+    assert [(r.mod, r.component) for r in result.no_such] == [("stratagems", 77)]
+    assert result.unchecked == [(EET_LOG, "absent", 1)] and result.refused == []
+    assert "THE INSTALL WILL STOP" in result.render()
 
 
 def test_a_bgee_install_eet_accepts_merges():
@@ -142,3 +163,19 @@ def test_eet_does_not_carry_bgee_mods_into_its_own_log_by_default():
     result = simulate_install({PRE_EET_LOG: PRE, EET_LOG: [("eet", 0), ("needsub", 0)]},
                               constraints)
     assert ("needsub", 0) in refused(result)
+
+
+def test_an_authors_word_is_judged_on_the_game_the_component_met():
+    """BG2:EE until the EET core is in: what comes before it is offered there."""
+    offered = parse_components("BEGIN ~x~\nSUBCOMPONENT ~S~ (GAME_IS ~bg2ee~)\n")[0]
+    constraints = dict(CONSTRAINTS, early={0: offered}, late={0: offered})
+    result = run([("early", 0), ("eet", 0), ("late", 0)], constraints=constraints)
+    assert [r.mod for r in result.advised] == ["late"]
+
+
+def test_what_must_not_be_there_is_not_said_to_be_missing():
+    asked = parse_components("BEGIN ~x~\nREQUIRE_PREDICATE GAME_IS ~bgee~ OR "
+                             "NOT MOD_IS_INSTALLED ~cdtweaks.tp2~ ~2100~ @1\n")[0]
+    result = run([("cdtweaks", 2100), ("xmod", 0)], constraints=dict(CONSTRAINTS, xmod={0: asked}))
+    assert refused(result)["xmod", 0].startswith("needs no cdtweaks #2100, which is not so by then")
+    assert "WeiDU leaves these out, and the install goes on without them" in result.render()

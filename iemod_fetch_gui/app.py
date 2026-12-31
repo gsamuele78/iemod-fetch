@@ -58,15 +58,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 1
     from PySide6.QtWidgets import QApplication
 
+    from . import room
     from .window import MainWindow
     from .windowlog import keep
     api.start_log("iemod-fetch-gui", sys.argv[1:] if argv is None else argv,
                   {"PROJECT": args.project})
+    api.catch_crashes()
     # instance() is typed as the core application, which has no session signals
     app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
     keep(app)
     window = MainWindow(os.path.abspath(args.project))
+    room.open_at(window)
     ended = [True]
+    if not args.check:
+        app.aboutToQuit.connect(lambda: room.keep_place(window))
     app.aboutToQuit.connect(lambda: ended.__setitem__(0, _end(window)))
     app.commitDataRequest.connect(lambda manager: _end_session(window, manager))
     window.show()

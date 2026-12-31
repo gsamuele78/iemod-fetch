@@ -147,3 +147,150 @@ def test_a_warning_on_the_folders_is_shown_and_does_not_stop_the_wizard(qtbot, t
     window.game.check()
     assert "<b>Warning:</b> BG:EE is &lt;2.6&gt;" in window.game.findings.text()
     assert window.game.is_complete()
+
+
+def test_what_weidu_would_leave_out_is_unticked_from_the_install_page(qtbot, tmp_path):
+    """The button's answer reaches the mods page, the saved selection and the
+    install page, which looks again (ADR-0092)."""
+    from gui.test_m3_end_to_end import EET, TW, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    seen = []
+    main.install.services.refusals = lambda _game, chosen, *_args: seen.append(chosen) or {}
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0), (TW, 100)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    with qtbot.waitSignal(main.order.planned, timeout=5000):
+        main.install.removeWanted.emit([[TW, 100]])
+    assert main.mods.chosen() == [(UB, 0), (EET, 0)]
+    assert TW not in (tmp_path / api.SELECTION_FILE).read_text()
+    qtbot.waitUntil(lambda: seen == [[(UB, 0), (EET, 0)]], timeout=5000)
+    assert main.install.wanted[1] == [(UB, 0), (EET, 0)]
+
+
+def test_the_mods_the_languages_hide_reach_the_install_plan(qtbot, tmp_path):
+    """For its why.txt (ADR-0086): by name, and none that is chosen."""
+    from gui.test_m3_end_to_end import check, load, plan
+    api.save_project(str(tmp_path), "EET", language_preference=["it"])
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    first, second, *_rest = main.mods.mods
+    for mod, code in ((first, "ru_RU"), (second, "it_IT")):
+        mod.update(languages=[code], text_free=False, any_language=False)
+    hidden = main.mods.hidden_by_language()
+    assert first.get("name", first["key"]) in hidden
+    assert second.get("name", second["key"]) not in hidden
+    seen = []
+    services = main.install.services
+    services.refusals = lambda *_args: {}
+    services.plan = lambda *args: seen.append(args) or {"plan_dir": str(tmp_path)}
+    from iemod_fetch_gui.pages.install import _plan_and_questions
+    main.install.prepare("EET", [], {}, hidden)
+    _plan_and_questions(services, "EET", [], {}, str(tmp_path), hidden=main.install.hidden)
+    assert seen[0][4] == hidden
+
+
+def test_a_selection_that_cannot_be_saved_is_not_planned_or_looked_at(qtbot, tmp_path, monkeypatch):
+    from gui.test_m3_end_to_end import EET, TW, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    seen, said = [], []
+    main.install.services.refusals = lambda *_args: seen.append(1) or {}
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0), (TW, 100)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+
+    def full():
+        raise OSError("disk full")
+    monkeypatch.setattr(main.mods, "save", full)
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, _t, text: said.append(text))
+    main.install.removeWanted.emit([[TW, 100]])
+    qtbot.wait(100)
+    assert said == ["disk full"] and seen == [] and main.install.wanted is None
+
+
+def taking(qtbot, tmp_path, monkeypatch, there=True):
+    """The wizard with one component that cannot run on 2.7, by its fake check."""
+    from gui.test_m3_end_to_end import EET, TW, UB, check, load, plan
+    api.save_project(str(tmp_path), "EET")
+    main = MainWindow(str(tmp_path), load=load, check=check, plan=plan)
+    qtbot.addWidget(main)
+    seen = []
+
+    def judge(_game, chosen, *_args):
+        seen.append(list(chosen))
+        noted = api._noted(str(tmp_path), [], chosen, "")
+        item = {"mod": "TW", "key": "tw", "component": 100, "name": "", "log": "WeiDU.log",
+                "chosen": [[TW, 100]], "game": "EET", "patch": "2.7", "version": "v1",
+                "source": "a page", "works_from": "v2", "reason": "will not work", "kept": False}
+        entries = api.notes.taken_out(api._load_notes(str(tmp_path)))
+        item["kept"] = bool(entries)
+        return {"unfit": [item] if (TW, 100) in chosen else [], **noted}
+    main.install.services.refusals = judge
+    with qtbot.waitSignal(main.mods.loaded, timeout=5000):
+        main.mods.start("EET")
+    for key in [(UB, 0), (EET, 0), (TW, 100)]:
+        main.mods.items[key].setCheckState(0, Qt.CheckState.Checked)
+    main.stack.setCurrentIndex(main.pages.index(main.install if there else main.mods))
+    main.install.prepare("EET", main.mods.chosen(), main.mods.labels())
+    return main, seen, (TW, 100)
+
+
+def test_what_cannot_run_is_unticked_remembered_and_can_be_put_back(qtbot, tmp_path, monkeypatch):
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch)
+    qtbot.waitUntil(lambda: len(seen) == 2 and main.install._judging is None, timeout=5000)
+    assert key not in main.mods.chosen() and key[0] not in (tmp_path / api.SELECTION_FILE).read_text()
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    assert (entry.tp2, entry.component, entry.put_back) == (*key, False)
+    main.install.putBackWanted.emit([
+        {"tp2": key[0].upper().replace(".TP2", ".tp2"), "component": key[1], "game": "EET", "mod": "TW"}])
+    qtbot.waitUntil(lambda: len(seen) == 3 and main.install._judging is None, timeout=5000)
+    assert key in main.mods.chosen() and key[0] in (tmp_path / api.SELECTION_FILE).read_text()
+    entry, = api.notes.taken_out(api._load_notes(str(tmp_path)))
+    qtbot.wait(100)
+    assert entry.put_back and len(seen) == 3                    # not taken out again
+
+
+def test_what_cannot_be_written_down_is_not_taken_out(qtbot, tmp_path, monkeypatch):
+    """A folder that is read-only: "put back" could not be remembered."""
+    def refused(*_args):
+        raise PermissionError("read-only")
+    monkeypatch.setattr(api, "take_out", refused)
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch)
+    qtbot.waitUntil(lambda: "read-only" in main.install.unfit_text.text(), timeout=5000)
+    qtbot.wait(100)
+    assert key in main.mods.chosen() and len(seen) == 1
+
+
+def test_nothing_is_taken_out_once_the_player_has_left_the_page(qtbot, tmp_path, monkeypatch):
+    """The answer comes after Back (review of ADR-0093)."""
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch, there=False)
+    qtbot.waitUntil(lambda: len(seen) == 1 and main.install._judging is None, timeout=5000)
+    qtbot.wait(100)
+    assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()
+
+
+def test_one_that_is_not_on_the_page_is_not_put_back_in_silence(qtbot, tmp_path, monkeypatch):
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch)
+    qtbot.waitUntil(lambda: len(seen) == 2 and main.install._judging is None, timeout=5000)
+    said, before = [], (tmp_path / api.NOTES_FILE).read_bytes()
+    monkeypatch.setattr("iemod_fetch_gui.text.critical", lambda _p, title, text: said.append(text))
+    main.install.putBackWanted.emit([
+        {"tp2": key[0], "component": 100, "back": 9999, "game": "EET", "mod": "TW"}])
+    assert "TW #100" in said[0] and len(seen) == 2
+    assert (tmp_path / api.NOTES_FILE).read_bytes() == before
+
+
+def test_nothing_is_taken_out_while_something_runs(qtbot, tmp_path, monkeypatch):
+    main, seen, key = taking(qtbot, tmp_path, monkeypatch, there=False)
+    qtbot.waitUntil(lambda: len(seen) == 1 and main.install._judging is None, timeout=5000)
+    main.stack.setCurrentIndex(main.pages.index(main.install))
+    monkeypatch.setattr(main.download, "running", lambda: True)
+    main._take_out(main.install.refusals["unfit"])
+    assert key in main.mods.chosen() and not (tmp_path / api.NOTES_FILE).exists()

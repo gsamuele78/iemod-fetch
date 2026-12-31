@@ -12,8 +12,9 @@ Contesto: BG:EE e BG2:EE alla 2.7, EET v15, gioco nativo Linux, italiano o ingle
   mod più ampio che dichiara sia EET sia Linux. Sulla 2.7 non dichiara nulla.
 - **Da lasciare fuori per ora**: AI Denoised Areas, i pacchetti di shader, le
   mappe x4.
-- **Nessun preset pubblicato**: i numeri dei componenti di BGGO vengono da due
-  cataloghi, non dal suo tp2, che qui non è stato letto.
+- **Di BGGO serve solo il componente 0** (Core). L'1, "for Windows", chiede la
+  cartella del pacchetto Android e su PC verrebbe saltato: i cataloghi lo elencano
+  senza dirlo. Letto nel tp2 della versione 3.6.
 
 ## Che cosa è verificato e come
 
@@ -26,10 +27,10 @@ Contesto: BG:EE e BG2:EE alla 2.7, EET v15, gioco nativo Linux, italiano o ingle
 
 Limiti:
 
-- L'accesso ai repository di BGGO, BG2EE AI Denoised Areas e IEX è stato
-  rifiutato dal controllo dei permessi della sessione, e non è stato aggirato.
-  Di BGGO era già stato letto solo il README. I conflitti di BGGO sono quindi
-  **dai cataloghi, non misurati**.
+- L'accesso ai repository di BG2EE AI Denoised Areas e IEX è stato rifiutato dal
+  controllo dei permessi della sessione, e non è stato aggirato.
+- Di BGGO sono stati letti il tp2 e l'elenco dei file (`5227308`), non la grafica.
+  Non è stato eseguito con WeiDU.
 - I forum G3 e SHS rispondono 403; Nexus e la lista di K4thos sono bloccati
   dalla rete. BIO non è stato consultato.
 - Qui non ci sono giochi né scheda grafica. Aspetto, prestazioni e stabilità
@@ -80,16 +81,15 @@ categoria grafica dei cataloghi non sono stati approfonditi: nessuna proposta.
   usata per ricavare i nomi: anomalia da guardare, non difetto accertato.
 - Installa con una sola copia in `override`, senza toccare WED né ARE.
 
-**Conflitti tra mod di aree** (catalogo, non misurato):
+**Conflitti tra mod di aree**:
 
 | Coppia | Dati |
 |---|---|
-| BGGO e Denoised, BG1 | krion64: 58 aree in comune |
-| BGGO e BG2EE Denoised | krion64: 6 aree in comune |
+| BGGO ed EET_BGEE Denoised | **misurato** sui nomi dei file: 69 TIS in comune su 197 di BGGO; per 33 BGGO cambia anche il WED |
+| BGGO e BG2EE Denoised | krion64: 6 aree in comune (catalogo) |
 | Druid Grove e BG2EE Denoised | conflitto in lcc-docs |
 
-krion64 conta in BGGO 64 aree, mentre il README parla di 636 mappe: i conteggi
-di krion64 possono essere un minimo.
+75 TIS notturni sono solo in BGGO.
 
 Mettere Denoised dopo BGGO è l'ordine peggiore: BGGO cambia anche porte e WED,
 mentre Denoised rimette sfondi fatti per la mappa originale. Questa è una
@@ -113,8 +113,8 @@ a parte; qui il codice non cambia:
    (prevista nell'ADR-0085) va spostato a mano.
 2. **Dalla riga di comando, il conflitto BGGO / EET_BGEE Denoised non viene segnalato.** lcc-docs lo
    conosce (mod 2153 e 146), krion64 non ha quel mod, e il rapporto non lo mostra.
-   Il programma legge i conflitti di lcc-docs ma non li usa: 98 coppie, di cui
-   63 per EET (contate a parte).
+   Il programma leggeva i conflitti di lcc-docs senza usarli (98 coppie, di cui
+   63 per EET, contate a parte): ora sono un avviso nel rapporto e nel wizard.
 
 ## Decisione proposta
 
@@ -133,7 +133,7 @@ Linux nativo, EET, 2.7. Un solo mod grafico.
 | Ordine | Mod | Componenti | Stato |
 |---|---|---|---|
 | 1 | EET | 0 | nucleo |
-| 2 | BGGO v3.6 | 1 (versione desktop, chiamata "for Windows"), 0 (Core) | **numeri dal catalogo, da confermare** |
+| 2 | BGGO v3.6 | 0 (Core) | letto nel tp2 |
 | 3 | tutti i mod che toccano le aree (missioni, PNG) | secondo il piano | lcc-docs avverte di crash se BGGO viene dopo |
 | 4 | EET_end | 0 | chiusura |
 
@@ -318,6 +318,68 @@ Da mandare:
 
 **Criterio.** Il profilo A passa se non ci sono crash e nessun difetto assente
 nella copia senza BGGO. Solo allora ha senso pubblicare un preset.
+
+## Una selezione con Infinity UI++, poche missioni e l'IA di SCS
+
+Richiesta dal proprietario: EET, 2.7, Linux nativo, GOG o Steam. **Nessuna parte è
+stata provata in un gioco vero**: aspetto, avvio e partita non sono noti.
+
+**Che cosa contiene**, in ordine di installazione:
+
+| Mod | Componenti | 2.7 | Italiano |
+|---|---|---|---|
+| DlcMerger 2.1 (su BG:EE) | 1 | citata nel readme | sì |
+| EE Fixpack `6616176` (BG:EE e BG2:EE, prima di EET) | 0 | sì | no |
+| EET 15.0 | 0 | sì | sì |
+| Infinity UI++ 1.42 | 0 | sì | sì |
+| Hidden Gameplay Options 5.3 | 11 | sì | sì |
+| Remastered Spell Icons 1.0 | 0 | non dichiarato | no |
+| BG Quests and Encounters 31 | 1, 3, 4, 5, 7, 14, 15 | non dichiarato | sì |
+| Adalon's Blood 17.3 | 0 | non dichiarato | sì |
+| Tower of Deception 4.1.0 | 0 | non dichiarato | sì |
+| Sword Coast Stratagems 35.21 | 5900, 6000, 6010, 6030, 6040, 6100, 6300, 6310, 6320, 6520, 6540, 6550, 6560, 6570 | non dichiarato | in parte (testi fermi alla 34.10) |
+| EET_end 15.0 | 0 | sì | sì |
+| HPS Portraits 1.3.2 | 0, 1, 2, 3, 9 | "2.6.6 come minimo" | no |
+
+Di SCS c'è solo l'IA. I componenti che modificano l'interfaccia sono esclusi. Il
+4100 in particolare: con Infinity UI++ apre una finestra di errore bloccante a ogni
+avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
+
+**Che cosa è stato controllato:**
+
+- Simulazione con i tp2 veri: 36 componenti su 36 si installerebbero, 0 rifiutati,
+  0 non controllati, ordine confermato.
+  "Non controllati" conta solo i tp2 non letti. Quattro componenti chiedono anche
+  un file o una variabile, che un piano non conosce: EE Fixpack 0 (due volte, i
+  propri file: ci sono), EET 0 (WeiDU a 64 bit: la 251 per Linux lo è) e Hidden
+  Gameplay Options 11 (`ui.menu`: installato con WeiDU sul gioco finto). Sono gli
+  stessi quattro anche nella variante con le mappe.
+- WeiDU 251 su un gioco finto: Infinity UI++, Hidden Gameplay Options 11 e
+  Remastered Spell Icons si installano. Le missioni e SCS non si possono provare
+  così: servono i file del gioco vero.
+- Conflitti: BWS-NG segna Infinity UI++ contro Hidden Gameplay Options, ma la
+  regola è per la versione precedente e l'11 si installa. Due missioni rifiutano
+  EET_end: è solo un vincolo d'ordine, rispettato.
+
+**Tre cose da sapere prima di usarla:**
+
+1. In `Mods/stratagems/stratagems.ini` va messo `Force_Difficulty_Widget = 1` prima
+   di installare. Altrimenti SCS modifica l'interfaccia, e con Infinity UI++ è
+   segnalato un errore Lua all'avvio (`M_DW_OOD.lua`). Che il valore 1 basti è letto
+   nel codice di SCS e suggerito da krion64, non provato.
+2. Il preset va caricato dopo il download dei mod. Prima, la pagina dei mod aggiunge
+   da sola il componente 4217 di SCS e lascia fuori HPS, che non è nei cataloghi.
+3. La pagina dei mod mette EE Fixpack solo su BG:EE, se non si spunta «EE Fixpack
+   on BG2:EE too, before EET» (ADR-0091). Un preset che lo chiede su entrambi i
+   giochi la spunta da solo.
+
+**Variante con le mappe.** La stessa selezione con BGGO 3.6, componente 0, subito
+prima delle missioni: 37 componenti su 37 nella simulazione, 0 rifiutati, 0 non
+controllati. È il miglioramento più ampio delle mappe, ma non dichiara la 2.7: da
+usare dopo che BGGO da solo ha superato la prova breve.
+
+**SadoEE 1.0.26** (MIT, italiano, 2.6.6 e 2.7.3 dichiarate) non migliora la grafica e
+richiede EEex. Su Linux nativo servirebbe IEX, ancora sperimentale: fuori.
 
 ## Fonti
 

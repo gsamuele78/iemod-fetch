@@ -88,6 +88,12 @@ class Rule:
     also: tuple[ModSpec, ...] = ()      # applies only if these are installed too
     # what a finding's id takes for `origin`, where the file may change
     id_origin: str = ""
+    # ORDER, direction "after": after any one of `right` that is installed,
+    # not after each (a tp2's "A or B", ADR-0082)
+    any_of: bool = False
+    # which data set states it, for a person: "krion64", "BWS-NG", "a rule file".
+    # Not part of what the rule is (ADR-0086)
+    dataset: str = field(default="", compare=False)
 
 
 @dataclass
@@ -215,6 +221,9 @@ class RuleSet:
     age_days: int | None = None
     undirected: int = 0                    # order-sensitive pairs with no direction
     _newest: float | None = None
+    # a mod's own ini: (Type, After), by folder - where to put a mod that no
+    # catalogue places (ADR-0085)
+    ini_places: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self.rules)
@@ -246,15 +255,21 @@ class RuleSet:
 
         origin = os.path.basename(path)
         if _bws_sections(payload) is not None:
-            return _bws_record_rules(payload, origin)
+            return _bws_record_rules(payload, origin)._said_by("BWS-NG")
         forge = mod_forge_record(payload) if origin.lower() == "mod-forge.json" else None
         if forge is not None:
             rules, skipped, notes = _krion_rules(forge, f"{forge['t']}/mod-forge.json")
-            return cls(rules=rules, notes=notes, undirected=skipped)
+            return cls(rules=rules, notes=notes, undirected=skipped)._said_by(
+                "Infinity Mod Forge")
         if looks_like_krion(payload):
             rules, skipped, notes = _krion_rules(payload, origin)
-            return cls(rules=rules, notes=notes, undirected=skipped)
-        return cls.from_mapping(payload, kind or _kind_from_filename(path), origin)
+            return cls(rules=rules, notes=notes, undirected=skipped)._said_by("krion64")
+        return cls.from_mapping(payload, kind or _kind_from_filename(path), origin)._said_by(
+            "a rule file")
+
+    def _said_by(self, dataset: str) -> RuleSet:
+        self.rules = [replace(rule, dataset=dataset) for rule in self.rules]
+        return self
 
     @classmethod
     def load(cls, paths: Sequence[str]) -> RuleSet:
@@ -296,6 +311,8 @@ class RuleSet:
                 if combined._newest is None or stamp > combined._newest:
                     combined._newest = stamp
             if records:
+                combined.rules[start:] = [replace(rule, dataset="BWS-NG")
+                                          for rule in combined.rules[start:]]
                 # BWS-NG's own set only: another source's two statements of a
                 # pair each carry their own severity and reason.
                 combined.rules[start:] = _drop_repeated(combined.rules[start:],
@@ -307,8 +324,9 @@ class RuleSet:
         return combined
 
     def add_metadata_order(self, folder: str, before, after,
-                           origin: str = "mod ini") -> None:
+                           origin: str = "mod ini", type_: str | None = None) -> None:
         """Fold a mod's own Before/After lists into the rule set."""
+        self.ini_places[normalize_key(folder)] = (type_ or "", tuple(after or ()))
         me = ModSpec(normalize_key(folder), folder, None)
         for other in before or ():
             self.rules.append(Rule(
@@ -361,6 +379,17 @@ _KRION_NOTE_SEVERITY = {"critical": "error", "error": "error",
                         "warning": "warning", "info": "note"}
 
 
+# krion64's note on EEex was written before patch 2.7 came out, and tells the
+# player to stay on 2.6.6: EEex's own README lists 2.7 since v1.1.0 (read on
+# 2026-12-30, ADR-0084). Only that note is put right.
+# the note's own sentence, whole: a later note that says "until EEex is
+# updated" of another patch is left as it is
+_EEEX_BEFORE_2_7 = ("Until EEex is updated, ALL EEex-dependent mods will be non-functional "
+                    "on v2.7")
+_EEEX_SINCE_2_7 = ("EEex 1.1.0 or newer works on patch 2.7, older ones do not (EEex's own "
+                   "README). krion64 still records the warning written before the patch.")
+
+
 def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
     me = record.get("t")
     if not isinstance(me, str) or not me:
@@ -375,13 +404,17 @@ def _krion_notes(record: dict, origin: str) -> list[ComponentNote]:
         numbers = entry.get("components")
         components = (frozenset(int(n) for n in numbers)
                       if isinstance(numbers, list) and numbers else None)
+        said = entry
+        if normalize_key(me) == "eeex" and _EEEX_BEFORE_2_7 in summary:
+            said = {**entry, "severity": "info", "workaround": "", "evidenceLevel": ""}
+            summary = _EEEX_SINCE_2_7
         out.append(ComponentNote(
             mod=normalize_key(me), display=me, components=components,
             severity=_KRION_NOTE_SEVERITY.get(
-                str(entry.get("severity") or ""), "warning"),
-            summary=summary, workaround=entry.get("workaround") or "",
-            evidence=entry.get("evidenceLevel") or "",
-            forum=entry.get("forum") or "", origin=origin))
+                str(said.get("severity") or ""), "warning"),
+            summary=summary, workaround=said.get("workaround") or "",
+            evidence=said.get("evidenceLevel") or "",
+            forum=said.get("forum") or "", origin=origin))
     return out
 
 
@@ -961,11 +994,21 @@ def check(install: Install, ruleset: RuleSet,
     """Evaluate every rule against the install. Reports; never changes anything."""
     context = context or Context()
     violations: list[Violation] = []
-    for rule in order_rules_for(_applicable(ruleset, context), install.components):
+    for rule in order_rules_for(applicable(ruleset, context), install.components):
         left_hit = install.matched(rule.left)
         if left_hit is None or any(install.matched(spec) is None for spec in rule.also):
             continue
-        for right in rule.right:
+        rights = rule.right
+        if rule.any_of:
+            # broken when all of them come later: said of the nearest
+            lines = {spec: install.lines_of(spec, install.matched(spec) or set())
+                     for spec in rights}
+            found = [spec for spec in rights if lines[spec]]
+            mine = min(install.lines_of(rule.left, left_hit), default=0)
+            if not found or min(min(lines[spec]) for spec in found) < mine:
+                continue
+            rights = (min(found, key=lambda spec: min(lines[spec])),)
+        for right in rights:
             right_hit = install.matched(right)
 
             if rule.kind == DEPENDS:
@@ -1040,7 +1083,7 @@ SORTING_ORDER = "SortingOrder"
 DECIDED_ORDER = "decisions.json"
 
 
-def _applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
+def applicable(ruleset: RuleSet, context: Context) -> list[Rule]:
     """
     Drop community ordering rules for mods that ship their own.
 

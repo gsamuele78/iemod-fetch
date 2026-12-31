@@ -30,27 +30,34 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFontDatabase
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout,
-                               QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QScrollArea, QVBoxLayout, QWidget)
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from iemod_fetch import api
+from iemod_fetch_gui import room
 from iemod_fetch_gui import text as qtext
+from iemod_fetch_gui.scroll import SteadyScrollArea
 
+from .conflicts import back_number, refused_text, taken_out_text
 from .mods import _in_thread
+from .order import RED
 
 TOOLS = (("mod_installer", "mod_installer"), ("weidu", "WeiDU"))
 PROGRESS_EVERY_S = 0.1
 RESTORE = "Restore a backup..."                 # the button the messages name
+LEFT_OUT_SHOWN = 5                              # above all the rest: the button lists all
+OUTPUT_HEIGHT = 110                             # pixels, the least of mod_installer's output
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
 
 _LOG = logging.getLogger("iemod_fetch.page")
 
 
-def _plan(game: str, chosen: list, labels: dict, folder: str) -> dict:
+def _plan(game: str, chosen: list, labels: dict, folder: str,
+          hidden: list | None = None) -> dict:
     """The real plan writer: the order page's planner, written to the project."""
-    return api.write_install_plan(game, chosen, labels, folder=folder, fetch_metadata=True)
+    return api.write_install_plan(game, chosen, labels, folder=folder, fetch_metadata=True,
+                                  hidden=hidden)
 
 
 def _mods_dir(folder: str) -> str:
@@ -73,6 +80,7 @@ class Services:
     restore_plan: Callable[[str, str], dict] = api.plan_restore
     progress: Callable[[str, dict], dict] = api.install_progress
     known_issues: Callable[..., list] = api.install_known_issues
+    patch_breaks: Callable[..., dict] = api.install_patch_breaks      # ADR-0087
     unseen: Callable[[], str | None] = api.games_unseen   # a sandbox (ADR-0063)
     # the mods lower-cased for mod_installer on Linux (ADR-0022)
     not_lowercase: Callable[[str], list] = api.mods_not_lowercase
@@ -80,6 +88,9 @@ class Services:
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
     start: Callable[..., Any] = api.start_install
+    # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
+    refusals: Callable[..., dict] = api.selection_refusals
+    keep_unfit: Callable[[str, list], None] = api.keep_unfit        # ADR-0093
     # the phase-5 questionnaire (ADR-0049)
     questions: Callable[[str, str], dict] = api.install_questions
     load_answers: Callable[[str], dict] = api.load_install_answers
@@ -122,17 +133,32 @@ class _Question:
         self.ready.set()
 
 
+def _despite(issues: list, unfit: list) -> str:
+    """The known issues in a line, for where the question's text scrolls: what
+    cannot run by name (ADR-0093), else how many. Short: with a large font on
+    a small screen it takes the room of the question."""
+    if not unfit:
+        return f"{len(issues)} known issue(s), listed above." if issues else ""
+    named = ", ".join(f"{item['mod']} #{item['component']}" for item in unfit[:2])
+    more = f" and {len(unfit) - 2} more" if len(unfit) > 2 else ""
+    return f"{named}{more} will not work on patch {unfit[0]['patch']}."
+
+
 class InstallPage(QWidget):
     completeChanged = Signal(bool)
     finished = Signal()                         # a backup, download or install ended
     restoreWanted = Signal()                    # "Restore a backup...": the window's
     overWanted = Signal()                       # "Start over...": the window's too
+    removeWanted = Signal(list)                 # [[tp2, number]] to untick: the window's
+    takeOutWanted = Signal(list)                # what cannot run on the patch: the window's
+    putBackWanted = Signal(list)                # what was taken out so, chosen again
 
     def __init__(self, project_dir: str, services: Services | None = None) -> None:
         super().__init__()
         self.project_dir = project_dir
         self.services = services or Services()
         self.wanted: tuple[str, list, dict] | None = None
+        self.hidden: list | None = None
         self.given: dict[str, str | None] = {tool: None for tool, _name in TOOLS}
         self.found: dict[str, Any] = {}
         self.games: dict[str, str] = {}
@@ -163,6 +189,32 @@ class InstallPage(QWidget):
         self._bridge.line.connect(self._append)
         self._bridge.status.connect(self._say)
         self._bridge.question.connect(self._ask)
+
+        # 0. what WeiDU will leave out, above all the rest
+        self._judging: QThread | None = None
+        self._hand_later = False                    # what cannot run, found while busy
+        self._despite = ""                          # said in sight with the question
+        self._asking_first = False                  # the questions before an install are open
+        self._judge_round = 0
+        self._heads: dict[str, QLabel] = {}
+        self.refusals: dict = {}
+        self.refused_note = _plain("")
+        self.stops_box, self.stops_text, self.remove_stops = self._warning_box(
+            "The install will stop", "stops")
+        self.refused_box, self.refused_text, self.remove_refused = self._warning_box(
+            "WeiDU will leave these out", "refused")
+        self.advised_box, self.advised_text, self.remove_advised = self._warning_box(
+            "Not meant for this install", "advised")
+        self.unknown_box, self.unknown_text, self.list_unknown = self._warning_box(
+            "WeiDU decides when it gets there", "not_known")
+        self.unfit_box, self.unfit_text, self.remove_unfit = self._warning_box(
+            "Will not work on the game's patch", "unfit")
+        # what the program took out by itself, each with its way back (ADR-0093)
+        self.out_box, self.out_rows = QGroupBox(), QVBoxLayout()
+        self.out_box.setAccessibleName("Taken out by the program")
+        self.out_box.setLayout(self.out_rows)
+        self.out_box.hide()
+        self.out_buttons: list[QPushButton] = []
 
         # 1. the programs
         self.tool_state: dict[str, QLabel] = {}
@@ -229,6 +281,8 @@ class InstallPage(QWidget):
         self.output.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.output.setAccessibleName("mod_installer's output")
         self.output.setMaximumBlockCount(20000)
+        self.output.setMinimumHeight(OUTPUT_HEIGHT)      # it takes the room there is
+        self.output.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         buttons = QHBoxLayout()
         buttons.addWidget(self.install_button)
         buttons.addWidget(self.cancel_button)
@@ -244,8 +298,14 @@ class InstallPage(QWidget):
         installing = QGroupBox("3. The install")
         installing.setLayout(run)
 
+        # the window scrolls the page as a whole: in a small one what is wrong
+        # stays at the top at its full height, with its button (review of 2108050)
+        self.view: SteadyScrollArea | None = None       # the window's, once in it
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<h2>5. Installation</h2>"))
+        for box in self._boxes():
+            layout.addWidget(box)
+        layout.addWidget(self.refused_note)
         layout.addWidget(_plain(
             "mod_installer installs the order planned on the order page, with WeiDU, "
             "into the game folders. It changes them: a backup of each comes first, "
@@ -255,13 +315,208 @@ class InstallPage(QWidget):
         layout.addWidget(installing, 1)
         self._buttons()
 
+    def _boxes(self) -> tuple[QGroupBox, ...]:
+        return (self.stops_box, self.out_box, self.unfit_box, self.refused_box, self.advised_box,
+                self.unknown_box)
+
+    def _warning_box(self, title: str, which: str) -> tuple[QGroupBox, QLabel, QPushButton]:
+        """A box of components with the reason of each and a button to take
+        them out of the selection; hidden until there are any."""
+        text, button = _plain(""), QPushButton("")
+        warns = which != "not_known"             # those are no fault, only not known yet
+        head = _plain(f"Warning: {title}" if warns else title)
+        head.setStyleSheet((f"color: {RED.name()}; " if warns else "") + "font-weight: bold")
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        button.clicked.connect(lambda: self._remove(which) if warns else self._list(which))
+        box = QGroupBox()
+        box.setAccessibleName(title)
+        inside = QVBoxLayout(box)
+        inside.addWidget(head)
+        self._heads[which] = head
+        inside.addWidget(text)
+        row = QHBoxLayout()
+        row.addWidget(button)
+        row.addStretch(1)
+        inside.addLayout(row)
+        box.hide()
+        return box, text, button
+
     # ------------------------------------------------------------ entering
-    def prepare(self, game: str, chosen: list, labels: dict) -> None:
+    def prepare(self, game: str, chosen: list, labels: dict,
+                hidden: list | None = None) -> None:
         """Entered with the selection to install: what it needs, looked at again."""
         if self.running():
             return
         self.wanted = (game, list(chosen), dict(labels))
+        self.hidden = hidden                 # by the languages, for the plan's why.txt
         self.refresh()
+        self._judge()
+
+    def _judge(self) -> None:
+        """Which of the components WeiDU will leave out: planned and read on a
+        thread, and shown above all when there are any (ADR-0092)."""
+        self._judge_round += 1
+        round_, services, folder = self._judge_round, self.services, self.project_dir
+        game, chosen, labels = self.wanted or ("", [], {})
+        self.refusals, self._hand_later = {}, False
+        for box in self._boxes():
+            box.hide()
+        self.refused_note.show()
+        self.refused_note.setText("Checking which components WeiDU will accept...")
+
+        def done(found: dict) -> None:
+            if round_ == self._judge_round:
+                self._judging = None
+                self._show_refusals(found)
+                self._hand_over(found)
+
+        def failed(message: str) -> None:
+            if round_ == self._judge_round:
+                self._judging = None
+                self.refused_note.setText("Which components WeiDU will accept could not be "
+                                          f"checked: {message}")
+        self._judging = _in_thread(lambda: services.refusals(game, chosen, labels, folder),
+                                   done, failed, lambda: None, owner=self)
+
+    def _hand_over(self, found: dict) -> None:
+        """What cannot run on the game's patch goes to the window, to be taken
+        out: not what the player put back, nor what the game has already, nor
+        anything when it could not be remembered (ADR-0093)."""
+        new = [item for item in found.get("unfit") or [] if not item.get("kept")]
+        held = self._in_the_games(new)
+        new = [item for item in new if item not in held and item["chosen"]]
+        self._hand_later = (bool(new) and not found.get("notes_problem")
+                            and (self.running() or self._asking_first))
+        if self._hand_later:
+            self._show_refusals(found)              # said so; _finished comes back here
+        elif new and not found.get("notes_problem"):
+            self.takeOutWanted.emit(new)
+
+    def not_taken_out(self, why: str) -> None:
+        """The window could not write down what it would take out: it stays."""
+        self._show_refusals({**self.refusals, "notes_problem": why})
+
+    def _show_taken_out(self, items: list) -> None:
+        while self.out_rows.count():
+            row = self.out_rows.takeAt(0).widget()
+            if row is not None:
+                row.hide()
+                row.deleteLater()
+        self.out_buttons = []
+        head = _plain(f"Taken out of the selection by the program: {len(items)} component(s)")
+        head.setStyleSheet(f"color: {RED.name()}; font-weight: bold")
+        self.out_rows.addWidget(head)
+        for item in items:
+            row = QWidget()
+            inside = QHBoxLayout(row)
+            inside.setContentsMargins(0, 0, 0, 0)
+            inside.addWidget(_plain(taken_out_text(item)), 1)
+            self.out_rows.addWidget(row)
+            if back_number(item) is None:
+                continue
+            button = QPushButton("Put back")
+            button.setAccessibleName(f"Put back {item['mod']} #{back_number(item)}")
+            button.setEnabled(not self.running())
+            button.clicked.connect(lambda _c=False, i=item: self.running()
+                                   or self.putBackWanted.emit([i]))
+            inside.addWidget(button)
+            self.out_buttons.append(button)
+        self.out_box.setVisible(bool(items))
+
+    def _show_refusals(self, found: dict) -> None:
+        self.refusals = found
+        self._show_taken_out(found.get("taken_out") or [])
+        unfit, problem = found.get("unfit") or [], found.get("notes_problem")
+        stops, refused = found.get("stops") or [], found.get("refused") or []
+        advised, unknown = found.get("advised") or [], found.get("not_known") or []
+        # EET's own check, or a number the mod does not have: it may be both
+        self._heads["stops"].setText("Warning: " + _stop_title(stops))
+        for which, items, box, text, button, what in (
+                ("stops", stops, self.stops_box, self.stops_text, self.remove_stops, _STOPS_TEXT),
+                ("refused", refused, self.refused_box, self.refused_text, self.remove_refused,
+                 (f"WeiDU will leave out {len(refused)} of the components you chose. The install "
+                 "goes on without them, and does not stop for it:")),
+                ("advised", advised, self.advised_box, self.advised_text, self.remove_advised,
+                 ("The mod's author does not offer these with what you chose. WeiDU tries them "
+                 "all the same: they may fail, and stop the install, or spoil something:")),
+                ("unfit", unfit, self.unfit_box, self.unfit_text, self.remove_unfit,
+                 self._why_unfit_stay(unfit, problem)),
+                ("not_known", unknown, self.unknown_box, self.unknown_text, self.list_unknown,
+                 (f"{len(unknown)} of the others ask for something this program cannot see from "
+                 "here. If it is not there, WeiDU leaves them out:"))):
+            lines = [f"  - {refused_text(item)}" for item in items[:LEFT_OUT_SHOWN]]
+            if len(items) > LEFT_OUT_SHOWN:
+                lines.append(f"  ... and {len(items) - LEFT_OUT_SHOWN} more (the button lists them)")
+            held = [] if which == "not_known" else self._in_the_games(items)
+            if held:
+                lines.append(f"{len(held)} of these {'is' if len(held) == 1 else 'are'} in the game "
+                             f"already: only \"{RESTORE}\" takes that back. Out of the plan alone, "
+                             "the game would not match it, and an install could not resume.")
+            text.setText("\n".join([what, *lines]))
+            free = len(items) - len(held)
+            button.setText(f"Remove these {free} components..." if free != 1
+                           else "Remove this component...")
+            button.setVisible(bool(free))
+            box.setVisible(bool(items))
+        self.list_unknown.setText(f"List all {len(unknown)}...")
+        self.list_unknown.setVisible(len(unknown) > LEFT_OUT_SHOWN)
+        said = [_not_checked_text(found)]
+        if found.get("checked") and not refused and not stops:
+            said.insert(0, f"Nothing refused among the {found['checked']} components that could "
+                        "be checked: their requirements, games and conditions, not what a mod "
+                        "does once it runs.")
+        self.refused_note.setText(" ".join(filter(None, said)))
+        self.refused_note.setVisible(bool(self.refused_note.text()))
+
+    def _why_unfit_stay(self, items: list, problem: str | None) -> str:
+        """Why what cannot run on the patch is still in the selection."""
+        held = self._in_the_games(items)
+        why = []
+        if any(item.get("kept") for item in items):
+            why.append("you put them back, chose them again or installed with them")
+        if held:
+            why.append("the game has them already")
+        if problem:
+            why.append(f"it could not write down that it takes them out ({problem})")
+        elif self._hand_later and any(not item.get("kept") and item not in held
+                                      for item in items):
+            why.append("something is running: they are taken out when it ends")
+        return ("This program takes such components out by itself"
+                + (f". These stay because {'; or '.join(why)}:" if why else ":"))
+
+    def _in_the_games(self, items: list) -> list:
+        """Those of `items` that an install, ended or not, has put in already:
+        out of the plan alone, the game would no longer match it."""
+        there = {(phase["log"], *pair) for phase in self.progress.get("phases") or []
+                 for pair in phase.get("in") or []}
+        return [item for item in items
+                if (item.get("log"), item.get("key"), item["component"]) in there]
+
+    def _list(self, which: str) -> None:
+        items = self.refusals.get(which) or []
+        qtext.information_with_details(
+            self, "WeiDU decides when it gets there",
+            f"{len(items)} component(s) ask for a file or a variable that this program cannot "
+            "see from here. Show Details... lists each.", "\n".join(map(refused_text, items)))
+
+    def _remove(self, which: str) -> None:
+        items = self.refusals.get(which) or []
+        held = self._in_the_games(items)
+        items = [item for item in items if item not in held]
+        pairs = [pair for item in items for pair in item["chosen"]]
+        if not pairs or self.running():
+            return
+        then = (self.refusals.get("then_refused") or {}).get(which) or []
+        details = list(map(refused_text, items))
+        if then:
+            details += ["", "Left without what they need:", *map(refused_text, then)]
+        if self.confirm("Remove from the selection", (
+                f"Untick {len(pairs)} component(s) in the selection? Their mods stay "
+                "downloaded, and they can be chosen again on the mods page."
+                + (f"\n\n{len(then)} other component(s) need them, and WeiDU will leave those "
+                   "out: Show Details... lists them." if then else "")),
+                "\n".join(details)):
+            self.removeWanted.emit(pairs)
 
     def refresh(self) -> None:
         self._refresh_tools()
@@ -307,6 +562,8 @@ class InstallPage(QWidget):
             _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
+        if self.refusals:                 # which of them the games have by now
+            self._show_refusals(self.refusals)
 
     def _refresh_tools(self) -> None:
         self.found = self.services.find(self.given["mod_installer"], self.given["weidu"])
@@ -468,7 +725,8 @@ class InstallPage(QWidget):
         """Yes or no, asked of the player (a test answers instead). With
         `details`, the long list scrolls there and No is the default."""
         # known issues, readiness, mods' names and paths: shown as written
-        answer = (qtext.question_with_details(self, title, text, details) if details
+        answer = (qtext.question_with_details(self, title, text, details,
+                                              self._despite) if details
                   else qtext.question(self, title, text))
         return bool(answer == QMessageBox.StandardButton.Yes)
 
@@ -572,8 +830,9 @@ class InstallPage(QWidget):
                   "the room they need)...")
         games = dict(self.games)
         weidu = self.found["weidu"].path if self.found.get("weidu") else None
+        hidden = self.hidden
         self._run(lambda: _plan_and_questions(services, game, chosen, labels, folder,
-                                              games, weidu),
+                                              games, weidu, hidden),
                   self._planned)
 
     def _planned(self, plan: dict) -> None:
@@ -592,9 +851,33 @@ class InstallPage(QWidget):
                       f"again.")
             return
         if state == "finished":
-            self._say("Nothing to install: every planned component is already in the games.")
+            self._say("Nothing to install. " + _progress_text(progress))
             return
         resuming = state == "partial"
+        # asked of the plan just written, whatever the page showed before
+        refusals = plan.get("refusals") or {}
+        refused, stops = refusals.get("refused") or [], refusals.get("stops") or []
+        if stops and not self.confirm(
+                f"{_stop_title(stops)}", (
+                f"The install will stop at an error, because of {len(stops)} of the "
+                f"{len(chosen)} components you chose, and nothing after it will be installed. "
+                "Show Details... has the reasons; with No they can be removed from the "
+                "selection first.\n\nInstall as far as that all the same?"),
+                "\n".join(map(refused_text, stops))):
+            self._not_installed(refusals, "the install would stop at what is listed at the top of "
+                                "this page")
+            return
+        if refused and not self.confirm(
+                f"Install without {len(refused)} component{'s' if len(refused) > 1 else ''}", (
+                f"WeiDU will not install {len(refused)} of the {len(chosen)} components you "
+                f"chose. It leaves {'them' if len(refused) > 1 else 'it'} out, and the "
+                "install goes on and ends as if all were well. Show Details... has the "
+                "reasons; with No they can be removed from the selection first.\n\n"
+                f"Install without {'them' if len(refused) > 1 else 'it'}?"),
+                "\n".join(map(refused_text, refused))):
+            self._not_installed(refusals, "WeiDU would leave out what is listed at the top of "
+                                "this page")
+            return
         lowercase = self._lowercased(plan)
         if lowercase is None:
             return
@@ -611,8 +894,10 @@ class InstallPage(QWidget):
         warning = ("" if not broken else
                    f"The order still breaks {len(broken)} rule(s) - in red on the order "
                    f"page. Going on installs it as it is:\n" + "\n".join(shown) + "\n\n")
-        what = (f"Resume the install that stopped: {progress['done']} of "
-                f"{progress['total']} component(s) are already in; the other "
+        skipped = progress.get("skipped") or 0
+        what = (f"Resume the install that stopped: {progress['done'] - skipped} of "
+                f"{progress['total']} component(s) are already in"
+                + (f", {skipped} left out by WeiDU" if skipped else "") + "; the other "
                 f"{progress['total'] - progress['done']} install now, into:"
                 if resuming else f"Install {len(chosen)} component(s) into:")
         title = ("Resume anyway" if resuming else "Install anyway") if broken else \
@@ -623,6 +908,10 @@ class InstallPage(QWidget):
                                                 plan["plan_dir"])
         except Exception:                 # a check that cannot run says nothing
             issues = []
+        patch = plan.get("patch") or {}              # read on the plan's worker (ADR-0087)
+        issues = [*map(refused_text, refusals.get("unfit") or []),
+                  *map(refused_text, refusals.get("advised") or []), *issues,
+                  *patch.get("issues", [])]
         # An issue's head goes in the question, the whole of it in its details
         # (a blank line parts them: the mods a game already has, each named,
         # install_run.said_in_game); with a known issue No is the default
@@ -633,7 +922,8 @@ class InstallPage(QWidget):
         known = ("" if not issues else
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
         details = "\n\n".join(issues)
-        room = plan.get("readiness") or []           # item 49: warnings, never a refusal
+        room = [*filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
+                *patch.get("notes", [])]             # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
                       + "\n".join(f"  - {line}" for line in room) + "\n\n")
@@ -656,11 +946,17 @@ class InstallPage(QWidget):
         question = (f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
                     f"mod_installer and WeiDU change these folders. Nothing is undone by "
                     f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")
-        if not (self.confirm(title, question, details) if details
-                else self.confirm(title, question)):
+        self._despite = _despite(issues, refusals.get("unfit") or [])
+        try:
+            yes = (self.confirm(title, question, details) if details
+                   else self.confirm(title, question))
+        finally:
+            self._despite = ""
+        if not yes:
             self._say("Not installed: the plan is written in "
                       f"{plan['plan_dir']}, nothing else was done.")
             return
+        self._said_yes(refusals)
         services, folder, games = self.services, self.project_dir, dict(self.games)
         tools = {tool: self.found[tool].path for tool, _name in TOOLS}
         cancel, bridge = self._cancel, self._bridge
@@ -710,6 +1006,35 @@ class InstallPage(QWidget):
         self._say("Resuming..." if resuming else "Installing...")
         self._why, self._in_install = "", True
         self._run(run, self._installed)
+        if self.view is not None:               # the buttons and what is said changed
+            self.view.ensure_laid_out(self.cancel_button, self.output)
+
+    def _said_yes(self, refusals: dict) -> None:
+        """Yes, with what cannot run named in the question: none of it is taken
+        out behind that answer, now or when the page is entered again, though
+        the install may not start."""
+        self._hand_later = False
+        self._judge_round += 1                 # an answer still to come is the older one
+        self._judging = None
+        unfit = refusals.get("unfit") or []
+        new = [item for item in unfit if not item.get("kept") and item["chosen"]]
+        if new:
+            try:
+                self.services.keep_unfit(self.project_dir, new)
+            except Exception:                  # then nothing can be taken out either
+                _LOG.exception("the yes to what cannot run could not be written down")
+        if refusals:
+            self._show_refusals({**refusals, "unfit": [{**item, "kept": True} for item in unfit]})
+
+    def _not_installed(self, refusals: dict, why: str) -> None:
+        """The player said no to what the plan just written would meet: shown."""
+        self._judge_round += 1                 # an answer still to come is the older one
+        self._judging = None
+        self._hand_later = True                # _finished takes out what cannot run
+        self._show_refusals(refusals)
+        self._say(f"Not installed: {why}.")
+        if self.view is not None:
+            self.view.to_top()
 
     def _lowercased(self, plan: dict) -> bool | None:
         """On Linux, mod_installer hands WeiDU lower-cased paths: a mod
@@ -916,7 +1241,8 @@ class InstallPage(QWidget):
         shown = self._show_results(getattr(outcome, "results", []) or [])
         if outcome.ok:
             start = self._launch_advice(getattr(outcome, "results", []) or [])
-            self._say("Installed. Each game's WeiDU.log lists what went in"
+            left_out = self._left_out_text(outcome)
+            self._say((f"Installed without {left_out}" if left_out else "Installed") + ". Each game's WeiDU.log lists what went in"
                       + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else ""))
             return
         # where it stopped decides what is said: a component stopped inside
@@ -931,9 +1257,28 @@ class InstallPage(QWidget):
         else:
             then = f"Install starts it again, or {restore} if the game changed."
         if outcome.cancelled:
-            self._say(f"Cancelled. What was installed until then stays. {then}")
+            said = f"Cancelled. What was installed until then stays. {then}"
         else:
-            self._say(self._what_failed(outcome, then))
+            said = self._what_failed(outcome, then)
+        left_out = self._left_out_text(outcome)
+        self._say(said + (f"\nUntil then without {left_out}." if left_out else ""))
+
+    def _named(self, result: Any) -> str:
+        """`Mod: Component (#7)`, as the plan calls it."""
+        key, number = api.tp2_key(result.key[0]), result.key[1]
+        mod, name = next(((mod, name) for k, n, mod, name in (self._installing or {}).get("names", [])
+                          if (k, n) == (key, number)), (result.key[0], ""))
+        name = result.name or name
+        return f"{mod}: {name} (#{number})" if name else f"{mod} #{number}"
+
+    def _left_out_text(self, outcome: Any) -> str:
+        """"2 component(s), which WeiDU left out: ..."; "" when it left out none."""
+        left_out = [r for r in getattr(outcome, "results", []) or [] if r.status == "skipped"]
+        names = [self._named(r) + (f" - {r.note}" if r.note else "") for r in left_out]
+        if len(names) > MAX_SHOWN:
+            names[MAX_SHOWN:] = [f"and {len(names) - MAX_SHOWN} more"]
+        return (f"{len(left_out)} component(s), which WeiDU left out: {'; '.join(names)}"
+                if names else "")
 
     def _what_failed(self, outcome: Any, then: str) -> str:
         """The component, WeiDU's own error lines, a known cause and the next
@@ -947,11 +1292,10 @@ class InstallPage(QWidget):
         if not failed:
             return f"{stopped}: the output above says where; once it is fixed: {then}{output}"
         first = failed[0]
-        name = f" ({first.name})" if first.name else ""
         errors = list(getattr(first, "errors", []))
         said = "".join(f"\n    {line}" for line in api.shown_errors(errors))
         cause = api.known_cause(errors)
-        return (f"Not installed: {first.key[0]} #{first.key[1]}{name}."
+        return (f"Not installed: {self._named(first)}."
                 + (f" WeiDU said:{said}" if said else "")
                 + (f"\nLikely cause: {cause}." if cause else "")
                 + f"\n{stopped}. Once it is fixed: {then}{output}")
@@ -971,9 +1315,8 @@ class InstallPage(QWidget):
         if looks:
             self._append("== What each component came to (WeiDU.log and WeiDU's own word):")
             for r in looks[:MAX_SHOWN]:
-                name = f" {r.name}" if r.name else ""
                 note = f" - {r.note}" if r.note else ""
-                self._append(f"  {r.key[0]} #{r.key[1]}{name}: {r.status}{note}")
+                self._append(f"  {self._named(r)}: {r.status}{note}")
             if len(looks) > MAX_SHOWN:
                 self._append(f"  ... and {len(looks) - MAX_SHOWN} more "
                              f"(install-plan/results.json lists them all)")
@@ -1033,12 +1376,18 @@ class InstallPage(QWidget):
         if plan is not None and not self._cancel.is_set():
             # asked on what was checked before the plan was written: looking
             # again first would empty the backups until their check ends
-            self._confirm_and_run(plan)         # its own run, or nothing if refused
+            self._asking_first = True
+            try:
+                self._confirm_and_run(plan)     # its own run, or nothing if refused
+            finally:
+                self._asking_first = False
             if self.running():
                 return
         self.refresh()
         self.completeChanged.emit(self.is_complete())
         self.finished.emit()
+        if self._hand_later and not self.running():
+            self._hand_over(self.refusals)
 
     def _append(self, text: str) -> None:
         self.output.appendPlainText(text)
@@ -1059,7 +1408,8 @@ class InstallPage(QWidget):
         self.report_button.setEnabled(not busy and
                                       self.services.has_diagnostics(self.project_dir))
         for button in (*self.choose.values(), *self.backup_button.values(), self.restore_button,
-                       self.over_button):
+                       self.over_button, self.remove_stops, self.remove_refused,
+                       self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
         self.needs.setText("" if busy or not missing else
                            "Before installing:\n" + "\n".join(f"- {m}" for m in missing))
@@ -1077,12 +1427,13 @@ def _offered(question: dict) -> bool:
 
 def _plan_and_questions(services: Services, game: str, chosen: list, labels: dict,
                         folder: str, games: dict | None = None,
-                        weidu: str | None = None) -> dict:
+                        weidu: str | None = None, hidden: list | None = None) -> dict:
     """On a worker thread: write the plan, then read the questions its mods
     will ask - every mod's files, too slow for the window's thread (review
-    of #107) - and whether there is room and the right WeiDU (item 49: it
-    walks every game and staged mod). A reading that fails says nothing."""
-    plan = services.plan(game, chosen, labels, folder)
+    of #107) - whether there is room and the right WeiDU (item 49: it
+    walks every game and staged mod), and what the games' patch breaks. A reading that fails says nothing."""
+    plan = (services.plan(game, chosen, labels, folder) if hidden is None
+            else services.plan(game, chosen, labels, folder, hidden))
     try:
         mods = services.mods_dir(folder)
         plan["questions"] = services.questions(plan["plan_dir"], mods)
@@ -1100,6 +1451,11 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
                              if games else [])
     except Exception:
         plan["readiness"] = []
+    try:
+        plan["patch"] = (services.patch_breaks(games, services.mods_dir(folder), plan["plan_dir"])
+                         if games else {})
+    except Exception:
+        plan["patch"] = {}
     missing = api.install_unfinished([(tp2, number) for tp2, number in chosen])
     if missing:
         plan["readiness"] = [missing, *plan["readiness"]]
@@ -1122,7 +1478,10 @@ class _Ask(QDialog):
         font.setBold(True)
         self.question.setFont(font)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.question)
+        asked = QWidget()               # as long as the mod's own words
+        words = QVBoxLayout(asked)
+        words.setContentsMargins(0, 0, 0, 0)
+        words.addWidget(self.question)
         parts = []
         if shown.get("choices"):
             parts.append("\n".join(shown["choices"]))
@@ -1132,7 +1491,9 @@ class _Ask(QDialog):
             parts.append("This question was not recognised among the mod's own: if it "
                          "does not read as one, see mod_installer's output.")
         for part in parts:
-            layout.addWidget(_plain(part))
+            words.addWidget(_plain(part))
+        words.addStretch(1)
+        layout.addWidget(room.scrolled(asked), 1)
         self.answer = QLineEdit()
         self.answer.setAccessibleName("Your answer")
         layout.addWidget(self.answer)
@@ -1145,7 +1506,7 @@ class _Ask(QDialog):
         self.toggle.setCheckable(True)
         self.toggle.toggled.connect(self.details.setVisible)
         layout.addWidget(self.toggle)
-        layout.addWidget(self.details)
+        layout.addWidget(self.details, 1)
         # not recognised: what is above is a guess, so all of it is in sight
         self.toggle.setChecked(not shown.get("recognised"))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1155,6 +1516,7 @@ class _Ask(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        room.fit(self, 560, 0)
         self.answer.setFocus()
         if gone is not None:
             timer = QTimer(self)
@@ -1197,8 +1559,7 @@ class _Questionnaire(QDialog):
                 self.fields.append((name, question["key"], edit))
         inner = QWidget()
         inner.setLayout(form)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = SteadyScrollArea()
         scroll.setWidget(inner)
         self.problem = _plain("")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -1212,9 +1573,10 @@ class _Questionnaire(QDialog):
             "asks it again (the answer was refused), you are asked. A field left "
             "empty is asked during the install. A question marked \"asked only in "
             "some cases\" may not come at all."))
-        layout.addWidget(scroll)
+        layout.addWidget(scroll, 1)
         layout.addWidget(self.problem)
         layout.addWidget(buttons)
+        room.fit(self, 640, 480)
 
     def _accept(self) -> None:
         bad = [edit.accessibleName() for _name, _key, edit in self.fields
@@ -1258,14 +1620,46 @@ def _questions_text(coverage: dict) -> str:
             f"this window when they do:\n" + "\n".join(shown) + "\n\n")
 
 
+_STOPS_TEXT = ("mod_installer ends with an error when it gets to these, and installs nothing after "
+               "that. Take them out before installing:")
+
+
+def _stop_title(stops: list) -> str:
+    """Whose word it is: EET's own check, or WeiDU's."""
+    return ("EET will stop the install" if stops and all(item["reason"].startswith("EET ")
+                                                         for item in stops)
+            else "The install will stop")
+
+
+def _not_checked_text(found: dict) -> str:
+    """What the check of the selection could not look at; "" when nothing."""
+    if found.get("problem"):
+        return ("Which components WeiDU will accept could not be checked: "
+                f"{found['problem']}. The install is possible all the same.")
+    missing = found.get("not_checked") or []
+    if not missing:
+        return ""
+    mods = list(dict.fromkeys(api.split_bg2ee(tp2)[0].split("/")[0] for tp2, _n in missing))
+    named = ", ".join(mods[:MAX_SHOWN]) + (f" and {len(mods) - MAX_SHOWN} more"
+                                           if len(mods) > MAX_SHOWN else "")
+    return (f"{len(missing)} component(s) not checked, so WeiDU may leave them out: the files of "
+            f"{named} are not in the mods folder (download them, then come back here).")
+
+
 def _progress_text(progress: dict) -> str:
     state = progress.get("state")
+    left_out = progress.get("skipped") or 0
     if state == "partial":
         nexts = [p["next"] for p in progress.get("phases", []) if p.get("next")]
-        return (f"An install stopped here: {progress['done']} of {progress['total']} "
-                f"component(s) are in" + (f", next {nexts[0]}" if nexts else "")
+        return (f"An install stopped here: {progress['done'] - left_out} of {progress['total']} "
+                f"component(s) are in" + (f" ({left_out} left out by WeiDU)" if left_out else "")
+                + (f", next {nexts[0]}" if nexts else "")
                 + ". Install resumes from there; nothing in is installed again.")
     if state == "finished":
+        if left_out:
+            return (f"The install is over: {progress['total'] - left_out} of "
+                    f"{progress['total']} planned component(s) are in the games, "
+                    f"{left_out} left out by WeiDU.")
         return "Every planned component is in the games."
     if state == "mismatch":
         return (f"The install cannot resume - {progress.get('problem')}. Use "

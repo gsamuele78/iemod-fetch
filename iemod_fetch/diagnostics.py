@@ -23,7 +23,7 @@ import zipfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from . import __version__, gamelock, install_run, redact
+from . import __version__, gamelock, install_run, redact, timeline
 from . import results as verdicts
 from .atomic import replace
 from .errors import ConfigError
@@ -34,6 +34,7 @@ TAIL = 8 * MIB
 SMALL = 2 * MIB                    # any other file
 TOTAL = 40 * MIB                   # all of them, unpacked
 ATTACHABLE = 25 * 1000 * 1000      # GitHub's limit for an attached zip
+TAIL_LINES = 16 * KIB               # where the output's last line is looked for
 MARGIN = 64 * KIB                  # read past a cut, redacted before it is cut
 
 LABELS = {"BGEE": "GAME_BGEE", "BG2EE": "GAME_BG2EE", "EET": "GAME_BG2EE"}
@@ -42,11 +43,12 @@ SYSTEM_WORDS = frozenset(("arch", "bazzite", "cachyos", "debian", "fedora", "lin
                           "steamdeck", "steamos", "suse", "ubuntu", "windows"))
 
 # from the project, and from the plan folder
-PROJECT_FILES = ("selection.json", "decisions.json", "install-order.txt",
+PROJECT_FILES = ("selection.json", "selection-notes.json", "decisions.json", "install-order.txt",
                  "install-answers.json")
 PLAN_FILES = (install_run.PRE_EET_LOG, install_run.EET_LOG,
               "resume/" + install_run.PRE_EET_LOG, "resume/" + install_run.EET_LOG,
-              install_run.RESULTS_FILE, install_run.ASKED_FILE, install_run.RUN_FILE)
+              install_run.RESULTS_FILE, install_run.ASKED_FILE, install_run.RUN_FILE,
+              "RESOLUTION.json", "why.txt", timeline.FILE, timeline.PREVIOUS)
 OUTPUT_FILES = (install_run.OUTPUT_FILE, install_run.PREVIOUS_OUTPUT_FILE)
 
 CHECK_FIRST = """**Check the zip before you attach it.** Your home folder, user name,
@@ -298,6 +300,22 @@ def _duration(seconds: float) -> str:
         else f"{seconds / 3600:.1f} h"
 
 
+def _where(run: dict, plan: str) -> str:
+    """The sentence the report opens with: where the install stopped
+    (timeline.sentence). For a run whose record just stops, with the output's
+    last line and the time it was written."""
+    path = os.path.join(plan, install_run.OUTPUT_FILE)
+    last, when = "", None
+    if run.get("state") == "running":
+        with contextlib.suppress(OSError, Outside):
+            with _open(path, plan) as fh:
+                when = os.fstat(fh.fileno()).st_mtime
+                fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL_LINES))
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+            last = next((said for line in reversed(lines) if (said := verdicts.weidu_text(line))), "")
+    return timeline.sentence(run, last, when)
+
+
 def _report(run: dict, components: list[dict], source: str, error: str | None) -> str:
     """The report's body: everything in it goes through the redactor."""
     lines = ["## The run", ""]
@@ -317,6 +335,12 @@ def _report(run: dict, components: list[dict], source: str, error: str | None) -
         for item in components:
             tally[str(item.get("status"))] = tally.get(str(item.get("status")), 0) + 1
         lines.append(", ".join(f"{count} {status}" for status, count in sorted(tally.items())))
+        left_out = [item for item in components if item.get("status") == verdicts.SKIPPED]
+        if left_out:
+            lines += ["", (f"**WeiDU left out {len(left_out)} planned component(s)**; an exit "
+                      "code of 0 does not say it:"), ""]
+            lines += [f"- {item.get('tp2')} #{item.get('component')} {item.get('name', '')}: "
+                      f"{item.get('note') or 'no reason given'}" for item in left_out]
         lines += ["", "| Component | Outcome |", "|---|---|"]
         lines += [f"| {item.get('tp2')} #{item.get('component')} {item.get('name', '')} "
                   f"| {item.get('status')} |" for item in components]
@@ -387,11 +411,13 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
             cut.append((source.name, dropped))
 
     components, source_of = _components(plan, games)
+    where = redactor.text(_where(run, plan))
     body = redactor.text(_report(run, redactor.data(components), source_of, error))
     # the names in the zip are this program's own words: never redacted
     listed = "\n## Files\n\n" + "".join(
         f"- `{n}` ({len(t.encode('utf-8')):,} bytes)\n" for n, t in entries)
-    header = (CHECK_FIRST + "\n\n# iemod-fetch diagnostic report\n\n## Versions\n\n"
+    header = (CHECK_FIRST + "\n\n# iemod-fetch diagnostic report\n\n"
+              + f"**{where}**\n\n## Versions\n\n"
               + "".join(f"- {name}: {value}\n" for name, value in seen.items()) + "\n")
     reasons = redactor.data([why for _name, why in excluded])
     manifest = {
@@ -405,7 +431,7 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
 
     # look again, everywhere: what was read, the report and the versions
     left = [f"{name}: {rule}" for name, text in entries for rule in redactor.residue(text)]
-    left += [f"report.md: {rule}" for rule in redactor.residue(body)]
+    left += [f"report.md: {rule}" for rule in redactor.residue(f"{where}\n{body}")]
     left += [f"manifest.json: {rule}" for rule in redactor.residue("\n".join(reasons))]
     left += [f"the versions: {rule}"
              for rule in version_redactor.residue("\n".join(seen.values()))]

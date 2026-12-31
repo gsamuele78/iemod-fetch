@@ -113,6 +113,12 @@ code honestly reaches turns into tests written to touch lines.
 points the real client at it: real `urllib`, real `http.client`, real sockets.
 Still offline — nothing leaves the loopback interface.
 
+No test may go out: a connection or a name outside this computer is refused, and the
+test that asked fails with its address, even where the program takes the refusal in its
+stride (`tests/offline/sitecustomize.py`, put in place by `tests/conftest.py`). The
+Python programs a test starts are held to it too, but not one started with `-I` or with
+an environment of its own, nor a program that is not Python.
+
 Every other network test uses a hand-written double, and a double encodes what
 its author *believes* the library does. The first loopback run disproved one
 such belief: `http.client`'s `read(n)` does **not** raise on a body cut short
@@ -173,6 +179,10 @@ GAME_IS, REQUIRE_COMPONENT and FORBID_COMPONENT. Three claims:
 * on the raw logs, WeiDU refuses exactly the components `--simulate` refuses;
 * WeiDU installs the resolved plan to the last component;
 * the generated `install-eet.sh` drives mod_installer + WeiDU into both games.
+
+`tests/test_real_predicates.py` (ADR-0082) gives WeiDU a component for each of some 300
+expressions, by hand and generated, on five games: it installs those whose value is
+not 0, and `predicates.py` must say the same wherever it says anything.
 
 `tests/test_real_mod_installer.py` (ADR-0045) runs the wizard's own install
 (`api.start_install`) with the same two programs: a test mod whose tp2 asks

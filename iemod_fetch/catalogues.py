@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from collections.abc import Collection, Iterable, Sequence
 
 from .errors import ConfigError
-from .urls import repo_from_url
+from .urls import is_url, repo_from_url
 from .naming import normalize_key
 
 # LCC `safe` ratings, from its settings.py
@@ -78,7 +78,8 @@ class CatalogueEntry:
         # only produce a confusing 404 for something already known to be gone.
         if "missing" in self.status:
             return ()
-        return tuple(u for u in self.urls if u.startswith(("https://", "http://")))
+        return tuple(u for u in self.urls
+                     if u.startswith(("https://", "http://")) and is_url(u))
 
     @property
     def direct_urls(self) -> tuple:
@@ -147,7 +148,12 @@ class CatalogueEntry:
         elif self.safe == 1:
             notes.append(f"{self.origin} rates this mod '{SAFE_LABELS[1]}'")
         notes.extend(f"{self.origin}: does not work with {what}"
-                     for what in self.conflicts if isinstance(what, str))
+                     for what in self.conflicts
+                     if isinstance(what, str) and not what.startswith("EE version"))
+        if {"EE version == 2.6", "EE version < 2.6"} & set(map(str, self.requires)) \
+                or "EE version == 2.7" in self.conflicts:
+            notes.append(f"{self.origin} says it is not for patch 2.7 of the games. That may be "
+                         f"out of date: its author's page says what the newest version runs on")
         flagged = sorted(set(self.status) & NOTABLE_STATUS)
         if flagged:
             notes.append(f"{self.origin} status: {', '.join(flagged)}"
