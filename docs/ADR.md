@@ -6457,8 +6457,10 @@ duration was recorded. The command line runs no install (ADR-0022).
   (`<ELSEWHERE>/iemod_fetch/api.py`), or a traceback, the Flatpak's `/app` with it, says nothing. A Windows folder of two
   names or more is found with no drive letter too, whatever is before it, by both looks; Wine's `drive_c` is not one.
 - **Fail closed**: the result is looked through again by plain comparison, not
-  by the patterns that removed. If anything is left, no zip is written, and the
-  message names the file and the rule, never the value. Windows' own short names (`PROGRA~1`) are nobody's:
+  by the patterns that removed. If anything is left in the report itself, the
+  manifest or the versions, no zip is written, and the message names the file and the rule, never the value. A log or
+  a record in which something is left stays out alone, and the report says which and by what rule (2026-12-31: one line
+  of a mod's cost the player the whole report, which is when it was needed). Windows' own short names (`PROGRA~1`) are nobody's:
   with WeiDU in `C:\Program Files` any of them refused the whole zip.
 - **Only when asked, and sent nowhere.**
 - A computer or user called like a common word ("fedora", "deck") is removed

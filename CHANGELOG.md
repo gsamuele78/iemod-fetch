@@ -39,6 +39,7 @@ Python API, which is internal.
   could fill it.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a
   folder written without its drive letter could stay; a traceback now says which of the program's files it is of.
+- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so.
 
 ## [4.6.0] - 2026-12-31
 
