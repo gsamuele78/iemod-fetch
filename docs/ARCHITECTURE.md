@@ -60,7 +60,7 @@ budget, and each item is there because a real failure argued for it.
                        errors
 ```
 
-Five contracts are enforced, and CI fails on a violation:
+Seven contracts are enforced, and CI fails on a violation:
 
 1. **The core imports nothing from the shell.** Every module below the line is
    testable with no network, no temporary directory and no clock.
@@ -71,6 +71,8 @@ Five contracts are enforced, and CI fails on a violation:
    the formats; it reaches the tool only through `api`, the same functions the
    GUI calls (ADR-0029).
 5. **The stack above holds**, layer by layer.
+6. **The tool never imports the wizard** (ADR-0031).
+7. **The wizard reaches the tool only through `api`**, as the CLI does (ADR-0031).
 
 ## What each module is for
 
