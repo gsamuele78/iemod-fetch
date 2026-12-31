@@ -239,7 +239,7 @@ saltati; il 4030 invece darebbe un errore durante l'installazione.
 
 - Le voci 15 e 21 risultano "non disponibili per questo gioco"; la 200 non si può
   provare senza i file del gioco.
-- Il tp2 vieta solo la 29 e la 30, e il readme dichiara piena compatibilità.
+- Il tp2 vieta solo la 29, la 30, da 300 a 304 e la 306, e il readme dichiara piena compatibilità.
 - BWS-NG segna quasi tutte le voci come incompatibili: non corrisponde a questa prova.
 
 **Altri limiti di Infinity UI++:**
@@ -357,8 +357,8 @@ avvio, visto in gioco dall'autore di SadoEE (fonte: il suo `COMPATIBILITY.md`).
 - WeiDU 251 su un gioco finto: Infinity UI++, Hidden Gameplay Options 11 e
   Remastered Spell Icons si installano. Le missioni e SCS non si possono provare
   così: servono i file del gioco vero.
-- Conflitti: BWS-NG segna Infinity UI++ contro Hidden Gameplay Options, ma la
-  regola è per la versione precedente e l'11 si installa. Due missioni rifiutano
+- Conflitti: BWS-NG segna Infinity UI++ contro Hidden Gameplay Options, ma il
+  tp2 di queste non vieta l'11, e l'11 si installa. Due missioni rifiutano
   EET_end: è solo un vincolo d'ordine, rispettato.
 
 **Tre cose da sapere prima di usarla:**

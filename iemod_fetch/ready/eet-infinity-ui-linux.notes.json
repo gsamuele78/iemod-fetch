@@ -49,7 +49,7 @@
       }
     ],
     "warnings": [
-      "The Conflicts tab will show an error: infinity_ui and HiddenGameplayOptions, incompatible. Keep both: press Accept... and write why. Do NOT press Deselect, though it says recommended: it takes out 24 of the 26 Hidden Gameplay Options. Resolve for this component does the same, or takes Infinity UI++ out. The rule was written for an older Infinity UI++; on the made-up game 22 of the 26 installed over it. In a real game nobody has tried.",
+      "The Conflicts tab will show an error: infinity_ui and HiddenGameplayOptions, incompatible. Keep both: press Accept... and write why. Do NOT press Deselect, though it says recommended: it takes out 24 of the 26 Hidden Gameplay Options. Resolve for this component does the same, or takes Infinity UI++ out. Hidden Gameplay Options' own installer (5.3) forbids with Infinity UI++ only 29, 30, 300 to 304 and 306, none of them here. On the made-up game 22 of the 26 installed over it. In a real game nobody has tried.",
       "Automatic saves come every 30 minutes, the Tweaks Anthology's own choice. For another interval, before installing, rename Mods/cdtweaks/cdtweaks.disabled.txt to cdtweaks.txt and change it there; not tried.",
       "Adding mods with new classes or spells is risky: up to 229 of the 256 spell states the game allows may be in use."
     ],

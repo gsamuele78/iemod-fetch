@@ -26,7 +26,7 @@ Python API, which is internal.
   **never installed whole in a real one: back up both games first**. That is said, and asked
   about, before it is taken.
 - **The error the ready preset will show is said before it is taken**: Infinity UI++ against
-  Hidden Gameplay Options, by a rule written for an older version. Keep both with *Accept...*;
+  Hidden Gameplay Options, which the second's own installer does not forbid for what is in it. Keep both with *Accept...*;
   the button marked "(recommended)" takes out 24 of the 26 options. Also in docs/PRESET-C.md,
   with two larger presets to try, C1 and C2 (Italian; nothing tried in a game).
 - **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
@@ -118,11 +118,24 @@ Python API, which is internal.
 - **Tab brings into sight what it reaches**, a list's current row too.
 
 ### Fixed
+- **The installation page no longer says "Installed" when a mod did not go in**: when WeiDU
+  cannot read a mod, mod_installer goes on and ends well. The page now names the mod,
+  WeiDU's error and what to do, the same as the timeline and the diagnostic report.
+- **The installation page gives one piece of advice**: after an install, it names the newest
+  backup that holds no mod as the one to go back to, not "make a new backup"; one made
+  half-way through says it already holds mods. Why an install cannot resume is said once,
+  and saving the diagnostic report leaves what the install came to in sight.
+- **After a failure the page says which copy of the mod to correct**: the one in the game
+  folder, which is what the resumed install reads. It said to download the mod again,
+  which changed nothing.
 - **A quest mod is no longer "incompatible" with EET_end**: a tp2 that FORBIDs
   EET_end or BP-BGT Worldmap says "install me before it", which the planned
   order does. It was also reported as INCOMPATIBLE COMPONENTS, with "deselect"
   the mod (or EET_end) as the way out; only the order rule remains, broken only
   by the wrong order. BWS-NG has such a rule against EET_end for 27 mods.
+- **An error of the rules did not count for the very version they were written with** (in 4.5.0
+  too), where BWS-NG records it as `35.21 (master@a083ec2)` or only `master@bee2427`: the copy
+  looked newer than that, and the rule out of date. 247 of its 1,319 records are written so.
 - **A mod the catalogue does not know stays in "verify by hand" when the plan
   moves it**, with the reason it has no place; "left where you put them" names
   only those that did not move.
@@ -196,6 +209,9 @@ Python API, which is internal.
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
+- The packages' tests give up a registry or a mirror that has stopped answering, say so
+  and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test
+  of the question at the start and one of the timeline no longer fail on a slow machine.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
 - **A loaded preset ticks its own components and no other, before the download too**
@@ -211,6 +227,9 @@ Python API, which is internal.
   before installing, until *Forget them* is pressed: a list that loaded badly once, then
   *Next*, lost it. So is what a loaded preset or log
   asks for; from one for another game, what this game's list lacks is left out, and counted. A mod that came with its tp2 under the other of its two names keeps its choice.
+- **The installation page no longer stands still while it reads the backups**: each has a
+  list of all its game's files, and 12 of a game of 40,000 held the window for up to
+  0.9 s at every look. They are read aside; *Install* waits for them, as before.
 - When an install starts, the page scrolls all the way to mod_installer's output.
 
 ## [4.5.0] - 2026-12-30

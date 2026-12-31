@@ -615,6 +615,16 @@ undifferentiated blob.
   updates the upstream or writes a suppression. Saying otherwise would be a lie
   about what automated drift detection can see.
 
+### Amendment (2026-12-31): a record's version is not the rule's
+
+Point 3 took the version in a BWS-NG record for the one its rules were written
+against. It is the one BWS-NG knows today. Between 4af413f (24 December) and
+e96985e (30 December) the record of Infinity UI++ went from 1.4 to 1.42, and its
+rule against Hidden Gameplay Options stayed the same to the letter: what was
+"may be out of date" on one day counted in full on the next, with nothing
+learned about the rule. A copy newer than the record is still one BWS-NG has
+not seen, so `stale_risk` stays as it is; its absence says nothing of the rule.
+
 ### Amendment (2026-12-22): the rules moved into the mod records
 
 **Context.** BWS-NG 1.0.0-beta (d9771e5, 2026-12-13) keeps `data/rules/*.json`
@@ -6588,6 +6598,31 @@ unrecognised text - real questions of mods nothing knows would hang.
 - The cause table is short and matches English lines only.
 - A `.tra` in an encoding other than UTF-8 or cp1252 does not give its words;
   the language-independent signals still find the failure.
+
+### Amendment (2026-12-31): an exit status of 0 with a component missing
+
+Found by driving 4.6.0's wizard as a player does. WeiDU cannot read a mod's tp2:
+`FATAL ERROR`, and nothing of the component. mod_installer goes on and ends with 0. The
+component read "not reached", and the page said "Installed without 1 component(s), which
+WeiDU left out", naming only one that was skipped.
+
+- `FATAL ERROR` in WeiDU's debug file is a failure of the component asked for.
+- **What is not in the games is counted in one place** (`results.not_in`), for the page,
+  `run.json` and the timeline (ADR-0086). With any of it the page never says "Installed":
+  it names the first with WeiDU's error, then the others, and apart those skipped.
+- **One piece of advice for each state.** After an install that stopped, cannot resume or is
+  over, the backup named is the newest that holds no mod: judged by what is in it, not by
+  its time (an install made in two goes may have one from between them), and only in a
+  folder that run was for. Not "make a new backup". One that already holds mods says so.
+  Why an install cannot resume is said once.
+- **A mod is corrected in the game's copy.** Measured: mod_installer 16.0.0 does not copy a mod
+  the game folder already has, so after a failure what is downloaded again is not read.
+  The page names the copy that is, for when it is the mod that has to be corrected: the
+  cause may be another. This program does not write it itself.
+- **WeiDU ended from outside** (killed, a crash) while in a component: that one is where it
+  stopped, on the page as in `run.json` and the timeline, and its result says so.
+- The diagnostic report's own messages have a line of their own: they took the place of
+  what the install came to.
 
 ### Validation
 
