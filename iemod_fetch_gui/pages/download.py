@@ -532,7 +532,12 @@ class DownloadPage(QWidget):
         counts = {status: n for status, n in result["counts"].items() if n}
         parts = [f"{n} {STATES.get(status, status).lower()}"
                  for status, n in sorted(counts.items())]
-        text = ", ".join(parts) if parts else (
+        missing = [folder for folder, item in self.rows.items()
+                   if item.data(0, Qt.ItemDataRole.UserRole) not in DONE]
+        lacking = "" if not (missing and self._only) else (     # counted is what was asked for now
+            f"Still missing: {', '.join(missing[:5])}"
+            + (f" and {len(missing) - 5} more" if len(missing) > 5 else ""))
+        text = ", ".join(parts) or lacking or (
             "Every mod chosen is here" if self.is_complete() else "nothing to download")
         if result.get("cancelled"):
             text = "Cancelled: " + text
@@ -557,11 +562,8 @@ class DownloadPage(QWidget):
         said = (result.get("releases") or {}).get("line")
         if said:                    # no offer is not "up to date" (review of #192)
             text += f". Newer releases: {said}"
-        missing = [folder for folder, item in self.rows.items()
-                   if item.data(0, Qt.ItemDataRole.UserRole) not in DONE]
-        if missing and self._only:      # it counts what was asked for now, not the rest
-            text += (f". Still missing: {', '.join(missing[:5])}"
-                     + (f" and {len(missing) - 5} more" if len(missing) > 5 else ""))
+        if lacking and parts:
+            text += f". {lacking}"
         if missing and not result.get("cancelled"):
             text += (". A mod this tool cannot download can be supplied by hand: select "
                      "it, open its page, save the file there and choose it. Next waits until "
