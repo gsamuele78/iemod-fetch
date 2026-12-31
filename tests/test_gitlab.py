@@ -284,6 +284,8 @@ def test_a_limited_mod_is_to_try_again_and_the_others_go_on(fake_opener, tmp_pat
         {"tp2": "slow", "name": "slow", "url": "https://gitlab.com/o/slow"},
         {"tp2": "fine", "name": "fine", "url": "https://x.example/fine.zip"}]}))
     monkeypatch.chdir(tmp_path)
+    # else the machine's own gh and git are asked for one: 20 s on a Windows runner
+    monkeypatch.setenv("GH_TOKEN", "not-a-token")
     out = io.StringIO()
     started = time.monotonic()
     code = cli.main(["--manifest", "m.json", "--all-manifest-entries", "--target", "Mods",
