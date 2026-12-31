@@ -661,14 +661,14 @@ def _bws_records_beside(path: str) -> tuple[list[tuple[str, dict]], list[str]]:
 
 def _split_unquoted(text: str, delimiter: str) -> list[str]:
     """`text` cut at each `delimiter` outside a quoted mod name."""
-    parts, quoted = [""], False
-    for character in text:
+    parts, start, quoted = [], 0, False
+    for at, character in enumerate(text):
         if character == '"':
             quoted = not quoted
         if character == delimiter and not quoted:
-            parts.append("")
-        else:
-            parts[-1] += character
+            parts.append(text[start:at])    # a slice: adding to a text copies it
+            start = at + 1
+    parts.append(text[start:])
     return parts
 
 
