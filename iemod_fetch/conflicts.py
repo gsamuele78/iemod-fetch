@@ -70,7 +70,7 @@ class Side:
 
 TP2_ORIGIN = "mod tp2"            # constraints.ORIGIN: a mod's own tp2 says it
 CHOOSE_ONE = ("choose one: a later one replaces the earlier where they write the same "
-              "picture")
+              "files")
 
 
 @dataclass
@@ -103,7 +103,7 @@ class Finding:
     # the same pair, so "keep both" that way is not offered.
     last_blocked: tuple[str, ...] = ()
     # both sides are portrait mods: the later one replaces the earlier where
-    # they write the same picture, so nothing is taken out by itself
+    # they write the same files, so nothing is taken out by itself
     choose_one: bool = False
     # DEPENDS: when any one of several would do, all of them, `right` included
     alternatives: list[Side] = field(default_factory=list)
@@ -525,6 +525,8 @@ def build_conflict_report(installs: Sequence[Install], ruleset: RuleSet,
             report.findings.append(finding)
         else:
             _merge(before, finding, first_said.get(id(rule), -1) < at[same])
+            if _tp2_says(rule) and before.choose_one:       # no order installs both
+                before.choose_one, before.remedy = False, finding.remedy
 
     _block_keep_both(report.findings, ruleset)
     report.findings.extend(_known_issues(installs, ruleset))
@@ -554,12 +556,16 @@ def _merge(kept: Finding, other: Finding, other_first: bool) -> None:
             setattr(kept, name, "; ".join(filter(None, (now, said))))
 
 
+def _tp2_says(rule: Rule) -> bool:
+    return rule.origin == TP2_ORIGIN or rule.tp2_says
+
+
 def _portraits(finding: Finding, rule: Rule, ruleset: RuleSet) -> None:
     """An error between two portrait mods, not one their own tp2s state, is
     "choose one": the later replaces the earlier where both write."""
     right = finding.right
     if (finding.kind == INCOMPATIBLE and right is not None and finding.severity == "error"
-            and rule.origin != TP2_ORIGIN
+            and not _tp2_says(rule)
             and {finding.left.key, right.key} <= ruleset.portraits):
         finding.choose_one, finding.remedy = True, CHOOSE_ONE
 

@@ -94,6 +94,8 @@ class Rule:
     # which data set states it, for a person: "krion64", "BWS-NG", "a rule file".
     # Not part of what the rule is (ADR-0086)
     dataset: str = field(default="", compare=False)
+    # a record's entry that says the mod's own tp2 states it ("origin": "tp2")
+    tp2_says: bool = field(default=False, compare=False)
 
 
 @dataclass
@@ -652,7 +654,7 @@ def _bws_entry(kind: str, entry: dict, origin: str) -> list[Rule] | None:
                                      else "in the record of")
     common: dict = {
         "kind": kind, "severity": _severity(entry, "error"),
-        "origin": origin,
+        "origin": origin, "tp2_says": source == "tp2",
         # a record may be renamed, and either mod's may state a pair: a
         # finding's id names no file (the report still does)
         "id_origin": "BWS-NG mod records",

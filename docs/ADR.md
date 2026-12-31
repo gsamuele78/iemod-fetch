@@ -1661,10 +1661,13 @@ result can be one pack's picture in BG1 and another's in BG2.
 **Decision.** An error incompatibility whose two sides are both mods of the kind
 "portraits and sound" (`kinds.py`, from lcc-docs and BWS-NG), and which no mod's
 own tp2 states, is shown as "choose one: a later one replaces the earlier where
-they write the same picture": after the other errors, with no recommended
+they write the same files": after the other errors, with no recommended
 removal, left to the player by `--resolve-conflicts`, which says how many. With a
 kind not known on either side it is an error as before. The rule's words are not
-read.
+read. "The tp2 states" is read from the tp2 on disk or from a record's entry with
+`"origin": "tp2"` (`hps_portraits_project` #501-621 against #6-9); where it says
+so of components a community rule also names, no order installs both and the
+finding stays an error. The kind covers sound packs too, hence "files".
 
 **Consequences.** This grades down BWS-NG's judgement for these pairs. A pack
 tagged otherwise keeps the old behaviour.
