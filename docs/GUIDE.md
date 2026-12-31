@@ -607,13 +607,15 @@ install writes into one of them. The first page asks two things:
   not have it.
 - ***Play the game in***: the language you play in, which is the folder all of them go into. With EET
   the game is set to it as well. *Automatic* is the first of the two above that every one of your
-  games has, else English, and shows which; when it is not the first you chose, the page says so. The others offered are those they all have. If the one
-  you chose is no longer in a game, *Next* waits and nothing is installed until you choose another.
+  games has, else English, and shows which; when it is not the first you chose, the page says so. The
+  others offered are those they all have. If the one you chose is no longer in a game, *Next* waits
+  and nothing is installed until you choose another. Keep `lang/en_US` in the game, whatever you play
+  in: without it WeiDU installs nothing.
 
 So with a mod that has no Italian you play in Italian and read that mod in English.
 
 **"EET would take BG:EE's texts in ..., and not in ..."**, before installing: BG:EE had mods put in it by
-hand, in another language, and you install nothing in it now, so EET would take Baldur's Gate 1's texts
+hand, in another language, and nothing is left to install in it now, so EET would take Baldur's Gate 1's texts
 in that one. Nothing starts until you do one of three things:
 
 1. choose that language in *Play the game in*;
