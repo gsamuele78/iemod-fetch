@@ -30,8 +30,9 @@ from collections.abc import Callable, Sequence, Set
 from typing import Any
 
 from .contract import SCHEMA_VERSION
-from .conflicts import (RULES_SHOWN, DESELECT, INSTALL, KEEP_BOTH, SUBCOMPONENT_ORIGIN,
-                        ConflictReport, Finding, Side, finding_options)
+from .conflicts import (RULES_SHOWN, DESELECT, INSTALL, KEEP_BOTH, NEVER_DROPPED,
+                        SUBCOMPONENT_ORIGIN,
+                        ConflictReport, Finding, Option, Side, finding_options)
 from .decisions import Decisions
 from .errors import ConfigError
 from .naming import normalize_key
@@ -199,6 +200,23 @@ def _present(plan, log: str, side: Side) -> set[int]:
     return found
 
 
+def _withdrawn(finding: Finding, option_id: str, result: ResolutionResult) -> Option | None:
+    """The option a saved choice names that is offered no more: followed, but
+    for EET's, said and left (None). One that never was an option is an error."""
+    finding_id = finding.id
+    option = next((o for o in finding.withdrawn() if o.id(finding_id) == option_id), None)
+    if option is None:
+        raise ConfigError(f"decisions: {option_id} is not an option of {finding_id}; "
+                          f"its options are "
+                          f"{[o.id(finding_id) for o in finding.options]}")
+    if option.key not in NEVER_DROPPED:
+        return option
+    result.left_for_operator.append(Unresolved(
+        finding.log, _describe(finding),
+        f"\"{option.description}\" is no longer offered: not done", finding_id=finding_id))
+    return None
+
+
 def apply_decisions(plan, report: ConflictReport, decisions: Decisions,
                     ruleset: RuleSet | None = None, context=None) -> ResolutionResult:
     """
@@ -231,10 +249,8 @@ def apply_decisions(plan, report: ConflictReport, decisions: Decisions,
                 + ", ".join(finding.last_blocked) + " first or forbids the pair",
                 finding_id=finding_id))
             continue
-        if option is None:
-            raise ConfigError(f"decisions: {option_id} is not an option of {finding_id}; "
-                              f"its options are "
-                              f"{[o.id(finding_id) for o in finding.options]}")
+        if option is None and (option := _withdrawn(finding, option_id, result)) is None:
+            continue
         if option.action == KEEP_BOTH:
             # The order rule keep_both_rules made placed it - unless the plan
             # could not keep it (a cycle with other rules): then it is the

@@ -13,7 +13,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QGroupBox, QInputDialog, QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QGroupBox, QInputDialog, QLabel,  # noqa: E402
+                             QMessageBox, QPushButton)
 
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch_gui import text as qtext  # noqa: E402
@@ -944,3 +945,51 @@ def test_the_box_of_a_pair_of_portrait_mods_says_choose_one(qtbot):
     findings = [f | {"choose_one": True, "remedy": "choose one: either"} for f in many(5)]
     panel.show_result({"findings": findings, "rules_checked": True, "planned": True})
     assert panel.body.findChildren(QGroupBox)[0].title() == "Error: choose one - 5 rules"
+
+
+def test_advice_is_shown_whole_and_is_no_conflict_to_decide(qtbot):
+    """A catalogue's possible problem (`advice`): its words, no count, no button."""
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel, open_findings
+    advice = {"id": "conflict-a", "kind": "known-issue", "severity": "warning",
+              "advice": True, "options": [], "decision": None, "fixed_by_plan": None,
+              "left": {"mod": "stratagems", "components": [], "whole_mod": True,
+                       "key": "stratagems", "chosen": []},
+              "right": None, "reason": "the engine counts the states", "evidence": "",
+              "workaround": "install fewer kits"}
+    result = {"findings": [advice], "stale": [], "rules_checked": 1, "planned": True,
+              "problem": None}
+    assert open_findings(result) == []
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result(result)
+    said = " ".join(label.text() for label in panel.findChildren(QLabel))
+    assert "0 conflict(s) to decide" in said and "1 piece(s) of advice to read" in said
+    assert "judge whether it is about what you chose" in said and "nothing to decide" not in said
+    assert "the engine counts the states" in said and "install fewer kits" in said
+    assert [box.title() for box in panel.findChildren(QGroupBox)] == ["Advice: stratagems"]
+    assert not any(button.text() == "Accept..." for button in panel.findChildren(QPushButton))
+
+
+def test_critical_advice_comes_first_and_an_undone_drop_is_not_called_decided(qtbot):
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel
+
+    def advice(mod, graded, **more):
+        return {"id": f"conflict-{mod}", "kind": "known-issue", "severity": "warning",
+                "raw_severity": graded, "advice": True, "options": [], "decision": None,
+                "fixed_by_plan": None, "right": None, "reason": mod, "evidence": "",
+                "workaround": "", **more,
+                "left": {"mod": mod, "components": [], "whole_mod": True, "key": mod,
+                         "chosen": []}}
+    kept = advice("EET_end", "error", decision={
+        "choose": "option-x", "said": "drop EET_end (whole mod)", "not_done": True})
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result({"findings": [advice("light", "warning"), advice("grave", "critical"), kept],
+                       "stale": [], "rules_checked": 1, "planned": True, "problem": None})
+    titles = [box.title() for box in panel.findChildren(QGroupBox)]
+    assert titles[0] == "Advice, graded critical: grave"
+    assert sorted(titles[1:]) == ["Advice: EET_end", "Advice: light"]
+    said = " ".join(label.text() for label in panel.findChildren(QLabel))
+    assert "decided" not in said.split(".")[0] and "3 piece(s) of advice" in said
+    assert "drop EET_end (whole mod)" in said and "is not done" in said
+    assert any(button.text() == "Undo" for button in panel.findChildren(QPushButton))

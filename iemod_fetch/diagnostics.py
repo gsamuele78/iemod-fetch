@@ -359,6 +359,24 @@ def _report(run: dict, components: list[dict], source: str, error: str | None) -
     return "\n".join(lines) + "\n"
 
 
+def _pieces(redactor: redact.Redactor, left: list[str]) -> Callable:
+    """What the report says of an install, cleaned one text at a time: where something
+    still names the player the rules stand for that text alone, and `left` has them."""
+    def said(value, what: str):
+        if isinstance(value, dict):
+            return {key: said(item, what) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [said(item, what) for item in value]
+        if not isinstance(value, str):
+            return value
+        text = redactor.text(value)
+        if not (rules := ", ".join(redactor.residue(text))):
+            return text
+        left.append(f"report.md, {what}: {rules}")
+        return f"left out: ({rules})"
+    return said
+
+
 def _for_versions(who: redact.Identity) -> redact.Identity:
     """Without names that are only the system's: "Fedora Linux" names nobody."""
     def real(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -441,8 +459,10 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
 
     entries, excluded, cut, left = _collected(_sources(project, plan, games, run, logs), redactor)
     components, source_of = _components(plan, games)
-    where = redactor.text(_where(run, plan))
-    body = redactor.text(_report(run, redactor.data(components), source_of, error))
+    said = _pieces(redactor, left)
+    where = said(_where(run, plan), "where it stopped")
+    body = redactor.text(_report(run, said(components, "a component"), source_of,
+                                 said(error, "the error")))
     # the names in the zip are this program's own words: never redacted
     listed = "\n## Files\n\n" + "".join(
         f"- `{n}` ({len(t.encode('utf-8')):,} bytes)\n" for n, t in entries)
@@ -478,7 +498,7 @@ def write(dest: str, project: str, games: dict[str, str], mods_dir: str | None =
     size = _zip(dest, entries)
     notes = []
     if left:
-        notes.append(f"{len(left)} file(s) in which something still names you were left out")
+        notes.append(f"{len(left)} file(s) or text(s) in which something still names you were left out")
     if size > ATTACHABLE:
         notes.append(f"{size:,} bytes: more than GitHub takes as an attachment")
     return {"path": dest, "bytes": size,

@@ -16,6 +16,14 @@ Python API, which is internal.
   the check under way, and is read with the keyboard as well.
 
 ### Fixed
+- **A possible problem krion64 records was counted as a conflict**, some as errors, with a
+  button that took the whole mod out - `EET_end` too. A known issue that says what the
+  installer would print is now *advice*: its whole text is shown, it is not counted as
+  a conflict but is for you to read and judge (one graded critical says so, and comes
+  first), and no whole mod is offered to be dropped. With the ready preset one error is
+  left, the one it announces. `--check-only` lists them as advice; its exit code is as
+  before. A saved choice to drop a mod for one is still followed, but for EET's: that one
+  is listed as left to you.
 - **"There is more above" is said of a message only where it scrolls.**
 - **A rule that needs every listed component was met by one of them**
   (`"mode": "all"` in BWS-NG's `dependencies.json`), and, in a rule with one mod
@@ -38,10 +46,10 @@ Python API, which is internal.
 - **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
   the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
 - **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
-  could fill it.
+  could fill it. A tar whose link leads to nothing is said to be damaged; it ended in a raw error.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a
   folder written without its drive letter could stay; a traceback now says which of the program's files it is of.
-- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so.
+- **One file with your name still in it no longer costs you the whole report**: it is left out, and the report says so. Nor does one error or component name in it.
 
 ## [4.6.0] - 2026-12-31
 
