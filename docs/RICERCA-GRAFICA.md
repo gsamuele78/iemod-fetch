@@ -113,8 +113,8 @@ a parte; qui il codice non cambia:
    (prevista nell'ADR-0085) va spostato a mano.
 2. **Dalla riga di comando, il conflitto BGGO / EET_BGEE Denoised non viene segnalato.** lcc-docs lo
    conosce (mod 2153 e 146), krion64 non ha quel mod, e il rapporto non lo mostra.
-   Il programma legge i conflitti di lcc-docs ma non li usa: 98 coppie, di cui
-   63 per EET (contate a parte).
+   Il programma leggeva i conflitti di lcc-docs senza usarli (98 coppie, di cui
+   63 per EET, contate a parte): ora sono un avviso nel rapporto e nel wizard.
 
 ## Decisione proposta
 
