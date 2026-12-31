@@ -826,6 +826,11 @@ def test_the_workflow_keeps_its_guards():
     import re
     assert re.search(r"^cache-mode: none$", text, re.MULTILINE)
     assert "The plans' results are missing" in text          # said, when the plans wrote none
+    # the summary in the log too, never read as workflow commands
+    block = text.split("cat summary.md >> \"$GITHUB_STEP_SUMMARY\"", 1)[1]
+    assert block.index('echo "::stop-commands::$token"') < block.index("cat summary.md") \
+        < block.index('echo "::$token::"')
+    assert "secrets.token_hex" in block
     assert re.search(r"^permissions: \{\}$", text, re.MULTILINE)
     assert "pull_request" not in text.split("\njobs:")[0]
     for job in ("plans", "mods", "summary"):

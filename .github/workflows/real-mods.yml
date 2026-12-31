@@ -264,4 +264,11 @@ jobs:
           fi
           census=()
           if [ -f got/census.json ]; then census=(--census got/census.json); fi
-          python tools/real_mods.py summary "${files[@]}" "${census[@]}" >> "$GITHUB_STEP_SUMMARY"
+          python tools/real_mods.py summary "${files[@]}" "${census[@]}" > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          # and in the log, where it can be read without the page: names from mods
+          # are never taken for workflow commands between these two lines
+          token=$(python -c "import secrets; print(secrets.token_hex(16))")
+          echo "::stop-commands::$token"
+          cat summary.md
+          echo "::$token::"
