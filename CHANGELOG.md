@@ -63,6 +63,9 @@ Python API, which is internal.
 - **A chosen name that the downloaded mod has nothing like is said**, "check it", where no list can
   tell whether the number still means the same (ADR-0096). It stays ticked. On 5,183 real choices it
   says 8; about four changes in ten are still not seen.
+- **What differs in the downloaded mods is said by the mod's name**, and all of it: it said "#0 was...",
+  of no mod in particular, and stopped at 15 lines. A name the program could not read, "@910000", is
+  no longer compared with the one chosen.
 - **Mods published on gitlab.com are downloaded** (ADR-0081): the latest
   release, else the newest tag, else the default branch, by GitLab's public
   API with no account, pinned to the commit. An uploaded package is chosen for

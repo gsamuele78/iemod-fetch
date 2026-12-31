@@ -460,7 +460,7 @@ with the mod's own:
   is compared: chosen alone, such a component is not marked.
 
 The wizard's *Next* waits while the list is read again and the names are
-checked.
+checked. Then one message names each mod and number that differ, what to check first.
 
 **Not every number can be checked.** Where BWS-NG has no name for it - about one
 component in ten (EET 770 of 8,013, BGEE 655 of 7,016, BG2EE 760 of 7,659) - it is

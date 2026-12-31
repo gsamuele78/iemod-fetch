@@ -7750,6 +7750,12 @@ mod_installer looks for the exact name.
      of 1,392 names put against another of their mod 803. A name in a language the
      mod does not have can be a false alarm. Where BWS-NG agrees with the mod and
      krion64 does not (70 of 1,198) nothing is said, as in 3.
+     **A name that was not read is not compared** (added 2026-12-31): one that is, whole or in a
+     part, a string's number ("@910000"). Of 6,112 components in 647 tp2s of the real mods here
+     222 have a string no `.tra` gives, and were passed over already; none has the number as its
+     own text. The packages' made-up mods do, and it was said of them.
+- What is found is said with the mod's name, all of it - the message scrolls; it was cut at 15 lines,
+  and the rest was told to nobody - as the download ends, before *Next* can be pressed.
 - Known false alarms (review): `askaria` #0, `fowlwish` #0, `gonenuts` #0,
   `livingclara` #1, `selphiratweaks` #40 and #50 are unticked though they are
   the same component, reworded beyond 0.6.

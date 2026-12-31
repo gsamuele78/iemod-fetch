@@ -1820,4 +1820,7 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     mods = downloaded(tmp_path, (0, "Classic Icon Fix"), *((n, "x") for n in range(100, 116)))
     page(qtbot, tmp_path, mods)
     qtbot.waitUntil(lambda: bool(said), timeout=5000)
-    assert said[0].startswith('#0 was "Classic Icon Fix"') and "check it" in said[0]
+    lines = said[0].split("\n\n")
+    assert lines[0].startswith('EE Fixpack #0 was "Classic Icon Fix"') and "check it" in lines[0]
+    # all of them: the box scrolls, and a name cut off is one nobody was told
+    assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."
