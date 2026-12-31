@@ -25,6 +25,10 @@ Python API, which is internal.
   2.7.3, the native Linux ones: 79 components, checked, 24 of them installed on a made-up game,
   **never installed whole in a real one: back up both games first**. That is said, and asked
   about, before it is taken.
+- **The error the ready preset will show is said before it is taken**: Infinity UI++ against
+  Hidden Gameplay Options, by a rule written for an older version. Keep both with *Accept...*;
+  the button marked "(recommended)" takes out 24 of the 26 options. Also in docs/PRESET-C.md,
+  with two larger presets to try, C1 and C2 (Italian; nothing tried in a game).
 - **Before installing, a setting that Sword Coast Stratagems needs with Infinity UI++ is
   said** when it is not made: the file, the line and why.
 - **The pairs lcc-docs lists as not working together are now shown**: its
