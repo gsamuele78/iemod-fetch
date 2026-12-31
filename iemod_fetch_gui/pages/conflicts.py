@@ -385,7 +385,8 @@ class ConflictsPanel(QWidget):
 
     def _pair(self, findings: list[dict]) -> QGroupBox:
         """Every rule on one pair of mods, in one box: each with its own
-        components and buttons, the first few and then all on request."""
+        components and buttons, the first few and then all on request: these
+        stay after an answer, up to KEPT_WHOLE of them."""
         first = findings[0]
         title = SEVERITY.get(first["severity"], first["severity"].title())
         what = "choose one" if first.get("choose_one") else first["kind"]
