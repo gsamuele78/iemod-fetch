@@ -1208,3 +1208,29 @@ def test_the_keyboard_passes_over_advice_and_stops_after_its_undo(qtbot):
     panel.buttons["undo:conflict-a"].setFocus()
     show(rules[0], advice)
     assert panel.again.hasFocus()
+
+
+def test_a_keep_both_that_is_not_done_leaves_the_conflict_to_decide(qtbot):
+    """The warning it was taken for is now an error: shown, counted, its options."""
+    from iemod_fetch_gui.pages.conflicts import ConflictsPanel, open_findings
+    finding = {"id": "conflict-a", "kind": "incompatible", "severity": "error",
+               "decision": {"choose": "option-x", "said": "keep both, b installed last",
+                            "not_done": True},
+               "fixed_by_plan": None, "reason": "they clash", "workaround": "", "evidence": "",
+               "left": {"mod": "a", "components": [0], "whole_mod": False, "key": "a",
+                        "chosen": [["a/a.tp2", 0]]},
+               "right": {"mod": "b", "components": [0], "whole_mod": False, "key": "b",
+                         "chosen": [["b/b.tp2", 0]]},
+               "options": [{"id": "option-d", "action": "deselect", "key": "a", "mod": "a",
+                            "components": [0], "whole_mod": False, "recommended": False,
+                            "description": "deselect a: #0", "chosen": [["a/a.tp2", 0]]}]}
+    result = {"findings": [finding], "stale": [], "rules_checked": 1, "planned": True,
+              "problem": None}
+    assert open_findings(result) == [finding]
+    panel = ConflictsPanel()
+    qtbot.addWidget(panel)
+    panel.show_result(result)
+    said = " ".join(label.text() for label in panel.findChildren(QLabel))
+    assert "1 conflict(s) to decide" in said and "is not done. Choose again." in said
+    buttons = [button.text() for button in panel.findChildren(QPushButton)]
+    assert any("eselect" in text for text in buttons) and "Accept..." in buttons

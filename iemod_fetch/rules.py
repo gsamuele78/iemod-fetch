@@ -244,7 +244,8 @@ def parse_rule(entry: dict, kind: str, origin: str) -> Rule | None:
                 # BWS-NG rarely grades its claims, but an entry that does must
                 # keep the grade: automatic resolution refuses a speculative one.
                 evidence=str(entry.get("evidenceLevel") or ""),
-                source=str(entry.get("source") or ""))
+                source=str(entry.get("source") or ""),
+                optional=bool(entry.get("optional")))
 
 
 def _listed_rules(entry: Any, kind: str, origin: str) -> list[Rule] | None:

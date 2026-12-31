@@ -53,7 +53,7 @@ from . import gamelock
 from . import lastuse, timeline
 from . import unfit
 from . import why as reasons
-from .conflicts import NEVER_DROPPED, ConflictReport, build_conflict_report, render_conflict_report
+from .conflicts import ConflictReport, not_followed, build_conflict_report, render_conflict_report
 from .conflicts import RULES_SHOWN as RULES_SHOWN            # the wizard's
 from .conflicts import group_findings as group_findings
 from .conflicts import group_key as group_key
@@ -2901,7 +2901,7 @@ def _decision(finding, decided: dict) -> dict | None:
     for option in finding.withdrawn():
         if option.id(finding.id) == out["choose"]:
             out["said"] = option.description
-            if option.key in NEVER_DROPPED:
+            if not_followed(option):
                 out["not_done"] = True
     return out
 
