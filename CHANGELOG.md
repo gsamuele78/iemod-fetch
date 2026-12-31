@@ -11,6 +11,8 @@ Python API, which is internal.
 ### Fixed
 - **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
   It said to restore a backup.
+- **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
+  the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
 
 ## [4.6.0] - 2026-12-31
 

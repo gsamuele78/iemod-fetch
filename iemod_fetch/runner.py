@@ -327,7 +327,7 @@ class Runner:
             # read where it is: the player's file is never moved or changed
             outcome = install_from_archive(local, self.options.target_dir, folder,
                                            force=force, allow_exe=self.options.allow_exe,
-                                           expect_tp2=expect_tp2)
+                                           expect_tp2=expect_tp2, cancel=self.cancel)
             return result, outcome
         staging = os.path.join(self.options.target_dir, ".staging")
         os.makedirs(staging, exist_ok=True)
@@ -349,7 +349,7 @@ class Runner:
             outcome = install_from_archive(archive, self.options.target_dir, folder,
                                            force=self.options.force or force,
                                            allow_exe=self.options.allow_exe,
-                                           expect_tp2=expect_tp2)
+                                           expect_tp2=expect_tp2, cancel=self.cancel)
             return result, outcome
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
