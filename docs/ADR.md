@@ -7005,9 +7005,13 @@ job gets only what it needs:
    one made in this repository - not by a fork's branch called main - by
    this workflow on a schedule or by hand. Only its cache.json is taken, into
    an empty folder outside the checkout, its shape checked, and handed on as
-   an artifact of this run. One gone by the time it is asked for (410),
-   unreadable, nested too deep or over 64 MB is said in the log, and the
-   next older trusted one is tried; with none, the cache is empty.
+   an artifact of this run - an empty one on a group's first night, never a
+   missing one. One gone by the time it is asked for (410), unreadable,
+   nested too deep or over 64 MB is said in the log, and the next older
+   trusted one is tried; with none, the cache is empty. The summary is also
+   printed in the summary job's log, between `::stop-commands::` and a random
+   token, so that no name from a mod is read as a command of the workflow;
+   when the plans' job wrote no results, the summary says so.
 3. **The fixed plans** (`permissions: {}`): tools/real_mods_plans.json - A,
    B, and C1 and C2, the EET 2.7 presets of docs/presets/ as their branch has
    them - each in one box, in its order, each step in its language, our
