@@ -732,6 +732,13 @@ def _begun_here(project: str, folder: str) -> tuple[bool, str]:
                        f"{os.path.join(plan_dir, install_run.RUN_FILE)}, is missing or cannot be "
                        f"read{way}")
     if not any(restoring.same_folder(one, folder) for one in ran_in):
+        was = install_run.last_second_game(plan_dir)
+        # with no EET in its WeiDU.log what is in it is not known, as below
+        if was and not os.path.exists(was) and not install_run.not_ours(plan_dir, folder) and (
+                gamedir.identify(folder) != "EET" or install_run.has_eet(folder)):
+            return False, (f". What is in it is what this project installed in {was}, which is not "
+                           f"there now: if this is that folder, put it back there under that name (or "
+                           f"connect its disk), choose it here, and you can go on")
         return False, way
     if gamedir.identify(folder) == "EET" and not install_run.has_eet(folder):
         # a WeiDU.log deleted by hand: EET's core would go in a second time

@@ -17,6 +17,8 @@ Python API, which is internal.
 
 ### Fixed
 - **"There is more above" is said of a message only where it scrolls.**
+- **A game folder renamed or moved after this project installed in it is told where to be put back**, and you can go on.
+  It said to restore a backup.
 
 ## [4.6.0] - 2026-12-31
 
