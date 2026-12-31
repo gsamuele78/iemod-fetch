@@ -54,8 +54,9 @@ def test_one_asked_for_that_a_game_has_not_is_a_problem(tmp_path):
 
 
 def test_a_folder_in_any_case_counts_and_one_without_texts_does_not(tmp_path):
-    folder = game(tmp_path, "g", files=["LANG/it_it/Dialog.TLK", "LANG/fr_FR/x", "LANG/de/dialog.tlk"])
-    assert gametext.languages(folder) == ["it_IT"]
+    folder = game(tmp_path, "g", files=["LANG/it_it/Dialog.TLK", "LANG/EN_us/dialog.tlk", "LANG/fr_FR/x",
+                                          "LANG/de/dialog.tlk"])
+    assert gametext.languages(folder) == ["en_US", "it_IT"]
     assert gametext.languages(game(tmp_path, "old")) is None
     old = gametext.choose({"BG2EE": game(tmp_path, "older")}, ["it_IT"])
     assert (old.code, old.offered, old.problem) == ("it_IT", None, None)
@@ -116,12 +117,19 @@ def test_a_resume_goes_on_in_its_own_language_whatever_it_is_given(tmp_path, mon
     ("en_us", "", False, True),                       # mods by hand, nothing of the plan there
     ("it_it", "", False, False), (None, "", False, False),
     ("en_us", LOG, False, False),                     # the plan's own mods write it anew
-    ("en_us", "", True, False)])                      # EET has read it
+    ("en_us", "", True, False),                       # EET has read it
+    ("en_us", "in", False, True),                     # its one step is in, by hand: DLC Merger
+    ("en_us", "in, and one more", False, False)])     # that one writes it anew
 def test_what_eet_imports_from_a_bgee_nothing_is_installed_in(tmp_path, conf, log, core, problem):
     """EET reads BG:EE's texts in the language of its weidu.conf (lib/bgee_dir.tph): the
     window said Italian, and Baldur's Gate 1 came in in English (review of #253)."""
     games = pair(tmp_path)
     plan = planned(tmp_path, games)
+    one = LOG.splitlines(True)[0]
+    if log.startswith("in"):
+        with open(f"{games['BGEE']}/WeiDU.log", "w") as fh:
+            fh.write(one)
+        log = one if log == "in" else LOG
     with open(f"{plan}/WeiDU-BGEE.log", "w") as fh:
         fh.write("// Log of Currently Installed WeiDU Mods\n" + log)
     if conf:
@@ -139,15 +147,44 @@ def test_what_eet_imports_from_a_bgee_nothing_is_installed_in(tmp_path, conf, lo
         assert "play in English" in said and "bring BG:EE back" in said and "delete" in said
         with pytest.raises(ConfigError, match="EET would take BG:EE's texts in English"):
             install_run.start(plan, games, str(tmp_path), "none", "none", lambda *_: None,
-                              language="it_IT", confirmed_closed=True)
+                              language="it_IT", confirmed_closed=True, resume_install=bool(log))
+        assert ("from mods put in it before" in said) == bool(log)
         assert api.game_texts(str(tmp_path), asked="en_US", planned=True)["problem"] is None
+
+
+@pytest.mark.parametrize("code,number,said", [("en_US", 1, True), ("it_IT", 1, False), ("ko_KR", 0, True),
+                                              ("it_IT", 7, False)])
+def test_the_language_eet_is_installed_in_is_what_bgee_comes_in_in(tmp_path, code, number, said):
+    """With no weidu.conf in BG:EE. EET has no Korean: it is installed in English."""
+    games = pair(tmp_path, ("en_US", "it_IT", "ko_KR"), ("en_US", "it_IT", "ko_KR"))
+    plan = planned(tmp_path, games)
+    with open(f"{plan}/WeiDU-BGEE.log", "w") as fh:
+        fh.write("")
+    with open(f"{plan}/WeiDU.log", "w") as fh:
+        fh.write(f"~EET/EET.TP2~ #{number} #0 // core\n")
+    (tmp_path / "Mods" / "eet").mkdir(parents=True)
+    (tmp_path / "Mods" / "eet" / "eet.tp2").write_text(
+        "BACKUP ~x~\nAUTHOR ~x~\nLANGUAGE ~English~ ~en_US~ ~a.tra~\nLANGUAGE ~Italiano~ ~it_IT~ ~b.tra~\n")
+    api.save_project(str(tmp_path), "EET", games["BGEE"], games["EET"], [code, "en_US"], code)
+    texts = api.game_texts(str(tmp_path), planned=True)
+    assert texts["problem"] is None
+    assert any("EET itself is installed in" in note for note in texts["notes"]) == said
+
+
+@pytest.mark.parametrize("codes", [("it_IT",), ("it_IT", "fr_FR")])
+def test_without_the_english_texts_weidu_uses_no_others(tmp_path, codes):
+    """Measured (251): "Unable to find DIALOG.TLK", exit status 0."""
+    games = {"BG2EE": game(tmp_path, "g", [("OH6000", ARE)],
+                           files=[f"lang/{code}/dialog.tlk" for code in codes])}
+    assert "dialog.tlk in lang/en_US too" in gametext.choose(games, ["it_IT"]).problem
 
 
 def test_an_enhanced_edition_without_texts_stops_and_so_does_a_lang_not_readable(tmp_path,
                                                                               monkeypatch):
     bare = {"BG2EE": game(tmp_path, "bare", [("OH6000", ARE)])}
-    assert "none that can be read" in gametext.choose(bare, ["it_IT"]).problem
-    games = {"BG2EE": game(tmp_path, "shut", [("OH6000", ARE)], files=["lang/it_IT/dialog.tlk"])}
+    assert "none that WeiDU can use" in gametext.choose(bare, ["it_IT"]).problem
+    games = {"BG2EE": game(tmp_path, "shut", [("OH6000", ARE)], files=["lang/it_IT/dialog.tlk",
+                                                                   "lang/en_US/dialog.tlk"])}
     real = gametext.os.listdir
 
     def refused(folder):
@@ -155,12 +192,13 @@ def test_an_enhanced_edition_without_texts_stops_and_so_does_a_lang_not_readable
             raise PermissionError(13, "Permission denied")
         return real(folder)
     monkeypatch.setattr(gametext.os, "listdir", refused)
-    assert "none that can be read" in gametext.choose(games, ["it_IT"]).problem
+    assert "none that WeiDU can use" in gametext.choose(games, ["it_IT"]).problem
 
 
 def test_a_dialog_tlk_that_is_none_is_not_offered_and_weidu_conf_is_read_as_written(tmp_path):
     folder = game(tmp_path, "g", files=["lang/en_US/dialog.tlk", "lang/it_IT/dialog.tlk"])
-    for spoilt in (b"", b"TLK V1  ", b"<html>not found, sorry</html>"):
+    for spoilt in (b"", b"TLK V1  ", b"<html>not found, sorry</html>", b"TLK V10 " + bytes(10),
+                   b"TLK V1\0\0" + bytes(10)):
         with open(f"{folder}/lang/it_IT/dialog.tlk", "wb") as fh:
             fh.write(spoilt)
         assert gametext.languages(folder) == ["en_US"], spoilt

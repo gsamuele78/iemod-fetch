@@ -4984,8 +4984,9 @@ def _game_language(settings, plan) -> gametext.Choice:
     games = {name: folder for name, folder in (("BGEE", settings.bgee_dir),
                                                ("BG2EE", settings.bg2ee_dir)) if folder}
     found = gametext.choose(games, [str(one) for one in settings.language_preference or ()],
-                            settings.game_language or None, imported=games.get("BGEE") if (
-                                EET_LOG in plan.logs and not plan.logs.get(PRE_EET_LOG)) else None)
+                            settings.game_language or None, imported=(games["BGEE"], None) if (
+                                "BGEE" in games and EET_LOG in plan.logs
+                                and not plan.logs.get(PRE_EET_LOG)) else None)
     if found.problem:
         raise ConfigError(found.problem)
     return found
@@ -5011,7 +5012,8 @@ def game_texts(folder: str, games: dict[str, str] | None = None,
     plan_dir = os.path.join(folder, INSTALL_PLAN_DIR)
     found = gametext.choose(
         games, preference, asked or None, install_run.texts_begun_in(plan_dir, games),
-        imported=install_run.only_imported(plan_dir, games) if planned else None,
+        imported=install_run.only_imported(plan_dir, games, os.path.join(
+            folder, project["target"] or "Mods")) if planned else None,
         modded=[name for name, path in games.items() if gamedir.installed_components(path)])
     return {"code": found.code, "name": gametext.name(found.code), "begun": found.begun,
             "first": gametext.name(found.first), "problem": found.problem, "notes": found.notes,

@@ -9348,13 +9348,15 @@ in the player's `Baldur.lua`, so the game opens in it.
   It is said as "the game's English texts": the mods' texts there may be Italian. The choice is off.
   Begun is what `run.json` says this project ran in: a DLC Merger put in by hand before is none, and
   there may be no backup of before it.
-- **A BG:EE that EET reads and the plan installs nothing in.** EET takes its texts as its `weidu.conf` says,
+- **A BG:EE that EET reads and nothing is left to install in.** A step of the plan that is in already changes
+  nothing there: a DLC Merger put in by hand, the only one, in English. EET takes its texts as its `weidu.conf` says,
   and nothing of the plan writes that anew: with mods put in it before in another language it is a
   problem, said with the three ways out, and nothing starts. Known only once the plan is: before
   installing, and on the command line. The program does not touch that file. Without one EET takes
-  the language it is itself installed in: said when it is another.
+  the language it is itself installed in: said when it is another, as where it has none of the game's (Korean).
 - **An Enhanced Edition with no `lang/` that can be read has no language**, and nothing starts; so has a
-  `dialog.tlk` that is empty or no TLK file. Only a folder that is no Enhanced Edition is let through.
+  `dialog.tlk` that is empty or no TLK file, and a game without `lang/en_US`: with Italian alone WeiDU ends with
+  "Unable to find DIALOG.TLK", exit status 0 (measured). Only a folder that is no Enhanced Edition is let through.
 - **Mods already in a game in another language** are said before installing, never refused.
 - **`EE_LANGUAGE` in a condition stays "WeiDU decides"** (ADR-0082). To work it out takes the tp2's folder
   name for the language each component is planned in, handed through the reader, the simulation

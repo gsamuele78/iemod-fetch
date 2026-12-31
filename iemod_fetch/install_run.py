@@ -38,6 +38,7 @@ from typing import Any
 
 from . import casing, gamelock, gametext, launch, mi_parser, patchbreaks, redact, resume, unfit
 from . import results as verdicts
+from .langcodes import canonical
 from .atomic import replace, write_text
 from . import childenv, timeline
 from .childenv import child_env
@@ -1688,16 +1689,33 @@ def texts_begun_in(plan_dir: str, games: dict[str, str]) -> list[str]:
     return list(dict.fromkeys(found)) or [gametext.ENGLISH]
 
 
-def only_imported(plan_dir: str, games: dict[str, str]) -> str | None:
-    """The folder of a BG:EE that `plan_dir`'s plan installs nothing in, before EET's
-    core reads it; None when there is none, or EET has read it."""
+def only_imported(plan_dir: str, games: dict[str, str],
+                  mods_dir: str) -> tuple[str, str | None] | None:
+    """The folder of a BG:EE that `plan_dir`'s plan has nothing (left) to install in,
+    before EET's core reads it, and the language EET is installed in; None when there
+    is none, or EET has read it. A step already in, by hand too, changes nothing there."""
     if "BGEE" not in games or "EET" not in games:
         return None
-    if resume.components(_read(os.path.join(plan_dir, PRE_EET_LOG))) or any(
-            (verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line
-            in resume.components(_game_log(games["EET"]))):
+    if any((verdicts.tp2_name(tp2), number) == ("eet.tp2", 0) for (tp2, _language, number), _line
+           in resume.components(_game_log(games["EET"]))):
         return None
-    return games["BGEE"]
+    phase = resume_state(plan_dir, games).phases.get(PRE_EET_LOG)
+    if phase is not None and not phase.finished:
+        return None
+    return games["BGEE"], _eet_language(plan_dir, mods_dir)
+
+
+def _eet_language(plan_dir: str, mods_dir: str) -> str | None:
+    """That of EET's own texts, by the number the plan gives it."""
+    for (tp2, language, number), _line in resume.components(_read(os.path.join(plan_dir, EET_LOG))):
+        if (verdicts.tp2_name(tp2), number) == ("eet.tp2", 0):
+            folder = _in_folder(mods_dir, tp2.split("/")[0])
+            info = read_mod_tp2(folder, "eet.tp2") if folder else None
+            if info is None or language >= len(info.language_decls):
+                return None
+            shown, directory = info.language_decls[language]
+            return canonical(directory) or canonical(shown)
+    return None
 
 
 def _write_rest(plan_dir: str, games: dict[str, str],
@@ -1745,7 +1763,7 @@ def start(plan_dir: str, games: dict[str, str], mods_dir: str, mod_installer: st
     `language`: the game's texts', ADR-0100; a resume goes on in its own.
     """
     texts = gametext.choose(games, asked=language, begun=texts_begun_in(plan_dir, games)
-                            if resume_install else (), imported=only_imported(plan_dir, games))
+                            if resume_install else (), imported=only_imported(plan_dir, games, mods_dir))
     if texts.problem:                            # WeiDU would end with status 0
         raise ConfigError(texts.problem)
     record = dict(record or {}, language=texts.code)

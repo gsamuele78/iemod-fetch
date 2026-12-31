@@ -42,7 +42,8 @@ def _entry(folder: str, wanted: str) -> str | None:
 
 def languages(game: str) -> list[str] | None:
     """Those `game` has texts of that WeiDU can read; None where that is no matter: no
-    lang/, and no Enhanced Edition either. One without its lang/ stops WeiDU too."""
+    lang/, and no Enhanced Edition either. One without its lang/ stops WeiDU too, and so
+    does one without lang/en_US, whatever the language (measured): it has none."""
     lang = _entry(game, "lang")
     if lang is None:
         return [] if identify(game) else None
@@ -50,8 +51,9 @@ def languages(game: str) -> list[str] | None:
         names = sorted(os.listdir(lang))
     except OSError:
         return []
-    return [_code(match) for one in names if (match := _FOLDER.fullmatch(one))
-            and _readable(_entry(os.path.join(lang, one), "dialog.tlk"))]
+    found = [_code(match) for one in names if (match := _FOLDER.fullmatch(one))
+             and _readable(_entry(os.path.join(lang, one), "dialog.tlk"))]
+    return found if ENGLISH in found else []
 
 
 def _readable(tlk: str | None) -> bool:
@@ -63,7 +65,7 @@ def _readable(tlk: str | None) -> bool:
             head = fh.read(18)
     except OSError:
         return False
-    return len(head) == 18 and head.startswith(b"TLK V1")
+    return len(head) == 18 and head.startswith(b"TLK V1  ")
 
 
 def kept(game: str) -> str | None:
@@ -100,13 +102,14 @@ class Choice:
 
 def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str | None = None,
            begun: Sequence[str] = (), modded: Sequence[str] = (),
-           imported: str | None = None) -> Choice:
+           imported: tuple[str, str | None] | None = None) -> Choice:
     """
     The language of `games` ({name: folder}) the texts go to: the one an
     installation was `begun` in (more than one: it cannot go on), else the one `asked` for, else the first of
     `preferences` that all of them have, else English, else the first they have.
     `modded`: the names of the games with mods in them already. `imported`: the folder of
-    a BG:EE that EET takes the texts of and this plan installs nothing in.
+    a BG:EE that EET takes the texts of with nothing left to install in it, and the
+    language EET is installed in, None if not known.
     """
     preferences = [canonical(code) or code for code in preferences]
     asked = (canonical(asked) or asked) if asked else None
@@ -116,7 +119,8 @@ def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str
     choice = Choice(begun[0] if begun else asked or first, offered, first, bool(begun))
     if offered is not None and choice.code not in offered:
         has = "; ".join(f"{_GAMES.get(game, game)} has "
-                        + (", ".join(map(name, found)) or "none that can be read")
+                        + (", ".join(map(name, found)) or "none that WeiDU can use: it wants a good "
+                           "dialog.tlk in lang/en_US too, whatever the language")
                         for game, folder in games.items()
                         if (found := languages(folder)) is not None)
         choice.problem = (f"the mods' texts cannot go to {name(choice.code)}: it is not in lang/ "
@@ -141,23 +145,25 @@ def choose(games: Mapping[str, str], preferences: Sequence[str] = (), asked: str
             choice.notes.append(f"{'the game has' if len(games) == 1 else 'the games have'} no "
                                 f"{name(preferences[0])}: the mods' texts go to {name(choice.code)}")
     if imported and not choice.problem:
-        _what_eet_imports(choice, imported, preferences)
+        _what_eet_imports(choice, *imported)
     return choice
 
 
-def _what_eet_imports(choice: Choice, bgee: str, preferences: Sequence[str]) -> None:
+def _what_eet_imports(choice: Choice, bgee: str, eet: str | None) -> None:
     """EET reads BG:EE's texts in the language of BG:EE's weidu.conf; without one in
-    that EET itself is installed in (its lib/bgee_dir.tph, 15.0). What the plan
-    installs there writes it; here it installs nothing."""
+    that EET itself is installed in, where BG:EE has it (its lib/bgee_dir.tph, 15.0). What
+    the plan installs there writes it; here there is nothing left to install."""
     was = kept(bgee)
+    log = _entry(bgee, "weidu.log")
     if was and was != choice.code:
         choice.problem = (
             f"EET would take BG:EE's texts in {name(was)}, and not in {name(choice.code)}: "
-            f"weidu.conf in {bgee} says so, from mods put in it before, and this plan installs "
-            f"nothing there to change it. Three ways: play in {name(was)}; bring BG:EE back to how "
+            f"weidu.conf in {bgee} says so, "
+            + ("from mods put in it before" if log and os.path.getsize(log) else "from before")
+            + f", and nothing is left to install there that would change it. Three ways: play in {name(was)}; bring BG:EE back to how "
             f"it was before those mods; or, if they add no texts (DLC Merger adds none), delete "
             f"that weidu.conf")
-    elif not was and preferences and preferences[0] != choice.code:
+    elif not was and eet and eet != choice.code and eet in (languages(bgee) or ()):
         choice.notes.append(
             f"EET takes BG:EE's texts in the language EET itself is installed in, for nothing "
-            f"else is installed in BG:EE: {name(preferences[0])}, if EET has it")
+            f"else is installed in BG:EE: {name(eet)}, and not {name(choice.code)}")

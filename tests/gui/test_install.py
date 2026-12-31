@@ -17,12 +17,12 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+from test_gamedir import TLK  # noqa: E402
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from iemod_fetch import api  # noqa: E402
 from iemod_fetch.errors import ConfigError  # noqa: E402
 from iemod_fetch.toolchain import Found, Pin  # noqa: E402
 from iemod_fetch_gui.pages.install import InstallPage, Services  # noqa: E402
-from test_gamedir import TLK  # noqa: E402
 
 DATA = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 FAKE = os.path.join(DATA, "fake_mod_installer.py")
@@ -212,6 +212,15 @@ def test_an_install_begun_by_4_5_0_goes_on_in_english_and_says_so(qtbot, world):
     assert started == ["en_US"]
     assert "begun in the game's English (en_US) texts, and goes on in them" \
         in page.confirmed[0][1]
+
+
+def test_the_page_asks_of_the_plan_it_has_just_written(qtbot, world):
+    """What EET imports is known only then."""
+    asked, real = [], world["services"].texts
+    world["services"].texts = lambda *a, **more: asked.append(more) or real(*a, **more)
+    in_languages(world, ["it_IT"])
+    run_to_end(qtbot, page_of(qtbot, world))
+    assert asked == [{"planned": True}]
 
 
 def test_nothing_is_installed_in_a_chosen_language_the_game_lost(qtbot, world):
