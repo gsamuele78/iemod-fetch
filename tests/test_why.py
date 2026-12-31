@@ -250,6 +250,7 @@ def test_a_mod_placed_by_its_kind_or_by_nothing_says_so(tmp_path):
     said = section(text, "PLACED WITHOUT A RULE")
     assert plan.no_place
     assert "one: placed by kind: interface" in said and "two [WeiDU.log]: no place: its kind" in said
+    assert said.count("  two") == 1 and "two" in plan.unranked
 
 
 def test_a_decision_and_a_row_left_where_it_is_are_choices(mods):
