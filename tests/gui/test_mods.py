@@ -2087,6 +2087,19 @@ def test_what_to_check_is_said_first(qtbot, tmp_path, monkeypatch):
     assert len(lines) == 17 and lines[-1] == "EE Fixpack: x (#115) is not in the downloaded mod."
 
 
+def test_a_disagreement_of_the_lists_is_said_in_the_details_and_on_the_name(qtbot, tmp_path):
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["tp2s"][0]["components"][0]["other_name"] = "Sells <b>arrows</b>"
+    mods[0]["names_disputed"] = [0]
+    widget = page(qtbot, tmp_path, mods)
+    tip = widget.items[(TP2, 0)].toolTip(0)
+    assert "disagree" in tip and "arrows" in tip and "<b>arrows" not in tip
+    widget._show(widget.tree.topLevelItem(0))
+    text = widget.details.toPlainText()
+    assert "the lists disagree on 1 component name: read it again after the download" in text
+    assert "#0 Restoration - krion64: Sells <b>arrows</b>" in text
+
+
 @pytest.mark.parametrize("unticked", [(TP2, 0), (TP2, 10)])
 def test_unticking_one_of_the_components_needed_together_asks(qtbot, tmp_path, unticked):
     """The needs as the program works them out, for a rule that wants both."""
@@ -2105,3 +2118,38 @@ def test_unticking_one_of_the_components_needed_together_asks(qtbot, tmp_path, u
     qtbot.waitUntil(lambda: bool(asked), timeout=2000)
     assert [name.split(" #")[0] for name in asked[0][1]] == ["An addon"]
     assert (ADDON, 0) not in widget.chosen()
+
+
+def test_a_saved_choice_keeps_its_name_where_the_list_renamed_it(qtbot, tmp_path):
+    """Chosen under krion64's name, before BWS-NG's was shown: the name is what
+    the check after the download finds a moved component by."""
+    widget = page(qtbot, tmp_path)
+    check(widget, (TP2, 0))
+    widget.save()
+    renamed = json.loads(json.dumps(MODS))
+    renamed[0]["tp2s"][0]["components"][0].update(name="Another", krion64_name="Restoration")
+    again = page(qtbot, tmp_path, renamed)
+    assert again.labels()[(TP2, 0)] == "Restoration"
+    again.save()
+    saved, = api.load_selection(again.save()).installs
+    assert [c.label for c in saved.components] == ["Restoration"]
+
+
+def test_what_krion64_may_need_is_quoted_by_krion64s_names(qtbot, tmp_path):
+    mods = json.loads(json.dumps(MODS))
+    first, second = mods[0]["tp2s"][0]["components"][:2]
+    first.update(name="BWS name", krion64_name="Its own name")
+    second["may_need"] = [0]
+    widget = page(qtbot, tmp_path, mods)
+    tip = widget.items[(TP2, 10)].toolTip(0)
+    assert "Its own name" in tip and "BWS name" not in tip
+
+
+def test_a_very_long_other_name_is_cut(qtbot, tmp_path):
+    mods = json.loads(json.dumps(MODS))
+    mods[0]["tp2s"][0]["components"][0]["other_name"] = "word " * 500
+    mods[0]["names_disputed"] = [0]
+    widget = page(qtbot, tmp_path, mods)
+    widget._show(widget.tree.topLevelItem(0))
+    assert len(widget.items[(TP2, 0)].toolTip(0)) < 500
+    assert widget.details.toPlainText().count("word") < 60

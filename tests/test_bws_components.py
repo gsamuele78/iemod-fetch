@@ -590,6 +590,64 @@ def test_an_optional_use_of_eeex_written_the_same_way_is_read(tmp_path, name):
     assert api._optional_eeex(given["mod_db"]) == {("other", 0)}
 
 
+def both_lists(tmp_path, names):
+    """The project with a krion64 record of the same mod, naming `names`."""
+    given = project(tmp_path)
+    record = {"t": "lantern", "co": [{"cn": number, "n": name, "wp": "lantern/setup-lantern.tp2"}
+                                     for number, name in names.items()]}
+    (tmp_path / "krion" / "mods" / "lantern.json").write_text(json.dumps(record))
+    return given
+
+
+def listed(given, **more):
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"], **more)
+    [lantern] = [m for m in mods if m["key"] == "lantern"]
+    [tp2] = lantern["tp2s"]
+    return lantern, {c["number"]: (c["name"], c.get("other_name")) for c in tp2["components"]}
+
+
+def test_where_the_lists_disagree_bws_ng_names_it_and_the_other_name_is_kept(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {
+        0: "Plain lamp!",                        # the same, in other letters
+        4: "Merchants sell more arrows",         # another component altogether
+        11: "Sells potions"}))                   # BWS-NG has no name: nothing to say
+    assert names == {0: ("Plain lamp!", None),
+                     4: ("Bright lamp", "Merchants sell more arrows"),
+                     11: ("Sells potions", None)}
+    assert lantern["names_disputed"] == [4]
+
+
+def test_a_name_that_is_bws_ngs_own_in_another_language_is_no_disagreement(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {10: "Accampamento"}))
+    assert names == {10: ("Camp", None)}
+    assert lantern["names_disputed"] == []
+
+
+@pytest.mark.parametrize("krion, warned", [
+    ("Camp", False), ("The camp of the lantern bearers", False), ("Party 2", True)])
+def test_a_name_within_the_other_is_no_disagreement(tmp_path, krion, warned):
+    lantern, _names = listed(both_lists(tmp_path, {10: krion}))
+    assert bool(lantern["names_disputed"]) is warned
+
+
+def test_the_players_language_is_shown_and_english_is_judged(tmp_path):
+    lantern, names = listed(both_lists(tmp_path, {10: "Camp"}), preferences=["it_IT"])
+    assert names == {10: ("Camp", None)} and lantern["names_disputed"] == []
+    lantern, names = listed(both_lists(tmp_path / "b", {10: "Sells arrows"}),
+                            preferences=["it_IT"])
+    assert names == {10: ("Accampamento", "Sells arrows")}
+
+
+def test_a_downloaded_mod_has_no_disagreement(tmp_path):
+    given = both_lists(tmp_path, {4: "Merchants sell more arrows"})
+    path = tmp_path / "Mods" / "lantern" / "setup-lantern.tp2"
+    path.parent.mkdir(parents=True)
+    path.write_text('BACKUP ~lantern/backup~\nBEGIN ~Bright~ DESIGNATED 4\n')
+    lantern, names = listed(given, target=given["target"])
+    assert names == {4: ("Bright", None)} and not lantern["names_disputed"]
+
+
 def test_the_check_after_a_download_reads_names_beside_a_tp2_backing_up_elsewhere(tmp_path):
     """`BACKUP ~weidu_external/backup/x~`: the .tra files were not found, and no
     number could be said to mean something else."""
@@ -618,3 +676,90 @@ def test_a_downloaded_mod_weidu_would_reject_is_warned_about(tmp_path):
                            target=given["target"])
     [lantern] = [m for m in mods if m["key"] == "lantern"]
     assert any("WeiDU rejects" in text for text in lantern["advisories"])
+
+
+# ----------------------------------------------- the review of the names (part A)
+def renamed(tmp_path, bws_names, krion_co, **languages):
+    """The project with these names in BWS-NG's record of lantern (number to
+    name, and by language) and these entries in krion64's."""
+    given = project(tmp_path)
+    record = {"name": "Lantern Camp", "tp2": "lantern",
+              "components": {str(n): {"type": "std"} for n in bws_names},
+              "translations": {lang: {"components": {str(n): text for n, text in names.items()}}
+                               for lang, names in {"en_US": bws_names, **languages}.items()}}
+    (tmp_path / "bws" / "mods" / "lantern.json").write_text(json.dumps(record))
+    co = [{"wp": "lantern/setup-lantern.tp2", **entry} for entry in krion_co]
+    (tmp_path / "krion" / "mods" / "lantern.json").write_text(
+        json.dumps({"t": "lantern", "co": co}))
+    return given
+
+
+def test_a_name_bws_ng_gives_another_number_is_a_disagreement_however_alike(tmp_path):
+    """Two components swapped (cdtweaks #1101): the names are much alike."""
+    healing, heroism = "Sells potions of healing", "Sells potions of heroism"
+    lantern, names = listed(renamed(tmp_path, {1: healing, 2: heroism},
+                                    [{"cn": 1, "n": heroism}, {"cn": 2, "n": healing}]))
+    assert names == {1: (healing, heroism), 2: (heroism, healing)}
+    assert lantern["names_disputed"] == [1, 2]
+
+
+@pytest.mark.parametrize("placeholder", ["@50000", "BG2 Portrait 7", "Portrait 12", ""])
+def test_a_placeholder_is_no_name_to_disagree_with(tmp_path, placeholder):
+    lantern, names = listed(renamed(tmp_path, {7: "Cernd"}, [{"cn": 7, "n": placeholder}]))
+    assert names == {7: ("Cernd", None)} and lantern["names_disputed"] == []
+
+
+@pytest.mark.parametrize("language, said, warned", [
+    ("ru_RU", "Revised Golems", True),          # English left in a Russian file
+    ("zh_CN", "灯笼营地", False), ("fr_FR", "Camp de la lanterne", False)])
+def test_another_languages_name_excuses_only_what_is_in_that_language(tmp_path, language,
+                                                                      said, warned):
+    lantern, names = listed(renamed(tmp_path, {2: "Hunted or Hunter?"}, [{"cn": 2, "n": said}],
+                                    **{language: {2: said}}))
+    assert names[2][0] == "Hunted or Hunter?"
+    assert bool(lantern["names_disputed"]) is warned
+
+
+def test_krion64s_name_is_kept_for_every_name_replaced(tmp_path):
+    """What a selection saved before knows the component by."""
+    given = renamed(tmp_path, {7: "Cernd", 8: "Edwin"},
+                    [{"cn": 7, "n": "BG2 Portrait 7"}, {"cn": 8, "n": "Sells arrows"}])
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"])
+    [tp2] = next(m for m in mods if m["key"] == "lantern")["tp2s"]
+    assert [c["krion64_name"] for c in tp2["components"]] == ["BG2 Portrait 7", "Sells arrows"]
+
+
+def test_a_group_of_krion64s_keeps_krion64s_heading(tmp_path):
+    """Which options exclude each other is krion64's: so is what the group is
+    called."""
+    given = renamed(tmp_path, {1: "Red lamp"},
+                    [{"cn": 1, "n": "Sells arrows", "g": 3, "scn": "Colour"}])
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"])
+    [tp2] = next(m for m in mods if m["key"] == "lantern")["tp2s"]
+    [component] = tp2["components"]
+    assert (component["subgroup"], component["name"]) == ("Colour", "Red lamp")
+
+
+def test_a_number_bws_ng_lists_for_another_game_is_judged_too(tmp_path):
+    """krion64 has it for every game: its name is compared all the same."""
+    given = renamed(tmp_path, {9: "Hunted or Hunter?"}, [{"cn": 9, "n": "Sells arrows"}])
+    path = tmp_path / "bws" / "mods" / "lantern.json"
+    record = json.loads(path.read_text())
+    record["components"]["9"]["games"] = ["bgee"]
+    path.write_text(json.dumps(record))
+    lantern, names = listed(given)                       # of BG2:EE
+    assert names == {9: ("Hunted or Hunter?", "Sells arrows")}
+    assert lantern["names_disputed"] == [9]
+
+
+def test_a_name_bws_ng_gives_two_numbers_is_no_swap(tmp_path):
+    """krion64's is this number's own too, so it is left as krion64 writes it."""
+    given = renamed(tmp_path, {1: "Sells arrows", 2: "Sells arrows"},
+                    [{"cn": 1, "n": "Sells arrows!"}])
+    mods = api.mod_choices("BG2EE", catalogues=[], mod_db=given["mod_db"],
+                           krion=given["order_catalogue"], data_dir=given["data_dir"])
+    [tp2] = next(m for m in mods if m["key"] == "lantern")["tp2s"]
+    [component] = tp2["components"]
+    assert component["name"] == "Sells arrows!" and "krion64_name" not in component

@@ -8,6 +8,15 @@ Python API, which is internal.
 
 ## [Unreleased]
 
+### Changed
+- **Before the download, a component's name is BWS-NG's where krion64 and it
+  speak of different things** (ADR-0096): on 74 mods read, krion64 had another
+  component's name at 51 numbers, in 13 of them. The mod's details say the lists
+  disagree, the component's tooltip gives krion64's name, what is ticked stays
+  ticked, and a name you had chosen stays with your choice. About 300 components
+  on EET. BWS-NG can be wrong too: read the names again once the mod is
+  downloaded.
+
 ### Fixed
 - **A long message that just fits is shown whole**: a scroll bar took its room from the text, and was then needed.
 

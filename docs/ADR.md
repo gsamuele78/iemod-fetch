@@ -823,6 +823,21 @@ announced one, one of them on `EET_end`.
   the install too. Doing that would be a new decision.
 * Exit codes are unchanged: known issues never set them.
 
+**A note may be the only one to say it** (read on 2026-12-31 in the tp2 files of the
+archives BWS-NG e96985e pins, their sha256 checked; nothing run, none tried in a game):
+
+* Shadow Magic (the copy of commit 55bea94) with Infinity UI++ 1.42: neither tp2 names
+  or forbids the other.
+* SubtleD's Spell Tweaks 2.9.2 #2110 with an interface mod: it requires only that two
+  identify files are not there; neither LeUI 4.9.1 nor Infinity UI++ is named.
+* Made in Heaven Tweaks (commit 22b5ebe) #0 with IWD1-in-EET: it requires a game among
+  `bg2 bgt bgee bg2ee eet`, which an EET with it still is.
+* Caster Crafting 0.7.6 without Talents of Faerun's spells: no component of it declares
+  a requirement.
+
+The fifth looked at, Tome and Blood 1.4.1 #85, the tp2 itself covers: it is DEPRECATED
+(and its include file is missing), so it is not offered.
+
 ---
 
 ## ADR-0019 — Testing beyond TDD: properties, mutation, and static analysis
@@ -7904,6 +7919,54 @@ mod_installer looks for the exact name.
 
 `tests/test_bws_components.py`, `tests/gui/test_mods.py`. Not tried with a real
 download.
+
+### Amendment (2026-12-31): where krion64 and BWS-NG name a number differently
+
+For a mod not downloaded krion64's records come first, and its names with them.
+Read against the tp2s of 74 mods, krion64 (932d204) named **another component's
+number** 51 times in 1,495, in 13 mods (25 in `expandedclasses`); BWS-NG
+(e96985e) 0 in 1,547. Where the two differ beyond the measure below, BWS-NG alone
+was right 83 times, both 15, krion64 alone once, one not judged.
+
+**The limit of that measure.** The mods were downloaded from BWS-NG's own pinned
+addresses: the versions it took its names from. Its result is nearly circular and
+says nothing of how it does against a newer version of a mod. An independent review
+then judged the changed names on the mods' current tp2s (not repeated here): of 238
+readable, BWS-NG alone was right 211 times, both 12, krion64 alone 11, neither 3, and
+one number was not in the mod.
+
+**Decision.** Two names are of different components when they are not the same in
+letters and figures, neither's words are all in the other's, and their likeness
+is under 0.6 (this ADR's own measure), judged on BWS-NG's English. Then BWS-NG's
+name is shown, the component's tooltip gives krion64's, and the mod's details say
+once that the lists disagree and to read the name again after the download. No
+box is ticked or unticked. A downloaded mod is named by its tp2 alone.
+
+* A krion64 name that is exactly the name BWS-NG gives **another** number (of either
+  game), and not this one, is a disagreement however alike the two are: two
+  components swapped.
+* No warning where krion64 has a placeholder for a name (`@50000`, `#7`,
+  `BG2 Portrait 7`), nor where its name is BWS-NG's own in another language. English
+  text left in a Russian, Ukrainian, Chinese, Korean or Japanese translation is not
+  that language's name.
+* Which options exclude each other stays krion64's, and so does the group's heading
+  where it has one.
+* **A name already chosen stays the choice's.** A selection saved with krion64's name
+  keeps it until the mod is downloaded: it is what finds a component that moved.
+
+On the EET catalogue of those commits this is 299 warnings in 78 mods. Against
+krion64 alone, 9 pairs of numbers of a mod come to share a name (`d2mira`, `mih_ip`,
+`mih_eq`, the IWD item pack, the restoration project) and 24 stop sharing one. That is
+by exact text: not counting capitals the new pairs are 10 (`derats_powerkits` #289
+and #299 is the other).
+Reading the catalogue took 0.35 s more (0.75 s before), measured before these last
+rules, off the window's thread.
+
+**Known limits.** A name krion64 has in a language BWS-NG does not have it in is
+warned about. Many warnings are of one component reworded. Exclusive options are
+krion64's even where BWS-NG groups them otherwise (28 pairs, counted by the review).
+Where BWS-NG has no number or no name, nothing is said, though the mod may lack the
+component. Where the two are wrong the same way, nothing is said.
 
 ---
 

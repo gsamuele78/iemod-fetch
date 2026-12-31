@@ -130,6 +130,31 @@ def _left_out(tp2: str, number: int, name: str = "") -> str:
     return f"{path} #{number}" + (f" ({name})" if name else "") + (" on BG2:EE" if copy else "")
 
 
+def _disputed(other: str) -> str:
+    return ("The lists disagree on its name: read it again after the download. "
+            f"krion64 calls it: {_cut(other)}")
+
+
+def _cut(name: str) -> str:
+    """One of krion64's names, some of them a whole story (2,323 characters)."""
+    return name if len(name) <= 200 else name[:200].rstrip() + "..."
+
+
+def _disputed_lines(mod: dict) -> list[str]:
+    """One warning for the mod, then each component with krion64's name."""
+    numbers = mod.get("names_disputed") or []
+    if not numbers:
+        return []
+    named = "1 component name: read it" if len(numbers) == 1 else \
+        f"{len(numbers)} component names: read them"
+    lines = [(f"<b>Warning:</b> the lists disagree on {named} again after the download. "
+              "BWS-NG's name is shown:")]
+    for tp2 in mod.get("tp2s") or []:
+        lines += [f"#{c['number']} {_text(c['name'])} - krion64: {_text(_cut(c['other_name']))}"
+                  for c in tp2["components"] if c.get("other_name")]
+    return lines
+
+
 def _text(value) -> str:
     """A third party's text (release notes, krion64's notes) for the details:
     escaped whole, newlines kept, never a link or markup (item 51)."""
@@ -949,6 +974,11 @@ class ModsPage(QWidget):
         self._measure()                 # before a filter hides rows
         self._share_room()
         self._updating = False
+        # chosen under krion64's name, where BWS-NG's is shown: that name stays
+        # the choice's, or a moved component is not found after the download
+        self._given |= {key: label for key, label in self._names.items()
+                        if key in self.items
+                        and label == self.items[key].data(0, ROLE)[2].get("krion64_name")}
         held = {(tp2.lower(), number) for tp2, number in self.chosen()}
         self._absent = {(tp2, number) for tp2, number in chosen
                         if (tp2.lower(), number) not in held}
@@ -1064,12 +1094,18 @@ class ModsPage(QWidget):
                                     if (key[0].lower(), key[1]) in saved
                                     else Qt.CheckState.Unchecked)
                 parent.addChild(child)
+                other = component.get("other_name")
+                if other:
+                    child.setToolTip(0, qtext.plain_tip(_disputed(other)))
                 if component.get("may_need"):
-                    names = {c["number"]: c["name"] for c in tp2["components"]}
+                    # krion64 says it: by its own names
+                    names = {c["number"]: _cut(c.get("krion64_name") or c["name"])
+                             for c in tp2["components"]}
                     needed = ", ".join(f"#{n} {names.get(n, '')}".strip()
                                        for n in component["may_need"])
                     child.setToolTip(0, qtext.plain_tip(
-                        f"krion64 says it may need {needed}. Not ticked for you: its list "
+                        (f"{_disputed(other)}\n" if other else "")
+                        + f"krion64 says it may need {needed}. Not ticked for you: its list "
                         "can be out of date. The mod's own files decide once it is "
                         "downloaded."))
                 self.items[key] = child
@@ -2512,6 +2548,7 @@ class ModsPage(QWidget):
         lines += _eet_lines(mod)
         lines += _krion_lines(mod)
         lines += [f"<b>Warning:</b> {e(str(text))}" for text in mod.get("advisories") or []]
+        lines += _disputed_lines(mod)
         lines += [f"<b>Cannot be chosen:</b> {e(t['refused'])}"
                   for t in mod.get("tp2s") or [] if t.get("refused")]
         if any(t["origin"] == "krion64" for t in mod.get("tp2s") or []):

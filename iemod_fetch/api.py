@@ -868,8 +868,9 @@ def mod_choices(game: str | None = None, target: str | None = None,
     staged_languages = _staged_languages(on_disk)
     records = _bws_records(mod_db)     # once: per mod, the EET list took 15 s
     preferred = parse_preferences(preferences) if preferences else []
-    tp2s = choices.merged(staged, _krion_tp2s(krion),
-                          choices.from_bws(records, preferred, game))
+    bws = choices.from_bws(records, preferred, game)
+    tp2s = choices.merged(staged, _krion_tp2s(krion), bws)
+    second = _SecondOpinion(records, bws)
     in_bws = set(choices.from_bws(records))
     wanted = (game or "").lower()
     matched = _eet_matches(listed, mods)
@@ -896,7 +897,7 @@ def mod_choices(game: str | None = None, target: str | None = None,
         entry["eet_list"] = None if mod.key in matched and matched[mod.key] is None else \
             _in_eet_list(listed, matched.get(mod.key), own_versions.get(
             choices.folder_key(mod.tp2)) or (copies.get(mod.key) or {}).get("mod_version"))
-        entry["tp2s"] = []
+        entry["tp2s"], entry["names_disputed"] = [], []
         if (choices.folder_key(mod.tp2) not in tp2s
                 and choices.folder_key(mod.tp2) in in_bws):
             entry["none_for_game"] = True      # listed, but nothing for this game
@@ -908,6 +909,8 @@ def mod_choices(game: str | None = None, target: str | None = None,
             for component in described["components"]:         # EET's core: EET_end
                 component["finished_by"] = choices.finishes(described["key"],
                                                             component["number"])
+            if tp2.origin == choices.KRION:
+                entry["names_disputed"] += second.settle(described)
             entry["tp2s"].append(described)
         if ((game or "").upper() == "EET" and entry["tp2s"]
                 and choices.folder_key(mod.tp2) == choices.FIXPACK):
@@ -927,6 +930,74 @@ def mod_choice(game: str | None, key: str, **given) -> dict | None:
     downloaded (ADR-0097); `given` as mod_choices takes it. None when the
     list has no such mod."""
     return next(iter(mod_choices(game, only=key, **given)), None)
+
+
+class _SecondOpinion:
+    """
+    BWS-NG's names beside krion64's, for a mod not downloaded (ADR-0096):
+    measured on the mods' own tp2s, where the two differ BWS-NG alone was right
+    83 times, both 15, krion64 alone once. Nothing is ticked or unticked by it,
+    and the mod's tp2 decides once it is here.
+    """
+
+    def __init__(self, records: list, shown: dict):
+        self.records = {choices.folder_key(str(r.get("tp2"))): r
+                        for r in records if isinstance(r, dict) and r.get("tp2")}
+        self.shown = shown          # in the player's language
+        # what is judged: English, of every game - a number may carry, in the
+        # other game, the name krion64 gives this one
+        self.english = choices.from_bws(records)
+
+    def settle(self, described: dict) -> list[int]:
+        """Give `described`, krion64's, BWS-NG's name where the two are not of
+        one component; the numbers to warn about."""
+        key = choices.folder_key(described["tp2"])
+        english, shown = ({c.number: c for tp2 in source.get(key, ()) for c in tp2.components}
+                          for source in (self.english, self.shown))
+        numbered: dict[str, set[int]] = {}
+        for number, judged in english.items():
+            numbered.setdefault(_name_key(judged.name), set()).add(number)
+        disputed = []
+        for component in described["components"]:
+            number = component["number"]
+            judged = english.get(number)
+            if judged is None or judged.name.endswith(_NO_NAME):
+                continue
+            mine = _forms(component["name"], component["subgroup"])
+            keys = {_name_key(f) for f in mine}
+            theirs = _forms(judged.name, judged.subgroup)
+            # exactly the name of another number, and not of this one: swapped,
+            # however much alike the two are
+            swapped = (bool(numbered.get(_name_key(component["name"]), set()) - {number})
+                       and keys.isdisjoint(_name_key(f) for f in theirs))
+            if not swapped and _of_one_component(mine, theirs):
+                continue
+            other = component["name"]
+            said = shown.get(number, judged)
+            component.update(name=said.name, krion64_name=other)
+            if not (component["exclusive"] and component["subgroup"]):     # else krion64's
+                component["subgroup"] = said.subgroup
+            # a placeholder is no name, and BWS-NG's own name in another
+            # language is no disagreement
+            if not (_PLACEHOLDER.match(other)
+                    or _bws_names(self.records.get(key), number) & keys):
+                component["other_name"] = other
+                disputed.append(number)
+        return disputed
+
+
+def _forms(name: str, subgroup: str) -> list[str]:
+    return [name, f"{subgroup} -> {name}"] if subgroup else [name]
+
+
+def _of_one_component(mine: list[str], theirs: list[str]) -> bool:
+    """Whether two lists' names can be of one component: the same, one within
+    the other word by word, or as alike as a reworded title is."""
+    if not {_name_key(a) for a in mine}.isdisjoint(_name_key(b) for b in theirs):
+        return True             # most are: decided before anything dearer
+    words = [[set(re.findall(r"\w+", name.lower())) for name in names] for names in (mine, theirs)]
+    return (any(a and b and (a <= b or b <= a) for a in words[0] for b in words[1])
+            or max(_alike(a, b) for a in mine for b in theirs) >= _REWORDED)
 
 
 def _krion_tp2s(krion: str | None) -> dict:
@@ -996,6 +1067,10 @@ def _tp2s_in(target: str, folder: str) -> list[str]:
 
 
 _NO_NAME = "(BWS-NG has no name for it)"
+# what krion64 has where it has no name: a .tra's string, a number, a portrait's
+_PLACEHOLDER = re.compile(r"(?:@-?\d+|#\d+|(?:BG\S*\s+)?Portrait \d+)$")
+# English left untranslated in one of these is not that language's name
+_NOT_LATIN = frozenset({"ru", "uk", "zh", "ko", "ja"})
 _REWORDED = 0.6         # at least this alike: the same component, said otherwise
 
 
@@ -1138,10 +1213,11 @@ def _titles_of(target: str, path: str, text: str, wanted: Sequence[tuple[int, st
 def _bws_names(record: dict | None, number: int) -> set[str]:
     found = record.get("translations") if isinstance(record, dict) else None
     out = set()
-    for entry in (found.values() if isinstance(found, dict) else ()):
+    for language, entry in (found.items() if isinstance(found, dict) else ()):
         listed = entry.get("components") if isinstance(entry, dict) else None
         said = listed.get(str(number)) if isinstance(listed, dict) else None
-        if isinstance(said, str) and said:
+        if (isinstance(said, str) and said
+                and not (str(language)[:2] in _NOT_LATIN and said.isascii())):
             out.add(_name_key(said))
     return out
 
