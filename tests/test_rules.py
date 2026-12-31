@@ -613,6 +613,16 @@ def test_two_mods_run_together_are_not_read_as_a_name(tmp_path, text):
     assert ruleset.rules == [] and len(ruleset.warnings) == 1
 
 
+def test_a_file_rule_repeated_by_two_records_takes_the_first_ones_words(tmp_path):
+    """The first record's words are what was shown for the pair; a second one
+    repeating it does not replace them."""
+    ruleset = bws_data(tmp_path, [{"rule": "alpha(1)|other(0):leui(0)"}], {
+        "alpha": {"rule": "alpha(1):leui(0)", "translations": {"en_US": "the first"}},
+        "leui": {"rule": "leui(0):alpha(1)", "translations": {"en_US": "the second"}}})
+    [kept] = [r for r in ruleset.rules if {r.left.mod, r.right[0].mod} == {"alpha", "leui"}]
+    assert kept.message == "the first"
+
+
 @pytest.mark.parametrize("have, missing", [("10", True), ("200", True), ("10 200", False)])
 def test_mode_all_of_a_plain_rule_needs_every_component(tmp_path, have, missing):
     """garrick-tt(0):bg1npc(10,200), "mode": "all": one of the two was enough."""
