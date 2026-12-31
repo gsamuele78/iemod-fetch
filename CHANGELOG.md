@@ -246,6 +246,12 @@ Python API, which is internal.
   installing said rules were broken "in red on the order page", where nothing was red.
 - **A mod that declares no language is no longer said to be missing** ("not staged yet -
   fetch them and plan again") in the output, with its files in place.
+- **The diagnostic report no longer tells where the game is by its backup** (in 4.5.0 too): the
+  game's folder was replaced by a placeholder and its backups', beside it, was not. Nor were
+  the folders of WeiDU and mod_installer, chosen by hand or in a cache out of the home, nor,
+  in the program's log, the game's when a project was opened again. Now **any other folder is hidden
+  too**, as `<ELSEWHERE>`: one nobody thought of is not told. A test looks for
+  every folder of a whole install in every file of the zip.
 - **EET's archive is downloaded once** for EET and EET_end, and so is any
   archive several mods of a run come from.
 - **A link made for another system waits for the others** (`Mod_WIN.zip`, an

@@ -633,8 +633,8 @@ iemod-fetch --diagnostics report.zip --project ./order --bg2ee-dir /path/to/bg2e
 ```
 
 Your home folder, user name, computer name and the install's folders are
-replaced by placeholders, and the zip is not written if any is left. A person's
-name elsewhere (another folder's name, a mod's text) cannot be known: **open the
+replaced by placeholders, any other folder by `<ELSEWHERE>`, and the zip is not written if any is left.
+A person's name elsewhere (a folder inside those, a mod's text) cannot be known: **open the
 zip and check it before you attach it**. Nothing is sent anywhere (ADR-0073).
 `--diagnostics` goes alone, and does not overwrite a file without `--force`.
 
