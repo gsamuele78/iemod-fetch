@@ -6424,9 +6424,25 @@ duration was recorded. The command line runs no install (ADR-0022).
   credentials and queries; GitHub tokens. In the forms logs write them: either
   slash, doubled, %-encoded, Wine's `Z:`, 8.3 names, UTF-16 and code pages.
   File names too.
+  Added 2026-12-31, for the game's folder was told by what is beside it: each game's
+  backups (`<BACKUPS_BGEE>`), the folders WeiDU and mod_installer are in (`run.json` keeps them, so
+  that a report made another day knows them), and `XDG_CACHE_HOME`, `XDG_STATE_HOME` and
+  `XDG_DATA_HOME` where they are set. A backup's own name still begins with the game folder's.
+  **Any other absolute path is `<ELSEWHERE>`** (added the same day). The folders above are what somebody thought of, and
+  each look found one more: 7-Zip's `-o/mnt/...`, the game's folder of before the project had another, the
+  command line's files, a temporary folder. So what is left at the end is hidden whatever it is: `/a/b`,
+  `D:\a`, `\\server\a`, after an option's letter or `=`, to the closing quote where there is one. Not `/usr`,
+  `/etc`, `C:\Windows`, `C:\Program Files` and the like, nor a URL, nor what is relative, as the paths in a mod are;
+  nor one word after a slash. In somebody else's home the rest goes too: `/home/<USER>/<ELSEWHERE>`. Its last name is told only when it is a file of a game, mod or program (`.tp2`,
+  `.log`, `.exe`...): any other may name somebody. It hides too much at times - of "/mnt/x y/z", with no quotes, it
+  cannot tell where the name ends - and that is the side to be wrong on. Without quotes a last folder of two
+  words leaves its second. Measured on 66 logs and tp2 of the tests and the trials, 25,096 lines: in the logs only
+  absolute paths changed. A line of 100,000 slashes took minutes, before this too; each of 15 such lines takes under 5 s.
+  The games a run was in are in `run.json`: they are `<GAME>` when the project has others now.
 - **Fail closed**: the result is looked through again by plain comparison, not
   by the patterns that removed. If anything is left, no zip is written, and the
-  message names the file and the rule, never the value.
+  message names the file and the rule, never the value. Windows' own short names (`PROGRA~1`) are nobody's:
+  with WeiDU in `C:\Program Files` any of them refused the whole zip.
 - **Only when asked, and sent nowhere.**
 - A computer or user called like a common word ("fedora", "deck") is removed
   from the logs all the same.
