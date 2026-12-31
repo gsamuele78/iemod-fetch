@@ -182,7 +182,7 @@ un'installazione cominciata con una versione vecchia.*
 
 **Giochi in una lingua diversa dall'inglese? Leggi prima questo.** Fino alla 4.5.0 la procedura
 guidata installava sempre nei testi inglesi del gioco, qualunque lingua avessi scelto. Se giochi in
-italiano, i testi delle mod mancano o sono sbagliati, e in EET anche quelli di Baldur's Gate 1. Ora
+italiano, i testi delle mod mancano, e in EET anche quelli di Baldur's Gate 1. Ora
 installa nella lingua che scegli nella prima pagina, in *Install in*. **Un gioco già installato non si
 corregge da solo**:
 
@@ -199,7 +199,7 @@ giochi in inglese, o hai installato con gli script della riga di comando nella t
 
 **Do you play in a language other than English? Read this first.** Up to 4.5.0 the wizard always
 installed into the game's English texts, whatever language you had chosen. If you play in another
-one, the mods' texts are missing or wrong, and in EET those of Baldur's Gate 1 too. It now installs
+one, the mods' texts are missing, and in EET those of Baldur's Gate 1 too. It now installs
 in the language you choose on the first page, under *Install in*. **A game already installed is not
 mended by itself**:
 
