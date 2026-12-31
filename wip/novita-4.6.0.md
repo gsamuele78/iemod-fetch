@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a cde9cc4. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a c53f646. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #231, #233 e #234 cambiano il programma; #221, #225, #230 e #232 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238 e #241 cambiano il programma; #221, #225, #230, #232 e #239 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -68,6 +68,12 @@ quell'ordine. Tutti e due sono nel rapporto diagnostico.
 **Il piano dice prima che cosa WeiDU salterà.** In certi gruppi di opzioni WeiDU rifiuta quella scelta
 se la prima del gruppo non può andare: succedeva con 15 componenti di Sword Coast Stratagems. Ora lo
 sai prima di installare, con il motivo.
+
+**Alla fine dice che cosa manca.** Se una mod non è entrata, la pagina non scrive più "Installed": nomina
+il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
+
+**L'ordine si ricontrolla dopo il download.** Quando le mod sono arrivate, il programma rilegge le loro regole
+e rifà l'ordine, se serve. Un errore fra due mod non resta più nascosto dietro un avviso.
 
 **Meno intoppi.** L'archivio di EET si scarica una volta sola, i file per un altro sistema si
 provano per ultimi, e non si consiglia più di restare alla 2.6.6 per EEex: dalla 1.1.0 funziona
@@ -140,6 +146,12 @@ diagnostic report.
 chose when the group's first cannot go in: it happened with 15 components of Sword Coast Stratagems.
 Now you know before installing, and why.
 
+**At the end it says what is missing.** If a mod did not go in, the page no longer says "Installed": it
+names the component, WeiDU's error, the likely cause and what to do.
+
+**The order is checked again after the download.** Once the mods are here, the program reads their own rules
+and makes the order again if it has to. An error between two mods no longer hides behind a warning.
+
 **Fewer snags.** EET's archive is downloaded once, files for another system are tried last, and the
 advice to stay on 2.6.6 for EEex is gone: from 1.1.0 it works on 2.7.
 
@@ -150,14 +162,6 @@ once. The guide to trying it and writing to us is docs/TRY-IT.md: it now says ho
 to start the program on each system, and how to make the backup.
 
 *No full EET install has been confirmed on a real game yet.*
-
-## In attesa: da mettere nel testo solo quando la #229 è unita
-
-**Alla fine dice che cosa manca.** Se una mod non è entrata, la pagina non scrive più "Installed": nomina
-il componente, l'errore di WeiDU, la causa probabile e che cosa fare.
-
-**At the end it says what is missing.** If a mod did not go in, the page no longer says "Installed": it
-names the component, WeiDU's error, the likely cause and what to do.
 
 ## In attesa: da mettere nel testo solo quando ADR-0097 è unita
 
