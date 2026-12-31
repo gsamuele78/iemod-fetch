@@ -35,6 +35,8 @@ Python API, which is internal.
   It said to restore a backup.
 - **Cancel stops the unpacking of an archive too**, inside a file as well: it went on to
   the end, which for a mod of a gigabyte takes a while. Nothing of that mod is left.
+- **On a disk with no links (exFAT) a tar's links count as the copies they become**: a small archive of many
+  could fill it.
 - **The diagnostic report tells less of you, and more of a fault**: a surname after a space, a file you named and a
   folder written without its drive letter could stay; a traceback now says which of the program's files it is of.
 
