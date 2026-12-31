@@ -46,7 +46,7 @@ game: until you do, *Install* stays off.** *Restore a backup...*, in the *Game* 
 
 ## What to send
 
-1. On the installation page, ***Save diagnostic report...*** makes a zip: your choices,
+1. On the installation page or in the *Game* menu, ***Save diagnostic report...*** makes a zip: your choices,
    the order, what the installer said, how each mod ended. No game or mod files.
 2. **Open the zip and look.** Your user name, computer name and folders are replaced,
    but a name inside another folder's name cannot be known. **Anyone can read what you
@@ -127,7 +127,7 @@ per ogni gioco: finché non lo fai, *Install* resta spento.** *Restore a backup.
 
 ## Che cosa mandare
 
-1. Nella pagina dell'installazione, ***Save diagnostic report...*** crea uno zip: le tue
+1. Nella pagina dell'installazione o nel menu *Game*, ***Save diagnostic report...*** crea uno zip: le tue
    scelte, l'ordine, che cosa ha detto l'installazione, com'è finita ogni mod. Nessun file
    del gioco o delle mod.
 2. **Apri lo zip e guarda.** Nome utente, nome del computer e cartelle sono sostituiti,

@@ -48,6 +48,7 @@ PROGRESS_EVERY_S = 0.1
 RESTORE = "Restore a backup..."                 # the button the messages name
 LEFT_OUT_SHOWN = 5                              # above all the rest: the button lists all
 OUTPUT_HEIGHT = 110                             # pixels, the least of mod_installer's output
+AGAIN_MS = 3000               # an installation at work that is not this page's: looked at again
 MAX_SHOWN = 10                                  # order breaks named in the confirmation
 
 _LOG = logging.getLogger("iemod_fetch.page")
@@ -88,6 +89,7 @@ class Services:
     lowercase: Callable[[str], list] = api.lowercase_mods
     launch: Callable[[str], list] = api.install_launch_advice
     readiness: Callable[..., list] = api.install_readiness
+    texts: Callable[..., dict] = api.game_texts           # ADR-0100
     preset_notes: Callable[..., list] = api.install_preset_notes     # ADR-0095
     start: Callable[..., Any] = api.start_install
     # which components WeiDU would refuse, or stop at, by the mods' files (ADR-0092)
@@ -193,6 +195,10 @@ class InstallPage(QWidget):
         self._backups_of: dict[str, list] = {}  # -> all of that folder, newest first
         self._held: dict[str, dict] = {}        # a backup's path -> what mods it has (_before_mods)
         self.restored: dict[str, str] = {}      # -> the one it was brought back to here
+        self._again = QTimer(self)            # while an install that is not this page's goes on
+        self._again.setSingleShot(True)
+        self._again.setInterval(AGAIN_MS)
+        self._again.timeout.connect(self._look_again)
         self.progress: dict = {"state": "fresh"}    # how far an earlier install went
         self.outcome: Any = None
         self.last_error: str | None = None      # what stopped an install, for the report
@@ -620,8 +626,18 @@ class InstallPage(QWidget):
             _LOG.exception("shown to the player")
             self.progress = {"state": "mismatch", "problem": str(exc)}
         self.resume_state.setText(_progress_text(self.progress))
+        if self.progress.get("state") == "working":
+            self._again.start()
         if self.refusals:                 # which of them the games have by now
             self._show_refusals(self.refusals)
+
+    def _look_again(self) -> None:
+        if self.running() or self.progress.get("state") != "working":
+            return
+        self._refresh_progress()
+        if self.progress.get("state") != "working":        # over: the games are other than they were
+            self._refresh_backups()
+        self._buttons()
 
     def _refresh_tools(self) -> None:
         self.found = self.services.find(self.given["mod_installer"], self.given["weidu"])
@@ -929,6 +945,8 @@ class InstallPage(QWidget):
     # ------------------------------------------------------------ the install
     def ready(self) -> list[str]:
         """What still stops the install, in words; [] when nothing does."""
+        if self.progress.get("state") == "working":      # nor a backup of a game that changes
+            return ["an installation is at work on these games: wait for it to end"]
         missing = []
         if self.wanted is None:
             missing.append("no selection: go through the earlier phases first")
@@ -987,6 +1005,10 @@ class InstallPage(QWidget):
         game, chosen, _labels = self.wanted or ("", [], {})
         progress = self.services.progress(plan["plan_dir"], self.games)
         state = progress.get("state")
+        if state == "working":
+            self._refresh_progress()
+            self._say(f"Not installed: {_progress_text(progress)}")
+            return
         if state == "mismatch":
             self._say(f"Not installed: {progress.get('problem')}. \"{RESTORE}\" to start "
                       f"again.")
@@ -995,6 +1017,12 @@ class InstallPage(QWidget):
             self._say("Nothing to install. " + _progress_text(progress))
             return
         resuming = state == "partial"
+        texts = plan.get("texts") or {}
+        if texts.get("problem"):
+            self._say(f"Not installed: {texts['problem']}." + (
+                "" if texts.get("begun") else " \"Play the game in\", on the first page, has the "
+                "languages it can be."))
+            return
         # asked of the plan just written, whatever the page showed before
         refusals = plan.get("refusals") or {}
         refused, stops = refusals.get("refused") or [], refusals.get("stops") or []
@@ -1072,7 +1100,8 @@ class InstallPage(QWidget):
                  "Known issue(s) this install will meet:\n" + "\n".join(listed) + "\n\n")
         details = "\n\n".join([*issues, *filter(None, [self.absent_details()])])
         room = [*([_absent_text(self.absent, 5)] if self.absent else []),
-                *filter(None, [_not_checked_text(refusals)]), *(plan.get("readiness") or []),
+                *filter(None, [_not_checked_text(refusals)]), *(texts.get("notes") or []),
+                *(plan.get("readiness") or []),
                 *patch.get("notes", [])]             # item 49: warnings, never a refusal
         if room:
             known += ("Before installing, check:\n"
@@ -1093,7 +1122,7 @@ class InstallPage(QWidget):
                    f"The last run was cancelled while it installed {self.cancelled_in}: "
                    f"if that left files in the game, \"{RESTORE}\" is the safe "
                    f"way.\n\n")
-        question = (f"{what}\n{folders}\n\n{closed}{stopped}{known}{warning}{asking}"
+        question = (f"{what}\n{folders}\n\n{_texts_text(texts, "EET" in self.games)}{closed}{stopped}{known}{warning}{asking}"
                     f"mod_installer and WeiDU change these folders. Nothing is undone by "
                     f"itself: to start again, use \"{RESTORE}\" -\n{backups}\n\nGo on?")
         self._despite = _despite(issues, refusals.get("unfit") or [])
@@ -1143,6 +1172,7 @@ class InstallPage(QWidget):
             install = services.start(plan["plan_dir"], games, services.mods_dir(folder),
                                      tools["mod_installer"], tools["weidu"],
                                      ask=self._from_install, on_event=on_event,
+                                     language=texts.get("code"),
                                      resume=resuming, answers=self._kept,
                                      questions=coverage or None,
                                      confirmed_closed=bool(unseen),
@@ -1394,7 +1424,8 @@ class InstallPage(QWidget):
         if outcome.ok and not missing:
             start = self._launch_advice(getattr(outcome, "results", []) or [])
             self._say((f"Installed without {left_out}" if left_out else "Installed") + ". Each game's WeiDU.log lists what went in"
-                      + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else ""))
+                      + (f"; {shown}" if shown else "") + "." + (f" {start}" if start else "")
+                      + self._play_in())
             return
         # where it stopped decides what is said: a component stopped inside
         # cannot be resumed (resume.half_way), only restored
@@ -1505,6 +1536,11 @@ class InstallPage(QWidget):
                  "not reached", "not planned")
         return ", ".join(f"{counts[status]} {status}" for status in order if counts.get(status))
 
+    def _play_in(self) -> str:
+        texts = (self._installing or {}).get("texts") or {}
+        return (f" Play the game in {texts['name']}: the mods' texts are in that language of it "
+                f"alone." if texts.get("offered") else "")
+
     def _launch_advice(self, results: list | None = None) -> str:
         """How to start the game now (item 71, ADR-0054): for the game that
         is played - in EET, the EET game's log, not BG:EE's, which is not
@@ -1598,6 +1634,8 @@ class InstallPage(QWidget):
                        self.over_button, self.add_eet_end, self.forget_absent, self.remove_stops,
                        self.remove_refused, self.remove_advised, self.remove_unfit, *self.out_buttons):
             button.setEnabled(not busy)
+        for button in self.backup_button.values():
+            button.setEnabled(not busy and self.progress.get("state") != "working")
         # an install that cannot resume says so above, with the only way on
         shown = [] if busy or self.progress.get("state") == "mismatch" else missing
         self.needs.setText("Before installing:\n" + "\n".join(f"- {m}" for m in shown)
@@ -1613,6 +1651,13 @@ def _absent_text(names: list[str], most: int) -> str:
     return (f"{len(names)} chosen component(s) are not in today's list of mods and will not be "
             "installed: " + ", ".join(names[:most])
             + (f" and {len(names) - most} more" if len(names) > most else ""))
+
+
+def _texts_text(texts: dict, eet: bool) -> str:
+    return ("" if not texts.get("offered") else
+            f"The game's texts go to: {texts['name']}. Play it in this language: in another the "
+            f"mods' texts are missing." + (" EET sets the game to it by itself." if eet else "")
+            + "\n\n")
 
 
 def _offered(question: dict) -> bool:
@@ -1635,6 +1680,11 @@ def _plan_and_questions(services: Services, game: str, chosen: list, labels: dic
         plan["questions"] = services.questions(plan["plan_dir"], mods)
     except Exception:
         plan["questions"] = {}
+    try:                                  # what cannot be read stops WeiDU, not this
+        plan["texts"] = services.texts(folder, games, planned=True) if games else {}
+    except Exception:
+        _LOG.exception("the language of the game's texts is not known")
+        plan["texts"] = {}
     try:                                  # three walks of an EET mods folder (review of #144)
         plan["not_lowercase"] = services.not_lowercase(services.mods_dir(folder))
     except Exception:                     # cannot tell: the install's own check says it
@@ -1848,6 +1898,10 @@ def _not_checked_text(found: dict) -> str:
 def _progress_text(progress: dict) -> str:
     state = progress.get("state")
     left_out = progress.get("skipped") or 0
+    if state == "working":
+        return (f"An installation is still at work on these games: {progress['at_work'][0]}. It was "
+                f"begun before this program was closed, or by another. Wait for it to end: this "
+                f"page looks again by itself, and then says how far it went. {api.NEVER_ENDS}")
     if state == "partial":
         nexts = [p["next"] for p in progress.get("phases", []) if p.get("next")]
         return (f"An install stopped here: {progress['done'] - left_out} of {progress['total']} "
