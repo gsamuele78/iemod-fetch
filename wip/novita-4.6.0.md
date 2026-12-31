@@ -1,8 +1,8 @@
 # Bozza: novità della 4.6.0, per chi gioca
 
-Solo ciò che è in `main` a a0d58f9. Ogni PR unita dopo aggiunge la sua frase qui.
+Solo ciò che è in `main` a c8247c0. Ogni PR unita dopo aggiunge la sua frase qui.
 
-**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242 e #244 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
+**Stato**: unite dopo la 4.5.0: #197, #199, #205, #215, #217, #218, #219, #220, #222, #223, #224, #226, #228, #229, #231, #233, #234, #237, #238, #240, #241, #242, #244 e #245 cambiano il programma; #221, #225, #230, #232, #239 e #243 sono solo prove e documenti; #227 è un controllo
 sugli indirizzi di Dropbox, che chi gioca non vede; #203 e #216 riguardano le segnalazioni, la
 guida e la licenza nel `.pyz`; #204 è una decisione.
 
@@ -34,7 +34,8 @@ consiglio: non viene tolto niente.
 non erano scaricate, e non si potevano scegliere: per EET erano 435, ne restano circa 160. I nomi vengono
 dalle liste di BWS-NG o di krion64, che possono essere più vecchie della mod: quando la mod è scaricata
 il programma li ricontrolla. Se un numero ora indica un'altra cosa, toglie la spunta e te lo dice; se il
-componente ha cambiato numero, te lo propone. Non tutti i cambi si possono riconoscere.
+componente ha cambiato numero, te lo propone; se non può saperlo e i due nomi non si somigliano per
+niente, lascia la spunta e ti dice di controllare. Non tutti i cambi si possono riconoscere.
 
 **Una mod sconosciuta si può scaricare per guardarla.** Se nessuna lista conosce i suoi componenti,
 selezionala: *Download it to see its components* scarica solo quella e te li mostra. Ciò che non
@@ -117,7 +118,8 @@ nothing is removed.
 downloaded, so they could not be chosen: 435 for EET, and about 160 are left. The names come from
 BWS-NG's or krion64's lists, which can be older than the mod: once it is downloaded, the program checks them
 again. If a number now means something else, it is unticked and you are told; if the component has
-another number, that one is offered. Not every change can be recognised.
+another number, that one is offered; if it cannot tell and the two names have nothing alike, it stays
+ticked and you are told to check it. Not every change can be recognised.
 
 **An unknown mod can be downloaded to look at it.** If no list knows its components, select it:
 *Download it to see its components* downloads that one alone and shows them. What you do not tick is not
