@@ -199,6 +199,9 @@ Python API, which is internal.
   you had scrolled away, nor when the window is resized. Since 4.4.0 the place was kept
   for an instant and then lost.
 - *Move to...* opened 1,703 pixels wide with a long mod name.
+- The packages' tests give up a registry or a mirror that has stopped answering, say so
+  and ask once more (docs/TESTING.md); one had kept a job silent for 951 seconds. A test
+  of the question at the start and one of the timeline no longer fail on a slow machine.
 - On macOS two confirmations - closing during an install, stopping a restore - did not
   show their question: it was only in the title, which macOS does not show.
 - **A loaded preset ticks its own components and no other, before the download too**
