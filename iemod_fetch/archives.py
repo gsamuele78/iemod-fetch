@@ -407,7 +407,13 @@ def _written(folder: str) -> tuple[int, int]:
     seen: set[tuple[int, int]] = set()
     left = [folder]
     while left:
-        with contextlib.suppress(OSError), os.scandir(left.pop()) as entries:
+        path = left.pop()
+        with contextlib.suppress(OSError), os.scandir(path) as entries:
+            # Windows makes a folder, then makes it a link: one seen in between is a link by
+            # now, and what was listed is elsewhere. Counted itself, as any link; a folder
+            # that is one is always gone through, and the last look is after the unpacker's end
+            if path != folder and (os.path.islink(path) or os.path.isjunction(path)):
+                continue
             for entry in entries:
                 count += 1
                 with contextlib.suppress(OSError):          # gone, or being made

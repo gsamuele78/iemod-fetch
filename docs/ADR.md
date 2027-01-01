@@ -3901,7 +3901,8 @@ mod is being put in its place nothing is cut short: that is one rename. bsdtar's
 stopped only at its next name, and 7-Zip's list, which reads an archive's index alone, not before its end or its time limit. A file with more names than one, by hard links, is weighed once, for it
 is on the disk once; each name counts as an entry. A tar's link is a copy where the disk has none (exFAT; on
 Windows a symbolic one, without the right to make it): each copy is weighed once written, and the first over the limit is the last; *Cancel* is looked at before each. A hard
-link to what is not there before it is a damaged archive.
+link to what is not there before it is a damaged archive. Windows makes a folder and then makes it a link: one that
+has become a link by the time it is looked into counts as the link alone (2027-01-01); a real folder is always gone through.
 
 ## ADR-0048 — One TLS context per process, built by the wizard before its window is drawn
 

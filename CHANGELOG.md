@@ -23,6 +23,8 @@ Python API, which is internal.
   is yours to decide again.
 - **The remedy of a missing need says which components**: "install bg1npc: #10, #200".
 - `"optional": true` in a plain dependency rule file is read (none of BWS-NG's has it today).
+- **On Windows an archive could be refused by chance for a link in it**: seen while it was being made, what it leads to
+  was counted as if unpacked.
 - A downloaded tp2 with `Version @7`, `Version v1`, or `version` right after `ALWAYS` or
   `END` is warned about too: WeiDU rejects all of it.
 - **A long message that just fits is shown whole**: a scroll bar took its room from the text, and was then needed.
