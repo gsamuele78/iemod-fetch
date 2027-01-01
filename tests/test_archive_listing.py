@@ -195,6 +195,31 @@ def test_a_link_to_a_folder_elsewhere_is_not_what_was_written(tmp_path, monkeypa
     assert archives._written(str(work))[1] < 1000        # the link itself
 
 
+def test_a_link_seen_while_it_is_made_is_not_followed(tmp_path, monkeypatch):
+    """Windows makes a folder, then makes it a link: seen as a folder, it was read as
+    the link it had become (main's tests on Windows, 2026-12-31)."""
+    away, work = tmp_path / "away", tmp_path / "work"
+    away.mkdir()
+    (work / "link").mkdir(parents=True)
+    for n in range(30):
+        (away / f"{n}.bif").write_bytes(bytes(1000))
+    real = os.scandir
+
+    def scandir(path):
+        if str(path) == str(work / "link") and not os.path.islink(path):
+            os.rmdir(path)
+            try:
+                os.symlink(away, path, target_is_directory=True)
+            except OSError:
+                pytest.skip("no right to make a link here")
+        return real(path)
+    (work / "real").mkdir()
+    for n in range(3):
+        (work / "real" / str(n)).write_bytes(bytes(10))
+    monkeypatch.setattr(archives.os, "scandir", scandir)
+    assert archives._written(str(work)) == (5, 30)          # both, and what is in the real one
+
+
 @pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
 def test_a_junction_to_a_folder_elsewhere_is_not_either(tmp_path):
     import _winapi
