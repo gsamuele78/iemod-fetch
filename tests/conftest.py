@@ -47,6 +47,9 @@ def _log_in_a_temporary_folder(tmp_path_factory, monkeypatch):
     yield
     from iemod_fetch import applog
     applog.stop()
+    # kept, the folders of each test were looked for in every line the next ones logged,
+    # and compiled again at each new one: test_cli_end_to_end took 25 s for 2
+    applog._folders.clear()
 
 
 class FakeResponse(io.BytesIO):
